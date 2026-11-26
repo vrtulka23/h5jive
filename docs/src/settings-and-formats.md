@@ -149,7 +149,7 @@ mission class.
 
 ## Supported data
 
-The data-source crate reads HDF5/NetCDF-4 and classic NetCDF. Numeric datasets
+The h5jive-data crate reads HDF5/NetCDF-4 and classic NetCDF. Numeric datasets
 can be viewed directly. For map discovery, datasets should reference auxiliary
 latitude and longitude coordinates with CF style `coordinates` or descriptive
 names/attributes. Latitude and longitude should match the dataset shape, or

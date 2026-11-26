@@ -10,7 +10,7 @@ dear-app = { version = "0.22", features = ["implot"] }
 dear-implot = "0.22"
 font8x8 = "0.3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-h5jive-data = { path = "../data-source" }
+h5jive-data = { path = "../h5jive-data" }
 hdf5-metno = "0.15"
 hdf5-metno-sys = "0.12"
 ndarray = "0.17"

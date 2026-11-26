@@ -10,4 +10,7 @@ hdf5-metno = "0.15"
 netcdf-reader = "0.9"
 netcdf = "0.12.1"
 ndarray = "0.17"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+memmap2 = "0.9"
+tiff = "0.9"
 

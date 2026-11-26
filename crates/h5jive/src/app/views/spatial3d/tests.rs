@@ -330,6 +330,40 @@ fn s5p_large_radiance_uses_a_bounded_volume_preview_when_available() {
 }
 
 #[test]
+fn sampled_volume_chunks_planes_larger_than_reader_limit() {
+    let directory = std::env::temp_dir().join(format!(
+        "h5jive-volume-chunk-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("large_plane.hdf5");
+    let file = hdf5_metno::File::create(&path).unwrap();
+    let shape = [1, 1100, 1000];
+    let values = (0..shape.iter().product::<usize>())
+        .map(|index| (index % 17) as f64)
+        .collect::<Vec<_>>();
+    file.new_dataset::<f64>()
+        .shape(shape)
+        .create("volume")
+        .unwrap()
+        .write_raw(&values)
+        .unwrap();
+    drop(file);
+
+    let file = File::open(&path).unwrap();
+    let slice = VolumeSlice::new(&shape, false, PinnedDefault::Start);
+    let volume = load_volume_data(&file, "/volume", &shape, &slice, 50_000).unwrap();
+    assert!(volume.sampled);
+    assert!(volume.values.len() <= 50_000);
+    assert_eq!(volume.values.len(), volume.specials.len());
+    assert!(volume.color_range.is_some_and(|(low, high)| low < high));
+}
+
+#[test]
 #[ignore = "manual validation with a 795 MB external GOME-2 product"]
 fn exact_gome2_radiance_reads_all_voxels() {
     let path = std::path::Path::new(concat!(

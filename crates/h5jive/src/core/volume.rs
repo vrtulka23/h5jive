@@ -241,9 +241,6 @@ pub(crate) fn load_volume_data_with_cancel(
     if total <= 64_000_000 && plane <= 1_000_000 {
         return load_exact_volume_with_cancel(file, path, shape, slice, cancelled);
     }
-    if plane > 1_000_000 {
-        return Err("One volume plane exceeds the reader limit; crop an axis range".into());
-    }
     let factor = (preview_limit as f64 / total as f64)
         .powf(1.0 / native_axes.len() as f64)
         .min(1.0);
@@ -277,24 +274,43 @@ pub(crate) fn load_volume_data_with_cancel(
         start[axis] = slice.ranges[axis][0];
         count[axis] = slice.ranges[axis][1] - start[axis] + 1;
     }
-    let mut source_strides = vec![1; shape.len()];
-    let mut stride = 1;
-    for axis in (0..shape.len()).rev() {
-        source_strides[axis] = stride;
-        stride *= count[axis];
+    let remaining_axes = &native_axes[1..];
+    let remaining_bases: Vec<(usize, usize)> = remaining_axes
+        .iter()
+        .map(|&axis| (start[axis], count[axis]))
+        .collect();
+    let mut remaining_chunks = Vec::with_capacity(remaining_axes.len());
+    for (slot, &axis) in remaining_axes.iter().enumerate() {
+        let full = count[axis];
+        let faster: usize = remaining_axes[slot + 1..]
+            .iter()
+            .map(|&axis| count[axis])
+            .product();
+        let chunk = if full.saturating_mul(faster.max(1)) > 1_000_000 {
+            (1_000_000 / faster.max(1)).clamp(1, full)
+        } else {
+            full
+        };
+        let mut ranges = Vec::new();
+        let mut offset = 0;
+        while offset < full {
+            let length = chunk.min(full - offset);
+            ranges.push((offset, length));
+            offset += length;
+        }
+        remaining_chunks.push(ranges);
     }
     let mut values = Vec::with_capacity(target.iter().product());
     let mut specials = Vec::with_capacity(values.capacity());
     let mut minimum = f64::INFINITY;
     let mut maximum = f64::NEG_INFINITY;
-    for &slow in &samples[slow_axis] {
-        if cancelled() {
-            return Err("3D loading cancelled".into());
+    let mut push_region = |start: &[usize], count: &[usize], region: &Region| {
+        let mut stride = 1;
+        let mut region_strides = vec![1; shape.len()];
+        for axis in (0..shape.len()).rev() {
+            region_strides[axis] = stride;
+            stride *= count[axis];
         }
-        start[slow_axis] = slow;
-        let region = file
-            .region(path, &start, &count)
-            .map_err(|err| err.to_string())?;
         let mut push = |offset: usize| {
             let value = region.data[offset];
             let special = SpecialValue::from_value(value, region.fill_value);
@@ -315,16 +331,67 @@ pub(crate) fn load_volume_data_with_cancel(
             [_] => push(0),
             [_, middle] => {
                 for &middle_index in &samples[*middle] {
-                    push((middle_index - start[*middle]) * source_strides[*middle]);
+                    if middle_index >= start[*middle]
+                        && middle_index < start[*middle] + count[*middle]
+                    {
+                        push((middle_index - start[*middle]) * region_strides[*middle]);
+                    }
                 }
             }
             [_, middle, fast] => {
                 for &middle_index in &samples[*middle] {
+                    if middle_index < start[*middle]
+                        || middle_index >= start[*middle] + count[*middle]
+                    {
+                        continue;
+                    }
                     for &fast_index in &samples[*fast] {
+                        if fast_index < start[*fast] || fast_index >= start[*fast] + count[*fast] {
+                            continue;
+                        }
                         push(
-                            (middle_index - start[*middle]) * source_strides[*middle]
-                                + (fast_index - start[*fast]) * source_strides[*fast],
+                            (middle_index - start[*middle]) * region_strides[*middle]
+                                + (fast_index - start[*fast]) * region_strides[*fast],
                         );
+                    }
+                }
+            }
+            _ => unreachable!(),
+        }
+    };
+    for &slow in &samples[slow_axis] {
+        if cancelled() {
+            return Err("3D loading cancelled".into());
+        }
+        start[slow_axis] = slow;
+        match remaining_axes {
+            [] => {
+                let region = file
+                    .region(path, &start, &count)
+                    .map_err(|err| err.to_string())?;
+                push_region(&start, &count, &region);
+            }
+            [axis_a] => {
+                for &(offset_a, length_a) in &remaining_chunks[0] {
+                    start[*axis_a] = remaining_bases[0].0 + offset_a;
+                    count[*axis_a] = length_a;
+                    let region = file
+                        .region(path, &start, &count)
+                        .map_err(|err| err.to_string())?;
+                    push_region(&start, &count, &region);
+                }
+            }
+            [axis_a, axis_b] => {
+                for &(offset_a, length_a) in &remaining_chunks[0] {
+                    start[*axis_a] = remaining_bases[0].0 + offset_a;
+                    count[*axis_a] = length_a;
+                    for &(offset_b, length_b) in &remaining_chunks[1] {
+                        start[*axis_b] = remaining_bases[1].0 + offset_b;
+                        count[*axis_b] = length_b;
+                        let region = file
+                            .region(path, &start, &count)
+                            .map_err(|err| err.to_string())?;
+                        push_region(&start, &count, &region);
                     }
                 }
             }

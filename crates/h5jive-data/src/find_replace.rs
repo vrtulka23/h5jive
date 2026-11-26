@@ -291,6 +291,7 @@ impl File {
                 }
                 Ok(result)
             }
+            Backend::Enmap(_) => Err(error("Find / Replace requires an HDF5 or NetCDF-4 file")),
             Backend::Unavailable => Err(error("File is being updated")),
         }
     }

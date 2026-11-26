@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/data-source", "crates/h5jive"]
+members = ["crates/h5jive-data", "crates/h5jive"]
 resolver = "2"
 
 [workspace.package]

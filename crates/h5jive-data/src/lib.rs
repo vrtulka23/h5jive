@@ -10,11 +10,13 @@ use hdf5_metno::{
 use ndarray::{ArrayD, IxDyn};
 use netcdf_reader::{NcAttrValue, NcAttribute, NcFile, NcSliceInfo, NcSliceInfoElem, NcType};
 use std::{cell::RefCell, error::Error, fmt, path::Path};
+mod enmap;
 mod file_operations;
 mod find_replace;
 mod geolocation;
 mod statistics;
 mod subset;
+use enmap::EnmapArchive;
 pub use file_operations::{
     copy_hdf5_object, dataset_path_parts, same_file, Hdf5ObjectKind, StagedOutput, WritableFile,
 };
@@ -108,6 +110,7 @@ pub struct CoordinateAxis {
 enum Backend {
     Hdf5(H5File),
     ClassicNetcdf(NcFile),
+    Enmap(EnmapArchive),
     Unavailable,
 }
 pub struct File {
@@ -275,6 +278,9 @@ impl File {
                     netcdf_type_is_numeric(datatype),
                 )
             }
+            Backend::Enmap(archive) => {
+                return archive.dataset_info(path);
+            }
             Backend::Unavailable => return Err(error("file is being updated")),
         };
         let elements = shape
@@ -339,6 +345,7 @@ impl File {
                 let variable = file.variable(path.trim_start_matches('/')).map_err(error)?;
                 Ok(convert(variable.attributes()))
             }
+            Backend::Enmap(archive) => archive.attributes(path),
             Backend::Unavailable => Err(error("file is being updated")),
         }
     }
@@ -411,6 +418,7 @@ impl File {
                 .iter()
                 .map(|dimension| dimension.name.clone())
                 .collect()),
+            Backend::Enmap(archive) => archive.axis_names(path),
             Backend::Unavailable => Err(error("file is being updated")),
         }
     }
@@ -508,6 +516,7 @@ impl File {
                 .iter()
                 .map(|&n| n as usize)
                 .collect(),
+            Backend::Enmap(archive) => archive.dataset_info(path)?.shape,
             Backend::Unavailable => return Err(error("file is being updated")),
         };
         if shape.len() != count.len()
@@ -567,6 +576,10 @@ impl File {
                     .0;
                 (data, fill_value)
             }
+            Backend::Enmap(archive) => {
+                let region = archive.read_region(path, start, count)?;
+                (region.data, region.fill_value)
+            }
             Backend::Unavailable => return Err(error("file is being updated")),
         };
         Ok(Region {
@@ -590,7 +603,15 @@ impl File {
         // Keep enough decoded chunks for repeated slices through multi-time products.
         let mut hdf5_builder = H5File::with_options();
         hdf5_builder.with_fapl(|fapl| fapl.chunk_cache(521, 16 * 1024 * 1024, 0.75));
-        let (inner, netcdf_metadata, children) = if let Ok(hdf5) = hdf5_builder.open(path) {
+        let (inner, netcdf_metadata, children) = if path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
+        {
+            let archive = EnmapArchive::open(path)?;
+            let children = archive.tree_children();
+            (Backend::Enmap(archive), None, children)
+        } else if let Ok(hdf5) = hdf5_builder.open(path) {
             let root = hdf5.group("/").map_err(error)?;
             let netcdf_metadata = if root.attr("_NCProperties").is_ok() {
                 NcFile::open(path).ok()
@@ -681,6 +702,13 @@ impl File {
                 Ok(Values {
                     data: array.iter().copied().collect(),
                     fill_value: None,
+                })
+            }
+            Backend::Enmap(archive) => {
+                let region = archive.values(path, limit)?;
+                Ok(Values {
+                    data: region.data,
+                    fill_value: region.fill_value,
                 })
             }
             Backend::Unavailable => Err(error("file is being updated")),

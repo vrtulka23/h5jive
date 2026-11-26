@@ -2,7 +2,7 @@
 
 ## Workspace
 
-- `crates/data-source` handles file access, dataset discovery, attributes,
+- `crates/h5jive-data` handles file access, dataset discovery, attributes,
   statistics, coordinate discovery, and bounded region reads.
 - `crates/h5jive/src/core/` contains GUI-independent dataset indexing,
   slice models, value classification, and profile, heatmap, volume, and
