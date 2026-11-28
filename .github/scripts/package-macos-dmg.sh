@@ -14,7 +14,7 @@ ditto bundle/settings "$resources/settings"
 ditto README.md "$resources/README.md"
 ditto LICENSE "$resources/LICENSE"
 
-sips -s format icns website/public/h5jive.png --out "$resources/H5Jive.icns" >/dev/null
+ditto assets/h5jive.icns "$resources/H5Jive.icns"
 
 version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
 cat > "$app/Contents/Info.plist" <<EOF

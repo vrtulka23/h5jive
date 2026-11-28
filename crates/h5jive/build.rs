@@ -1,6 +1,6 @@
 use scinumtools3_build::{Config, RustType};
 use std::{
-    fs, io,
+    env, fs, io,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -87,7 +87,62 @@ fn generate_settings_report() {
 #[cfg(not(unix))]
 fn generate_settings_report() {}
 
+fn bundle_runtime_icon() -> io::Result<()> {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../website/public/h5jive.png");
+    println!("cargo:rerun-if-changed={}", source.display());
+    fs::copy(
+        source,
+        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("h5jive.png"),
+    )?;
+    Ok(())
+}
+
+fn embed_windows_icon() -> Result<(), Box<dyn std::error::Error>> {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return Ok(());
+    }
+    let target = env::var("TARGET")?;
+    if !target.contains("windows-gnu") {
+        return Ok(());
+    }
+
+    let icon_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let icon = icon_dir.join("h5jive.ico");
+    println!("cargo:rerun-if-changed={}", icon.display());
+    let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let resource = out_dir.join("h5jive.rc");
+    let object = out_dir.join("h5jive-icon.o");
+    fs::write(
+        &resource,
+        format!(
+            "1 ICON \"{}\"\n",
+            icon.display().to_string().replace('\\', "\\\\")
+        ),
+    )?;
+
+    let windres = env::var_os("WINDRES").unwrap_or_else(|| "windres".into());
+    let output = Command::new(windres)
+        .arg("-O")
+        .arg("coff")
+        .arg("-i")
+        .arg(&resource)
+        .arg("-o")
+        .arg(&object)
+        .output()?;
+    if !output.status.success() {
+        return Err(io::Error::other(format!(
+            "windres failed while embedding the application icon: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))
+        .into());
+    }
+    println!("cargo:rustc-link-arg={}", object.display());
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    bundle_runtime_icon()?;
+    embed_windows_icon()?;
     format_dip_settings()?;
     generate_settings_report();
     Config::new("../../settings/build/DIPfile")

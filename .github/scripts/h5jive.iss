@@ -7,6 +7,7 @@ AppName=H5Jive
 AppVersion={#AppVersion}
 AppPublisher=H5Jive contributors
 AppPublisherURL=https://github.com/vrtulka23/h5jive
+SetupIconFile={#RepoRoot}\assets\h5jive.ico
 DefaultDirName={localappdata}\Programs\H5Jive
 DefaultGroupName=H5Jive
 PrivilegesRequired=lowest

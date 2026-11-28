@@ -54,6 +54,39 @@ if [ -L "$install_dir" ]; then
     exit 1
 fi
 link="$bin_dir/h5jive"
+make_macos_app() {
+    package_dir=$1
+    bundle_version=$2
+    app="$package_dir/H5Jive.app"
+    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+    mv "$package_dir/h5jive" "$app/Contents/MacOS/h5jive"
+    if [ -d "$package_dir/lib" ]; then
+        mv "$package_dir/lib" "$app/Contents/MacOS/lib"
+    fi
+    mv "$package_dir/H5Jive.icns" "$app/Contents/Resources/H5Jive.icns"
+    cat > "$app/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>org.h5jive.app</string>
+<key>CFBundleName</key><string>H5Jive</string>
+<key>CFBundleDisplayName</key><string>H5Jive</string>
+<key>CFBundleExecutable</key><string>h5jive</string>
+<key>CFBundleIconFile</key><string>H5Jive</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>$bundle_version</string>
+<key>CFBundleVersion</key><string>$bundle_version</string>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+EOF
+    plutil -lint "$app/Contents/Info.plist" >/dev/null
+    codesign --force --deep --sign - "$app"
+    codesign --verify --deep --strict "$app"
+    ln -s H5Jive.app/Contents/MacOS/h5jive "$package_dir/h5jive"
+    if [ -d "$app/Contents/MacOS/lib" ]; then
+        ln -s H5Jive.app/Contents/MacOS/lib "$package_dir/lib"
+    fi
+}
 is_our_launcher() {
     if [ -L "$link" ]; then
         [ "$(readlink "$link")" = "$install_dir/h5jive" ]
@@ -75,8 +108,8 @@ if [ "$uninstall" = true ]; then
         exit 1
     fi
     if is_our_launcher; then rm -f "$link"; fi
+    rm -rf "$install_dir/H5Jive.app" "$install_dir/lib"
     rm -f "$install_dir/h5jive" "$install_dir/README.md" "$install_dir/LICENSE"
-    if [ -d "$install_dir/lib" ]; then rm -rf "$install_dir/lib"; fi
     echo "Uninstalled H5Jive from $install_dir"
     echo "Settings retained at $install_dir/settings"
     exit 0
@@ -88,7 +121,9 @@ if [ -e "$link" ] || [ -L "$link" ]; then
     fi
 fi
 
-case "$(uname -s):$(uname -m)" in
+platform_os=$(uname -s)
+platform_arch=$(uname -m)
+case "$platform_os:$platform_arch" in
     Linux:x86_64|Linux:amd64) archive=h5jive-linux-x86_64.tar.gz ;;
     Darwin:x86_64) archive=h5jive-macos-x86_64.tar.gz ;;
     Darwin:arm64|Darwin:aarch64) archive=h5jive-macos-aarch64.tar.gz ;;
@@ -154,6 +189,10 @@ if [ ! -x "$package/h5jive" ] || [ ! -f "$package/settings/DIPfile" ]; then
     echo 'Release archive is missing the executable or DIPL settings.' >&2
     exit 1
 fi
+if [ "$platform_os" = Darwin ] && [ ! -f "$package/H5Jive.icns" ]; then
+    echo 'macOS release archive is missing H5Jive.icns.' >&2
+    exit 1
+fi
 if downloaded_version=$("$package/h5jive" --version 2>&1); then
     echo "Downloaded version: $downloaded_version"
 elif help_text=$("$package/h5jive" --help 2>&1) &&
@@ -171,6 +210,13 @@ if [ -d "$install_dir/settings/.cache" ]; then
     # Product and overpass indexes are expensive to regenerate on large repositories.
     cp -R "$install_dir/settings/.cache" "$package/settings/.cache"
 fi
+if [ "$platform_os" = Darwin ]; then
+    bundle_version=${downloaded_version#H5Jive v}
+    case "$bundle_version" in
+        ''|*[!A-Za-z0-9._-]*) bundle_version=1.0 ;;
+    esac
+    make_macos_app "$package" "$bundle_version"
+fi
 (cd "$stage" && "$package/h5jive" --inspect)
 
 backup="$stage/previous"
@@ -183,11 +229,43 @@ if ! mv "$package" "$install_dir"; then
     exit 1
 fi
 quoted_target=$(printf '%s' "$install_dir/h5jive" | sed "s/'/'\\\\''/g")
-cat > "$stage/launcher" <<EOF
+if [ "$platform_os" = Darwin ]; then
+    quoted_app=$(printf '%s' "$install_dir/H5Jive.app" | sed "s/'/'\\\\''/g")
+    cat > "$stage/launcher" <<EOF
+#!/bin/sh
+# H5Jive launcher
+case "\${1:-}" in
+    -v|--version|-h|--help|--inspect|--settings-help)
+        exec '$quoted_target' "\$@"
+        ;;
+esac
+remaining=\$#
+while [ "\$remaining" -gt 0 ]; do
+    argument=\$1
+    shift
+    case "\$argument" in
+        -*) ;;
+        *)
+            file=\${argument%%:/*}
+            suffix=\${argument#"\$file"}
+            case "\$file" in
+                /*) ;;
+                *) argument="\$PWD/\$file\$suffix" ;;
+            esac
+            ;;
+    esac
+    set -- "\$@" "\$argument"
+    remaining=\$((remaining - 1))
+done
+exec open -n '$quoted_app' --args "\$@"
+EOF
+else
+    cat > "$stage/launcher" <<EOF
 #!/bin/sh
 # H5Jive launcher
 exec '$quoted_target' "\$@"
 EOF
+fi
 chmod +x "$stage/launcher"
 mv -f "$stage/launcher" "$link"
 

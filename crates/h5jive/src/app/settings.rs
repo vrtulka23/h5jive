@@ -593,6 +593,9 @@ fn load_runtime_project() -> Result<(Project, PathBuf), Box<dyn std::error::Erro
     let bundled = executable
         .parent()
         .map(|directory| directory.join("settings/DIPfile"));
+    // A curl-installed macOS app keeps its editable settings beside the bundle
+    // so overrides and caches survive upgrades and uninstalls.
+    let adjacent_bundle = adjacent_bundle_project(&executable).filter(|path| path.is_file());
     let project = if let Some(settings_dir) = std::env::var_os("H5JIVE_SETTINGS_DIR") {
         let directory = std::path::PathBuf::from(settings_dir);
         let direct = directory.join("DIPfile");
@@ -601,6 +604,8 @@ fn load_runtime_project() -> Result<(Project, PathBuf), Box<dyn std::error::Erro
         } else {
             directory.join("runtime/DIPfile")
         }
+    } else if let Some(adjacent) = adjacent_bundle {
+        adjacent
     } else if let Some(packaged) = packaged_settings_project(&executable)? {
         packaged
     } else if local_project.exists() {
@@ -834,6 +839,18 @@ fn packaged_settings_project(
     Ok(Some(destination.join("DIPfile")))
 }
 
+fn adjacent_bundle_project(executable: &std::path::Path) -> Option<std::path::PathBuf> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let app = executable.parent()?.parent()?.parent()?;
+    if !app.extension().is_some_and(|extension| extension == "app") {
+        return None;
+    }
+    app.parent()
+        .map(|directory| directory.join("settings/DIPfile"))
+}
+
 fn copy_packaged_settings(
     source: &std::path::Path,
     destination: &std::path::Path,
@@ -887,6 +904,23 @@ mod limit_tests {
 #[cfg(test)]
 mod package_tests {
     use super::{copy_packaged_settings, write_tutorial_tip_override};
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn app_bundle_uses_sibling_settings() {
+        use std::path::{Path, PathBuf};
+
+        assert_eq!(
+            super::adjacent_bundle_project(Path::new(
+                "/tmp/h5jive/H5Jive.app/Contents/MacOS/h5jive"
+            )),
+            Some(PathBuf::from("/tmp/h5jive/settings/DIPfile"))
+        );
+        assert_eq!(
+            super::adjacent_bundle_project(Path::new("/tmp/h5jive")),
+            None
+        );
+    }
 
     #[test]
     fn tutorial_tip_choice_preserves_other_dipl_overrides() {

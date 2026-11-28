@@ -43,6 +43,8 @@ curl -fsSL https://raw.githubusercontent.com/vrtulka23/h5jive/main/install.sh | 
 
 This requires `curl` and `tar`. It places the launcher at
 `~/.local/bin/h5jive`; add `~/.local/bin` to your `PATH` if needed.
+On macOS it also creates `H5Jive.app` in the installation directory so the
+Dock and application switcher use the H5Jive icon.
 The installer prints the downloaded version, both SHA-256 values, and the
 temporary archive path; it removes the archive when installation finishes.
 The same Linux archive is intended for Ubuntu and openSUSE. A desktop session

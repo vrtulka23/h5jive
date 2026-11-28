@@ -1,5 +1,9 @@
 # Earth background texture
 
+`h5jive.icns` and `h5jive.ico` are the platform application icons derived from
+`website/public/h5jive.png`. They are used by the macOS app bundle, the Windows
+executable and installer, and the runtime window icon.
+
 `dipl-cheatsheet.pdf` is the source copy of the DIPL cheatsheet appended to
 `settings/settings-report.pdf` by `generate-settings-report.sh`.
 

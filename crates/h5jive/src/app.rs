@@ -137,6 +137,8 @@ impl Application for App {
         _context: &mut dear_app::InitializedContext<'_>,
         _gpu: &mut dear_app::GpuContext<'_>,
     ) -> Result<(), RunError> {
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        _context.window().set_window_icon(runtime_window_icon());
         self.gpu_initialized.store(true, Ordering::Relaxed);
         Ok(())
     }
@@ -283,6 +285,15 @@ impl Application for App {
         }
         Ok(())
     }
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn runtime_window_icon() -> Option<winit::window::Icon> {
+    let image = image::load_from_memory(include_bytes!(concat!(env!("OUT_DIR"), "/h5jive.png")))
+        .ok()?
+        .into_rgba8();
+    let (width, height) = image.dimensions();
+    winit::window::Icon::from_rgba(image.into_raw(), width, height).ok()
 }
 
 struct FilePickerEntry {

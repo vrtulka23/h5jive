@@ -30,6 +30,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\h5jive-install.ps
 The Unix command puts a launcher in `~/.local/bin`; add that directory to
 `PATH` if your shell does not already include it. The Windows installer adds
 its directory to the user `PATH`; open a new terminal to pick up the change.
+On macOS, the installer also creates `H5Jive.app` beside the bundled settings so
+the Dock and application switcher use the H5Jive icon.
 No administrator permission is needed for either installer. A specific release
 can be selected with `sh install.sh --version vX.Y.Z` or
 `install.ps1 -Version vX.Y.Z` after downloading the installer script.

@@ -253,7 +253,7 @@ jobs:
           cp target/${{ matrix.target }}/release/h5jive bundle/
           cp -R settings/runtime bundle/settings
           printf '# Local settings overrides\n' > bundle/settings/overrides.dip
-          cp README.md LICENSE bundle/
+          cp README.md LICENSE assets/h5jive.icns bundle/
           dylibbundler -b -x bundle/h5jive -d bundle/lib -p @executable_path/lib
           find bundle/lib -type f -name '*.dylib' -exec codesign --force --sign - {} \;
           codesign --force --sign - bundle/h5jive
