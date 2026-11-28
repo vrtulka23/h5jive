@@ -73,6 +73,7 @@ pub(super) struct WorkspaceState {
     pub(super) show_about: bool,
     pub(super) show_section_help: bool,
     pub(super) show_dataset_registration_help: bool,
+    pub(super) show_dip_override_help: bool,
 }
 
 impl WorkspaceState {
@@ -99,6 +100,7 @@ impl WorkspaceState {
             show_about: false,
             show_section_help: false,
             show_dataset_registration_help: false,
+            show_dip_override_help: false,
         }
     }
 }

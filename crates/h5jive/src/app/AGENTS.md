@@ -31,6 +31,9 @@ changing a cross-cutting flow.
    selections usable when files are absent or loading.
    Put general explanations for the active section in the top Help menu's
    "Help for current section" popup, not among controls or inside the viewer.
+   Help-menu popups use "Help" as their window title; put the specific topic
+   title as the first heading inside the dialog rather than duplicating it in
+   the window chrome.
    Add a topic in `layout.rs` when adding an inspector view or workspace section.
    Give new interactive controls a short Tutorial tip through `item_tip` in
    `tutorial_tips.rs`. Preserve the normal tooltip when Tutorial tips are off; use an

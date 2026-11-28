@@ -160,6 +160,10 @@ impl App {
                         self.workspace.show_dataset_registration_help = true;
                     }
                     item_tip(ui, tutorial_tips, "", "See how to register a Dataset Browser source and format.");
+                    if ui.menu_item("DIPL overrides...") {
+                        self.workspace.show_dip_override_help = true;
+                    }
+                    item_tip(ui, tutorial_tips, "", "See how to point registered datasets at local directories without editing bundled settings.");
                     ui.separator();
                     if ui.menu_item_enabled_selected_no_shortcut(
                         "Tutorial tips",
@@ -1119,7 +1123,7 @@ impl App {
     }
 
     fn draw_help_dialogs(&mut self, ui: &Ui) {
-        const SECTION_HELP_POPUP: &str = "Current section help##section_help";
+        const SECTION_HELP_POPUP: &str = "Help###section_help";
         if self.workspace.show_section_help {
             ui.open_popup(SECTION_HELP_POPUP);
             self.workspace.show_section_help = false;
@@ -1154,11 +1158,12 @@ impl App {
             }
         }
         self.draw_dataset_registration_help(ui);
+        self.draw_dip_override_help(ui);
         self.draw_about_dialog(ui);
     }
 
     fn draw_dataset_registration_help(&mut self, ui: &Ui) {
-        const POPUP: &str = "Register datasets in DIPL###dataset_registration_help";
+        const POPUP: &str = "Help###dataset_registration_help";
         if self.workspace.show_dataset_registration_help {
             ui.open_popup(POPUP);
             self.workspace.show_dataset_registration_help = false;
@@ -1181,6 +1186,28 @@ impl App {
                     ui.spacing();
                     ui.text_wrapped("4. Restart H5Jive, select the source in Dataset Browser, and click Refresh index. Use h5jive --settings-help 'dataset_sources[my_data].product_regex' for schema guidance. For an existing source, change only its root in settings/overrides.dip; that file is preserved by the installer.");
                 });
+        };
+    }
+
+    fn draw_dip_override_help(&mut self, ui: &Ui) {
+        const POPUP: &str = "Help###dip_override_help";
+        if self.workspace.show_dip_override_help {
+            ui.open_popup(POPUP);
+            self.workspace.show_dip_override_help = false;
+        }
+        let mut open = true;
+        if let Some(_popup) = ui.begin_modal_popup_config(POPUP).opened(&mut open).begin() {
+            ui.set_window_size_with_cond([560.0, 275.0], Condition::FirstUseEver);
+            ui.text("DIPL overrides");
+            ui.separator();
+            ui.text_wrapped("Edit settings/overrides.dip in an installed app, or settings/runtime/overrides.dip in a source checkout. To change a Dataset Browser source root:");
+            ui.spacing();
+            ui.text("dataset_sources[s5p].root = \"/path/to/products\"");
+            ui.spacing();
+            ui.text_wrapped("Use the source ID shown in Dataset Browser. Relative paths resolve from the settings directory. Save, restart H5Jive, then refresh the source index. Overrides are preserved when upgrading.");
+            ui.spacing();
+            ui.text("Schema help:");
+            ui.text("h5jive --settings-help 'dataset_sources[s5p].root'");
         };
     }
 
