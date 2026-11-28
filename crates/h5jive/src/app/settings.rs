@@ -627,20 +627,21 @@ fn load_runtime_project() -> Result<(Project, PathBuf), Box<dyn std::error::Erro
 
 const USER_DIPFILE: &str = "DIPfile";
 const USER_OVERRIDE: &str = "overrides.dip";
-const USER_DIPFILE_TEMPLATE: &str = "\
-# Local H5Jive state for this installation.\n\
-# Paths resolve relative to this file.\n\
-# Keep bundled dataset sources and formats in the runtime project; register\n\
-# only machine-local additions here.\n\
-#\n\
-# code[]\n\
-#   file = \"dataset/formats/my_format.dip\"\n\
-#\n\
-# code[]\n\
-#   file = \"dataset/sources/my_source.dip\"\n\
-\n\
-overrides[]\n\
-  file = \"overrides.dip\"\n";
+const USER_DIPFILE_TEMPLATE: &str = concat!(
+    "# Local H5Jive state for this installation.\n",
+    "# Paths resolve relative to this file.\n",
+    "# Keep bundled dataset sources and formats in the runtime project; register\n",
+    "# only machine-local additions here.\n",
+    "#\n",
+    "# code[]\n",
+    "#   file = \"dataset/formats/my_format.dip\"\n",
+    "#\n",
+    "# code[]\n",
+    "#   file = \"dataset/sources/my_source.dip\"\n",
+    "\n",
+    "overrides[]\n",
+    "  file = \"overrides.dip\"\n",
+);
 
 fn user_settings_directory(project: &std::path::Path) -> PathBuf {
     let directory = project.parent().unwrap_or_else(|| std::path::Path::new(""));
@@ -1109,7 +1110,7 @@ mod settings_tests {
         let dipfile = std::fs::read_to_string(user.join("DIPfile")).unwrap();
         assert!(dipfile.contains("code[]"));
         assert!(dipfile.contains("dataset/sources/my_source.dip"));
-        assert!(dipfile.contains("overrides[]"));
+        assert!(dipfile.contains("overrides[]\n  file = \"overrides.dip\"\n"));
         assert!(user.join("overrides.dip").is_file());
         assert!(user.join(".cache").is_dir());
         assert!(user.join("dataset/formats").is_dir());
