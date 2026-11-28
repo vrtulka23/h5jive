@@ -40,6 +40,10 @@ changing a cross-cutting flow.
    empty normal text if the control has no existing tooltip. Keep tips focused
    on the action the user can take. Use `item_plain_tip` or `show_plain_tip`
    for other tooltips so their text has the same padding.
+   For non-interactive labels or sections that need a brief introduction, use
+   the shared `tutorial_hint` helper in `ui.rs`: a small circled `?` with a
+   hover-only tooltip, not a clickable Help button. The helper applies the
+   Tutorial tips visibility rule.
    Add transient application state notices with `App::show_notice` or the
    shared `NoticeCenter` and route all of them through the top-center status
    stack in `layout.rs` and `draw_notice_bubble` in `ui.rs`. This covers file

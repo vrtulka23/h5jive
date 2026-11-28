@@ -1541,6 +1541,7 @@ fn make_file_picker_state(
     target: FilePickerTarget,
     directory: PathBuf,
     filename: String,
+    show_hidden_files: bool,
 ) -> FilePickerState {
     let mut state = FilePickerState {
         target,
@@ -1559,15 +1560,18 @@ fn make_file_picker_state(
             for entry in entries {
                 match entry {
                     Ok(entry) => {
+                        let name = entry.file_name();
+                        if !show_hidden_files && name.to_string_lossy().starts_with('.') {
+                            continue;
+                        }
                         let path = entry.path();
                         let is_directory = path.is_dir();
                         if !is_directory && (!path.is_file() || !target.accepts(&path)) {
                             continue;
                         }
-                        let name = entry.file_name().to_string_lossy().into_owned();
                         state.entries.push(FilePickerEntry {
                             path,
-                            label: name,
+                            label: name.to_string_lossy().into_owned(),
                             is_directory,
                         });
                     }
@@ -1597,6 +1601,39 @@ fn make_file_picker_state(
         Err(error) => state.error = Some(error.to_string()),
     }
     state
+}
+
+fn user_home_directory() -> Option<PathBuf> {
+    let home = if cfg!(windows) {
+        std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
+            .or_else(|| {
+                let drive = std::env::var_os("HOMEDRIVE")?;
+                let path = std::env::var_os("HOMEPATH")?;
+                let mut home = PathBuf::from(drive);
+                home.push(path);
+                Some(home.into_os_string())
+            })
+    } else {
+        std::env::var_os("HOME")
+    };
+    home.map(PathBuf::from).filter(|path| path.is_dir())
+}
+
+fn file_picker_directory(
+    current: &std::path::Path,
+    home: Option<PathBuf>,
+    cwd: Option<PathBuf>,
+) -> PathBuf {
+    if current.is_dir() {
+        return current.to_path_buf();
+    }
+    if let Some(parent) = current.parent().filter(|parent| parent.is_dir()) {
+        return parent.to_path_buf();
+    }
+    home.filter(|path| path.is_dir())
+        .or_else(|| cwd.filter(|path| path.is_dir()))
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 fn create_file_picker_folder(directory: &std::path::Path, name: &str) -> Result<PathBuf, String> {
@@ -1651,8 +1688,8 @@ pub(super) fn is_supported_input_file(path: &std::path::Path) -> bool {
 #[cfg(test)]
 mod file_picker_tests {
     use super::{
-        create_file_picker_folder, delete_file_picker_selection, is_supported_input_file,
-        make_file_picker_state, FilePickerTarget,
+        create_file_picker_folder, delete_file_picker_selection, file_picker_directory,
+        is_supported_input_file, make_file_picker_state, FilePickerTarget,
     };
     use std::path::Path;
 
@@ -1683,8 +1720,12 @@ mod file_picker_tests {
         assert!(FilePickerTarget::SubsetOutput.accepts(Path::new("subset.nc")));
         assert!(!FilePickerTarget::SubsetOutput.accepts(Path::new("subset.h5")));
         let folder = std::env::temp_dir();
-        let picker =
-            make_file_picker_state(FilePickerTarget::SubsetOutput, folder, "new.nc".into());
+        let picker = make_file_picker_state(
+            FilePickerTarget::SubsetOutput,
+            folder,
+            "new.nc".into(),
+            false,
+        );
         assert_eq!(picker.filename, "new.nc");
         assert!(picker.target.is_save());
     }
@@ -1705,14 +1746,114 @@ mod file_picker_tests {
         assert_eq!(created.file_name().unwrap(), "New folder");
         assert!(created.is_dir());
         assert!(create_file_picker_folder(&root, "New folder").is_err());
-        let picker =
-            make_file_picker_state(FilePickerTarget::SubsetOutput, root.clone(), String::new());
+        let picker = make_file_picker_state(
+            FilePickerTarget::SubsetOutput,
+            root.clone(),
+            String::new(),
+            false,
+        );
         assert!(picker
             .entries
             .iter()
             .any(|entry| entry.path == created && entry.is_directory));
         std::fs::remove_dir(created).unwrap();
         std::fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn shared_picker_hides_dot_prefixed_entries_by_default() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-picker-hidden-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let visible_file = root.join("visible.nc");
+        let hidden_file = root.join(".hidden.nc");
+        let hidden_directory = root.join(".hidden-directory");
+        std::fs::write(&visible_file, b"visible").unwrap();
+        std::fs::write(&hidden_file, b"hidden").unwrap();
+        std::fs::create_dir(&hidden_directory).unwrap();
+
+        let picker = make_file_picker_state(
+            FilePickerTarget::SubsetOutput,
+            root.clone(),
+            String::new(),
+            false,
+        );
+
+        assert!(picker
+            .entries
+            .iter()
+            .any(|entry| entry.path == visible_file));
+        assert!(!picker.entries.iter().any(|entry| entry.path == hidden_file));
+        assert!(!picker
+            .entries
+            .iter()
+            .any(|entry| entry.path == hidden_directory));
+
+        let picker = make_file_picker_state(
+            FilePickerTarget::SubsetOutput,
+            root.clone(),
+            String::new(),
+            true,
+        );
+        assert!(picker.entries.iter().any(|entry| entry.path == hidden_file));
+        assert!(picker
+            .entries
+            .iter()
+            .any(|entry| entry.path == hidden_directory));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn file_picker_prefers_home_when_current_path_has_no_directory() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-picker-home-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let home = root.join("home");
+        let cwd = root.join("cwd");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&cwd).unwrap();
+
+        let directory = file_picker_directory(
+            &root.join("missing").join("data.nc"),
+            Some(home.clone()),
+            Some(cwd),
+        );
+
+        assert_eq!(directory, home);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn file_picker_keeps_an_existing_parent_directory() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-picker-parent-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let parent = root.join("data");
+        let home = root.join("home");
+        std::fs::create_dir_all(&parent).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+
+        let directory =
+            file_picker_directory(&parent.join("missing.nc"), Some(home), Some(root.clone()));
+
+        assert_eq!(directory, parent);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1728,8 +1869,12 @@ mod file_picker_tests {
         std::fs::create_dir(&root).unwrap();
         let file = root.join("sample.nc");
         std::fs::write(&file, b"temporary test file").unwrap();
-        let mut picker =
-            make_file_picker_state(FilePickerTarget::SubsetOutput, root.clone(), String::new());
+        let mut picker = make_file_picker_state(
+            FilePickerTarget::SubsetOutput,
+            root.clone(),
+            String::new(),
+            false,
+        );
         picker.selected = Some(file.clone());
         assert!(delete_file_picker_selection(&picker, &file, &[], &[None, None]).is_err());
         assert!(file.exists());
@@ -2311,16 +2456,11 @@ impl App {
 
     pub(super) fn open_file_picker_for(&mut self, target: FilePickerTarget, current: String) {
         let current = PathBuf::from(current.trim());
-        let directory = if current.is_dir() {
-            current.clone()
-        } else {
-            current
-                .parent()
-                .filter(|parent| parent.is_dir())
-                .map(PathBuf::from)
-                .or_else(|| std::env::current_dir().ok())
-                .unwrap_or_else(|| PathBuf::from("."))
-        };
+        let directory = file_picker_directory(
+            &current,
+            user_home_directory(),
+            std::env::current_dir().ok(),
+        );
         let filename = if current.is_dir() {
             String::new()
         } else {
@@ -2329,7 +2469,12 @@ impl App {
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default()
         };
-        self.session.file_picker = Some(make_file_picker_state(target, directory, filename));
+        self.session.file_picker = Some(make_file_picker_state(
+            target,
+            directory,
+            filename,
+            self.settings.show_hidden_files,
+        ));
     }
 
     fn draw_file_picker(&mut self, ui: &Ui) {
@@ -2580,8 +2725,12 @@ impl App {
             picker.needs_open = true;
         }
         if let Some(directory) = navigate {
-            let mut next =
-                make_file_picker_state(picker.target, directory, picker.filename.clone());
+            let mut next = make_file_picker_state(
+                picker.target,
+                directory,
+                picker.filename.clone(),
+                self.settings.show_hidden_files,
+            );
             next.needs_open = false;
             self.session.file_picker = Some(next);
         } else if let Some((target, path)) = chosen {

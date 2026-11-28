@@ -1,5 +1,39 @@
 use super::*;
 
+/// Draw a non-interactive circled `?` hint for static content that needs a
+/// brief explanation. Returns whether the hint was rendered.
+pub(super) fn tutorial_hint(ui: &Ui, palette: &Palette, tutorial_tips: bool, text: &str) -> bool {
+    if !tutorial_tips {
+        return false;
+    }
+    let diameter = ui.text_line_height().clamp(16.0, 18.0);
+    ui.dummy([diameter; 2]);
+    let hovered = ui.is_item_hovered();
+    let min = ui.item_rect_min();
+    let max = ui.item_rect_max();
+    let center = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5];
+    let color = if hovered {
+        palette.accent
+    } else {
+        palette.muted
+    };
+    let draw = ui.get_window_draw_list();
+    draw.add_circle(center, diameter * 0.42, color)
+        .thickness(1.2)
+        .build();
+    let text_size = ui.calc_text_size("?");
+    draw.add_text(
+        [
+            center[0] - text_size[0] * 0.5,
+            center[1] - text_size[1] * 0.5,
+        ],
+        color,
+        "?",
+    );
+    item_plain_tip(ui, text);
+    true
+}
+
 /// Draw a sampled or native heatmap with the same ImPlot settings in core views and plugins.
 pub(super) fn plot_heatmap_grid(
     plot_ui: &PlotUi<'_>,

@@ -538,6 +538,14 @@ impl DatasetBrowser {
                     ui.text_wrapped(facts.join("  ·  "));
                 }
                 let _muted = ui.push_style_color(StyleColor::Text, palette.muted);
+                if tutorial_hint(
+                    ui,
+                    palette,
+                    tutorial_tips,
+                    "See Help > DIPL overrides for instructions on changing this dataset path.",
+                ) {
+                    ui.same_line_with_spacing(0.0, 6.0);
+                }
                 ui.text_wrapped(display_path(&source.root));
                 if let Some(path) = pending_b {
                     ui.text_wrapped(format!(

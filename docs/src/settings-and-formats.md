@@ -12,6 +12,10 @@ to turn them off or on; the choice is saved in `settings/runtime/overrides.dip`
 tips are off. You can also set `viewer.application.tutorial_tips = false` in
 that override file.
 
+File pickers hide files and folders whose names start with a dot by default.
+Set `viewer.application.show_hidden_files = true` in the override file to show
+them.
+
 The editable project is `settings/runtime/DIPfile`. It loads the viewer
 configuration, appearance profiles, PICS catalog, and their schemas. Values
 such as map zoom, point limits, color ranges, and view defaults live in DIPL.

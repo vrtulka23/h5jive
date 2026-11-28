@@ -509,6 +509,7 @@ impl ViewerValues<'_> {
 
 pub(super) struct Settings {
     pub(super) tutorial_tips: bool,
+    pub(super) show_hidden_files: bool,
     tutorial_override_path: PathBuf,
     pub(super) path_comparison_enabled: bool,
     pub(super) path_comparison_show_groups: bool,
@@ -681,6 +682,7 @@ impl Settings {
         let palette = profiles[active_profile].palette.clone();
         let settings = Self {
             tutorial_tips: values.boolean("application.tutorial_tips")?,
+            show_hidden_files: values.boolean("application.show_hidden_files")?,
             tutorial_override_path: project.parent().unwrap().join("overrides.dip"),
             path_comparison_enabled: values.boolean("plugins.path_comparison_enabled")?,
             path_comparison_show_groups: values.boolean("plugins.path_comparison.show_groups")?,
@@ -874,6 +876,16 @@ fn copy_packaged_settings(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::Settings;
+
+    #[test]
+    fn file_picker_hides_dot_prefixed_entries_by_default() {
+        assert!(!Settings::load().unwrap().show_hidden_files);
+    }
 }
 
 #[cfg(test)]

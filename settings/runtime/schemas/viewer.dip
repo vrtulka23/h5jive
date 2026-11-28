@@ -18,6 +18,9 @@ application
     ?descr "Show extra guidance in control tooltips; turn off from Help or local overrides"
     !setup
 
+  show_hidden_files bool = false
+    ?descr "Show files and folders whose names start with a dot in file pickers"
+
 graphics
   backend str = "auto"
     ?descr "WGPU backend: auto selects a native backend, or OpenGL for forwarded X11"
