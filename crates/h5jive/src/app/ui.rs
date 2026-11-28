@@ -740,6 +740,56 @@ mod notice_tests {
         let (_, dismissed) = draw(&mut context, false);
         assert!(dismissed, "error notice should dismiss over a modal popup");
     }
+
+    #[test]
+    fn error_notice_dismisses_without_a_popup() {
+        let palette = Settings::load().unwrap().palette;
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([800.0, 600.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let message = "Could not read coordinate metadata: not a dataset. ".repeat(8);
+        let draw = |context: &mut Context| {
+            let ui = context.frame();
+            ui.window("Notice host")
+                .position([0.0, 0.0], Condition::Always)
+                .size([800.0, 600.0], Condition::Always)
+                .build(|| {});
+            let result = draw_notice_bubble(
+                &ui,
+                "error",
+                400.0,
+                40.0,
+                &message,
+                NoticeKind::Error,
+                &palette,
+                520.0,
+            );
+            context.end_frame();
+            result
+        };
+
+        let (height, _) = draw(&mut context);
+        assert!(height > 0.0);
+        context
+            .io_mut()
+            .add_mouse_pos_event([400.0 + 260.0 - 21.0, 40.0 + height * 0.5]);
+        draw(&mut context);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, true);
+        draw(&mut context);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, false);
+        let (_, dismissed) = draw(&mut context);
+        assert!(dismissed, "error notice should dismiss without a popup");
+    }
 }
 
 pub(super) fn draw_update_button(ui: &Ui, settings: &Settings, pending: bool) -> bool {
@@ -1047,24 +1097,13 @@ pub(super) fn draw_notice_bubble(
                     max[0] - PADDING_X - CLOSE_SIZE,
                     min[1] + (height - CLOSE_SIZE) * 0.5,
                 ];
-                let popup_open =
-                    ui.is_popup_open_with_flags("", dear_app::imgui::PopupQueryFlags::ANY_POPUP);
-                let hovered = if popup_open {
-                    let mouse = ui.io().mouse_pos();
-                    let inside = mouse[0] >= close_min[0]
-                        && mouse[0] <= close_min[0] + CLOSE_SIZE
-                        && mouse[1] >= close_min[1]
-                        && mouse[1] <= close_min[1] + CLOSE_SIZE;
-                    dismissed = inside && ui.is_mouse_released(dear_app::imgui::MouseButton::Left);
-                    inside
-                } else {
-                    ui.set_cursor_screen_pos(close_min);
-                    dismissed = ui.invisible_button(
-                        format!("##notice_dismiss_{id}"),
-                        [CLOSE_SIZE, CLOSE_SIZE],
-                    );
-                    ui.is_item_hovered()
-                };
+                let close_max = [close_min[0] + CLOSE_SIZE, close_min[1] + CLOSE_SIZE];
+                let mouse = ui.io().mouse_pos();
+                let hovered = mouse[0] >= close_min[0]
+                    && mouse[0] <= close_max[0]
+                    && mouse[1] >= close_min[1]
+                    && mouse[1] <= close_max[1];
+                dismissed = hovered && ui.is_mouse_released(dear_app::imgui::MouseButton::Left);
                 if hovered {
                     ui.set_mouse_cursor(Some(MouseCursor::Hand));
                 }

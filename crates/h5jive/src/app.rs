@@ -188,8 +188,20 @@ impl Application for App {
         self.advance_export();
         self.expire_notices(Instant::now());
         self.ensure_earth_texture(frame.gpu());
+        if self.workspace.dual_view.is_some() {
+            let _ = self.with_inactive_view_state(|app| app.ensure_earth_texture(frame.gpu()));
+        }
         if self.workspace.view == ViewMode::Spatial3d {
             self.poll_volume_raster(frame.gpu());
+        }
+        let inactive_spatial = self
+            .workspace
+            .dual_view
+            .as_ref()
+            .and_then(|dual| dual.inactive.as_ref())
+            .is_some_and(|pane| pane.view == ViewMode::Spatial3d);
+        if inactive_spatial {
+            let _ = self.with_inactive_view_state(|app| app.poll_volume_raster(frame.gpu()));
         }
         let ui = frame.ui();
         let plot_ctx = frame.addons().implot().expect("ImPlot add-on enabled");
@@ -197,7 +209,15 @@ impl Application for App {
         let frame_start = Instant::now();
         self.draw(ui, &plot_ui, plot_ctx);
         self.resource_monitor.record_ui_time(frame_start.elapsed());
-        if self.workspace.view == ViewMode::Globe && self.geo.globe_rotation.is_some() {
+        let inactive_globe_rotating = self
+            .workspace
+            .dual_view
+            .as_ref()
+            .and_then(|dual| dual.inactive.as_ref())
+            .is_some_and(|pane| pane.view == ViewMode::Globe && pane.globe_rotating());
+        if (self.workspace.view == ViewMode::Globe && self.geo.globe_rotation.is_some())
+            || inactive_globe_rotating
+        {
             let _ = frame
                 .wake_handle()
                 .request_redraw_at(Instant::now() + Duration::from_millis(16));
@@ -213,6 +233,12 @@ impl Application for App {
         if let Some(deadline) = self.next_notice_deadline() {
             let _ = frame.wake_handle().request_redraw_at(deadline);
         }
+        let inactive_busy = self
+            .workspace
+            .dual_view
+            .as_ref()
+            .and_then(|dual| dual.inactive.as_ref())
+            .is_some_and(PaneViewState::jobs_busy);
         if self.workspace.plugins.poll(&mut self.session.notices)
             || self.dataset.cell_edit_job.is_some()
             || self.dataset.bulk_replace_job.is_some()
@@ -231,14 +257,24 @@ impl Application for App {
             || self.profile.job.is_busy()
             || self.volume.raster_job.is_some()
             || self.geo.map_job.is_busy()
+            || inactive_busy
         {
             let _ = frame.wake_handle().request_redraw_at(
                 std::time::Instant::now() + std::time::Duration::from_millis(80),
             );
         }
+        let inactive_navigation = self
+            .workspace
+            .dual_view
+            .as_ref()
+            .and_then(|dual| dual.inactive.as_ref())
+            .map(|state| state.navigation_deadlines())
+            .into_iter()
+            .flatten();
         for activity in [self.heatmap.navigation_at, self.volume.navigation_at]
             .into_iter()
             .flatten()
+            .chain(inactive_navigation)
         {
             let deadline = activity + REFINEMENT_IDLE;
             if deadline > Instant::now() {

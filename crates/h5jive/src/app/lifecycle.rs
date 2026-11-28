@@ -24,6 +24,9 @@ impl App {
         self.clear_selected_dataset_views();
         self.geo.globe_auto_center_source = None;
         self.geo.globe_rotation = None;
+        if let Some(dual) = self.workspace.dual_view.as_mut() {
+            dual.inactive = None;
+        }
     }
 
     /// Clear metadata derived from the currently selected file entry.

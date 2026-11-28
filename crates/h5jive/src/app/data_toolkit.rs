@@ -32,6 +32,12 @@ impl App {
         if self.dataset.coordinates_cache.is_some() {
             return;
         }
+        let is_dataset = find_entry(&self.session.files[selection.file].tree, &selection.path)
+            .is_some_and(|entry| matches!(entry.kind, Kind::Dataset { .. }));
+        if !is_dataset {
+            self.dataset.coordinates_cache = Some(Ok(Vec::new()));
+            return;
+        }
         let result = self.session.files[selection.file]
             .coordinate_axes(&selection.path)
             .map_err(|err| err.to_string());
