@@ -2058,6 +2058,183 @@ mod dual_view_tests {
         assert_eq!(app.session.selection, Some(file_a));
         assert_eq!(app.workspace.view, ViewMode::Profiles1d);
     }
+
+    #[test]
+    fn replacing_file_a_preserves_the_inactive_b_globe_camera() {
+        let file_a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let file_b = Selection {
+            file: 1,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let mut app = test_app(Some(file_a));
+        app.set_dual_view(true);
+        let dual = app.workspace.dual_view.as_mut().unwrap();
+        dual.selections[1] = Some(file_b.clone());
+        app.workspace.dual_views[1] = Some(ViewMode::Globe);
+        app.sync_dual_inactive();
+        {
+            let globe = app
+                .workspace
+                .dual_view
+                .as_mut()
+                .unwrap()
+                .inactive
+                .as_mut()
+                .unwrap()
+                .geo_mut();
+            globe.globe_yaw = 1.25;
+            globe.globe_pitch = 0.5;
+            globe.globe_zoom = 2.0;
+            globe.globe_auto_center_source = Some((1, file_b.path.clone()));
+        }
+
+        let file_a_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/plugins/value_comparison/value_demo_b.hdf5");
+        let file_a = File::open(&file_a_path).unwrap();
+        app.finish_file_load(0, file_a_path, file_a, true);
+        app.sync_dual_inactive();
+
+        let globe = app
+            .workspace
+            .dual_view
+            .as_ref()
+            .unwrap()
+            .inactive
+            .as_ref()
+            .unwrap()
+            .geo();
+        assert_eq!(globe.globe_yaw, 1.25);
+        assert_eq!(globe.globe_pitch, 0.5);
+        assert_eq!(globe.globe_zoom, 2.0);
+        assert_eq!(globe.globe_auto_center_source, Some((1, file_b.path)));
+    }
+
+    #[test]
+    fn replacing_file_a_preserves_the_active_b_globe_camera() {
+        let file_a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let file_b = Selection {
+            file: 1,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let mut app = test_app(Some(file_a));
+        app.set_dual_view(true);
+        app.set_dual_active(1);
+        app.session.selection = Some(file_b.clone());
+        app.switch_view(ViewMode::Globe);
+        app.geo.globe_yaw = 1.25;
+        app.geo.globe_pitch = 0.5;
+        app.geo.globe_zoom = 2.0;
+        app.geo.globe_auto_center_source = Some((1, file_b.path.clone()));
+
+        let file_a_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/plugins/value_comparison/value_demo_b.hdf5");
+        let file_a = File::open(&file_a_path).unwrap();
+        app.finish_file_load(0, file_a_path, file_a, true);
+        app.sync_dual_inactive();
+
+        assert_eq!(app.workspace.view, ViewMode::Globe);
+        assert_eq!(app.geo.globe_yaw, 1.25);
+        assert_eq!(app.geo.globe_pitch, 0.5);
+        assert_eq!(app.geo.globe_zoom, 2.0);
+        assert_eq!(app.geo.globe_auto_center_source, Some((1, file_b.path)));
+    }
+
+    #[test]
+    fn switching_to_file_a_after_replacing_it_preserves_the_b_globe_camera() {
+        let file_a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let file_b = Selection {
+            file: 1,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let mut app = test_app(Some(file_a));
+        app.set_dual_view(true);
+        app.set_dual_active(1);
+        app.session.selection = Some(file_b.clone());
+        app.switch_view(ViewMode::Globe);
+        app.geo.globe_yaw = 1.25;
+        app.geo.globe_pitch = 0.5;
+        app.geo.globe_zoom = 2.0;
+        app.geo.globe_auto_center_source = Some((1, file_b.path.clone()));
+
+        let file_a_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/plugins/value_comparison/value_demo_b.hdf5");
+        let file_a = File::open(&file_a_path).unwrap();
+        app.finish_file_load(0, file_a_path, file_a, true);
+        app.set_dual_active(0);
+        app.sync_dual_inactive();
+
+        let globe = app
+            .workspace
+            .dual_view
+            .as_ref()
+            .unwrap()
+            .inactive
+            .as_ref()
+            .unwrap()
+            .geo();
+        assert_eq!(globe.globe_yaw, 1.25);
+        assert_eq!(globe.globe_pitch, 0.5);
+        assert_eq!(globe.globe_zoom, 2.0);
+        assert_eq!(globe.globe_auto_center_source, Some((1, file_b.path)));
+    }
+
+    #[test]
+    fn reloading_file_a_preserves_the_inactive_b_globe_camera() {
+        let file_a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let file_b = Selection {
+            file: 1,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let mut app = test_app(Some(file_a));
+        app.set_dual_view(true);
+        let dual = app.workspace.dual_view.as_mut().unwrap();
+        dual.selections[1] = Some(file_b.clone());
+        app.workspace.dual_views[1] = Some(ViewMode::Globe);
+        app.sync_dual_inactive();
+        {
+            let globe = app
+                .workspace
+                .dual_view
+                .as_mut()
+                .unwrap()
+                .inactive
+                .as_mut()
+                .unwrap()
+                .geo_mut();
+            globe.globe_yaw = 1.25;
+            globe.globe_pitch = 0.5;
+            globe.globe_zoom = 2.0;
+            globe.globe_auto_center_source = Some((1, file_b.path.clone()));
+        }
+
+        app.reload_selected_dataset();
+
+        let globe = app
+            .workspace
+            .dual_view
+            .as_ref()
+            .unwrap()
+            .inactive
+            .as_ref()
+            .unwrap()
+            .geo();
+        assert_eq!(globe.globe_yaw, 1.25);
+        assert_eq!(globe.globe_pitch, 0.5);
+        assert_eq!(globe.globe_zoom, 2.0);
+        assert_eq!(globe.globe_auto_center_source, Some((1, file_b.path)));
+    }
 }
 
 impl App {

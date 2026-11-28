@@ -417,6 +417,16 @@ impl PaneViewState {
         self.geo.globe_rotation.is_some()
     }
 
+    #[cfg(test)]
+    pub(super) fn geo_mut(&mut self) -> &mut GeoState {
+        &mut self.geo
+    }
+
+    #[cfg(test)]
+    pub(super) fn geo(&self) -> &GeoState {
+        &self.geo
+    }
+
     pub(super) fn navigation_deadlines(&self) -> impl Iterator<Item = Instant> {
         [self.heatmap.navigation_at, self.volume.navigation_at]
             .into_iter()
