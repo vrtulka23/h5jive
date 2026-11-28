@@ -558,10 +558,10 @@ pub(super) fn draw(
     let _compact_spacing = ui.push_style_var(StyleVar::ItemSpacing([6.0, 4.0]));
     let all = choices.iter().collect::<Vec<_>>();
     let available_width = ui.content_region_avail()[0];
-    let left_width = (available_width * 0.68).max(1.0);
-    let right_width = (available_width - left_width - 6.0).max(1.0);
+    let panel_gap = 6.0;
+    let panel_width = ((available_width - panel_gap) * 0.5).max(1.0);
     ui.child_window("value_dataset_controls")
-        .size([left_width, 0.0])
+        .size([panel_width, 0.0])
         .child_flags(ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_AUTO_RESIZE)
         .build(ui, || {
             let new_left = dataset_choice_picker(
@@ -602,13 +602,13 @@ pub(super) fn draw(
                 state.invalidate_preview();
             }
         });
-    ui.same_line_with_spacing(0.0, 6.0);
+    ui.same_line_with_spacing(0.0, panel_gap);
     let left = state.left.as_ref().unwrap().clone();
     refresh_left_axis_names(state, context.files, &left);
     let axis_names = state.axis_names.clone();
     let labels = axis_option_labels(&axis_names, &left.shape);
     ui.child_window("value_axis_controls")
-        .size([right_width, 0.0])
+        .size([panel_width, 0.0])
         .child_flags(ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_AUTO_RESIZE)
         .build(ui, || {
             if state.right.is_none() {
@@ -672,30 +672,31 @@ pub(super) fn draw(
             if pins_changed {
                 state.invalidate_preview();
             }
-            let button_width = ((ui.content_region_avail()[0] - 6.0) * 0.5).max(1.0);
-            for operation in [Operation::Difference, Operation::Ratio] {
-                if operation == Operation::Ratio {
-                    ui.same_line_with_spacing(0.0, 6.0);
-                }
-                let active = state.operation == operation;
-                let _button = ui.push_style_color(
-                    StyleColor::Button,
-                    if active {
-                        context.settings.palette.accent
-                    } else {
-                        context.settings.palette.panel
-                    },
-                );
-                if ui.button_with_size(operation.label(), [button_width, 26.0]) && !active {
-                    state.operation = operation;
-                    state.invalidate_preview();
-                }
-                item_tip(
-                    ui,
-                    context.settings.tutorial_tips,
-                    "",
-                    "Switch between subtraction and division of matching datasets.",
-                );
+            if dataset_manipulation::segmented_control(
+                ui,
+                "value_operation",
+                &mut state.operation,
+                &[
+                    (
+                        Operation::Difference,
+                        "Difference",
+                        dataset_manipulation::SegmentIcon::Subtract,
+                        "Compare Left - Right.",
+                    ),
+                    (
+                        Operation::Ratio,
+                        "Ratio",
+                        dataset_manipulation::SegmentIcon::Divide,
+                        "Compare Left / Right.",
+                    ),
+                ],
+                dataset_manipulation::SegmentLayout::Horizontal,
+                None,
+                context.settings.tutorial_tips,
+                context.settings.palette.accent,
+                context.settings.palette.border,
+            ) {
+                state.invalidate_preview();
             }
         });
     let Some(right) = state.right.as_ref().cloned() else {
