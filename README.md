@@ -1,4 +1,4 @@
-<h1><img src="website/public/h5jive.png" alt="H5Jive layered data logo" width="44" height="44" align="middle" /> H5Jive</h1>
+<h1><img src="website/public/h5jive.png" alt="H5Jive layered data logo" width="44" height="44" align="absmiddle" /> H5Jive</h1>
 
 **Dig into your data.**
 
