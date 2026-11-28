@@ -76,6 +76,8 @@ pub(super) struct State {
     left_search: String,
     right_search: String,
     slice: Option<TableSlice>,
+    axis_names: Vec<String>,
+    axis_names_key: Option<(usize, String)>,
     operation: Operation,
     visibility: ValueVisibility,
     preview: Option<(PreviewKey, Result<Preview, String>)>,
@@ -89,6 +91,8 @@ impl State {
         self.left = None;
         self.right = None;
         self.slice = None;
+        self.axis_names.clear();
+        self.axis_names_key = None;
         self.left_search.clear();
         self.right_search.clear();
         self.invalidate_preview();
@@ -143,6 +147,19 @@ impl State {
             load_preview(&left_path, &right_path, &worker_key, cancelled)
         });
     }
+}
+
+fn refresh_left_axis_names(state: &mut State, files: &[File], left: &DatasetChoice) {
+    let key = (left.file, left.path.clone());
+    if state.axis_names_key.as_ref() == Some(&key) {
+        return;
+    }
+    state.axis_names = files
+        .get(left.file)
+        .and_then(|file| file.axis_names(&left.path).ok())
+        .filter(|names| names.len() == left.shape.len())
+        .unwrap_or_default();
+    state.axis_names_key = Some(key);
 }
 
 fn default_pair(
@@ -376,6 +393,7 @@ fn draw_preview(
     plot_ui: &PlotUi<'_>,
     key: &PreviewKey,
     preview: &Preview,
+    axis_names: &[String],
     palette: &Palette,
     decimals: usize,
     visibility: &mut ValueVisibility,
@@ -401,9 +419,11 @@ fn draw_preview(
         key.left.file, key.left.path, key.right.file, key.right.path, key.slice, key.operation
     );
     if let Some(_plot) = plot_ui.begin_plot_with_size(&title, [plot_width, plot_height]) {
+        let row_name = axis_name(axis_names, key.slice.row_axis.unwrap_or(0));
+        let column_name = axis_name(axis_names, key.slice.column_axis);
         plot_ui.setup_axes(
-            Some("Column index"),
-            Some("Row index"),
+            Some(&column_name),
+            Some(&row_name),
             AxisFlags::NONE,
             AxisFlags::NONE,
         );
@@ -584,6 +604,9 @@ pub(super) fn draw(
         });
     ui.same_line_with_spacing(0.0, 6.0);
     let left = state.left.as_ref().unwrap().clone();
+    refresh_left_axis_names(state, context.files, &left);
+    let axis_names = state.axis_names.clone();
+    let labels = axis_option_labels(&axis_names, &left.shape);
     ui.child_window("value_axis_controls")
         .size([right_width, 0.0])
         .child_flags(ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_AUTO_RESIZE)
@@ -592,7 +615,6 @@ pub(super) fn draw(
                 return;
             }
             let control_width = (ui.content_region_avail()[0] - 95.0).max(80.0);
-            let labels = axis_option_labels(&[], &left.shape);
             let slice = state.slice.as_mut().unwrap();
             let mut row = slice.row_axis.unwrap_or(0);
             ui.set_next_item_width(control_width);
@@ -632,7 +654,7 @@ pub(super) fn draw(
                 let mut pin = slice.pinned[axis].min(i32::MAX as usize) as i32;
                 ui.set_next_item_width(control_width);
                 if ui.slider(
-                    format!("Pinned dimension {axis}##value_pin_{axis}"),
+                    format!("{}##value_pin_{axis}", axis_name(&axis_names, axis)),
                     0,
                     length.saturating_sub(1).min(i32::MAX as usize) as i32,
                     &mut pin,
@@ -726,6 +748,7 @@ pub(super) fn draw(
                 plot_ui,
                 &key,
                 preview,
+                &axis_names,
                 &context.settings.palette,
                 context.settings.display_decimals,
                 &mut state.visibility,
@@ -742,6 +765,8 @@ pub(super) fn draw(
 mod tests {
     use super::*;
     use dear_app::imgui::{Condition, Context};
+    use hdf5_metno::{types::VarLenUnicode, File as Hdf5File};
+    use std::str::FromStr;
 
     fn demos() -> ([PathBuf; 2], [File; 2]) {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -776,6 +801,48 @@ mod tests {
         assert!(!compatible_datasets(&choices, other)
             .iter()
             .any(|choice| choice.file == 1 && choice.path == "/field/other_shape"));
+    }
+
+    #[test]
+    fn left_dataset_dimension_names_label_the_axis_selectors() {
+        let path = std::env::temp_dir().join(format!(
+            "h5jive-value-comparison-axis-names-{}.hdf5",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        {
+            let file = Hdf5File::create(&path).unwrap();
+            let dataset = file
+                .new_dataset::<f64>()
+                .shape([2, 3])
+                .create("values")
+                .unwrap();
+            dataset.write_raw(&[0.0; 6]).unwrap();
+            let names = VarLenUnicode::from_str("time latitude").unwrap();
+            dataset
+                .new_attr::<VarLenUnicode>()
+                .create("dimensions")
+                .unwrap()
+                .write_scalar(&names)
+                .unwrap();
+        }
+        let file = File::open(&path).unwrap();
+        let left = DatasetChoice {
+            file: 0,
+            path: "/values".into(),
+            shape: vec![2, 3],
+        };
+        let mut state = State::default();
+        refresh_left_axis_names(&mut state, std::slice::from_ref(&file), &left);
+        assert_eq!(state.axis_names, ["time", "latitude"]);
+        assert_eq!(
+            axis_option_labels(&state.axis_names, &left.shape),
+            ["time (2)", "latitude (3)"]
+        );
+        assert_eq!(axis_name(&state.axis_names, 0), "time");
+        assert_eq!(axis_name(&state.axis_names, 1), "latitude");
+        drop(file);
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]
