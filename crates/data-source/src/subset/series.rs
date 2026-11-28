@@ -1,5 +1,6 @@
 //! Combined time-series subset writer.
 use super::*;
+use crate::display_path;
 
 struct SeriesProduct {
     path: PathBuf,
@@ -237,7 +238,7 @@ pub(super) fn write_time_series(
         {
             return Err(format!(
                 "{} has incompatible rank, channel count, or time coordinate",
-                path.display()
+                display_path(path)
             ));
         }
         if has_time {
@@ -247,7 +248,10 @@ pub(super) fn write_time_series(
                 .and_then(|path| file.variable(path))
                 .map(|variable| attr_string(&variable, "calendar").to_ascii_lowercase());
             if calendar != reference_calendar {
-                return Err(format!("{} uses a different CF calendar", path.display()));
+                return Err(format!(
+                    "{} uses a different CF calendar",
+                    display_path(path)
+                ));
             }
         }
         if !regular_grid
@@ -261,7 +265,7 @@ pub(super) fn write_time_series(
         {
             return Err(format!(
                 "{} has coordinates that vary within a product; use Native products for this geometry",
-                path.display()
+                display_path(path)
             ));
         }
         let Some(window) = spatial_window(&file, &choice, request.bounds)? else {
@@ -275,7 +279,7 @@ pub(super) fn write_time_series(
                 if &axis != expected {
                     return Err(format!(
                         "{} has a different cropped latitude/longitude grid",
-                        path.display()
+                        display_path(path)
                     ));
                 }
             } else {
@@ -300,13 +304,13 @@ pub(super) fn write_time_series(
                 {
                     return Err(format!(
                         "{} has incompatible swath bounds or scan direction",
-                        path.display()
+                        display_path(path)
                     ));
                 }
             } else if expected_geolocation.is_some() != geo.is_some() && !plans.is_empty() {
                 return Err(format!(
                     "{} has incompatible swath geolocation metadata",
-                    path.display()
+                    display_path(path)
                 ));
             }
             if plans.is_empty() {
@@ -330,7 +334,7 @@ pub(super) fn write_time_series(
                 {
                     return Err(format!(
                         "{} has incompatible selected variables",
-                        path.display()
+                        display_path(path)
                     ));
                 }
                 let source = file.variable(&selected.path).ok_or("Variable missing")?;
@@ -341,7 +345,7 @@ pub(super) fn write_time_series(
                     if attr_string(&source, key) != attr_string(&reference, key) {
                         return Err(format!(
                             "{} has different {key} for {}",
-                            path.display(),
+                            display_path(path),
                             selected.path
                         ));
                     }
@@ -368,7 +372,7 @@ pub(super) fn write_time_series(
             {
                 return Err(format!(
                     "{} has incompatible selected variables",
-                    path.display()
+                    display_path(path)
                 ));
             }
             let source = file.variable(&selected.path).ok_or("Variable missing")?;
@@ -379,7 +383,7 @@ pub(super) fn write_time_series(
                 if attr_string(&source, key) != attr_string(&reference, key) {
                     return Err(format!(
                         "{} has different {key} for {}",
-                        path.display(),
+                        display_path(path),
                         selected.path
                     ));
                 }
@@ -657,9 +661,10 @@ pub(super) fn write_time_series(
     let mut output_index = 0;
     for plan in &plans {
         let file = netcdf::open(&plan.path).map_err(err)?;
+        let source_file = display_path(&plan.path);
         out.add_attribute(
             &format!("{prefix}source_file_{:04}", plan.source_index),
-            plan.path.to_string_lossy().as_ref(),
+            source_file.as_str(),
         )
         .map_err(err)?;
         for &(source_time, _) in &plan.times {

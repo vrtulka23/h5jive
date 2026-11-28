@@ -21,7 +21,7 @@ impl App {
             }
             self.session.pending_browser_b = self.session.file_paths.get(1).cloned();
             if let Some(path) = self.session.file_paths.first() {
-                self.session.file_path_inputs[0] = path.display().to_string();
+                self.session.file_path_inputs[0] = display_path(path);
                 self.load_file_slot(0);
             }
         }
@@ -2274,76 +2274,24 @@ impl App {
             .size([ui.io().display_size()[0], height], Condition::Always)
             .flags(flags | WindowFlags::NO_TITLE_BAR)
             .build(|| {
-                let browser_height = (ui.content_region_avail()[1]
-                    - self.workspace.browser_footer_height)
-                    .max(120.0);
+                let browser_height = ui.content_region_avail()[1].max(120.0);
+                let file_paths = [
+                    self.session.file_paths.first().map(PathBuf::as_path),
+                    self.session.file_paths.get(1).map(PathBuf::as_path),
+                ];
                 open = self.workspace.dataset_browser.draw(
                     ui,
                     &self.settings.dataset_sources,
+                    file_paths,
                     self.session.pending_browser_b.as_deref(),
                     &self.settings.palette,
                     browser_height,
                     self.settings.tutorial_tips,
                 );
-                let footer_start = ui.cursor_pos_y();
-                let footer_top = ui.cursor_screen_pos()[1];
-                ui.get_window_draw_list()
-                    .add_line(
-                        [0.0, footer_top],
-                        [ui.io().display_size()[0], footer_top],
-                        self.settings.palette.border,
-                    )
-                    .build();
-                let _footer_padding =
-                    ui.push_style_var(StyleVar::CellPadding(BROWSER_PANEL_PADDING));
-                if let Some(_table) =
-                    ui.begin_table_with_flags("##inspected_file_slots", 2, TableOptions::new())
-                {
-                    for slot in 0..2 {
-                        ui.table_next_column();
-                        let color = if slot == 0 {
-                            self.settings.palette.accent
-                        } else {
-                            mix_color(
-                                self.settings.palette.heatmap_low,
-                                self.settings.palette.text,
-                                0.38,
-                            )
-                        };
-                        let label = if slot == 0 { "A" } else { "B" };
-                        let loading = self.session.file_open_jobs[slot].is_busy();
-                        let path = self.session.file_open_jobs[slot]
-                            .key()
-                            .filter(|_| loading)
-                            .or_else(|| self.session.file_paths.get(slot))
-                            .or_else(|| {
-                                (slot == 1)
-                                    .then_some(self.session.pending_browser_b.as_ref())
-                                    .flatten()
-                            });
-                        let status = if loading {
-                            "Loading"
-                        } else if slot == 1
-                            && self.session.pending_browser_b.is_some()
-                            && self.session.files.is_empty()
-                        {
-                            "Queued"
-                        } else if path.is_some() {
-                            "Loaded"
-                        } else {
-                            "Empty"
-                        };
-                        ui.text_colored(color, format!("File {label} · {status}"));
-                        ui.text_wrapped(path.map_or_else(
-                            || "No product selected".to_owned(),
-                            |path| path.display().to_string(),
-                        ));
-                    }
-                }
-                self.workspace.browser_footer_height = (ui.cursor_pos_y() - footer_start).max(1.0);
             });
         if let Some((slot, path)) = open {
-            self.session.file_path_inputs[slot] = path.display().to_string();
+            let path = canonical_path(&path);
+            self.session.file_path_inputs[slot] = display_path(&path);
             if slot == 1 && self.session.files.is_empty() {
                 self.session.pending_browser_b = Some(path);
             } else {
@@ -2459,7 +2407,7 @@ impl App {
                 "Delete the selected file",
                 "Select a file in the list, then confirm its deletion. Folders cannot be deleted here.",
             );
-            let path_text = picker.directory.display().to_string();
+            let path_text = display_path(&picker.directory);
             let path_width = ui.calc_text_size(&path_text)[0];
             let delete_right = ui.item_rect_max()[0];
             let content_right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
@@ -2500,7 +2448,7 @@ impl App {
             }
             if let Some(path) = picker.pending_delete.clone() {
                 ui.separator();
-                ui.text_wrapped(format!("Permanently delete {}?", path.display()));
+                ui.text_wrapped(format!("Permanently delete {}?", display_path(&path)));
                 if draw_accent_button(
                     ui,
                     &self.settings.palette,
@@ -2637,22 +2585,22 @@ impl App {
             self.session.file_picker = None;
             match target {
                 FilePickerTarget::Input(slot) => {
-                    self.session.file_path_inputs[slot] = path.display().to_string();
+                    self.session.file_path_inputs[slot] = display_path(&path);
                     self.load_file_slot(slot);
                 }
                 FilePickerTarget::ViewExport => {
                     if let Some(dialog) = self.session.export_dialog.as_mut() {
-                        dialog.path = path.display().to_string();
+                        dialog.path = display_path(&path);
                     }
                 }
                 FilePickerTarget::ManipulationOutput => self
                     .workspace
                     .plugins
-                    .set_picker_path(target, path.display().to_string()),
+                    .set_picker_path(target, display_path(&path)),
                 FilePickerTarget::SubsetOutput => self
                     .workspace
                     .plugins
-                    .set_picker_path(target, path.display().to_string()),
+                    .set_picker_path(target, display_path(&path)),
             }
         } else if !opened {
             self.session.file_picker = None;
@@ -2660,7 +2608,8 @@ impl App {
     }
 
     pub(super) fn open_dropped_file(&mut self, slot: usize, path: PathBuf) {
-        self.session.file_path_inputs[slot] = path.display().to_string();
+        let path = canonical_path(&path);
+        self.session.file_path_inputs[slot] = display_path(&path);
         if slot == 1 && self.session.files.is_empty() {
             self.session.pending_browser_b = Some(path);
             self.show_notice(
@@ -2715,7 +2664,7 @@ impl App {
             );
             return;
         }
-        let path = PathBuf::from(path);
+        let path = canonical_path(std::path::Path::new(path));
         let worker_path = path.clone();
         let options = OpenOptions {
             max_depth: self.settings.tree_max_depth,
@@ -2746,7 +2695,7 @@ impl App {
         }
         if loaded_a {
             if let Some(path) = self.session.pending_browser_b.take() {
-                self.session.file_path_inputs[1] = path.display().to_string();
+                self.session.file_path_inputs[1] = display_path(&path);
                 self.load_file_slot(1);
             }
         }
@@ -2769,6 +2718,7 @@ impl App {
     }
 
     fn finish_file_load(&mut self, slot: usize, path: PathBuf, file: File, different_file: bool) {
+        let path = canonical_path(&path);
         if slot < self.session.files.len() {
             self.session.files[slot] = file;
             self.session.file_paths[slot] = path;
@@ -2776,7 +2726,7 @@ impl App {
             self.session.files.push(file);
             self.session.file_paths.push(path);
         }
-        self.session.file_path_inputs[slot] = self.session.file_paths[slot].display().to_string();
+        self.session.file_path_inputs[slot] = display_path(&self.session.file_paths[slot]);
         self.workspace.plugins.invalidate();
         if different_file {
             if let Some(dual) = self.workspace.dual_view.as_mut() {

@@ -1,5 +1,5 @@
 use super::{
-    axis_ticks, draw_profile_plot, draw_workspace_mode_icon, extend_finite_range,
+    axis_ticks, canonical_path, draw_profile_plot, draw_workspace_mode_icon, extend_finite_range,
     format_attribute_value, format_value, heatmap_axis_ticks, heatmap_tile_bounds,
     heatmap_visible_bounds, heatmap_zoom_limits, human_bytes, load_heatmap_overview,
     load_heatmap_overview_with_cancel, load_heatmap_tile, load_map_data, load_profile,
@@ -38,6 +38,33 @@ fn copy_settings_for_schema_test(from: &Path, to: &Path) {
 fn test_settings() -> &'static Settings {
     static SETTINGS: OnceLock<Settings> = OnceLock::new();
     SETTINGS.get_or_init(|| Settings::load().unwrap())
+}
+
+#[test]
+fn canonical_path_removes_parent_segments() {
+    let root = std::env::temp_dir().join(format!(
+        "h5jive-canonical-path-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let nested = root.join("nested");
+    std::fs::create_dir_all(&nested).unwrap();
+    let file = root.join("sample.nc");
+    std::fs::write(&file, b"test").unwrap();
+    let unresolved = nested.join("..").join("sample.nc");
+
+    let resolved = canonical_path(&unresolved);
+    assert_eq!(resolved, dunce::canonicalize(&file).unwrap());
+    assert!(!resolved
+        .components()
+        .any(|part| part == std::path::Component::ParentDir));
+
+    std::fs::remove_file(file).unwrap();
+    std::fs::remove_dir(nested).unwrap();
+    std::fs::remove_dir(root).unwrap();
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! Product discovery and cached indexes for registered dataset repositories.
 use super::OverpassDiscovery;
-use h5jive_data::{File, OpenOptions};
+use h5jive_data::{canonical_path, display_path, File, OpenOptions};
 use regex::Regex;
 use scinumtools3::Project;
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,10 @@ pub(crate) struct DatasetSource {
     pub name: String,
     pub root: PathBuf,
     pub format: String,
+    pub platform: String,
+    pub sensor: String,
+    pub product_type: String,
+    pub version: String,
     pub tags: Vec<String>,
     pub product_regex: String,
     pub cache_path: PathBuf,
@@ -36,12 +40,22 @@ pub(crate) fn read_dataset_sources(
                 .as_string()
         };
         let format = field("format.name")?;
+        let version = dip
+            .node(&format!("dataset_sources[{id}]"))?
+            .metadata("version")?
+            .unwrap_or_default();
         let tags = field("tags")?
             .split(',')
             .map(|tag| tag.trim().to_ascii_lowercase())
             .filter(|tag| !tag.is_empty())
             .collect();
         let root = PathBuf::from(field("root")?);
+        let root = if root.is_absolute() {
+            root
+        } else {
+            settings_dir.join(root)
+        };
+        let root = canonical_path(&root);
         let group_depth = dip
             .node(&format!(
                 "dataset_sources[{id}].format.overpass_group_depth"
@@ -50,12 +64,12 @@ pub(crate) fn read_dataset_sources(
         sources.push(DatasetSource {
             id: id.clone(),
             name: field("name")?,
-            root: if root.is_absolute() {
-                root
-            } else {
-                settings_dir.join(root)
-            },
+            root,
             format,
+            platform: field("format.identification.platform")?,
+            sensor: field("format.identification.sensor")?,
+            product_type: field("format.identification.product_type")?,
+            version,
             tags,
             product_regex: field("product_regex")?,
             cache_path: settings_dir
@@ -228,7 +242,10 @@ pub(crate) fn scan_source(
 ) -> Result<Vec<Product>, String> {
     let regex = Regex::new(&source.product_regex).map_err(|error| error.to_string())?;
     if !source.root.is_dir() {
-        return Err(format!("Directory not found: {}", source.root.display()));
+        return Err(format!(
+            "Directory not found: {}",
+            display_path(&source.root)
+        ));
     }
     let mut products = Vec::new();
     let mut pending = vec![source.root.clone()];
@@ -238,7 +255,7 @@ pub(crate) fn scan_source(
             return Err("Scan cancelled".into());
         }
         let entries = fs::read_dir(&directory)
-            .map_err(|error| format!("{}: {error}", directory.display()))?;
+            .map_err(|error| format!("{}: {error}", display_path(&directory)))?;
         for entry in entries {
             if cancelled() {
                 return Err("Scan cancelled".into());

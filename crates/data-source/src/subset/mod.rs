@@ -1,7 +1,7 @@
 //! Reusable bounded NetCDF geographic inspection, coverage, and export.
 use super::{
-    geographic_coordinate_role, select_geographic_axes, CoordinateCandidate, File, Geolocation,
-    GeolocationRule, ScanDirectionClass, ScanFilter, StagedOutput,
+    display_path, geographic_coordinate_role, select_geographic_axes, CoordinateCandidate, File,
+    Geolocation, GeolocationRule, ScanDirectionClass, ScanFilter, StagedOutput,
 };
 use netcdf::{self, AttributeValue as Attr, Variable};
 use std::path::{Path, PathBuf};
@@ -776,9 +776,10 @@ pub fn export_subset(request: &SubsetRequest) -> Result<String, String> {
                         &request.through_date,
                         i,
                     )? {
+                        let source_file = display_path(path);
                         out.add_attribute(
                             &format!("product_{i:04}/source_file"),
-                            path.to_string_lossy().as_ref(),
+                            source_file.as_str(),
                         )
                         .map_err(err)?;
                         used += 1;
@@ -808,7 +809,7 @@ pub fn export_subset(request: &SubsetRequest) -> Result<String, String> {
         staged_output.publish_new(&request.output).map_err(err)?;
         Ok(format!(
             "Exported {used} products to {}",
-            request.output.display()
+            display_path(&request.output)
         ))
     })();
     result

@@ -1,6 +1,6 @@
 //! Shared admission and opening policy for mutations of HDF5 files.
 
-use crate::{error, DataError, Entry, File, Kind, Result};
+use crate::{display_path, error, DataError, Entry, File, Kind, Result};
 use hdf5_metno::{plist::ObjectCopy, File as H5File, Group};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -29,13 +29,13 @@ impl WritableFile {
         if !metadata.is_file() {
             return Err(error(format!(
                 "Destination is not a regular file: {}",
-                path.display()
+                display_path(path)
             )));
         }
         if metadata.permissions().readonly() {
             return Err(error(format!(
                 "Destination is read-only: {}",
-                path.display()
+                display_path(path)
             )));
         }
         let lock = WRITE_LOCK
@@ -53,7 +53,7 @@ impl WritableFile {
                 Err(err) => {
                     return Err(DataError(format!(
                         "Cannot open {} for writing: {err}",
-                        path.display()
+                        display_path(path)
                     )))
                 }
             }

@@ -27,6 +27,15 @@ directions. Preserve them when adding code.
    validation sequence is `cargo fmt --all`, `cargo check --workspace
    --all-targets`, `cargo test -p h5jive-data -- --test-threads=1`, and
    `cargo test -p h5jive -- --test-threads=1`.
+7. All user-visible filesystem paths must be canonicalized. Use
+   `h5jive_data::canonical_path` when resolving or storing paths and
+   `h5jive_data::display_path` for path text in labels, tooltips, notices,
+   errors, exports, and picker summaries. Do not render user-supplied or
+   constructed filesystem paths with `Path::display()` directly. Dataset
+   object paths such as `/observations/swath_2d` are not filesystem paths and
+   remain unchanged. Keep path formatting platform-native: preserve Windows
+   drive and UNC syntax and separators, and use `dunce` through these helpers
+   so verbatim `\\?\` prefixes never reach the UI.
 
 Read `docs/src/development.md` before changing a cross-cutting flow. Deferred
 until a concrete need appears: extracting `h5jive-core`, a separate config

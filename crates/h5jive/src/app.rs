@@ -57,8 +57,9 @@ use dear_implot::{
     PlotContext, PlotUi, XAxis, YAxis,
 };
 use h5jive_data::{
-    same_file, AttributeValue, CoordinateAxis, DatasetDistribution, DatasetStatistics, Entry, File,
-    Geolocation, GeolocationRule, Kind, NumericEdit, OpenOptions, Region, ScanFilter,
+    canonical_path, display_path, same_file, AttributeValue, CoordinateAxis, DatasetDistribution,
+    DatasetStatistics, Entry, File, Geolocation, GeolocationRule, Kind, NumericEdit, OpenOptions,
+    Region, ScanFilter,
 };
 use scinumtools3::Project;
 use std::{

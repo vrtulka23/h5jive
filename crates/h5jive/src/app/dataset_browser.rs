@@ -14,6 +14,106 @@ struct SourceIndex {
     metadata_job: BackgroundJob<String, [String; 4]>,
 }
 
+fn normalized_identity(text: &str) -> String {
+    text.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|character| character.to_ascii_lowercase())
+        .collect()
+}
+
+fn product_level(source: &DatasetSource) -> Option<&'static str> {
+    let identity = normalized_identity(&format!(
+        "{} {} {}",
+        source.name,
+        source.format,
+        source.tags.join(" ")
+    ));
+    [
+        ("l1a", "Level 1A"),
+        ("l1b", "Level 1B"),
+        ("l1c", "Level 1C"),
+        ("l2", "Level 2"),
+        ("l3", "Level 3"),
+    ]
+    .into_iter()
+    .find_map(|(needle, label)| identity.contains(needle).then_some(label))
+}
+
+fn display_identity_pattern(value: &str) -> Option<String> {
+    let mut values = Vec::new();
+    for part in value.split(',') {
+        let words = part
+            .split_whitespace()
+            .filter(|word| !word.contains('?') && !word.contains('*'))
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !words.is_empty() && !values.contains(&words) {
+            values.push(words);
+        }
+    }
+    (!values.is_empty()).then(|| values.join(", "))
+}
+
+fn display_product_type(value: &str) -> Option<String> {
+    let normalized = value.replace('_', " ");
+    let words = normalized
+        .split_whitespace()
+        .filter(|word| !word.contains('?') && !word.contains('*'))
+        .collect::<Vec<_>>();
+    (!words.is_empty()).then(|| words.join(" "))
+}
+
+fn source_facts(source: &DatasetSource) -> Vec<String> {
+    let level = product_level(source);
+    let platform = display_identity_pattern(&source.platform);
+    let sensor = display_identity_pattern(&source.sensor);
+    let product_type = display_product_type(&source.product_type);
+    let identity = normalized_identity(&format!(
+        "{} {} {} {} {} {}",
+        source.name,
+        source.format,
+        level.unwrap_or_default(),
+        source.platform,
+        source.sensor,
+        source.product_type
+    ));
+    let mut facts = Vec::new();
+    if let Some(level) = level {
+        facts.push(level.to_owned());
+    }
+    if let Some(platform) = platform {
+        facts.push(platform);
+    }
+    if let Some(sensor) = sensor {
+        facts.push(sensor);
+    }
+    if let Some(product_type) = product_type {
+        facts.push(product_type);
+    }
+    if !source.version.trim().is_empty() {
+        facts.push(format!("Version {}", source.version.trim()));
+    }
+    for tag in &source.tags {
+        if facts.len() >= 6 {
+            break;
+        }
+        let tag_identity = normalized_identity(tag);
+        if tag_identity.len() >= 2 && !identity.contains(&tag_identity) {
+            facts.push(format!("#{tag}"));
+        }
+    }
+    facts
+}
+
+const EMPTY_FILE_SLOT_HINT: &str = "Select a product to assign it to file A or B.";
+
+fn file_slot_summary(label: &str, path: Option<&Path>) -> String {
+    match path {
+        Some(path) => format!("File {label}: {}", display_path(path)),
+        None => format!("File {label}: {EMPTY_FILE_SLOT_HINT}"),
+    }
+}
+
 pub(super) struct DatasetBrowser {
     sources: Vec<SourceIndex>,
     products_revision: u64,
@@ -84,7 +184,7 @@ impl DatasetBrowser {
             sort_column: 0,
             sort_descending: false,
             dirty: true,
-            product_footer_height: 105.0,
+            product_footer_height: 150.0,
         }
     }
 
@@ -272,6 +372,7 @@ impl DatasetBrowser {
         &mut self,
         ui: &Ui,
         sources: &[DatasetSource],
+        file_paths: [Option<&Path>; 2],
         pending_b: Option<&Path>,
         palette: &Palette,
         height: f32,
@@ -420,19 +521,28 @@ impl DatasetBrowser {
                 let source = &sources[source_number];
                 let index = &self.sources[source_number];
                 ui.text(&source.name);
+                item_plain_tip(
+                    ui,
+                    &format!(
+                        "Source ID: {}\nFormat: {}\nTags: {}",
+                        source.id,
+                        source.format,
+                        source.tags.join(", ")
+                    ),
+                );
                 ui.same_line();
                 ui.text_disabled(format!("{} products", index.products.len()));
-                ui.text_disabled(format!(
-                    "{}  |  {}  |  {}",
-                    source.id,
-                    source.format,
-                    source.tags.join(", ")
-                ));
-                ui.text_wrapped(source.root.display().to_string());
+                let facts = source_facts(source);
+                if !facts.is_empty() {
+                    let _muted = ui.push_style_color(StyleColor::Text, palette.muted);
+                    ui.text_wrapped(facts.join("  ·  "));
+                }
+                let _muted = ui.push_style_color(StyleColor::Text, palette.muted);
+                ui.text_wrapped(display_path(&source.root));
                 if let Some(path) = pending_b {
                     ui.text_wrapped(format!(
                         "File B queued until file A loads: {}",
-                        path.display()
+                        display_path(path)
                     ));
                 }
                 if self.sources[source_number].available == Some(false) {
@@ -628,28 +738,34 @@ impl DatasetBrowser {
                 let footer_start = ui.cursor_pos_y();
                 ui.separator();
                 ui.text("SELECTED PRODUCT");
-                if let Some(relative) = &self.selected_product {
-                    let path = source.root.join(relative);
-                    ui.text_wrapped(path.display().to_string());
-                    if ui.button("Open as A") {
-                        open = Some((0, path.clone()));
+                let file_b = file_paths[1].or(pending_b);
+                let selected_path = self
+                    .selected_product
+                    .as_ref()
+                    .map(|relative| source.root.join(relative));
+                for (slot, label, path) in [(0, "A", file_paths[0]), (1, "B", file_b)] {
+                    let _disabled = ui.begin_disabled_with_cond(selected_path.is_none());
+                    let open_selected = ui.button(format!("Open as {label}"));
+                    drop(_disabled);
+                    if open_selected {
+                        if let Some(path) = selected_path.clone() {
+                            open = Some((slot, path));
+                        }
                     }
                     item_tip(
                         ui,
                         tutorial_tips,
                         "",
-                        "Open this product in the primary file slot.",
+                        if slot == 0 {
+                            "Open the selected product in the primary file slot."
+                        } else {
+                            "Open the selected product for comparison with File A."
+                        },
                     );
                     ui.same_line();
-                    if ui.button("Open as B") {
-                        open = Some((1, path));
-                    }
-                    item_tip(
-                        ui,
-                        tutorial_tips,
-                        "",
-                        "Open this product for comparison with File A.",
-                    );
+                    ui.text_wrapped(file_slot_summary(label, path));
+                }
+                if let Some(relative) = &self.selected_product {
                     let selected = self.sources[source_number]
                         .products
                         .iter()
@@ -660,7 +776,6 @@ impl DatasetBrowser {
                             || product.day.is_empty()
                             || product.orbit.is_empty()
                     }) {
-                        ui.same_line();
                         let pending = self.sources[source_number].metadata_job.is_busy();
                         let _disabled = ui.begin_disabled_with_cond(pending);
                         if ui.button("Read product metadata") {
@@ -676,8 +791,6 @@ impl DatasetBrowser {
                             );
                         }
                     }
-                } else {
-                    ui.text("Select a product to assign it to file A or B.");
                 }
                 self.product_footer_height = (ui.cursor_pos_y() - footer_start).max(1.0);
             });
@@ -693,6 +806,65 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn file_slot_summary_uses_path_or_assign_hint() {
+        assert_eq!(
+            file_slot_summary("A", Some(Path::new("/data/file_a.nc"))),
+            "File A: /data/file_a.nc"
+        );
+        assert_eq!(
+            file_slot_summary("B", None),
+            "File B: Select a product to assign it to file A or B."
+        );
+    }
+
+    #[test]
+    fn source_facts_summarize_level_platform_sensor_and_tags() {
+        let source = DatasetSource {
+            id: "gome2".into(),
+            name: "GOME-2 L1B".into(),
+            root: PathBuf::from("/data/gome2"),
+            format: "GOME-2 Level 1B".into(),
+            platform: "MetOp M0?".into(),
+            sensor: "GOME-2".into(),
+            product_type: "GO2_L1B___".into(),
+            version: "3.1".into(),
+            tags: vec!["gome2".into(), "metop".into(), "uvn".into(), "l1b".into()],
+            product_regex: "[.]nc$".into(),
+            cache_path: PathBuf::from("/tmp/gome2.json"),
+            overpass: OverpassDiscovery::default(),
+        };
+        assert_eq!(
+            source_facts(&source),
+            [
+                "Level 1B",
+                "MetOp",
+                "GOME-2",
+                "GO2 L1B",
+                "Version 3.1",
+                "#uvn"
+            ]
+        );
+
+        let source = DatasetSource {
+            platform: String::new(),
+            sensor: String::new(),
+            product_type: String::new(),
+            version: String::new(),
+            name: "Sentinel-5P TROPOMI L1B".into(),
+            format: "Sentinel-5P TROPOMI".into(),
+            tags: vec![
+                "s5p".into(),
+                "sentinel-5p".into(),
+                "tropomi".into(),
+                "radiance".into(),
+                "l1b".into(),
+            ],
+            ..source
+        };
+        assert_eq!(source_facts(&source), ["Level 1B", "#s5p", "#radiance"]);
+    }
+
+    #[test]
     fn registered_example_repositories_are_indexed() {
         let settings = Settings::load().unwrap();
         let gome = settings
@@ -701,6 +873,9 @@ mod tests {
             .find(|source| source.id == "gome")
             .unwrap();
         assert_eq!(gome.format, "GOME Level 1B");
+        assert_eq!(gome.platform, "ERS-2");
+        assert_eq!(gome.sensor, "GOME");
+        assert_eq!(gome.product_type, "GOM_L1B___");
         assert!(source_matches_tags(gome, Some("gome"), "uvn"));
         assert!(!source_matches_tags(gome, Some("s5p"), ""));
         assert!(settings
@@ -852,6 +1027,10 @@ mod tests {
             name: "Test dataset".into(),
             root: PathBuf::from("/missing-dataset-browser-test"),
             format: "gome_l1b".into(),
+            platform: String::new(),
+            sensor: String::new(),
+            product_type: String::new(),
+            version: String::new(),
             tags: vec!["test".into()],
             product_regex: "[.]nc$".into(),
             cache_path: PathBuf::from("/missing-cache-test.json"),
@@ -866,6 +1045,7 @@ mod tests {
                 browser.draw(
                     ui,
                     &sources,
+                    [None, None],
                     None,
                     &settings.palette,
                     640.0,
@@ -886,6 +1066,10 @@ mod tests {
             name: "Mount test".into(),
             root: root.clone(),
             format: "gome_l1b".into(),
+            platform: String::new(),
+            sensor: String::new(),
+            product_type: String::new(),
+            version: String::new(),
             tags: vec!["test".into()],
             product_regex: "^(?P<year>[0-9]{4})_(?P<orbit>[0-9]+)[.]nc$".into(),
             cache_path: base.join("index.json"),
@@ -914,6 +1098,10 @@ mod tests {
             name: "Initial scan".into(),
             root,
             format: "gome_l1b".into(),
+            platform: String::new(),
+            sensor: String::new(),
+            product_type: String::new(),
+            version: String::new(),
             tags: vec!["test".into()],
             product_regex: "[.]nc$".into(),
             cache_path: base.join("index.json"),
@@ -951,6 +1139,10 @@ mod tests {
             name: "Cache failure test".into(),
             root: base.clone(),
             format: "gome_l1b".into(),
+            platform: String::new(),
+            sensor: String::new(),
+            product_type: String::new(),
+            version: String::new(),
             tags: vec![],
             product_regex: "[.]nc$".into(),
             cache_path: base.join("blocked/index.json"),
@@ -986,6 +1178,10 @@ mod tests {
             name: "Cache update test".into(),
             root: base.clone(),
             format: "gome_l1b".into(),
+            platform: String::new(),
+            sensor: String::new(),
+            product_type: String::new(),
+            version: String::new(),
             tags: vec![],
             product_regex: "[.]nc$".into(),
             cache_path: base.join("index.json"),

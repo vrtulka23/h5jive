@@ -6,6 +6,7 @@ license.workspace = true
 description = "HDF5 and NetCDF data access and export for H5Jive"
 
 [dependencies]
+dunce = "1.0"
 hdf5-metno = "0.15"
 hdf5-metno-sys = "0.12"
 netcdf-reader = "0.9"

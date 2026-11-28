@@ -1195,6 +1195,7 @@ dependencies = [
 name = "h5jive-data"
 version = "0.2.0"
 dependencies = [
+ "dunce",
  "hdf5-metno",
  "hdf5-metno-sys",
  "ndarray",

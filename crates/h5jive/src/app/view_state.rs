@@ -27,17 +27,22 @@ impl SessionState {
         selection: Option<Selection>,
     ) -> Self {
         let tree_tab_request = selection.as_ref().map(|selected| selected.file);
+        let file_paths = inputs
+            .iter()
+            .map(|(path, _)| canonical_path(path))
+            .collect::<Vec<_>>();
+        let file_path_inputs = [
+            file_paths
+                .first()
+                .map_or_else(String::new, |path| display_path(path)),
+            file_paths
+                .get(1)
+                .map_or_else(String::new, |path| display_path(path)),
+        ];
         Self {
             files,
-            file_paths: inputs.iter().map(|(path, _)| path.clone()).collect(),
-            file_path_inputs: [
-                inputs
-                    .first()
-                    .map_or_else(String::new, |(path, _)| path.display().to_string()),
-                inputs
-                    .get(1)
-                    .map_or_else(String::new, |(path, _)| path.display().to_string()),
-            ],
+            file_paths,
+            file_path_inputs,
             notices: NoticeCenter::default(),
             file_open_jobs: std::array::from_fn(|_| BackgroundJob::default()),
             pending_browser_b: None,
@@ -60,7 +65,6 @@ pub(super) struct WorkspaceState {
     pub(super) workspace_mode: WorkspaceMode,
     pub(super) plugins: plugins::PluginLab,
     pub(super) dataset_browser: DatasetBrowser,
-    pub(super) browser_footer_height: f32,
     pub(super) view: ViewMode,
     pub(super) dual_view: Option<DualViewState>,
     pub(super) dual_selections: [Option<Selection>; 2],
@@ -87,7 +91,6 @@ impl WorkspaceState {
             workspace_mode: WorkspaceMode::DataInspector,
             plugins: plugins::PluginLab::default(),
             dataset_browser: DatasetBrowser::new(&settings.dataset_sources),
-            browser_footer_height: 105.0,
             view,
             dual_view: None,
             dual_selections: [None, None],
