@@ -1170,7 +1170,7 @@ dependencies = [
 
 [[package]]
 name = "h5jive"
-version = "0.3.0"
+version = "0.2.1"
 dependencies = [
  "dear-app",
  "dear-implot",
@@ -1193,7 +1193,7 @@ dependencies = [
 
 [[package]]
 name = "h5jive-data"
-version = "0.3.0"
+version = "0.2.1"
 dependencies = [
  "dunce",
  "hdf5-metno",
