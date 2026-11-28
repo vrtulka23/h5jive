@@ -1122,41 +1122,64 @@ impl App {
         }
     }
 
+    fn draw_help_popup<F>(
+        &mut self,
+        ui: &Ui,
+        popup: &str,
+        content_id: &str,
+        show: bool,
+        title: &str,
+        content: F,
+    ) where
+        F: FnOnce(&Ui, &Palette),
+    {
+        if show {
+            ui.open_popup(popup);
+        }
+        let palette = self.settings.palette.clone();
+        let mut open = true;
+        if let Some(_popup) = ui.begin_modal_popup_config(popup).opened(&mut open).begin() {
+            ui.set_window_size_with_cond([720.0, 560.0], Condition::Always);
+            help_title(ui, &palette, title);
+            ui.separator();
+            let _padding = ui.push_style_var(StyleVar::WindowPadding([12.0, 10.0]));
+            ui.child_window(content_id)
+                .size([0.0, 0.0])
+                .child_flags(ChildFlags::ALWAYS_USE_WINDOW_PADDING)
+                .build(ui, || content(ui, &palette));
+        };
+    }
+
     fn draw_help_dialogs(&mut self, ui: &Ui) {
         const SECTION_HELP_POPUP: &str = "Help###section_help";
-        if self.workspace.show_section_help {
-            ui.open_popup(SECTION_HELP_POPUP);
-            self.workspace.show_section_help = false;
-        }
-        if let Some(_popup) = ui
-            .begin_modal_popup_config(SECTION_HELP_POPUP)
-            .flags(WindowFlags::ALWAYS_AUTO_RESIZE)
-            .begin()
-        {
-            let (title, help) = self.current_help_topic();
-            ui.text(title);
-            ui.separator();
-            ui.child_window("section_help_text")
-                .size([500.0, 170.0])
-                .build(ui, || {
-                    ui.text_wrapped(help);
-                    ui.spacing();
-                    ui.text_wrapped("Tutorial tips add extra guidance when you hover controls. Turn them on or off in Help → Tutorial tips; the choice is saved for future launches.");
-                    if self.workspace.workspace_mode == WorkspaceMode::DataInspector {
-                        ui.spacing();
-                        ui.text("Inspector details");
-                        ui.text_wrapped("Statistics exclude fill and nonfinite values. Large-dataset quartiles may use a bounded sample and are marked approximate in the table.");
-                    }
-                });
-            if draw_accent_button(
-                ui,
-                &self.settings.palette,
-                "Close##section_help",
-                [0.0, 0.0],
-            ) {
-                ui.close_current_popup();
-            }
-        }
+        let show_section_help = std::mem::take(&mut self.workspace.show_section_help);
+        let (title, help) = self.current_help_topic();
+        let show_inspector_details = self.workspace.workspace_mode == WorkspaceMode::DataInspector;
+        self.draw_help_popup(
+            ui,
+            SECTION_HELP_POPUP,
+            "section_help_content",
+            show_section_help,
+            title,
+            |ui, palette| {
+                help_heading(ui, palette, "Overview");
+                help_paragraph(ui, palette, help);
+                help_heading(ui, palette, "Tutorial tips");
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Tutorial tips add extra guidance when you hover controls. Turn them on or off in Help -> Tutorial tips; the choice is saved for future launches.",
+                );
+                if show_inspector_details {
+                    help_heading(ui, palette, "Inspector details");
+                    help_paragraph(
+                        ui,
+                        palette,
+                        "Statistics exclude fill and nonfinite values. Large-dataset quartiles may use a bounded sample and are marked approximate in the table.",
+                    );
+                }
+            },
+        );
         self.draw_dataset_registration_help(ui);
         self.draw_dip_override_help(ui);
         self.draw_about_dialog(ui);
@@ -1164,67 +1187,215 @@ impl App {
 
     fn draw_dataset_registration_help(&mut self, ui: &Ui) {
         const POPUP: &str = "Help###dataset_registration_help";
-        if self.workspace.show_dataset_registration_help {
-            ui.open_popup(POPUP);
-            self.workspace.show_dataset_registration_help = false;
-        }
-        let mut open = true;
-        if let Some(_popup) = ui.begin_modal_popup_config(POPUP).opened(&mut open).begin() {
-            ui.set_window_size_with_cond([680.0, 525.0], Condition::FirstUseEver);
-            ui.child_window("dataset_registration_help_content")
-                .size([0.0, 0.0])
-                .build(ui, || {
-                    ui.text("Register a Dataset Browser source");
-                    ui.separator();
-                    ui.text_wrapped("1. Put a source file under settings/user/dataset/sources/. H5Jive creates settings/user/DIPfile for local resources; register the file under code[] there. Give dataset_sources a unique ID, a local root directory, and a link to a dataset_formats entry.");
-                    ui.spacing();
-                    ui.text("code[]\n  file = \"dataset/sources/my_data.dip\"");
-                    ui.spacing();
-                    ui.text("dataset_sources[my_data] : dataset_source\n  name = \"My data\"\n  root = \"/data/my_data\"\n  format link = {?dataset_formats[era5_single_levels]}\n  tags = \"example, local\"\n  product_regex = \"^(?P<year>[0-9]{4})_(?P<month>[0-9]{2})[.]nc$\"");
-                    ui.spacing();
-                    ui.text_wrapped("2. The regex matches file paths relative to root. Named year, month, day, and orbit captures populate the Browser columns. Use an existing format when its coordinate rules fit your products.");
-                    ui.spacing();
-                    ui.text_wrapped("3. For a new layout, also put dataset/formats/<id>.dip under settings/user/ using the dataset_format schema, register it with another code[] entry in settings/user/DIPfile, and point the source's format link to dataset_formats[<id>]. A format can define coordinate groups, latitude/longitude and bounds paths, a time coordinate name, and scan direction flags.");
-                    ui.spacing();
-                    ui.text_wrapped("4. Restart H5Jive, select the source in Dataset Browser, and click Refresh index. Use h5jive --settings-help 'dataset_sources[my_data].product_regex' for schema guidance. For an existing bundled source, change only its root in settings/user/overrides.dip. The installer preserves the whole settings/user/ directory.");
-                });
-        };
+        const SOURCE_EXAMPLE: &str = "dataset_sources[my_data] : dataset_source\n  name = \"My data\"\n  root = \"/data/my_data\"\n  format link = {?dataset_formats[era5_single_levels]}\n  product_regex = \"^(?P<year>[0-9]{4})_(?P<month>[0-9]{2})[.]nc$\"";
+        const DIPFILE_EXAMPLE: &str = "overrides[]\n  file = \"overrides.dip\"\n\ncode[]\n  file = \"dataset/sources/my_data.dip\"";
+        let show = std::mem::take(&mut self.workspace.show_dataset_registration_help);
+        self.draw_help_popup(
+            ui,
+            POPUP,
+            "dataset_registration_help_content",
+            show,
+            "Register a Dataset Browser source",
+            |ui, palette| {
+                help_heading(ui, palette, "Overview");
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Registration uses two different files: a source file that describes your data, and DIPfile, which loads that source.",
+                );
+
+                help_heading(ui, palette, "1. Create the source file");
+                ui.text("settings/user/dataset/sources/my_data.dip");
+                help_paragraph(
+                    ui,
+                    palette,
+                    "This file contains only the dataset_sources[...] definition. name sets the Browser label, root is the data directory, format link selects an existing format, and product_regex matches paths below root. Named year, month, day, and orbit captures become Browser columns. Use forward slashes on Windows.",
+                );
+                help_code_block(
+                    ui,
+                    palette,
+                    "dataset_registration_source_example",
+                    SOURCE_EXAMPLE,
+                );
+
+                help_heading(ui, palette, "2. Register the source in the DIPfile");
+                ui.text("settings/user/DIPfile");
+                help_paragraph(
+                    ui,
+                    palette,
+                    "DIPfile contains imports only: overrides[] and code[]. Do not paste dataset_sources[...] here. Keep existing entries and add one code[] block for each file that should be loaded. Paths are relative to DIPfile.",
+                );
+                help_code_block(
+                    ui,
+                    palette,
+                    "dataset_registration_dipfile_example",
+                    DIPFILE_EXAMPLE,
+                );
+
+                help_heading(ui, palette, "3. Load the source");
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Restart H5Jive, select My data in Dataset Browser, then click Refresh index.",
+                );
+
+                help_heading(ui, palette, "Custom format");
+                help_paragraph(
+                    ui,
+                    palette,
+                    "If no bundled format fits, create settings/user/dataset/formats/my_format.dip using the dataset_format schema. Register that file with another code[] entry in DIPfile, then use format link = {?dataset_formats[my_format]} in the source.",
+                );
+
+                help_heading(ui, palette, "Schema help");
+                help_code_block(
+                    ui,
+                    palette,
+                    "dataset_registration_schema_example",
+                    "h5jive --settings-help 'dataset_sources[my_data].product_regex'",
+                );
+            },
+        );
     }
 
     fn draw_dip_override_help(&mut self, ui: &Ui) {
         const POPUP: &str = "Help###dip_override_help";
-        if self.workspace.show_dip_override_help {
-            ui.open_popup(POPUP);
-            self.workspace.show_dip_override_help = false;
-        }
-        let mut open = true;
-        if let Some(_popup) = ui.begin_modal_popup_config(POPUP).opened(&mut open).begin() {
-            ui.set_window_size_with_cond([560.0, 275.0], Condition::FirstUseEver);
-            ui.text("DIPL overrides");
-            ui.separator();
-            ui.text_wrapped("Edit settings/user/overrides.dip in either a source checkout or an installed app. To change a Dataset Browser source root:");
-            ui.spacing();
-            ui.text("dataset_sources[s5p].root = \"/path/to/products\"");
-            ui.spacing();
-            ui.text_wrapped("Use the source ID shown in Dataset Browser. Relative roots resolve from settings/runtime/; use an absolute path or a path relative to that directory. Save, restart H5Jive, then refresh the source index. Overrides are preserved when upgrading.");
-            ui.spacing();
-            ui.text("Schema help:");
-            ui.text("h5jive --settings-help 'dataset_sources[s5p].root'");
-        };
+        let show = std::mem::take(&mut self.workspace.show_dip_override_help);
+        self.draw_help_popup(
+            ui,
+            POPUP,
+            "dip_override_help_content",
+            show,
+            "Override a bundled setting",
+            |ui, palette| {
+                help_heading(ui, palette, "Overview");
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Edit settings/user/overrides.dip. This file changes existing runtime values only; it does not load files or define datasets. Do not edit the release-owned settings/runtime/ files.",
+                );
+
+                help_heading(ui, palette, "Point a bundled source at your data");
+                help_code_block(
+                    ui,
+                    palette,
+                    "dip_override_source_root_example",
+                    "dataset_sources[s5p].root = \"/path/to/products\"",
+                );
+
+                help_heading(ui, palette, "Hide a bundled source");
+                help_code_block(
+                    ui,
+                    palette,
+                    "dip_override_hide_source_example",
+                    "dataset_sources[gridmet].enabled = false",
+                );
+
+                help_heading(ui, palette, "Change appearance and guidance");
+                help_code_block(
+                    ui,
+                    palette,
+                    "dip_override_viewer_example",
+                    "viewer.appearance.profile = \"light\"\nviewer.application.tutorial_tips = false",
+                );
+
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Use the source ID shown in Dataset Browser. Source roots in this file resolve from settings/runtime/; an absolute path is usually clearer. Use forward slashes on Windows, such as D:/satellite/S5P. Save, restart H5Jive, then refresh the source index. The installer preserves settings/user/.",
+                );
+                help_paragraph(
+                    ui,
+                    palette,
+                    "For a new source or format, use Help -> Register datasets in DIPL... instead of overrides.dip.",
+                );
+
+                help_heading(ui, palette, "Schema help");
+                help_code_block(
+                    ui,
+                    palette,
+                    "dip_override_schema_example",
+                    "h5jive --settings-help 'dataset_sources[s5p].root'",
+                );
+            },
+        );
     }
 
     fn draw_about_dialog(&mut self, ui: &Ui) {
-        if self.workspace.show_about {
-            ui.window("About H5Jive")
-                .size([440.0, 150.0], Condition::FirstUseEver)
-                .opened(&mut self.workspace.show_about)
-                .build(|| {
-                    ui.text(format!("H5Jive v{}", env!("CARGO_PKG_VERSION")));
-                    ui.separator();
-                    ui.text("Author and maintainer: Ondrej Pêgo Jaura");
-                    ui.text_wrapped("Dig into your data.");
-                });
-        }
+        const POPUP: &str = "Help###about";
+        let show = std::mem::take(&mut self.workspace.show_about);
+        self.draw_help_popup(
+            ui,
+            POPUP,
+            "about_help_content",
+            show,
+            "About H5Jive",
+            |ui, palette| {
+                help_heading(ui, palette, "Overview");
+                help_paragraph(
+                    ui,
+                    palette,
+                    &format!(
+                        "H5Jive v{} - Dig into your data.",
+                        env!("CARGO_PKG_VERSION")
+                    ),
+                );
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Author and maintainer: Ondrej Pêgo Jaura. Licensed under MIT.",
+                );
+
+                help_heading(ui, palette, "Project links");
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Open the project page, source repository, user guide, or issue tracker:",
+                );
+                help_link(
+                    ui,
+                    palette,
+                    "Website: https://vrtulka23.github.io/h5jive/",
+                    "https://vrtulka23.github.io/h5jive/",
+                );
+                help_link(
+                    ui,
+                    palette,
+                    "GitHub: https://github.com/vrtulka23/h5jive",
+                    "https://github.com/vrtulka23/h5jive",
+                );
+                help_link(
+                    ui,
+                    palette,
+                    "Documentation: https://vrtulka23.github.io/h5jive/guide/",
+                    "https://vrtulka23.github.io/h5jive/guide/",
+                );
+                help_link(
+                    ui,
+                    palette,
+                    "Issues: https://github.com/vrtulka23/h5jive/issues",
+                    "https://github.com/vrtulka23/h5jive/issues",
+                );
+
+                help_heading(ui, palette, "Contributing");
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Contributions are welcome: bug reports, dataset-format examples, documentation fixes, and focused Plugin Lab tools. If a dataset layout or workflow is missing, please open an issue. Useful reports include the H5Jive version, operating system, steps to reproduce, and a small sample or format reference when available. Code and plugin pull requests are welcome too.",
+                );
+                help_link(
+                    ui,
+                    palette,
+                    "Open a new issue: https://github.com/vrtulka23/h5jive/issues/new",
+                    "https://github.com/vrtulka23/h5jive/issues/new",
+                );
+                help_link(
+                    ui,
+                    palette,
+                    "Contributor guide: https://vrtulka23.github.io/h5jive/guide/plugin-lab.html",
+                    "https://vrtulka23.github.io/h5jive/guide/plugin-lab.html",
+                );
+            },
+        );
     }
     pub(super) fn draw_view_selector(&mut self, ui: &Ui) {
         let available = ui.content_region_avail()[0];

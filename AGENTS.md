@@ -22,7 +22,9 @@ directions. Preserve them when adding code.
    so plugins can wrap it in the same job types.
 5. Transient status uses `NoticeCenter`/`App::show_notice` and the top-center
    bubble stack. Follow `crates/h5jive/src/app/AGENTS.md` and
-   `crates/h5jive/src/plugins/AGENTS.md` for notice semantics.
+   `crates/h5jive/src/plugins/AGENTS.md` for notice semantics. Help popups use
+   the help-popup creation contract and shared heading, explanatory text, and
+   framed code-example hierarchy defined in `crates/h5jive/src/app/AGENTS.md`.
 6. Run `./scripts/check-layering.sh` after structural changes. The full
    validation sequence is `cargo fmt --all`, `cargo check --workspace
    --all-targets`, `cargo test -p h5jive-data -- --test-threads=1`, and

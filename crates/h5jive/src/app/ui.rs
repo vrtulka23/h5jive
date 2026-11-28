@@ -34,6 +34,48 @@ pub(super) fn tutorial_hint(ui: &Ui, palette: &Palette, tutorial_tips: bool, tex
     true
 }
 
+/// Draw a help-popup topic title in the palette accent color.
+pub(super) fn help_title(ui: &Ui, palette: &Palette, text: &str) {
+    ui.text_colored(palette.accent, text);
+}
+
+/// Draw a help-popup section heading in the palette accent color.
+pub(super) fn help_heading(ui: &Ui, palette: &Palette, text: &str) {
+    ui.spacing();
+    ui.text_colored(palette.accent, text);
+}
+
+/// Draw wrapped explanatory help text with secondary emphasis.
+pub(super) fn help_paragraph(ui: &Ui, palette: &Palette, text: &str) {
+    let _text = ui.push_style_color(StyleColor::Text, palette.muted);
+    ui.text_wrapped(text);
+}
+
+/// Draw a framed, copy-ready code example for help popups.
+pub(super) fn help_code_block(ui: &Ui, palette: &Palette, id: &str, code: &str) {
+    ui.spacing();
+    let background = mix_color(palette.panel, palette.background, 0.4);
+    let _background = ui.push_style_color(StyleColor::ChildBg, background);
+    let _border = ui.push_style_color(StyleColor::Border, palette.border);
+    let _padding = ui.push_style_var(StyleVar::WindowPadding([10.0, 8.0]));
+    let _rounding = ui.push_style_var(StyleVar::ChildRounding(4.0));
+    let _border_size = ui.push_style_var(StyleVar::ChildBorderSize(1.0));
+    let height = code.lines().count() as f32 * ui.text_line_height() + 20.0;
+    ui.child_window(id)
+        .size([0.0, height])
+        .child_flags(ChildFlags::BORDERS | ChildFlags::ALWAYS_USE_WINDOW_PADDING)
+        .build(ui, || {
+            ui.text(code);
+        });
+    ui.spacing();
+}
+
+/// Draw a themed external link in a help popup.
+pub(super) fn help_link(ui: &Ui, palette: &Palette, label: &str, url: &str) {
+    let _link = ui.push_style_color(StyleColor::TextLink, palette.accent);
+    ui.text_link_open_url(label, url);
+}
+
 /// Draw a sampled or native heatmap with the same ImPlot settings in core views and plugins.
 pub(super) fn plot_heatmap_grid(
     plot_ui: &PlotUi<'_>,

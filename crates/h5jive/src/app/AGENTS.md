@@ -36,6 +36,33 @@ changing a cross-cutting flow.
    Help-menu popups use "Help" as their window title; put the specific topic
    title as the first heading inside the dialog rather than duplicating it in
    the window chrome.
+   Help content uses the reusable `ui.rs` helpers: `help_title` for the topic
+   title, `help_heading` for accent-colored section headings,
+   `help_paragraph` for muted wrapped explanation, and `help_code_block` for
+   framed copy-ready examples. Label which file each example belongs to and
+   keep source definitions separate from DIPfile imports. Use these helpers for
+   every help popup rather than ad hoc colored text or unframed examples. Draw
+   every help dialog through `App::draw_help_popup`; keep only the title and
+   content body in its caller instead of duplicating modal sizing, padding,
+   scrolling, or close-button setup.
+   Help popup creation contract:
+   - Add a `show_<topic>_help` flag to `WorkspaceState`, open it from the Help
+     menu, and dispatch it from `draw_help_dialogs` through
+     `App::draw_help_popup`. Do not call `begin_modal_popup_config` directly
+     for a Help dialog.
+   - Pass a `Help###<stable_id>` popup ID, a unique stable content child ID,
+     the show flag consumed with `std::mem::take`, the topic title, and a body
+     closure. The shell owns the standard size, accent title, separator, inner
+     padding, scrolling, and title-bar `X` close control.
+   - Begin the body with `help_heading(ui, palette, "Overview")`. Use
+     `help_heading` for each other section, `help_paragraph` for prose, and
+     `help_code_block` for copy-ready commands or file contents. Use
+     `help_link` for external project or reference URLs.
+   - Keep help copy ASCII-safe. Use `->` instead of typographic arrows and `-`
+     instead of em dashes because those glyphs may be unavailable in the
+     default UI font and render as `?`.
+   - Never add a footer Close/Cancel button or duplicate the title, window
+     size, padding, scroll child, or modal-open handling in a help caller.
    Add a topic in `layout.rs` when adding an inspector view or workspace section.
    Give new interactive controls a short Tutorial tip through `item_tip` in
    `tutorial_tips.rs`. Preserve the normal tooltip when Tutorial tips are off; use an
