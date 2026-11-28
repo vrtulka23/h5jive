@@ -1173,21 +1173,23 @@ impl App {
         }
         let mut open = true;
         if let Some(_popup) = ui.begin_modal_popup_config(POPUP).opened(&mut open).begin() {
-            ui.set_window_size_with_cond([680.0, 485.0], Condition::FirstUseEver);
+            ui.set_window_size_with_cond([680.0, 525.0], Condition::FirstUseEver);
             ui.child_window("dataset_registration_help_content")
                 .size([0.0, 0.0])
                 .build(ui, || {
                     ui.text("Register a Dataset Browser source");
                     ui.separator();
-                    ui.text_wrapped("1. Add a DIPL file under settings/dataset/sources/ (settings/runtime/dataset/sources/ in a source checkout). Give dataset_sources a unique ID, a local root directory, and a link to a dataset_formats entry.");
+                    ui.text_wrapped("1. Put a source file under settings/user/dataset/sources/. H5Jive creates settings/user/DIPfile for local resources; register the file under code[] there. Give dataset_sources a unique ID, a local root directory, and a link to a dataset_formats entry.");
+                    ui.spacing();
+                    ui.text("code[]\n  file = \"dataset/sources/my_data.dip\"");
                     ui.spacing();
                     ui.text("dataset_sources[my_data] : dataset_source\n  name = \"My data\"\n  root = \"/data/my_data\"\n  format link = {?dataset_formats[era5_single_levels]}\n  tags = \"example, local\"\n  product_regex = \"^(?P<year>[0-9]{4})_(?P<month>[0-9]{2})[.]nc$\"");
                     ui.spacing();
                     ui.text_wrapped("2. The regex matches file paths relative to root. Named year, month, day, and orbit captures populate the Browser columns. Use an existing format when its coordinate rules fit your products.");
                     ui.spacing();
-                    ui.text_wrapped("3. Register the new source file in settings/DIPfile under code[]. For a new format, also add dataset/formats/<id>.dip using the dataset_format schema, register that file under code[], and point the source's format link to dataset_formats[<id>]. A format can define coordinate groups, latitude/longitude and bounds paths, a time coordinate name, and scan direction flags.");
+                    ui.text_wrapped("3. For a new layout, also put dataset/formats/<id>.dip under settings/user/ using the dataset_format schema, register it with another code[] entry in settings/user/DIPfile, and point the source's format link to dataset_formats[<id>]. A format can define coordinate groups, latitude/longitude and bounds paths, a time coordinate name, and scan direction flags.");
                     ui.spacing();
-                    ui.text_wrapped("4. Restart H5Jive, select the source in Dataset Browser, and click Refresh index. Use h5jive --settings-help 'dataset_sources[my_data].product_regex' for schema guidance. For an existing source, change only its root in settings/overrides.dip; that file is preserved by the installer.");
+                    ui.text_wrapped("4. Restart H5Jive, select the source in Dataset Browser, and click Refresh index. Use h5jive --settings-help 'dataset_sources[my_data].product_regex' for schema guidance. For an existing bundled source, change only its root in settings/user/overrides.dip. The installer preserves the whole settings/user/ directory.");
                 });
         };
     }
@@ -1203,11 +1205,11 @@ impl App {
             ui.set_window_size_with_cond([560.0, 275.0], Condition::FirstUseEver);
             ui.text("DIPL overrides");
             ui.separator();
-            ui.text_wrapped("Edit settings/overrides.dip in an installed app, or settings/runtime/overrides.dip in a source checkout. To change a Dataset Browser source root:");
+            ui.text_wrapped("Edit settings/user/overrides.dip in either a source checkout or an installed app. To change a Dataset Browser source root:");
             ui.spacing();
             ui.text("dataset_sources[s5p].root = \"/path/to/products\"");
             ui.spacing();
-            ui.text_wrapped("Use the source ID shown in Dataset Browser. Relative paths resolve from the settings directory. Save, restart H5Jive, then refresh the source index. Overrides are preserved when upgrading.");
+            ui.text_wrapped("Use the source ID shown in Dataset Browser. Relative roots resolve from settings/runtime/; use an absolute path or a path relative to that directory. Save, restart H5Jive, then refresh the source index. Overrides are preserved when upgrading.");
             ui.spacing();
             ui.text("Schema help:");
             ui.text("h5jive --settings-help 'dataset_sources[s5p].root'");

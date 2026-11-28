@@ -1,8 +1,11 @@
 ?descr "One local dataset repository; several repositories may use the same dataset format."
 name str
 
+enabled bool = true
+  ?descr "Include this source in the Dataset Browser and dataset selectors."
+
 root str
-  ?descr "Repository root relative to settings/ by default; set the host path in overrides.dip."
+  ?descr "Repository root relative to the runtime settings directory by default; set the host path in settings/user/overrides.dip."
 
 version str = ""
   ?descr "Optional product version shown in the Dataset Browser source summary."

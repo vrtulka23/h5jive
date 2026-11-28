@@ -235,6 +235,3 @@ code[]
 
 code[]
   file = "themes/h5jive.dip"
-
-overrides[]
-  file = "overrides.dip"

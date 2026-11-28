@@ -47,4 +47,7 @@ hdiutil verify "$output"
 test_home="$stage/test-home"
 mkdir "$test_home"
 (cd "$stage" && HOME="$test_home" "$app/Contents/MacOS/h5jive" --inspect)
-test -f "$test_home/Library/Application Support/H5Jive/settings/DIPfile"
+test -f "$test_home/Library/Application Support/H5Jive/settings/runtime/DIPfile"
+test -d "$test_home/Library/Application Support/H5Jive/settings/user"
+test -f "$test_home/Library/Application Support/H5Jive/settings/user/DIPfile"
+test -f "$test_home/Library/Application Support/H5Jive/settings/user/overrides.dip"

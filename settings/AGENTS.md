@@ -4,8 +4,8 @@
 `app/settings.rs`. Keep each schema, source, and Rust consumer in agreement.
 
 1. `runtime/DIPfile` registers schemas and named sources, includes the viewer,
-   dataset formats and sources, and themes, then applies `overrides.dip`.
-   Register new files there; do not rely on a file merely existing on disk.
+   dataset formats and sources, and themes. Register new bundled files there;
+   do not rely on a file merely existing on disk or apply user overrides here.
 2. Define runtime defaults, types, descriptions, and validation in `runtime/schemas/`.
    Use the established `name type = default` syntax for leaf values and add
    `!condition`, `!options`, and `!setup` where they clarify valid choices.
@@ -20,9 +20,10 @@
    the plugin source under `runtime/viewer.dip`. Read new values in
    `crates/h5jive/src/app/settings.rs` and connect the switch to the plugin
    registry.
-5. Treat `runtime/overrides.dip` as a local user override, not a place for project
+5. Treat `user/overrides.dip` as the local user override, not a place for project
    defaults. Preserve existing setting names and defaults unless a migration
-   is intentional, since users may already have overrides.
+   is intentional, since users may already have overrides. Legacy overrides
+   beside the runtime project are migrated into `user/` at startup.
 6. Keep `build/DIPfile` independent of local overrides. Its compiled fields
    are consumed through generated Rust code in `OUT_DIR`. Do not duplicate a
    parameter between build and runtime projects without a documented reason.
@@ -30,3 +31,10 @@
    example `cargo run -p h5jive -- --inspect examples/plugins/path_comparison/plugin_demo_a.hdf5`.
    Run relevant Rust tests; the full suite uses
    `cargo test -p h5jive -- --test-threads=1` because DIPL tests share state.
+8. `user/` is the persistent local project. Its `DIPfile` applies
+   `overrides.dip` and registers local files under `code[]`; it is composed with
+   the runtime project at startup and must not contain application defaults.
+   Keep local sources, formats, and caches there, preserve the whole directory
+   across startup copies and upgrades, and never register those files in
+   `runtime/DIPfile`. Bundled sources and formats stay in `runtime/dataset/`:
+   they receive release updates and are the targets of user overrides.

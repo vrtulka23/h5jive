@@ -60,7 +60,7 @@ curl -fsSL https://raw.githubusercontent.com/vrtulka23/h5jive/main/install.sh | 
 ```
 
 Uninstall removes the executable and bundled libraries while keeping
-`settings/`, so your dataset paths remain available if you reinstall.
+`settings/user/`, so your dataset paths remain available if you reinstall.
 
 ### Windows PowerShell
 
@@ -82,7 +82,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\h5jive-install.ps
 ```
 
 Uninstall removes the executable and bundled libraries while keeping
-`settings/`, so your dataset paths remain available if you reinstall.
+`settings/user/`, so your dataset paths remain available if you reinstall.
 
 For version selection and other options, see the
 [getting started guide](docs/src/getting-started.md).
@@ -133,9 +133,10 @@ views and controls.
 
 ## Configure data sources
 
-DIPL reads the installed `settings/` directory at runtime. Edit
-`settings/overrides.dip` to point registered datasets at directories on your
-machine; the installer preserves this file during upgrades. For example:
+DIPL composes the release-owned `settings/runtime/` project with the preserved
+`settings/user/` project at startup. Edit `settings/user/overrides.dip` to point
+registered datasets at directories on your machine; the installer preserves
+this file during upgrades. For example:
 
 ```text
 dataset_sources[gome].root = "/data/GOME"
@@ -146,6 +147,16 @@ Use forward slashes in Windows paths, such as `D:/satellite/GOME`. Dataset
 sources with missing roots remain visible and are marked unavailable. See
 [settings and data formats](docs/src/settings-and-formats.md) for adding
 sources, formats, tags, and product discovery rules.
+
+To hide a bundled source without editing the release-owned defaults, add
+`dataset_sources[<id>].enabled = false` to `settings/user/overrides.dip`.
+
+To add a new source or format without changing the bundled defaults, place its
+`.dip` file under `settings/user/dataset/sources/` or
+`settings/user/dataset/formats/`, then register it with a `code[]` entry in
+`settings/user/DIPfile`. H5Jive creates the manifest and override file on first
+launch. The installer preserves the whole `settings/user/` directory during
+upgrades.
 
 ## Build from source
 

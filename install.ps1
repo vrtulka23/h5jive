@@ -28,9 +28,11 @@ if (Test-Path -LiteralPath $InstallDir) {
 
 if ($Uninstall) {
     $exe = Join-Path $InstallDir 'h5jive.exe'
-    $dip = Join-Path $InstallDir 'settings\DIPfile'
+    $dip = Join-Path $InstallDir 'settings\runtime\DIPfile'
+    $legacyDip = Join-Path $InstallDir 'settings\DIPfile'
     if (Test-Path -LiteralPath $exe -PathType Leaf) {
-        if (-not (Test-Path -LiteralPath $dip -PathType Leaf)) {
+        if (-not (Test-Path -LiteralPath $dip -PathType Leaf) -and
+            -not (Test-Path -LiteralPath $legacyDip -PathType Leaf)) {
             throw "Refusing to remove an unrecognized installation: $InstallDir"
         }
         Remove-Item -LiteralPath $exe -Force
@@ -43,7 +45,7 @@ if ($Uninstall) {
         Get-ChildItem -LiteralPath $InstallDir -File -Filter '*.dll' |
             Remove-Item -Force
         Write-Host "Uninstalled H5Jive from $InstallDir"
-        Write-Host "Settings retained at $(Join-Path $InstallDir 'settings')"
+        Write-Host "User settings retained at $(Join-Path $InstallDir 'settings\user')"
     } else {
         Write-Host 'H5Jive is not installed at the selected location.'
     }
@@ -98,19 +100,28 @@ try {
     $package = Join-Path $stage 'package'
     Expand-Archive -LiteralPath $download -DestinationPath $package
     $exe = Join-Path $package 'h5jive.exe'
-    $dip = Join-Path $package 'settings\DIPfile'
+    $dip = Join-Path $package 'settings\runtime\DIPfile'
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf) -or
         -not (Test-Path -LiteralPath $dip -PathType Leaf)) {
         throw 'Release archive is missing the executable or DIPL settings.'
     }
-    $existingOverride = Join-Path $InstallDir 'settings\overrides.dip'
-    if (Test-Path -LiteralPath $existingOverride -PathType Leaf) {
-        # Keep this machine's dataset roots when installing a newer release.
-        Copy-Item -LiteralPath $existingOverride -Destination (Join-Path $package 'settings\overrides.dip') -Force
-    }
-    $existingCache = Join-Path $InstallDir 'settings\.cache'
-    if (Test-Path -LiteralPath $existingCache -PathType Container) {
-        Copy-Item -LiteralPath $existingCache -Destination (Join-Path $package 'settings\.cache') -Recurse -Force
+    $packageUser = Join-Path $package 'settings\user'
+    New-Item -ItemType Directory -Path $packageUser -Force | Out-Null
+    $existingUser = Join-Path $InstallDir 'settings\user'
+    if (Test-Path -LiteralPath $existingUser -PathType Container) {
+        # User DIPL resources are local additions and must survive every upgrade.
+        Get-ChildItem -LiteralPath $existingUser -Force |
+            Copy-Item -Destination $packageUser -Recurse -Force
+    } else {
+        $existingOverride = Join-Path $InstallDir 'settings\overrides.dip'
+        if (Test-Path -LiteralPath $existingOverride -PathType Leaf) {
+            # Keep this machine's dataset roots when installing a newer release.
+            Copy-Item -LiteralPath $existingOverride -Destination (Join-Path $packageUser 'overrides.dip') -Force
+        }
+        $existingCache = Join-Path $InstallDir 'settings\.cache'
+        if (Test-Path -LiteralPath $existingCache -PathType Container) {
+            Copy-Item -LiteralPath $existingCache -Destination (Join-Path $packageUser '.cache') -Recurse -Force
+        }
     }
     Push-Location $stage
     try {
@@ -144,7 +155,8 @@ try {
     }
     Write-Host "Installed H5Jive at $InstallDir"
     Write-Host "Executable: $(Join-Path $InstallDir 'h5jive.exe')"
-    Write-Host "Dataset paths: $(Join-Path $InstallDir 'settings\overrides.dip')"
+    Write-Host "Dataset paths: $(Join-Path $InstallDir 'settings\user\overrides.dip')"
+    Write-Host "User DIPL resources: $(Join-Path $InstallDir 'settings\user')"
     Write-Host 'Open a new terminal to use h5jive.exe from PATH.'
 } finally {
     Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue

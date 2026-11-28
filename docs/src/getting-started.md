@@ -3,9 +3,11 @@
 ## Install a native release
 
 The [release archives](https://github.com/vrtulka23/h5jive/releases)
-contain the executable and a runtime `settings/` directory. The installers
-verify the archive checksum and place the files in a user-owned directory.
-They preserve `settings/overrides.dip` when upgrading.
+contain the executable and a `settings/` tree. The installers verify the archive
+checksum and place the files in a user-owned directory.
+Installed and source-checkout layouts both place bundled settings under
+`settings/runtime/` and preserved user state under `settings/user/`. Installers
+preserve the whole `settings/user/` directory when upgrading.
 
 The macOS DMGs are currently ad hoc signed and not Apple notarized. If macOS
 shows “Apple could not verify H5Jive is free of malware,” confirm that the DMG
@@ -49,12 +51,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\h5jive-install.ps
 ```
 
 Uninstall removes the program and bundled libraries, removes the Windows user
-`PATH` entry, and retains `settings/` for a later reinstall.
+`PATH` entry, and retains `settings/user/` for a later reinstall.
 
-The bundled DIPL project is read every time the application starts. Edit
-`settings/overrides.dip` in the installation directory to set local dataset
-roots. The [settings guide](settings-and-formats.md) explains how to register
-additional sources and formats.
+The runtime DIPL project is composed with the preserved user project every time
+the application starts. Edit `settings/user/overrides.dip` to change existing
+values such as local dataset roots. Add new sources and formats under
+`settings/user/dataset/` and register them under `code[]` in
+`settings/user/DIPfile`. The
+[settings guide](settings-and-formats.md) explains both workflows.
 
 ## Requirements
 
@@ -88,7 +92,7 @@ session, install or enable your distribution's Vulkan or OpenGL driver. You can
 try Vulkan with an existing installation using `WGPU_BACKEND=vulkan h5jive`.
 For a forwarded X11 display, you can try both
 backends by adding this line to
-`~/.local/share/h5jive/settings/overrides.dip`:
+`~/.local/share/h5jive/settings/user/overrides.dip`:
 
 ```text
 viewer.graphics.forwarded_x11_backend = "vulkan,gl"

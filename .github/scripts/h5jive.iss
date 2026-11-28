@@ -25,8 +25,7 @@ Source: "{#RepoRoot}\bundle\h5jive.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\bundle\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\bundle\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#RepoRoot}\bundle\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#RepoRoot}\bundle\settings\*"; DestDir: "{app}\settings"; Excludes: "overrides.dip"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#RepoRoot}\bundle\settings\overrides.dip"; DestDir: "{app}\settings"; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "{#RepoRoot}\bundle\settings\*"; DestDir: "{app}\settings"; Excludes: "user\*"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked

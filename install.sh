@@ -8,7 +8,7 @@ Usage: sh install.sh [--version TAG] [--uninstall]
 
 Installs the latest release by default. No administrator access is needed.
 Set H5JIVE_INSTALL_DIR and H5JIVE_BIN_DIR to change the destinations.
---uninstall removes the program and launcher, retaining the local settings directory.
+--uninstall removes the program and launcher, retaining settings/user/.
 EOF
 }
 
@@ -103,7 +103,7 @@ if [ "$uninstall" = true ]; then
         echo 'H5Jive is not installed at the selected location.'
         exit 0
     fi
-    if [ ! -f "$install_dir/settings/DIPfile" ]; then
+    if [ ! -f "$install_dir/settings/runtime/DIPfile" ] && [ ! -f "$install_dir/settings/DIPfile" ]; then
         echo "Refusing to remove an unrecognized installation: $install_dir" >&2
         exit 1
     fi
@@ -111,7 +111,7 @@ if [ "$uninstall" = true ]; then
     rm -rf "$install_dir/H5Jive.app" "$install_dir/lib"
     rm -f "$install_dir/h5jive" "$install_dir/README.md" "$install_dir/LICENSE"
     echo "Uninstalled H5Jive from $install_dir"
-    echo "Settings retained at $install_dir/settings"
+    echo "User settings retained at $install_dir/settings/user"
     exit 0
 fi
 if [ -e "$link" ] || [ -L "$link" ]; then
@@ -185,7 +185,7 @@ echo 'Checksum verified.'
 package="$stage/package"
 mkdir "$package"
 tar -xzf "$stage/$archive" -C "$package"
-if [ ! -x "$package/h5jive" ] || [ ! -f "$package/settings/DIPfile" ]; then
+if [ ! -x "$package/h5jive" ] || [ ! -f "$package/settings/runtime/DIPfile" ]; then
     echo 'Release archive is missing the executable or DIPL settings.' >&2
     exit 1
 fi
@@ -202,13 +202,20 @@ else
     echo "Downloaded executable failed its version check: $downloaded_version" >&2
     exit 1
 fi
-if [ -f "$install_dir/settings/overrides.dip" ]; then
-    # Local repository paths belong to the user, so carry them into upgrades.
-    cp "$install_dir/settings/overrides.dip" "$package/settings/overrides.dip"
-fi
-if [ -d "$install_dir/settings/.cache" ]; then
-    # Product and overpass indexes are expensive to regenerate on large repositories.
-    cp -R "$install_dir/settings/.cache" "$package/settings/.cache"
+package_user="$package/settings/user"
+mkdir -p "$package_user"
+if [ -d "$install_dir/settings/user" ]; then
+    # User DIPL resources are local additions and must survive every upgrade.
+    cp -R "$install_dir/settings/user/." "$package_user/"
+else
+    if [ -f "$install_dir/settings/overrides.dip" ]; then
+        # Local repository paths belong to the user, so carry them into upgrades.
+        cp "$install_dir/settings/overrides.dip" "$package_user/overrides.dip"
+    fi
+    if [ -d "$install_dir/settings/.cache" ]; then
+        # Product and overpass indexes are expensive to regenerate on large repositories.
+        cp -R "$install_dir/settings/.cache" "$package_user/.cache"
+    fi
 fi
 if [ "$platform_os" = Darwin ]; then
     bundle_version=${downloaded_version#H5Jive v}
@@ -271,7 +278,8 @@ mv -f "$stage/launcher" "$link"
 
 echo "Installed H5Jive at $install_dir"
 echo "Executable: $link"
-echo "Dataset paths: $install_dir/settings/overrides.dip"
+echo "Dataset paths: $install_dir/settings/user/overrides.dip"
+echo "User DIPL resources: $install_dir/settings/user"
 case ":$PATH:" in
     *":$bin_dir:"*) ;;
     *) echo "Add $bin_dir to PATH, or run $link directly." ;;

@@ -7,7 +7,8 @@ This independent DIPL project defines constants generated during compilation.
 generates Rust constants in `OUT_DIR`.
 
 These values are not user overrides. Editable application settings belong in
-the [runtime project](../runtime/README.md).
+the [user project](../user/README.md); the [runtime project](../runtime/README.md)
+provides release-owned bundled defaults.
 
 Notice bubble lifetimes and geometry are compiled here because they describe
 application behavior rather than user preferences. Notice accent colors remain

@@ -23,9 +23,12 @@ fn dip_sources(directory: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
 fn format_dip_settings() -> Result<(), Box<dyn std::error::Error>> {
     let settings = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings");
     let mut files = Vec::new();
-    dip_sources(&settings, &mut files)?;
+    for project in ["build", "runtime"] {
+        let directory = settings.join(project);
+        dip_sources(&directory, &mut files)?;
+        println!("cargo:rerun-if-changed={}", directory.display());
+    }
     files.sort();
-    println!("cargo:rerun-if-changed={}", settings.display());
 
     match Command::new("snt")
         .args(["dip", "format", "--help"])

@@ -28,13 +28,20 @@ pub(crate) struct DatasetSource {
     pub overpass: OverpassDiscovery,
 }
 
-/// Resolve DIPL repositories relative to the directory containing the settings.
+/// Resolve DIPL repositories relative to the release-owned runtime project.
 pub(crate) fn read_dataset_sources(
     dip: &Project,
     settings_dir: &Path,
+    state_dir: &Path,
 ) -> Result<Vec<DatasetSource>, Box<dyn std::error::Error>> {
     let mut sources = Vec::new();
     for (id, _) in dip.node("dataset_sources")?.entries()? {
+        if !dip
+            .node(&format!("dataset_sources[{id}].enabled"))?
+            .as_bool()?
+        {
+            continue;
+        }
         let field = |name: &str| {
             dip.node(&format!("dataset_sources[{id}].{name}"))?
                 .as_string()
@@ -69,9 +76,7 @@ pub(crate) fn read_dataset_sources(
             version,
             tags,
             product_regex: field("product_regex")?,
-            cache_path: settings_dir
-                .join(".cache/datasets")
-                .join(format!("{id}.json")),
+            cache_path: state_dir.join(".cache/datasets").join(format!("{id}.json")),
             overpass: OverpassDiscovery {
                 coordinate_group: field("format.coordinate_group")?,
                 latitude: field("format.latitude")?,
@@ -303,4 +308,46 @@ pub(crate) fn scan_source(
     products.sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
     progress(visited);
     Ok(products)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_dataset_sources;
+    use scinumtools3::Project;
+    use std::path::Path;
+
+    #[test]
+    fn disabled_sources_are_omitted() {
+        let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime");
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-disabled-source-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let user = root.join("user");
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::write(
+            user.join("DIPfile"),
+            "overrides[]\n  file = \"overrides.dip\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            user.join("overrides.dip"),
+            "dataset_sources[gome].enabled = false\n",
+        )
+        .unwrap();
+
+        let mut project = Project::new().unwrap();
+        project.add_project(runtime.join("DIPfile")).unwrap();
+        project.add_project(user.join("DIPfile")).unwrap();
+        project.parse().unwrap();
+        let sources = read_dataset_sources(&project, &runtime, &user).unwrap();
+
+        assert!(sources.iter().any(|source| source.id == "s5p"));
+        assert!(!sources.iter().any(|source| source.id == "gome"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

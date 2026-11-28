@@ -24,8 +24,10 @@ changing a cross-cutting flow.
    failures through notices.
 4. Use `Settings` for behavior and sizes that users should configure, and
    update the matching DIPL schema and source file in `settings/runtime/`.
-   Build-only constants live in `settings/build/`. Use palette
-   colors and the shared UI helpers rather than hardcoded theme colors.
+   Local overrides, caches, and registered resources live in `settings/user/`
+   and compose after the runtime project; do not apply them from the runtime
+   `DIPfile`. Build-only constants live in `settings/build/`. Use palette colors
+   and the shared UI helpers rather than hardcoded theme colors.
 5. Preserve Dear ImGui scope pairing and stable widget IDs. Use a bounded
    `ListClipper` or table scrolling for large lists. Keep view and plugin
    selections usable when files are absent or loading.

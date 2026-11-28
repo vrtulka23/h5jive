@@ -219,8 +219,13 @@ jobs:
         run: |
           mkdir -p bundle/lib dist
           cp target/${{ matrix.target }}/release/h5jive bundle/
-          cp -R settings/runtime bundle/settings
-          printf '# Local settings overrides\n' > bundle/settings/overrides.dip
+          mkdir -p bundle/settings/runtime bundle/settings/user/dataset/formats bundle/settings/user/dataset/sources
+          cp -R settings/runtime/. bundle/settings/runtime/
+          rm -rf bundle/settings/runtime/.cache
+          cp settings/user/README.md bundle/settings/user/
+          cp settings/user/dataset/formats/README.md bundle/settings/user/dataset/formats/
+          cp settings/user/dataset/sources/README.md bundle/settings/user/dataset/sources/
+          printf '# Local settings overrides\n' > bundle/settings/user/overrides.dip
           cp README.md LICENSE bundle/
           cp "$RUNNER_TEMP/hdf5-1.10.11/COPYING" bundle/lib/HDF5-LICENSE
           cp "$RUNNER_TEMP/netcdf-c-4.9.3/COPYRIGHT" bundle/lib/NetCDF-LICENSE
@@ -251,8 +256,13 @@ jobs:
         run: |
           mkdir -p bundle/lib dist
           cp target/${{ matrix.target }}/release/h5jive bundle/
-          cp -R settings/runtime bundle/settings
-          printf '# Local settings overrides\n' > bundle/settings/overrides.dip
+          mkdir -p bundle/settings/runtime bundle/settings/user/dataset/formats bundle/settings/user/dataset/sources
+          cp -R settings/runtime/. bundle/settings/runtime/
+          rm -rf bundle/settings/runtime/.cache
+          cp settings/user/README.md bundle/settings/user/
+          cp settings/user/dataset/formats/README.md bundle/settings/user/dataset/formats/
+          cp settings/user/dataset/sources/README.md bundle/settings/user/dataset/sources/
+          printf '# Local settings overrides\n' > bundle/settings/user/overrides.dip
           cp README.md LICENSE assets/h5jive.icns bundle/
           dylibbundler -b -x bundle/h5jive -d bundle/lib -p @executable_path/lib
           find bundle/lib -type f -name '*.dylib' -exec codesign --force --sign - {} \;
@@ -267,8 +277,13 @@ jobs:
         run: |
           mkdir -p bundle dist
           cp target/${{ matrix.target }}/release/h5jive.exe bundle/
-          cp -R settings/runtime bundle/settings
-          printf '# Local settings overrides\n' > bundle/settings/overrides.dip
+          mkdir -p bundle/settings/runtime bundle/settings/user/dataset/formats bundle/settings/user/dataset/sources
+          cp -R settings/runtime/. bundle/settings/runtime/
+          rm -rf bundle/settings/runtime/.cache
+          cp settings/user/README.md bundle/settings/user/
+          cp settings/user/dataset/formats/README.md bundle/settings/user/dataset/formats/
+          cp settings/user/dataset/sources/README.md bundle/settings/user/dataset/sources/
+          printf '# Local settings overrides\n' > bundle/settings/user/overrides.dip
           cp README.md LICENSE bundle/
           # Ship the UCRT64 DLLs referenced by the executable, including HDF5.
           ldd bundle/h5jive.exe | awk '/\/ucrt64\/bin\// {print $3}' | while read -r dll; do
@@ -305,7 +320,10 @@ jobs:
           if ($process.ExitCode -ne 0) { throw "Installer failed: $($process.ExitCode)" }
           & (Join-Path $installDir 'h5jive.exe') --inspect
           if ($LASTEXITCODE -ne 0) { throw 'Installed app could not read its settings.' }
-          if (-not (Test-Path (Join-Path $installDir 'settings\DIPfile'))) { throw 'Installed DIPL settings are missing.' }
+          if (-not (Test-Path (Join-Path $installDir 'settings\runtime\DIPfile'))) { throw 'Installed runtime DIPL settings are missing.' }
+          if (-not (Test-Path (Join-Path $installDir 'settings\user') -PathType Container)) { throw 'Installed user DIPL directory is missing.' }
+          if (-not (Test-Path (Join-Path $installDir 'settings\user\DIPfile'))) { throw 'Installed user DIPL manifest is missing.' }
+          if (-not (Test-Path (Join-Path $installDir 'settings\user\overrides.dip'))) { throw 'Installed user DIPL overrides are missing.' }
 
       - uses: actions/upload-artifact@v4
         with:
