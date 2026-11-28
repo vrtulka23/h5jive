@@ -6,6 +6,14 @@ impl App {
             ui.text_wrapped("Select a group or dataset to see its attributes.");
             return;
         };
+        let Some(file) = self.session.files.get(selection.file) else {
+            ui.text_wrapped("The selected file is no longer available.");
+            return;
+        };
+        if find_entry(&file.tree, &selection.path).is_none() {
+            ui.text_wrapped("The selected object is no longer available.");
+            return;
+        }
         self.ensure_attributes_loaded(&selection);
         let Some(result) = &self.dataset.attributes_cache else {
             return;

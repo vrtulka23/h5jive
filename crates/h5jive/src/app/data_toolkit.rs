@@ -16,7 +16,13 @@ impl App {
         if self.dataset.attributes_cache.is_some() {
             return;
         }
-        let result = self.session.files[selection.file]
+        let Some(file) = self.session.files.get(selection.file) else {
+            return;
+        };
+        if find_entry(&file.tree, &selection.path).is_none() {
+            return;
+        }
+        let result = file
             .attributes(&selection.path)
             .map_err(|err| err.to_string());
         if let Err(error) = &result {
