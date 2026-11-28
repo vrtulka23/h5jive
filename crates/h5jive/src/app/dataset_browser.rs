@@ -807,9 +807,10 @@ mod tests {
 
     #[test]
     fn file_slot_summary_uses_path_or_assign_hint() {
+        let path = Path::new("/data/file_a.nc");
         assert_eq!(
-            file_slot_summary("A", Some(Path::new("/data/file_a.nc"))),
-            "File A: /data/file_a.nc"
+            file_slot_summary("A", Some(path)),
+            format!("File A: {}", display_path(path))
         );
         assert_eq!(
             file_slot_summary("B", None),
