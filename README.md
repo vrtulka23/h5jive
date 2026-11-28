@@ -23,9 +23,9 @@ H5Jive's file access and visualizations. Try the bundled
 the [Plugin Lab catalog](plugins/README.md).
 
 <p align="center">
-  <a href="assets/view-globe.png"><img src="assets/readme-globe-teaser.jpg" width="620" alt="H5Jive globe view showing GOME-2 satellite radiance pixels over Earth, alongside the dataset tree and display controls" /></a>
+  <a href="assets/readme-dual-view.png"><img src="assets/readme-dual-view.png" width="900" alt="H5Jive dual layout comparing a data table in File A with a globe view in File B, alongside the dataset tree and independent display controls" /></a>
 </p>
-<p align="center"><small>H5Jive globe view · <a href="#screenshot-credit">data credit</a></small></p>
+<p align="center"><small>H5Jive dual layout · <a href="#screenshot-credit">data credit</a></small></p>
 
 ## Install
 
