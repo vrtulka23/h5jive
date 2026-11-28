@@ -1005,13 +1005,14 @@ pub(super) fn draw_notice_bubble(
     palette: &Palette,
     max_width: f32,
 ) -> (f32, bool) {
-    const PADDING_X: f32 = 12.0;
-    const PADDING_Y: f32 = 7.0;
-    const ICON_WIDTH: f32 = 18.0;
-    const LINE_GAP: f32 = 2.0;
-    const CLOSE_SIZE: f32 = 18.0;
-    const CLOSE_GAP: f32 = 4.0;
-    const ROUNDING: f32 = 10.0;
+    let display = &NOTICE_DISPLAY;
+    let padding_x = display.padding_x;
+    let padding_y = display.padding_y;
+    let icon_width = display.icon_width;
+    let line_gap = display.line_gap;
+    let close_size = display.close_size;
+    let close_gap = display.close_gap;
+    let rounding = display.rounding;
 
     let color = match kind {
         NoticeKind::Loading | NoticeKind::Info => palette.notice_info,
@@ -1025,22 +1026,22 @@ pub(super) fn draw_notice_bubble(
         NoticeKind::Warning | NoticeKind::Error => "!",
     };
     let close_width = if kind == NoticeKind::Error {
-        CLOSE_SIZE + CLOSE_GAP
+        close_size + close_gap
     } else {
         0.0
     };
-    let text_width = (max_width - 2.0 * PADDING_X - ICON_WIDTH - close_width).max(1.0);
+    let text_width = (max_width - 2.0 * padding_x - icon_width - close_width).max(1.0);
     let lines = wrap_notice_text(ui, label, text_width);
     let line_height = ui.text_line_height();
     let text_height =
-        lines.len() as f32 * line_height + lines.len().saturating_sub(1) as f32 * LINE_GAP;
-    let height = text_height + 2.0 * PADDING_Y;
+        lines.len() as f32 * line_height + lines.len().saturating_sub(1) as f32 * line_gap;
+    let height = text_height + 2.0 * padding_y;
     let content_width = lines
         .iter()
         .map(|line| ui.calc_text_size(line)[0])
         .fold(0.0, f32::max);
-    let width = (content_width + ICON_WIDTH + close_width + 2.0 * PADDING_X)
-        .max(90.0)
+    let width = (content_width + icon_width + close_width + 2.0 * padding_x)
+        .max(display.min_width)
         .min(max_width);
     let min = [center_x - width * 0.5, top];
     let max = [min[0] + width, top + height];
@@ -1067,37 +1068,37 @@ pub(super) fn draw_notice_bubble(
         .build(|| {
             let draw = ui.get_foreground_draw_list();
             draw.add_rect(min, max, palette.panel)
-                .rounding(ROUNDING)
+                .rounding(rounding)
                 .filled(true)
                 .build();
             draw.add_rect(min, max, color)
-                .rounding(ROUNDING)
+                .rounding(rounding)
                 .thickness(1.5)
                 .build();
-            let icon_center = [min[0] + PADDING_X + ICON_WIDTH * 0.5, min[1] + height * 0.5];
+            let icon_center = [min[0] + padding_x + icon_width * 0.5, min[1] + height * 0.5];
             match kind {
                 NoticeKind::Loading => draw_notice_spinner(ui, &draw, icon_center, palette),
                 NoticeKind::Success => draw_notice_success_mark(&draw, icon_center, color),
                 NoticeKind::Info | NoticeKind::Warning | NoticeKind::Error => {
                     let icon_size = ui.calc_text_size(icon);
                     draw.add_text(
-                        [min[0] + PADDING_X, min[1] + (height - icon_size[1]) * 0.5],
+                        [min[0] + padding_x, min[1] + (height - icon_size[1]) * 0.5],
                         color,
                         icon,
                     );
                 }
             }
-            let mut y = min[1] + PADDING_Y;
+            let mut y = min[1] + padding_y;
             for line in lines {
-                draw.add_text([min[0] + PADDING_X + ICON_WIDTH, y], palette.text, line);
-                y += line_height + LINE_GAP;
+                draw.add_text([min[0] + padding_x + icon_width, y], palette.text, line);
+                y += line_height + line_gap;
             }
             if kind == NoticeKind::Error {
                 let close_min = [
-                    max[0] - PADDING_X - CLOSE_SIZE,
-                    min[1] + (height - CLOSE_SIZE) * 0.5,
+                    max[0] - padding_x - close_size,
+                    min[1] + (height - close_size) * 0.5,
                 ];
-                let close_max = [close_min[0] + CLOSE_SIZE, close_min[1] + CLOSE_SIZE];
+                let close_max = [close_min[0] + close_size, close_min[1] + close_size];
                 let mouse = ui.io().mouse_pos();
                 let hovered = mouse[0] >= close_min[0]
                     && mouse[0] <= close_max[0]
@@ -1107,11 +1108,11 @@ pub(super) fn draw_notice_bubble(
                 if hovered {
                     ui.set_mouse_cursor(Some(MouseCursor::Hand));
                 }
-                let close_size = ui.calc_text_size("x");
+                let close_text_size = ui.calc_text_size("x");
                 draw.add_text(
                     [
-                        close_min[0] + (CLOSE_SIZE - close_size[0]) * 0.5,
-                        close_min[1] + (CLOSE_SIZE - close_size[1]) * 0.5,
+                        close_min[0] + (close_size - close_text_size[0]) * 0.5,
+                        close_min[1] + (close_size - close_text_size[1]) * 0.5,
                     ],
                     if hovered { palette.text } else { palette.muted },
                     "x",

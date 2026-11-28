@@ -8,7 +8,7 @@ use super::{
     scan_heatmap_range, settings_help, AppNotice, AttributeValue, ColormapPreset, File,
     GeoViewControls, MapViewport, NoticeCenter, NoticeKind, PinnedDefault, ProfileBin, ProfileData,
     ProfileLine, ProfileSlice, ScanFilter, Selection, Settings, SpecialValue, TableSlice,
-    ThemeColors, ValueVisibility, ViewMode, WorkspaceMode,
+    ThemeColors, ValueVisibility, ViewMode, WorkspaceMode, NOTICE_DISPLAY,
 };
 use h5jive_data::ScanDirectionClass;
 use scinumtools3::Project;
@@ -65,6 +65,28 @@ fn canonical_path_removes_parent_segments() {
     std::fs::remove_file(file).unwrap();
     std::fs::remove_dir(nested).unwrap();
     std::fs::remove_dir(root).unwrap();
+}
+
+#[test]
+fn dual_layout_geometry_is_loaded_from_dipl() {
+    let settings = test_settings();
+    assert!((settings.dual_split_fraction - 0.5).abs() < f32::EPSILON);
+    assert!((settings.dual_min_pane_fraction - 0.12).abs() < f32::EPSILON);
+}
+
+#[test]
+fn notice_display_is_loaded_from_build_dipl() {
+    assert_eq!(NOTICE_DISPLAY.info_timeout_secs, 5);
+    assert_eq!(NOTICE_DISPLAY.success_timeout_secs, 4);
+    assert_eq!(NOTICE_DISPLAY.warning_timeout_secs, 10);
+    assert!((NOTICE_DISPLAY.padding_x - 12.0).abs() < f32::EPSILON);
+    assert!((NOTICE_DISPLAY.padding_y - 7.0).abs() < f32::EPSILON);
+    assert!((NOTICE_DISPLAY.icon_width - 18.0).abs() < f32::EPSILON);
+    assert!((NOTICE_DISPLAY.line_gap - 2.0).abs() < f32::EPSILON);
+    assert!((NOTICE_DISPLAY.close_size - 18.0).abs() < f32::EPSILON);
+    assert!((NOTICE_DISPLAY.close_gap - 4.0).abs() < f32::EPSILON);
+    assert!((NOTICE_DISPLAY.rounding - 10.0).abs() < f32::EPSILON);
+    assert!((NOTICE_DISPLAY.min_width - 90.0).abs() < f32::EPSILON);
 }
 
 #[test]

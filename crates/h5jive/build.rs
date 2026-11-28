@@ -184,5 +184,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             RustType::Usize,
         )
         .generate("compiled_limits.rs")?;
+    Config::new("../../settings/build/DIPfile")
+        .rust_struct("crate::app::model::NoticeDisplay")
+        .const_name("NOTICE_DISPLAY")
+        .field(
+            "info_timeout_secs",
+            "notice_display.info_timeout_secs",
+            RustType::U64,
+        )
+        .field(
+            "success_timeout_secs",
+            "notice_display.success_timeout_secs",
+            RustType::U64,
+        )
+        .field(
+            "warning_timeout_secs",
+            "notice_display.warning_timeout_secs",
+            RustType::U64,
+        )
+        .field("padding_x", "notice_display.padding_x", RustType::F32)
+        .field("padding_y", "notice_display.padding_y", RustType::F32)
+        .field("icon_width", "notice_display.icon_width", RustType::F32)
+        .field("line_gap", "notice_display.line_gap", RustType::F32)
+        .field("close_size", "notice_display.close_size", RustType::F32)
+        .field("close_gap", "notice_display.close_gap", RustType::F32)
+        .field("rounding", "notice_display.rounding", RustType::F32)
+        .field("min_width", "notice_display.min_width", RustType::F32)
+        .generate("compiled_notice_display.rs")?;
     Ok(())
 }

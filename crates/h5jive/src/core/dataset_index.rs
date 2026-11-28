@@ -40,10 +40,7 @@ pub(crate) fn read_dataset_sources(
                 .as_string()
         };
         let format = field("format.name")?;
-        let version = dip
-            .node(&format!("dataset_sources[{id}]"))?
-            .metadata("version")?
-            .unwrap_or_default();
+        let version = field("version")?;
         let tags = field("tags")?
             .split(',')
             .map(|tag| tag.trim().to_ascii_lowercase())

@@ -571,8 +571,10 @@ impl App {
         let splitter = self.settings.splitter_width;
         let gap = PANEL_GAP;
         let usable = (available[0] - splitter - 2.0 * gap).max(1.0);
-        let left =
-            (usable * self.workspace.dual_split_fraction).clamp(usable * 0.12, usable * 0.88);
+        let min_fraction = self.settings.dual_min_pane_fraction;
+        let max_fraction = 1.0 - min_fraction;
+        let left = (usable * self.workspace.dual_split_fraction)
+            .clamp(usable * min_fraction, usable * max_fraction);
         let active = self
             .workspace
             .dual_view
@@ -607,7 +609,8 @@ impl App {
             &self.settings.palette,
         );
         if delta != 0.0 {
-            self.workspace.dual_split_fraction = ((left + delta) / usable).clamp(0.12, 0.88);
+            self.workspace.dual_split_fraction =
+                ((left + delta) / usable).clamp(min_fraction, max_fraction);
         }
         ui.same_line_with_spacing(0.0, gap);
         ui.child_window("##dual_view_b")

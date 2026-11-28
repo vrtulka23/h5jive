@@ -41,6 +41,9 @@ switches the tree to the matching File A or File B tab. Drag the splitter
 between the panes to change their widths. Dual layout is disabled when the
 viewer is too narrow for two panes; narrow windows therefore start in the
 single-pane view and keep the full viewer width.
+The initial split is `viewer.layout.dual_split_fraction`, and each pane keeps
+at least `viewer.layout.dual_min_pane_fraction` of the available width while
+the splitter is dragged.
 
 - **Data table:** inspect values by row and column, reorder axes, and pin the
   remaining dimensions to selected indexes. When the first dimension is time,

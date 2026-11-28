@@ -1,7 +1,8 @@
 # Dataset sources
 
 Each `.dip` file defines one `dataset_sources[...]` entry with a local root,
-product regex, tags, and a link to a [dataset format](../formats/README.md).
+product regex, tags, an optional product `version`, and a link to a
+[dataset format](../formats/README.md).
 The schema is [`schemas/dataset_source.dip`](../../schemas/dataset_source.dip).
 
 These entries are example sources, not an exhaustive registry of products.
@@ -13,6 +14,8 @@ own source entry and `root`, all linking to `dataset_formats[gome_l1b]`.
 The Dataset Browser indexes products from these roots. Register a new source
 in the [runtime DIPfile](../../DIPfile); users can change an existing root in
 `settings/runtime/overrides.dip` without changing project defaults.
+Set `version` when products from the source share a release version that is
+not already clear from the source name or format.
 
 The NASA Ocean Color, PACE OCI, VIIRS Dark Target, Sentinel-5P Level-2, GridMET, and Ocean Color Level-3 example
 sources start with `root = "./"`. Set each source's root to your local product

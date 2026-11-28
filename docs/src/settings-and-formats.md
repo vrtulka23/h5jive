@@ -22,11 +22,12 @@ Rust still converts those lists to integers and checks that forward and
 backward codes do not overlap.
 
 `settings/build/DIPfile` holds values compiled into the executable, including
-Plugin Lab icon rail dimensions. `settings/build/resource_limits.dip` sets
-ceilings for file tree depth and object count, statistics sampling, 2D slice
-sampling, and 3D preview sampling. The corresponding runtime settings remain
-editable up to those ceilings; exceeding one produces a startup error. Build
-settings never read
+Plugin Lab icon rail dimensions and notice bubble timing and geometry.
+`settings/build/resource_limits.dip` sets ceilings for file tree depth and
+object count, statistics sampling, 2D slice sampling, and 3D preview sampling.
+The corresponding runtime settings remain editable up to those ceilings;
+exceeding one produces a startup error. Notice accent colors stay in runtime
+appearance profiles so each theme can preserve contrast. Build settings never read
 `settings/runtime/overrides.dip`; release packages contain only the runtime
 project.
 
@@ -76,7 +77,8 @@ its regex. Product metadata can be read on demand when a field is missing.
 The `tags` setting is a comma-separated list used by the dataset tag picker
 and tag search. The product table has separate searches for name/path, date,
 and orbit. Date accepts compact or separated dates and partial prefixes;
-orbit accepts a full number or prefix.
+orbit accepts a full number or prefix. Set `version` on the source when its
+products share a release version that should appear in the source summary.
 
 Each source declares its own format link, for example
 `format link = {?dataset_formats[gome_l1b]}`. The source schema requires the

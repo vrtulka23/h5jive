@@ -95,7 +95,7 @@ impl WorkspaceState {
             dual_view: None,
             dual_selections: [None, None],
             dual_views: [None, None],
-            dual_split_fraction: 0.5,
+            dual_split_fraction: settings.dual_split_fraction,
             view_load_generation: Arc::new(AtomicU64::new(0)),
             value_visibility: ValueVisibility::default(),
             sidebar_width: settings.sidebar_width,
