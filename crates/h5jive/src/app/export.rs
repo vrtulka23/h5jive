@@ -224,6 +224,7 @@ impl App {
                     }
                 }
             }
+            ViewMode::Metadata => {}
         }
         Ok(PendingExport {
             path,

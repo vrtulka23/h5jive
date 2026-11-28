@@ -59,15 +59,17 @@ pub(super) enum ViewMode {
     WorldMap,
     Globe,
     Data,
+    Metadata,
 }
 impl ViewMode {
-    pub(super) const ALL: [Self; 6] = [
+    pub(super) const ALL: [Self; 7] = [
         Self::Spatial3d,
         Self::Slice2d,
         Self::Profiles1d,
         Self::WorldMap,
         Self::Globe,
         Self::Data,
+        Self::Metadata,
     ];
     pub(super) fn key(self) -> &'static str {
         match self {
@@ -77,6 +79,7 @@ impl ViewMode {
             Self::WorldMap => "world_map",
             Self::Globe => "globe",
             Self::Data => "data",
+            Self::Metadata => "metadata",
         }
     }
     pub(super) fn title(self) -> &'static str {
@@ -87,6 +90,7 @@ impl ViewMode {
             Self::WorldMap => "World map",
             Self::Globe => "Globe",
             Self::Data => "Data",
+            Self::Metadata => "Metadata",
         }
     }
     pub(super) fn description(self) -> &'static str {
@@ -97,6 +101,7 @@ impl ViewMode {
             Self::WorldMap => "Flat world map view",
             Self::Globe => "Rotatable geospatial globe",
             Self::Data => "Dataset values and metadata",
+            Self::Metadata => "Inspect and edit attributes",
         }
     }
     pub(super) fn from_key(key: &str) -> Option<Self> {

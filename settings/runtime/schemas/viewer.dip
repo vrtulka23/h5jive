@@ -8,9 +8,9 @@ application
 
   default_view str = "data"
     ?descr "View selected at startup"
-    !options ["spatial_3d", "slice_2d", "profiles_1d", "world_map", "globe", "data"]
-    !labels ["3D projection", "2D slice", "1D profiles", "Flat world map", "Globe", "Data table"]
-    !condition ({.} == "spatial_3d" || {.} == "slice_2d" || {.} == "profiles_1d" || {.} == "world_map" || {.} == "globe" || {.} == "data")
+    !options ["spatial_3d", "slice_2d", "profiles_1d", "world_map", "globe", "data", "metadata"]
+    !labels ["3D projection", "2D slice", "1D profiles", "Flat world map", "Globe", "Data table", "Metadata"]
+    !condition ({.} == "spatial_3d" || {.} == "slice_2d" || {.} == "profiles_1d" || {.} == "world_map" || {.} == "globe" || {.} == "data" || {.} == "metadata")
     ?rationale "Selects the viewer panel opened when the application starts."
     !setup
 

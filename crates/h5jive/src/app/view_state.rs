@@ -129,6 +129,23 @@ impl DatasetState {
     }
 }
 
+#[derive(Default)]
+pub(super) struct MetadataState {
+    pub(super) selection: Option<Selection>,
+    pub(super) snapshot: Option<Result<MetadataSnapshot, String>>,
+    pub(super) load_job: BackgroundJob<Selection, MetadataSnapshot>,
+    pub(super) edit_job:
+        Option<BackgroundJob<Selection, (Result<(), String>, Result<File, String>)>>,
+    pub(super) draft: Option<MetadataEdit>,
+    pub(super) selected_attribute: Option<String>,
+    pub(super) creating_attribute: bool,
+    pub(super) new_name: String,
+    pub(super) new_value: String,
+    pub(super) new_kind: usize,
+    pub(super) editor_height: f32,
+    pub(super) validation: Option<String>,
+}
+
 /// 2D heatmap and slice state.
 #[derive(Default)]
 pub(super) struct HeatmapState {

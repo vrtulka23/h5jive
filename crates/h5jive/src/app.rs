@@ -57,8 +57,10 @@ use dear_implot::{
     PlotContext, PlotUi, XAxis, YAxis,
 };
 use h5jive_data::{
-    same_file, AttributeValue, CoordinateAxis, DatasetDistribution, DatasetStatistics, Entry, File,
-    Geolocation, GeolocationRule, Kind, NumericEdit, OpenOptions, Region, ScanFilter,
+    apply_metadata_edit, inspect_metadata, same_file, validate_metadata_edit, AttributeValue,
+    CoordinateAxis, DatasetDistribution, DatasetStatistics, Entry, File, Geolocation,
+    GeolocationRule, Kind, MetadataEdit, MetadataFormat, MetadataKind, MetadataSnapshot,
+    NumericEdit, OpenOptions, Region, ScanFilter,
 };
 use scinumtools3::Project;
 use std::{
@@ -120,6 +122,7 @@ struct App {
     session: SessionState,
     workspace: WorkspaceState,
     dataset: DatasetState,
+    metadata: MetadataState,
     heatmap: HeatmapState,
     profile: ProfileState,
     volume: VolumeState,
@@ -377,6 +380,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         session: SessionState::new(files, &inputs, selection),
         workspace: WorkspaceState::new(&settings, view_override),
         dataset: DatasetState::new(),
+        metadata: MetadataState::default(),
         heatmap: HeatmapState::new(),
         profile: ProfileState::new(),
         volume: VolumeState::new(&settings),
@@ -483,6 +487,7 @@ fn parse_startup_args(
         if !literal_paths && arg.starts_with("--view-") {
             let requested = match arg.as_str() {
                 "--view-data" => ViewMode::Data,
+                "--view-metadata" => ViewMode::Metadata,
                 "--view-1d-profiles" => ViewMode::Profiles1d,
                 "--view-2d-slice" => ViewMode::Slice2d,
                 "--view-3d" => ViewMode::Spatial3d,

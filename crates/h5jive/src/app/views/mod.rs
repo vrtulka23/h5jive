@@ -4,6 +4,7 @@ mod data_edit;
 mod find_replace;
 mod geospatial;
 mod globe;
+mod metadata;
 mod profiles;
 mod slice2d;
 mod spatial3d;

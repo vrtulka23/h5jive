@@ -33,6 +33,15 @@ in **Help → Help for current section**, which opens a popup. Keep controls and
 viewers focused on the task; show loading, errors, and actionable empty states
 where they occur.
 
+The Metadata inspector stages one typed scalar attribute change at a time. Its
+worker reopens the file after writing, then invalidates dataset and view caches.
+NetCDF writes use the NetCDF API. Internal HDF5 attributes that NetCDF hides,
+including `DIMENSION_LIST`, are shown read-only. NetCDF does not permit changing a variable's physical
+`_FillValue` after creation, so the inspector shows it without offering a late
+rewrite. Ordinary HDF5 attributes and fill markers use the HDF5 backend.
+Changing an HDF5 `_FillValue` attribute does not rewrite stored cells or the
+dataset creation fill property.
+
 ## Build and API reference
 
 ```sh

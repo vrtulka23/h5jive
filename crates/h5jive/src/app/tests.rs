@@ -101,6 +101,7 @@ fn startup_view_requires_and_uses_an_explicit_dataset() {
         ("--view-3d", ViewMode::Spatial3d),
         ("--view-world-map", ViewMode::WorldMap),
         ("--view-globe", ViewMode::Globe),
+        ("--view-metadata", ViewMode::Metadata),
     ] {
         let (_, view, inputs) = parse_startup_args(&[flag.to_owned(), input.clone()]).unwrap();
         assert_eq!(view, Some(expected));

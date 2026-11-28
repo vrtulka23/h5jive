@@ -15,6 +15,7 @@ mod file_operations;
 mod find_replace;
 mod formats;
 mod geolocation;
+mod metadata;
 mod model;
 mod statistics;
 mod subset;
@@ -34,6 +35,10 @@ pub use geolocation::{
     geographic_coordinate_role, select_geographic_axes, CoordinateCandidate, CoordinateRole,
     GeographicAxes, Geolocation, GeolocationRule, ScanDirection, ScanDirectionClass,
     ScanDirectionRule, ScanFilter,
+};
+pub use metadata::{
+    apply_metadata_edit, inspect_metadata, validate_metadata_edit, MetadataAttribute, MetadataEdit,
+    MetadataFormat, MetadataKind, MetadataSnapshot,
 };
 pub use model::*;
 pub use statistics::{DatasetDistribution, DatasetStatistics};
@@ -107,7 +112,15 @@ impl File {
         if !matches!(self.inner, Backend::Hdf5(_)) {
             return Err(error("Editing requires an HDF5 or NetCDF-4 file"));
         }
+        self.release_for_metadata_edit()
+    }
+
+    pub fn release_for_metadata_edit(&mut self) -> Result<()> {
+        if matches!(self.inner, Backend::Unavailable) {
+            return Err(error("File is already being updated"));
+        }
         self.region_datasets.borrow_mut().clear();
+        self.netcdf_metadata = None;
         drop(std::mem::replace(&mut self.inner, Backend::Unavailable));
         Ok(())
     }

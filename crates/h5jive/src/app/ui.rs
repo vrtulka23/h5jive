@@ -1183,6 +1183,15 @@ pub(crate) fn draw_view_icon(
                     .build();
             }
         }
+        ViewMode::Metadata => {
+            draw.add_rect(p(0.25, 0.20), p(0.75, 0.80), stroke).build();
+            for y in [0.34, 0.49, 0.64] {
+                draw.add_line(p(0.33, y), p(0.67, y), stroke).build();
+            }
+            draw.add_circle(p(0.68, 0.73), side * 0.09, stroke)
+                .filled(true)
+                .build();
+        }
     }
 }
 pub(crate) fn find_entry<'a>(root: &'a Entry, path: &str) -> Option<&'a Entry> {

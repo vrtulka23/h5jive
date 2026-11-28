@@ -14,6 +14,7 @@ impl App {
     pub(super) fn draw(&mut self, ui: &Ui, plot_ui: &PlotUi<'_>, plot_ctx: &PlotContext) {
         self.poll_cell_edit_job();
         self.poll_bulk_replace_job();
+        self.poll_metadata_jobs();
         self.poll_file_open_jobs();
         if self.workspace.plugins.take_reload().is_some() {
             if self.session.sync_restore_selection.is_none() {
@@ -501,6 +502,10 @@ impl App {
                             self.draw_globe_view(ui, plot_ctx);
                             return;
                         }
+                        if self.workspace.view == ViewMode::Metadata {
+                            self.draw_metadata_view(ui);
+                            return;
+                        }
                         if !matches!(self.workspace.view, ViewMode::Data | ViewMode::Slice2d) {
                             self.draw_view_placeholder(ui);
                             return;
@@ -614,6 +619,8 @@ impl App {
             (self.dataset.statistics_job.is_busy(), "stats"),
             (self.dataset.distribution_job.is_busy(), "distribution"),
             (self.dataset.cell_edit_job.is_some(), "cell edit"),
+            (self.metadata.load_job.is_busy(), "metadata"),
+            (self.metadata.edit_job.is_some(), "metadata write"),
         ] {
             if active {
                 tasks.push(label.to_owned());
@@ -834,6 +841,7 @@ impl App {
             WorkspaceMode::PluginLab => {
                 let can_write_files = self.dataset.cell_edit_job.is_none()
                     && self.dataset.bulk_replace_job.is_none()
+                    && self.metadata.edit_job.is_none()
                     && !self.workspace.plugins.is_syncing()
                     && self.session.file_open_jobs.iter().all(|job| !job.is_busy())
                     && self.dataset.pending_cell_edits.is_empty();
@@ -927,6 +935,10 @@ impl App {
                     "Data",
                     "Select a group or dataset in the file tree to inspect its values and metadata. Click a numeric HDF5 or NetCDF-4 table cell, type a new value, and press Enter to stage it. Type Fill (or fill) to use the dataset's _FillValue, or NaN, +Inf, or -Inf for floating-point datasets; these words are case-insensitive. Changed cells have an orange highlight. The bar between the table and slice controls lets you Apply or Discard pending edits. Staged edits remain attached to their dataset coordinates while you change slices; apply them before closing H5Jive. Numeric datasets can also be viewed as a 2D slice, 1D profile, 3D projection, or geospatial view when coordinates are available.",
                 ),
+                ViewMode::Metadata => (
+                    "Metadata",
+                    "Inspect attributes for the selected file, group, or dataset. A pencil icon marks editable attributes; a lock marks read-only attributes. Hover over an icon for the reason. NetCDF's internal HDF5 attributes, including DIMENSION_LIST, are visible but read-only. Select an editable attribute or create a new one, stage a change, review the old and new values, then apply it. Applying a change reloads the file and dependent views.",
+                ),
             },
         }
     }
@@ -1019,7 +1031,7 @@ impl App {
         });
         let geo_available = self.selected_geo_source().is_some();
         let available = ui.content_region_avail()[0];
-        let width = ((available - 5.0 * self.settings.view_button_gap) / 6.0).max(20.0);
+        let width = ((available - 6.0 * self.settings.view_button_gap) / 7.0).max(20.0);
         for (index, mode) in ViewMode::ALL.into_iter().enumerate() {
             if index > 0 {
                 ui.same_line_with_spacing(0.0, self.settings.view_button_gap);
@@ -1031,7 +1043,9 @@ impl App {
             let hovered = ui.is_item_hovered();
             let min = ui.item_rect_min();
             let max = ui.item_rect_max();
-            let enabled = if matches!(mode, ViewMode::WorldMap | ViewMode::Globe) {
+            let enabled = if mode == ViewMode::Metadata {
+                self.session.selection.is_some()
+            } else if matches!(mode, ViewMode::WorldMap | ViewMode::Globe) {
                 geo_available
             } else {
                 dataset_available
@@ -1717,6 +1731,7 @@ impl App {
     fn load_file_slot(&mut self, slot: usize) {
         if self.dataset.cell_edit_job.is_some()
             || self.dataset.bulk_replace_job.is_some()
+            || self.metadata.edit_job.is_some()
             || self
                 .dataset
                 .pending_cell_edits
@@ -1824,6 +1839,13 @@ impl App {
     }
 
     pub(crate) fn reset_file_selection(&mut self) {
+        self.metadata.load_job.cancel();
+        self.metadata.snapshot = None;
+        self.metadata.selection = None;
+        self.metadata.draft = None;
+        self.metadata.selected_attribute = None;
+        self.metadata.creating_attribute = false;
+        self.metadata.editor_height = 0.0;
         self.session.selection = None;
         self.dataset.selection_key = None;
         self.dataset.details_key = None;
