@@ -495,6 +495,50 @@ impl File {
             })
             .collect())
     }
+    /// Read a region with all declared missing markers represented by one fill value.
+    ///
+    /// Analysis and visualization can use the returned `fill_value` consistently
+    /// for both `_FillValue` and `missing_value` (including vector attributes).
+    /// Use `region` when the original numeric samples must be preserved.
+    pub fn masked_region(&self, path: &str, start: &[usize], count: &[usize]) -> Result<Region> {
+        let mut region = self.region(path, start, count)?;
+        let mut markers = Vec::new();
+        match &self.inner {
+            Backend::Hdf5(file) => {
+                let dataset = self.region_h5_dataset(file, path)?;
+                for name in ["_FillValue", "missing_value"] {
+                    if let Ok(values) = dataset.attr(name).and_then(|attr| attr.read_raw::<f64>()) {
+                        markers.extend(values);
+                    }
+                }
+            }
+            Backend::ClassicNetcdf(file) => {
+                let variable = file.variable(path.trim_start_matches('/')).map_err(error)?;
+                for name in ["_FillValue", "missing_value"] {
+                    if let Some(attribute) = variable.attribute(name) {
+                        markers.extend(netcdf_numeric_attribute(&attribute.value));
+                    }
+                }
+            }
+            Backend::Unavailable => return Err(error("file is being updated")),
+        }
+        // Keep NaN and infinities in their own classes, as statistics does.
+        // A finite sentinel is needed to represent additional finite missing values.
+        region.fill_value = region
+            .fill_value
+            .filter(|value| value.is_finite())
+            .or_else(|| markers.iter().copied().find(|value| value.is_finite()))
+            .or(region.fill_value);
+        if let Some(fill) = region.fill_value {
+            for value in &mut region.data {
+                if value.is_finite() && markers.contains(value) {
+                    *value = fill;
+                }
+            }
+        }
+        Ok(region)
+    }
+
     /// Read only the requested rectangular region; all axes retain their rank.
     pub fn region(&self, path: &str, start: &[usize], count: &[usize]) -> Result<Region> {
         if start.len() != count.len() || count.is_empty() || count.iter().any(|&n| n == 0) {

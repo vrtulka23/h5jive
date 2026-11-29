@@ -270,7 +270,7 @@ fn sample_bounds_line(
     } else {
         (vec![row, 0, 0], vec![1, width, 4])
     };
-    file.region(path, &start, &count)
+    file.masked_region(path, &start, &count)
         .map_err(|error| error.to_string())
 }
 
@@ -507,7 +507,7 @@ fn sample_line(
     } else {
         (vec![row, 0], vec![1, width])
     };
-    file.region(path, &start, &count)
+    file.masked_region(path, &start, &count)
         .map_err(|error| error.to_string())
 }
 
@@ -529,7 +529,7 @@ fn sample_coordinate_line(
         (vec![0], vec![width])
     };
     let region = file
-        .region(path, &start, &count)
+        .masked_region(path, &start, &count)
         .map_err(|error| error.to_string())?;
     Ok(Region {
         data: if latitude {
@@ -555,7 +555,7 @@ fn sample_coordinate_rows(
         return sample_all_rows(file, path, shape, time, rows, width, 0);
     }
     let region = file
-        .region(path, &[0], &[shape[0]])
+        .masked_region(path, &[0], &[shape[0]])
         .map_err(|error| error.to_string())?;
     let mut data = Vec::with_capacity(rows * width);
     if latitude {
@@ -606,7 +606,7 @@ fn sample_all_rows(
     } else {
         (vec![0, 0], vec![rows, width])
     };
-    file.region(path, &start, &count)
+    file.masked_region(path, &start, &count)
         .map_err(|error| error.to_string())
 }
 
@@ -651,7 +651,7 @@ fn sample_spatial_plane_with_cancel(
             (vec![first, 0], vec![count_rows, width])
         };
         let region = file
-            .region(path, &start, &count)
+            .masked_region(path, &start, &count)
             .map_err(|error| error.to_string())?;
         fill_value = region.fill_value;
         data.extend(region.data);
@@ -979,7 +979,7 @@ fn load_map_data_inner(
                     } else {
                         (vec![0, 0, 0], vec![ny, nx, 4])
                     };
-                    file.region(path, &start, &count)
+                    file.masked_region(path, &start, &count)
                         .map_err(|error| error.to_string())
                 };
                 Some((read(lat_path, lat_shape)?, read(lon_path, lon_shape)?))

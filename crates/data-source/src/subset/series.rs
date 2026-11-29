@@ -10,6 +10,35 @@ struct SeriesProduct {
     geolocation: Option<Geolocation>,
 }
 
+fn validate_variable_encoding(
+    source: &Variable<'_>,
+    reference: &Variable<'_>,
+    product: &Path,
+    path: &str,
+) -> Result<(), String> {
+    for key in ["units", "standard_name"] {
+        if attr_string(source, key) != attr_string(reference, key) {
+            return Err(format!(
+                "{} has different {key} for {path}",
+                display_path(product)
+            ));
+        }
+    }
+    // The series retains packed samples and the first product's attributes.
+    // All contributors must therefore use the same physical encoding.
+    for (key, default) in [("scale_factor", 1.0), ("add_offset", 0.0)] {
+        let current = attr_number(source, key).unwrap_or(default);
+        let expected = attr_number(reference, key).unwrap_or(default);
+        if !current.is_finite() || !expected.is_finite() || current != expected {
+            return Err(format!(
+                "{} has incompatible {key} for {path}; use Native products or a gridded mosaic for differently packed values",
+                display_path(product)
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn series_row_coords(
     file: &netcdf::File,
     choice: &SubsetVariable,
@@ -264,7 +293,7 @@ pub(super) fn write_time_series(
                 })
         {
             return Err(format!(
-                "{} has coordinates that vary within a product; use Native products for this geometry",
+                "{} has coordinates that vary within a product; split it into static-coordinate samples before exporting",
                 display_path(path)
             ));
         }
@@ -341,15 +370,7 @@ pub(super) fn write_time_series(
                 let reference = first_file
                     .variable(&selected.path)
                     .ok_or("Reference variable missing")?;
-                for key in ["units", "standard_name"] {
-                    if attr_string(&source, key) != attr_string(&reference, key) {
-                        return Err(format!(
-                            "{} has different {key} for {}",
-                            display_path(path),
-                            selected.path
-                        ));
-                    }
-                }
+                validate_variable_encoding(&source, &reference, path, &selected.path)?;
             }
             plans.push(SeriesProduct {
                 path: path.clone(),
@@ -379,15 +400,7 @@ pub(super) fn write_time_series(
             let reference = first_file
                 .variable(&selected.path)
                 .ok_or("Reference variable missing")?;
-            for key in ["units", "standard_name"] {
-                if attr_string(&source, key) != attr_string(&reference, key) {
-                    return Err(format!(
-                        "{} has different {key} for {}",
-                        display_path(path),
-                        selected.path
-                    ));
-                }
-            }
+            validate_variable_encoding(&source, &reference, path, &selected.path)?;
         }
         let times = series_time_values(&file, &choice, &request.from_date, &request.through_date)?;
         if !times.is_empty() {

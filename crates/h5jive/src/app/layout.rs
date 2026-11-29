@@ -2591,6 +2591,67 @@ mod dual_view_tests {
     }
 
     #[test]
+    fn reloading_the_inactive_file_discards_its_cached_values_and_jobs() {
+        let a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let b = Selection {
+            file: 1,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let mut app = test_app(Some(a.clone()));
+        app.set_dual_view(true);
+        app.workspace.dual_view.as_mut().unwrap().selections[1] = Some(b.clone());
+        app.workspace.dual_views[1] = Some(ViewMode::Globe);
+        app.sync_dual_inactive();
+        let key = RegionKey {
+            file: 1,
+            path: b.path.clone(),
+            start: vec![0],
+            count: vec![1],
+        };
+        app.with_inactive_view_state(|app| {
+            app.dataset
+                .region_cache
+                .push((key, Arc::new(Err("stale".into()))));
+            app.dataset.coordinates_cache = Some(Err("stale".into()));
+            app.dataset.find_replace_dialog = Some(test_find_dialog(b.clone()));
+            app.profile.job.start(
+                ProfileKey {
+                    selection: b.clone(),
+                    slice: ProfileSlice::new(&[8], false, PinnedDefault::Start),
+                    visibility: ValueVisibility::default(),
+                },
+                |_, _| Err("stale worker".into()),
+            );
+            app.geo.globe_yaw = 1.25;
+            app.geo.globe_pitch = 0.5;
+            app.geo.globe_zoom = 2.0;
+        });
+        let path = app.session.file_paths[1].clone();
+        let file = File::open(&path).unwrap();
+        app.finish_file_load(1, path, file, false);
+        assert_eq!(app.session.selection, Some(a));
+        assert_eq!(app.workspace.dual_view.as_ref().unwrap().active, 0);
+        app.with_inactive_view_state(|app| {
+            assert!(app.dataset.region_cache.is_empty());
+            assert!(app
+                .dataset
+                .coordinates_cache
+                .as_ref()
+                .is_none_or(Result::is_ok));
+            assert!(app.dataset.find_replace_dialog.is_none());
+            assert!(!app.profile.job.is_busy());
+            assert_eq!(app.dataset.selection_key, Some(b));
+            assert_eq!(
+                (app.geo.globe_yaw, app.geo.globe_pitch, app.geo.globe_zoom),
+                (1.25, 0.5, 2.0)
+            );
+        });
+    }
+
+    #[test]
     fn reloading_file_a_preserves_the_inactive_b_globe_camera() {
         let file_a = Selection {
             file: 0,
@@ -3107,6 +3168,9 @@ impl App {
             self.session.file_paths.push(path);
         }
         self.session.file_path_inputs[slot] = display_path(&self.session.file_paths[slot]);
+        self.dataset
+            .tree_geolocation_cache
+            .retain(|(file, _), _| *file != slot);
         self.workspace.plugins.invalidate();
         if different_file {
             if let Some(dual) = self.workspace.dual_view.as_mut() {
@@ -3122,6 +3186,36 @@ impl App {
                         dual.inactive = None;
                     }
                     self.workspace.dual_views[slot] = Some(ViewMode::Data);
+                } else {
+                    // Reopening the same path can change its contents or schema.
+                    // Preserve the pane's camera, but discard derived data.
+                    let selection = self
+                        .workspace
+                        .dual_view
+                        .as_ref()
+                        .and_then(|dual| dual.selections[slot].clone())
+                        .filter(|selection| {
+                            find_entry(&self.session.files[slot].tree, &selection.path).is_some()
+                        });
+                    if let Some(dual) = self.workspace.dual_view.as_mut() {
+                        dual.selections[slot] = selection.clone();
+                        if let Some(inactive) = dual.inactive.as_mut() {
+                            inactive.selection = selection.clone();
+                        }
+                    }
+                    self.workspace.dual_selections[slot] = selection.clone();
+                    let active_selection =
+                        std::mem::replace(&mut self.session.selection, selection);
+                    self.with_inactive_view_state(|app| {
+                        app.dataset.selection_key = None;
+                        app.clear_selection_details();
+                        app.clear_selected_dataset_views();
+                        if let Some(dialog) = app.dataset.find_replace_dialog.take() {
+                            dialog.cancel.store(true, Ordering::Relaxed);
+                        }
+                        app.refresh_selected_view();
+                    });
+                    self.session.selection = active_selection;
                 }
                 self.sync_dual_inactive();
                 return;

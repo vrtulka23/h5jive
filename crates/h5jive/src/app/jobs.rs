@@ -518,7 +518,7 @@ impl App {
         }
     }
 
-    fn refresh_selected_view(&mut self) {
+    pub(super) fn refresh_selected_view(&mut self) {
         let key = self.session.selection.as_ref().and_then(|selection| {
             let entry = find_entry(&self.session.files[selection.file].tree, &selection.path)?;
             if matches!(entry.kind, Kind::Dataset { numeric: true, .. }) {

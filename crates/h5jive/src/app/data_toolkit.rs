@@ -147,9 +147,13 @@ impl App {
                 }
             };
             let values = if rank == 2 {
-                self.session.files[selection.file].region(&variable, &[0, start], &[1, count])
+                self.session.files[selection.file].masked_region(
+                    &variable,
+                    &[0, start],
+                    &[1, count],
+                )
             } else {
-                self.session.files[selection.file].region(&variable, &[start], &[count])
+                self.session.files[selection.file].masked_region(&variable, &[start], &[count])
             };
             if let Err(error) = &values {
                 self.show_notice(

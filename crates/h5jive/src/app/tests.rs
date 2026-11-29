@@ -40,6 +40,72 @@ fn test_settings() -> &'static Settings {
     SETTINGS.get_or_init(|| Settings::load().unwrap())
 }
 
+#[cfg(test)]
+#[test]
+fn numeric_views_classify_all_missing_markers_like_statistics() {
+    let path = std::env::temp_dir().join(format!("h5jive-view-missing-{}.h5", std::process::id()));
+    {
+        let file = hdf5_metno::File::create(&path).unwrap();
+        let dataset = file
+            .new_dataset::<f64>()
+            .shape([2, 2])
+            .create("values")
+            .unwrap();
+        dataset.write_raw(&[1.0, -9999.0, -8888.0, 3.0]).unwrap();
+        dataset
+            .new_attr::<f64>()
+            .create("_FillValue")
+            .unwrap()
+            .write_scalar(&-9999.0)
+            .unwrap();
+        dataset
+            .new_attr::<f64>()
+            .create("missing_value")
+            .unwrap()
+            .write_scalar(&-8888.0)
+            .unwrap();
+    }
+    let file = File::open(&path).unwrap();
+    let slice = TableSlice::new(&[2, 2], PinnedDefault::Start);
+    let image = load_heatmap_tile(&file, "/values", &[2, 2], &slice, [0, 2, 0, 2], 0.0).unwrap();
+    assert_eq!(image.range, Some((1.0, 3.0)));
+    assert_eq!(
+        image
+            .values
+            .iter()
+            .filter(|&&v| SpecialValue::from_value(v, image.fill_value) == Some(SpecialValue::Fill))
+            .count(),
+        2
+    );
+    let profile = load_profile(
+        &file,
+        "/values",
+        &[2, 2],
+        &ProfileSlice {
+            x_axis: 0,
+            y_axis: None,
+            pinned: vec![0, 0],
+            y_indexes: String::new(),
+        },
+        &ValueVisibility::default(),
+    )
+    .unwrap();
+    assert_eq!((profile.min, profile.max), (1.0, 1.0));
+    assert_eq!(profile.lines[0].bins[1].count, 0);
+    let volume = super::load_exact_volume(
+        &file,
+        "/values",
+        &[2, 2],
+        &super::VolumeSlice::new(&[2, 2], false, PinnedDefault::Start),
+    )
+    .unwrap();
+    assert_eq!(volume.specials, [0, 1, 1, 0]);
+    let statistics = file.statistics("/values", 10).unwrap();
+    assert_eq!((statistics.fill, statistics.valid), (2, 2));
+    drop(file);
+    std::fs::remove_file(path).unwrap();
+}
+
 #[test]
 fn canonical_path_removes_parent_segments() {
     let root = std::env::temp_dir().join(format!(

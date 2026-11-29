@@ -84,7 +84,7 @@ pub(crate) fn load_heatmap_tile_with_cancel(
     let [r0, r1, c0, c1] = bounds;
     let (start, count) = slice.region(shape, r0, r1, c0, c1);
     let region = file
-        .region(path, &start, &count)
+        .masked_region(path, &start, &count)
         .map_err(|e| e.to_string())?;
     let mut values = Vec::with_capacity((r1 - r0) * (c1 - c0));
     let mut plotted = Vec::with_capacity(values.capacity());
@@ -191,7 +191,7 @@ pub(crate) fn load_heatmap_overview_with_cancel(
                 sample_columns[last_column - 1] + 1,
             );
             let region = file
-                .region(path, &start, &count)
+                .masked_region(path, &start, &count)
                 .map_err(|err| err.to_string())?;
             fill_value = region.fill_value;
             for row_bin in first_row..last_row {
@@ -266,7 +266,7 @@ pub(crate) fn scan_heatmap_range_with_cancel(
                 (column + tile_columns).min(columns),
             );
             let region = file
-                .region(path, &start, &count)
+                .masked_region(path, &start, &count)
                 .map_err(|err| err.to_string())?;
             extend_finite_range(&mut range, &region.data, region.fill_value);
         }

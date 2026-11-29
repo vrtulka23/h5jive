@@ -219,7 +219,7 @@ fn axis_has_value(
 ) -> Result<bool, String> {
     for start in (0..length).step_by(32_768) {
         let values = file
-            .region(path, &[start], &[32_768.min(length - start)])
+            .masked_region(path, &[start], &[32_768.min(length - start)])
             .map_err(|error| error.to_string())?;
         if values
             .data
@@ -279,10 +279,10 @@ fn coordinate_pair_hits(
                 start[rank - 1] = column;
                 count[rank - 1] = col_batch.min(columns - column);
                 let latitudes = file
-                    .region(&lat.path, &start, &count)
+                    .masked_region(&lat.path, &start, &count)
                     .map_err(|error| error.to_string())?;
                 let longitudes = file
-                    .region(&lon.path, &start, &count)
+                    .masked_region(&lon.path, &start, &count)
                     .map_err(|error| error.to_string())?;
                 if latitudes
                     .data
