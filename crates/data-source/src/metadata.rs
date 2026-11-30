@@ -1688,6 +1688,7 @@ mod tests {
             .unwrap()
             .write_scalar(&4)
             .unwrap();
+        drop(dataset);
         drop(file);
 
         let stale = MetadataDelete {
@@ -1801,6 +1802,7 @@ mod tests {
                 VarLenUnicode::from_str("beta").unwrap(),
             ])
             .unwrap();
+        drop(dataset);
         drop(file);
 
         let snapshot = inspect_metadata(&file_path, "/values").unwrap();
@@ -2064,6 +2066,7 @@ mod tests {
             .write_scalar(&-1)
             .unwrap();
         dataset.write_raw(&[1_i16, -1, 2, -1]).unwrap();
+        drop(dataset);
         drop(file);
         let edit = MetadataEdit {
             name: "_FillValue".into(),
@@ -2108,6 +2111,7 @@ mod tests {
         dataset
             .write_raw(&[1.0_f64, -8888.0, -7777.0, 3.0])
             .unwrap();
+        drop(dataset);
         drop(file);
 
         let snapshot = inspect_metadata(&file_path, "/values").unwrap();
