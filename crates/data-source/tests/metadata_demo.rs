@@ -211,6 +211,7 @@ fn netcdf_metadata_example_covers_conventions_and_internal_attributes() {
         .unwrap();
     assert_eq!(values.iter().filter(|value| **value == -9999.0).count(), 3);
     assert_eq!(values.iter().filter(|value| **value == -8888.0).count(), 1);
+    drop(file);
 
     let coordinates = time
         .attributes
