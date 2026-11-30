@@ -105,6 +105,12 @@ Cargo, SNT3, and packaged releases use the same library. A native smoke check
 updates a fresh copy of the metadata example ten times before Rust compilation.
 Keep this check when moving to a future HDF5 release without the patch.
 
+macOS release packaging removes duplicate `LC_RPATH` entries after
+`dylibbundler` and before signing. The bundler can rewrite multiple original
+search paths to the same bundle path, which dyld rejects. The Windows installer
+smoke check launches from outside the source checkout so its runtime settings
+and user-project initialization are checked in the installed directory.
+
 Run the reproducible demo generator with:
 
 ```sh

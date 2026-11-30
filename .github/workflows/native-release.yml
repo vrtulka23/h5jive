@@ -265,6 +265,8 @@ jobs:
           cp README.md LICENSE assets/h5jive.icns bundle/
           cp "$RUNNER_TEMP/hdf5-patched/install/lib/HDF5-LICENSE" bundle/lib/
           dylibbundler -b -x bundle/h5jive -d bundle/lib -p @executable_path/lib
+          # dylibbundler can map distinct HDF5 rpaths to the same bundle path.
+          python3 .github/scripts/fix-macos-rpaths.py bundle/h5jive bundle/lib/*.dylib
           find bundle/lib -type f -name '*.dylib' -exec codesign --force --sign - {} \;
           codesign --force --sign - bundle/h5jive
           bundle_exe="$PWD/bundle/h5jive"
@@ -318,8 +320,11 @@ jobs:
           $installDir = Join-Path $env:RUNNER_TEMP 'H5JiveInstallerTest'
           $process = Start-Process -FilePath $installer -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$installDir`"") -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "Installer failed: $($process.ExitCode)" }
-          & (Join-Path $installDir 'h5jive.exe') --inspect
-          if ($LASTEXITCODE -ne 0) { throw 'Installed app could not read its settings.' }
+          # Run away from the checkout so source settings cannot hide an installation error.
+          $smokeDir = Join-Path $env:RUNNER_TEMP 'H5JiveInstalledSmoke'
+          New-Item -ItemType Directory -Force -Path $smokeDir | Out-Null
+          $smoke = Start-Process -FilePath (Join-Path $installDir 'h5jive.exe') -ArgumentList '--inspect' -WorkingDirectory $smokeDir -Wait -PassThru -NoNewWindow
+          if ($smoke.ExitCode -ne 0) { throw 'Installed app could not read its settings.' }
           if (-not (Test-Path (Join-Path $installDir 'settings\runtime\DIPfile'))) { throw 'Installed runtime DIPL settings are missing.' }
           if (-not (Test-Path (Join-Path $installDir 'settings\user') -PathType Container)) { throw 'Installed user DIPL directory is missing.' }
           if (-not (Test-Path (Join-Path $installDir 'settings\user\DIPfile'))) { throw 'Installed user DIPL manifest is missing.' }
