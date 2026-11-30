@@ -100,6 +100,12 @@ as a published release includes this fix. Linux CI runs `graphics_smoke`
 under Xvfb with Mesa software rendering to exercise native surface creation
 and frame rendering, which headless data tests do not cover.
 
+Windows CI enables Git long-path support and sets `CARGO_HOME=D:/c` after
+installing the Rust toolchain, before any Cargo dependency resolution. The
+upstream Git dependency recursively includes native submodules whose paths
+exceed Windows' default path limit under the runner's usual Cargo cache.
+Keep the short cache setup in both build/test and native-release workflows.
+
 ```sh
 ./scripts/check-layering.sh
 cargo check --workspace
