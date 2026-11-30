@@ -626,9 +626,16 @@ fn valid_netcdf_coordinate_pair(
 pub fn inspect_metadata(file_path: &Path, object_path: &str) -> Result<MetadataSnapshot, String> {
     let (format, attributes, dataset_kind) = if let Ok(h5) = H5File::open(file_path) {
         if h5.attr("_NCProperties").is_ok() {
-            let nc = netcdf::open(file_path).map_err(|e| e.to_string())?;
-            let (mut attributes, kind) = netcdf_attributes(&nc, object_path)?;
-            attributes.extend(hidden_netcdf4_attributes(&h5, object_path, &attributes)?);
+            drop(h5);
+            let (mut attributes, kind) = {
+                let nc = netcdf::open(file_path).map_err(|e| e.to_string())?;
+                netcdf_attributes(&nc, object_path)?
+            };
+            let hidden = {
+                let h5 = H5File::open(file_path).map_err(|e| e.to_string())?;
+                hidden_netcdf4_attributes(&h5, object_path, &attributes)?
+            };
+            attributes.extend(hidden);
             attributes.sort_by(|a, b| a.name.cmp(&b.name));
             (MetadataFormat::Netcdf4, attributes, kind)
         } else {
