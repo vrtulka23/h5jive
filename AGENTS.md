@@ -22,11 +22,22 @@ directions. Preserve them when adding code.
    so plugins can wrap it in the same job types.
 5. Transient status uses `NoticeCenter`/`App::show_notice` and the top-center
    bubble stack. Follow `crates/h5jive/src/app/AGENTS.md` and
-   `crates/h5jive/src/plugins/AGENTS.md` for notice semantics.
+   `crates/h5jive/src/plugins/AGENTS.md` for notice semantics. Help popups use
+   the help-popup creation contract and shared heading, explanatory text, and
+   framed code-example hierarchy defined in `crates/h5jive/src/app/AGENTS.md`.
 6. Run `./scripts/check-layering.sh` after structural changes. The full
    validation sequence is `cargo fmt --all`, `cargo check --workspace
    --all-targets`, `cargo test -p h5jive-data -- --test-threads=1`, and
    `cargo test -p h5jive -- --test-threads=1`.
+7. All user-visible filesystem paths must be canonicalized. Use
+   `h5jive_data::canonical_path` when resolving or storing paths and
+   `h5jive_data::display_path` for path text in labels, tooltips, notices,
+   errors, exports, and picker summaries. Do not render user-supplied or
+   constructed filesystem paths with `Path::display()` directly. Dataset
+   object paths such as `/observations/swath_2d` are not filesystem paths and
+   remain unchanged. Keep path formatting platform-native: preserve Windows
+   drive and UNC syntax and separators, and use `dunce` through these helpers
+   so verbatim `\\?\` prefixes never reach the UI.
 
 Read `docs/src/development.md` before changing a cross-cutting flow. Deferred
 until a concrete need appears: extracting `h5jive-core`, a separate config

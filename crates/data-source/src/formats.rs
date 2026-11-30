@@ -351,6 +351,27 @@ pub(super) fn format_netcdf_attribute(value: &NcAttrValue) -> String {
         NcAttrValue::UInt64s(values) => format_values(values),
     }
 }
+
+pub(super) fn netcdf_numeric_attribute(value: &NcAttrValue) -> Vec<f64> {
+    macro_rules! numbers {
+        ($values:expr) => {
+            $values.iter().map(|&value| value as f64).collect()
+        };
+    }
+    match value {
+        NcAttrValue::Bytes(values) => numbers!(values),
+        NcAttrValue::Shorts(values) => numbers!(values),
+        NcAttrValue::Ints(values) => numbers!(values),
+        NcAttrValue::Floats(values) => numbers!(values),
+        NcAttrValue::Doubles(values) => values.clone(),
+        NcAttrValue::UBytes(values) => numbers!(values),
+        NcAttrValue::UShorts(values) => numbers!(values),
+        NcAttrValue::UInts(values) => numbers!(values),
+        NcAttrValue::Int64s(values) => numbers!(values),
+        NcAttrValue::UInt64s(values) => numbers!(values),
+        NcAttrValue::Chars(_) | NcAttrValue::Strings(_) => Vec::new(),
+    }
+}
 pub(super) fn children(
     group: &Group,
     path: &str,

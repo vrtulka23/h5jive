@@ -60,9 +60,26 @@ impl App {
         self.heatmap.navigation_at = None;
         self.volume.navigation_at = None;
         self.workspace.view = view;
+        if let Some(active) = self.workspace.dual_view.as_ref().map(|dual| dual.active) {
+            self.workspace.dual_views[active] = Some(view);
+        }
         if view != ViewMode::Globe {
             self.geo.globe_rotation = None;
         }
+    }
+
+    pub(super) fn with_inactive_view_state<R>(
+        &mut self,
+        f: impl FnOnce(&mut App) -> R,
+    ) -> Option<R> {
+        let mut state = self.workspace.dual_view.as_mut()?.inactive.take()?;
+        state.swap_with_app(self);
+        let result = f(self);
+        state.swap_with_app(self);
+        if let Some(dual) = self.workspace.dual_view.as_mut() {
+            dual.inactive = Some(state);
+        }
+        Some(result)
     }
 
     pub(super) fn poll_heatmap_tile(
@@ -492,6 +509,16 @@ impl App {
                 .set_selected_raw_bytes(selected_raw_bytes);
             self.clear_selection_details();
         }
+        self.refresh_selected_view();
+        if details_changed
+            && matches!(self.workspace.view, ViewMode::WorldMap | ViewMode::Globe)
+            && self.selected_geo_source().is_none()
+        {
+            self.switch_view(ViewMode::Data);
+        }
+    }
+
+    pub(super) fn refresh_selected_view(&mut self) {
         let key = self.session.selection.as_ref().and_then(|selection| {
             let entry = find_entry(&self.session.files[selection.file].tree, &selection.path)?;
             if matches!(entry.kind, Kind::Dataset { numeric: true, .. }) {
@@ -536,7 +563,7 @@ impl App {
                 _ => None,
             }
         });
-        if selection_changed {
+        if selection_changed && selected_shape.is_some() {
             let mut first_is_time = self
                 .dataset
                 .axis_names
@@ -579,11 +606,103 @@ impl App {
             self.volume.draft_log_scale = self.volume.log_scale;
             self.dataset.table_column_page = 0;
         }
-        if details_changed
-            && matches!(self.workspace.view, ViewMode::WorldMap | ViewMode::Globe)
-            && self.selected_geo_source().is_none()
-        {
-            self.switch_view(ViewMode::Data);
+    }
+
+    pub(super) fn sync_dual_active_from_selection(&mut self) {
+        let Some(target) = self
+            .session
+            .selection
+            .as_ref()
+            .map(|selection| selection.file)
+        else {
+            return;
+        };
+        if let Some(dual) = self.workspace.dual_view.as_mut() {
+            dual.selections[target] = self.session.selection.clone();
+        }
+        if let Some(selection) = self.session.selection.clone() {
+            let pane = selection.file.min(1);
+            self.workspace.dual_selections[pane] = Some(selection);
+        }
+        self.set_dual_active(target);
+    }
+
+    pub(super) fn set_dual_active(&mut self, target: usize) {
+        let Some(active) = self.workspace.dual_view.as_ref().map(|dual| dual.active) else {
+            return;
+        };
+        if active == target {
+            return;
+        }
+        let previous_view = self.workspace.view;
+        let existing = self
+            .workspace
+            .dual_view
+            .as_mut()
+            .and_then(|dual| dual.inactive.take());
+        let mut inactive = existing.unwrap_or_else(|| {
+            PaneViewState::new(
+                &self.settings,
+                self.workspace.dual_views[target].unwrap_or(previous_view),
+            )
+        });
+        let previous_selection = self
+            .workspace
+            .dual_view
+            .as_ref()
+            .and_then(|dual| dual.selections[active].clone());
+        inactive.swap_with_app(self);
+        inactive.selection = previous_selection;
+        self.workspace.dual_views[active] = Some(previous_view);
+        self.workspace.dual_views[target] = Some(self.workspace.view);
+        if let Some(dual) = self.workspace.dual_view.as_mut() {
+            dual.active = target;
+            dual.inactive = Some(inactive);
+        }
+    }
+
+    pub(super) fn sync_dual_inactive(&mut self) {
+        if self.workspace.dual_view.is_none() {
+            return;
+        }
+        let (wanted, wanted_view) =
+            self.workspace
+                .dual_view
+                .as_ref()
+                .map_or((None, self.workspace.view), |dual| {
+                    let other = 1 - dual.active;
+                    (
+                        dual.selections[other]
+                            .clone()
+                            .filter(|selection| self.session.files.get(selection.file).is_some()),
+                        self.workspace.dual_views[other].unwrap_or(self.workspace.view),
+                    )
+                });
+        let existing = self
+            .workspace
+            .dual_view
+            .as_mut()
+            .and_then(|dual| dual.inactive.take());
+        if let Some(existing) = existing {
+            if existing.selection == wanted && existing.view == wanted_view {
+                if let Some(dual) = self.workspace.dual_view.as_mut() {
+                    dual.inactive = Some(existing);
+                }
+                return;
+            }
+        }
+        let mut state = PaneViewState::new(&self.settings, wanted_view);
+        state.selection = wanted.clone();
+        if wanted.is_some() {
+            let saved_selection = self.session.selection.clone();
+            state.swap_with_app(self);
+            self.session.selection = wanted;
+            self.refresh_selected_view();
+            self.session.selection = saved_selection;
+            state.swap_with_app(self);
+        }
+        if let Some(dual) = self.workspace.dual_view.as_mut() {
+            dual.inactive = Some(state);
         }
     }
 }

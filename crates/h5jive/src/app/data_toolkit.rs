@@ -16,7 +16,13 @@ impl App {
         if self.dataset.attributes_cache.is_some() {
             return;
         }
-        let result = self.session.files[selection.file]
+        let Some(file) = self.session.files.get(selection.file) else {
+            return;
+        };
+        if find_entry(&file.tree, &selection.path).is_none() {
+            return;
+        }
+        let result = file
             .attributes(&selection.path)
             .map_err(|err| err.to_string());
         if let Err(error) = &result {
@@ -30,6 +36,12 @@ impl App {
 
     pub(super) fn ensure_coordinates_loaded(&mut self, selection: &Selection) {
         if self.dataset.coordinates_cache.is_some() {
+            return;
+        }
+        let is_dataset = find_entry(&self.session.files[selection.file].tree, &selection.path)
+            .is_some_and(|entry| matches!(entry.kind, Kind::Dataset { .. }));
+        if !is_dataset {
+            self.dataset.coordinates_cache = Some(Ok(Vec::new()));
             return;
         }
         let result = self.session.files[selection.file]
@@ -135,9 +147,13 @@ impl App {
                 }
             };
             let values = if rank == 2 {
-                self.session.files[selection.file].region(&variable, &[0, start], &[1, count])
+                self.session.files[selection.file].masked_region(
+                    &variable,
+                    &[0, start],
+                    &[1, count],
+                )
             } else {
-                self.session.files[selection.file].region(&variable, &[start], &[count])
+                self.session.files[selection.file].masked_region(&variable, &[start], &[count])
             };
             if let Err(error) = &values {
                 self.show_notice(

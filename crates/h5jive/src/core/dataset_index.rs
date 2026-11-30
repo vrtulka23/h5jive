@@ -1,6 +1,6 @@
 //! Product discovery and cached indexes for registered dataset repositories.
 use super::OverpassDiscovery;
-use h5jive_data::{File, OpenOptions};
+use h5jive_data::{canonical_path, display_path, File, OpenOptions};
 use regex::Regex;
 use scinumtools3::Project;
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,10 @@ pub(crate) struct DatasetSource {
     pub name: String,
     pub root: PathBuf,
     pub format: String,
+    pub platform: String,
+    pub sensor: String,
+    pub product_type: String,
+    pub version: String,
     pub tags: Vec<String>,
     pub product_regex: String,
     pub cache_path: PathBuf,
@@ -24,24 +28,38 @@ pub(crate) struct DatasetSource {
     pub overpass: OverpassDiscovery,
 }
 
-/// Resolve DIPL repositories relative to the directory containing the settings.
+/// Resolve DIPL repositories relative to the release-owned runtime project.
 pub(crate) fn read_dataset_sources(
     dip: &Project,
     settings_dir: &Path,
+    state_dir: &Path,
 ) -> Result<Vec<DatasetSource>, Box<dyn std::error::Error>> {
     let mut sources = Vec::new();
     for (id, _) in dip.node("dataset_sources")?.entries()? {
+        if !dip
+            .node(&format!("dataset_sources[{id}].enabled"))?
+            .as_bool()?
+        {
+            continue;
+        }
         let field = |name: &str| {
             dip.node(&format!("dataset_sources[{id}].{name}"))?
                 .as_string()
         };
         let format = field("format.name")?;
+        let version = field("version")?;
         let tags = field("tags")?
             .split(',')
             .map(|tag| tag.trim().to_ascii_lowercase())
             .filter(|tag| !tag.is_empty())
             .collect();
         let root = PathBuf::from(field("root")?);
+        let root = if root.is_absolute() {
+            root
+        } else {
+            settings_dir.join(root)
+        };
+        let root = canonical_path(&root);
         let group_depth = dip
             .node(&format!(
                 "dataset_sources[{id}].format.overpass_group_depth"
@@ -50,17 +68,15 @@ pub(crate) fn read_dataset_sources(
         sources.push(DatasetSource {
             id: id.clone(),
             name: field("name")?,
-            root: if root.is_absolute() {
-                root
-            } else {
-                settings_dir.join(root)
-            },
+            root,
             format,
+            platform: field("format.identification.platform")?,
+            sensor: field("format.identification.sensor")?,
+            product_type: field("format.identification.product_type")?,
+            version,
             tags,
             product_regex: field("product_regex")?,
-            cache_path: settings_dir
-                .join(".cache/datasets")
-                .join(format!("{id}.json")),
+            cache_path: state_dir.join(".cache/datasets").join(format!("{id}.json")),
             overpass: OverpassDiscovery {
                 coordinate_group: field("format.coordinate_group")?,
                 latitude: field("format.latitude")?,
@@ -228,7 +244,10 @@ pub(crate) fn scan_source(
 ) -> Result<Vec<Product>, String> {
     let regex = Regex::new(&source.product_regex).map_err(|error| error.to_string())?;
     if !source.root.is_dir() {
-        return Err(format!("Directory not found: {}", source.root.display()));
+        return Err(format!(
+            "Directory not found: {}",
+            display_path(&source.root)
+        ));
     }
     let mut products = Vec::new();
     let mut pending = vec![source.root.clone()];
@@ -238,7 +257,7 @@ pub(crate) fn scan_source(
             return Err("Scan cancelled".into());
         }
         let entries = fs::read_dir(&directory)
-            .map_err(|error| format!("{}: {error}", directory.display()))?;
+            .map_err(|error| format!("{}: {error}", display_path(&directory)))?;
         for entry in entries {
             if cancelled() {
                 return Err("Scan cancelled".into());
@@ -289,4 +308,46 @@ pub(crate) fn scan_source(
     products.sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
     progress(visited);
     Ok(products)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_dataset_sources;
+    use scinumtools3::Project;
+    use std::path::Path;
+
+    #[test]
+    fn disabled_sources_are_omitted() {
+        let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime");
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-disabled-source-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let user = root.join("user");
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::write(
+            user.join("DIPfile"),
+            "overrides[]\n  file = \"overrides.dip\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            user.join("overrides.dip"),
+            "dataset_sources[gome].enabled = false\n",
+        )
+        .unwrap();
+
+        let mut project = Project::new().unwrap();
+        project.add_project(runtime.join("DIPfile")).unwrap();
+        project.add_project(user.join("DIPfile")).unwrap();
+        project.parse().unwrap();
+        let sources = read_dataset_sources(&project, &runtime, &user).unwrap();
+
+        assert!(sources.iter().any(|source| source.id == "s5p"));
+        assert!(!sources.iter().any(|source| source.id == "gome"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

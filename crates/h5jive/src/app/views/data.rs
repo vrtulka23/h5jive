@@ -238,7 +238,7 @@ impl App {
             .any(|(cached, _)| cached == key)
         {
             let result = self.session.files[key.file]
-                .region(&key.path, &key.start, &key.count)
+                .masked_region(&key.path, &key.start, &key.count)
                 .map_err(|err| err.to_string());
             if let Err(error) = &result {
                 self.show_notice(

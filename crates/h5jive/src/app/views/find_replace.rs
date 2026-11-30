@@ -1,9 +1,15 @@
 use super::super::*;
 
-const POPUP: &str = "Find / Replace##data_view";
 const PAGE: usize = 10;
 const MATCH_MODES: &[&str] = &["Exact", "Tolerance", "Round to decimals"];
 const DIALOG_PADDING: [f32; 2] = [12.0, 10.0];
+
+fn popup_id(selection: &Selection) -> String {
+    format!(
+        "Find / Replace##data_view_{}:{}",
+        selection.file, selection.path
+    )
+}
 
 fn invalidate_search(dialog: &mut FindReplaceDialog) {
     dialog.cancel.store(true, Ordering::Relaxed);
@@ -144,8 +150,9 @@ impl App {
         if let Some(message) = search_error {
             self.session.notices.error(message);
         }
+        let popup = popup_id(selection);
         if dialog.open_requested {
-            ui.open_popup(POPUP);
+            ui.open_popup(&popup);
             dialog.open_requested = false;
         }
         let mut open = true;
@@ -153,7 +160,11 @@ impl App {
         let mut start_replace = false;
         let mut navigate = None;
         let _window_padding = ui.push_style_var(StyleVar::WindowPadding(DIALOG_PADDING));
-        if let Some(_popup) = ui.begin_modal_popup_config(POPUP).opened(&mut open).begin() {
+        if let Some(_popup) = ui
+            .begin_modal_popup_config(&popup)
+            .opened(&mut open)
+            .begin()
+        {
             ui.set_window_size_with_cond([620.0, 400.0], Condition::FirstUseEver);
             let palette = self.settings.palette.clone();
 
@@ -437,7 +448,7 @@ impl App {
         if start_replace {
             self.start_bulk_replace(selection);
         }
-        if !ui.is_popup_open(POPUP)
+        if !ui.is_popup_open(&popup)
             && self.dataset.bulk_replace_job.is_none()
             && self
                 .dataset

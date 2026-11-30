@@ -132,7 +132,7 @@ impl PluginLab {
             .map_or(
                 (
                     "Plugin Lab",
-                    "Enable a plugin in settings/runtime/plugins.dip to use it here.",
+                    "Enable a plugin with viewer.plugins.<plugin>_enabled in settings/user/overrides.dip.",
                 ),
                 |plugin| (plugin.title, plugin.help),
             )
@@ -210,7 +210,7 @@ impl PluginLab {
             .filter(|(_, plugin)| (plugin.enabled)(settings))
             .collect();
         if available.is_empty() {
-            ui.text_wrapped("No plugins are enabled. Enable one in settings/runtime/plugins.dip.");
+            ui.text_wrapped("No plugins are enabled. Set viewer.plugins.<plugin>_enabled in settings/user/overrides.dip.");
             return None;
         }
         self.selected = self.selected.min(available.len() - 1);

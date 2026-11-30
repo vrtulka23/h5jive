@@ -514,6 +514,7 @@ impl ViewerValues<'_> {
 
 pub(super) struct Settings {
     pub(super) tutorial_tips: bool,
+    pub(super) show_hidden_files: bool,
     tutorial_override_path: PathBuf,
     pub(super) path_comparison_enabled: bool,
     pub(super) path_comparison_show_groups: bool,
@@ -537,6 +538,8 @@ pub(super) struct Settings {
     pub(super) details_panel_fraction: f32,
     pub(super) panel_min_height: f32,
     pub(super) splitter_width: f32,
+    pub(super) dual_split_fraction: f32,
+    pub(super) dual_min_pane_fraction: f32,
     pub(super) view_button_height: f32,
     pub(super) view_button_gap: f32,
     pub(super) update_button_width: f32,
@@ -589,7 +592,7 @@ pub(super) struct Settings {
 }
 fn load_runtime_project() -> Result<(Project, PathBuf), Box<dyn std::error::Error>> {
     let local_project = std::path::Path::new("settings/runtime/DIPfile");
-    // An extracted release keeps its editable settings beside the executable.
+    // An extracted release keeps its settings tree beside the executable.
     let executable = std::env::current_exe()?;
     // Windows canonicalize() and current_exe() add a \\?\ verbatim prefix
     // that the SNT3 C++ loader cannot reopen after its MinGW std::filesystem::absolute
@@ -597,7 +600,10 @@ fn load_runtime_project() -> Result<(Project, PathBuf), Box<dyn std::error::Erro
     let executable = dunce::canonicalize(&executable).unwrap_or(executable);
     let bundled = executable
         .parent()
-        .map(|directory| directory.join("settings/DIPfile"));
+        .map(|directory| directory.join("settings/runtime/DIPfile"));
+    // A curl-installed macOS app keeps its user settings beside the bundle
+    // so overrides and caches survive upgrades and uninstalls.
+    let adjacent_bundle = adjacent_bundle_project(&executable).filter(|path| path.is_file());
     let project = if let Some(settings_dir) = std::env::var_os("H5JIVE_SETTINGS_DIR") {
         let directory = std::path::PathBuf::from(settings_dir);
         let direct = directory.join("DIPfile");
@@ -606,6 +612,8 @@ fn load_runtime_project() -> Result<(Project, PathBuf), Box<dyn std::error::Erro
         } else {
             directory.join("runtime/DIPfile")
         }
+    } else if let Some(adjacent) = adjacent_bundle {
+        adjacent
     } else if let Some(packaged) = packaged_settings_project(&executable)? {
         packaged
     } else if local_project.exists() {
@@ -616,11 +624,193 @@ fn load_runtime_project() -> Result<(Project, PathBuf), Box<dyn std::error::Erro
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile")
     };
     let project = dunce::simplified(&project);
-    let override_path = project.parent().unwrap().join("overrides.dip");
-    if !override_path.exists() {
-        std::fs::write(&override_path, "# Local settings overrides\n")?;
+    let user_directory = user_settings_directory(project);
+    ensure_user_project(project, &user_directory)?;
+    let project_data = load_project_with_user_resources(project, &user_directory)?;
+    Ok((project_data, project.to_path_buf()))
+}
+
+const USER_DIPFILE: &str = "DIPfile";
+const USER_OVERRIDE: &str = "overrides.dip";
+const USER_DIPFILE_TEMPLATE: &str = concat!(
+    "# Local H5Jive state for this installation.\n",
+    "# Paths resolve relative to this file.\n",
+    "# Keep bundled dataset sources and formats in the runtime project; register\n",
+    "# only machine-local additions here.\n",
+    "#\n",
+    "# code[]\n",
+    "#   file = \"dataset/formats/my_format.dip\"\n",
+    "#\n",
+    "# code[]\n",
+    "#   file = \"dataset/sources/my_source.dip\"\n",
+    "\n",
+    "overrides[]\n",
+    "  file = \"overrides.dip\"\n",
+);
+
+fn user_settings_directory(project: &std::path::Path) -> PathBuf {
+    let directory = project.parent().unwrap_or_else(|| std::path::Path::new(""));
+    if directory.file_name().is_some_and(|name| name == "runtime") {
+        directory.parent().unwrap_or(directory).join("user")
+    } else {
+        directory.join("user")
     }
-    Ok((Project::load(&project)?, project.to_path_buf()))
+}
+
+fn ensure_user_project(
+    project: &std::path::Path,
+    directory: &std::path::Path,
+) -> std::io::Result<()> {
+    for resource in [".cache", "dataset/formats", "dataset/sources"] {
+        std::fs::create_dir_all(directory.join(resource))?;
+    }
+    let dipfile = directory.join(USER_DIPFILE);
+    if !dipfile.exists() {
+        std::fs::write(dipfile, USER_DIPFILE_TEMPLATE)?;
+    } else {
+        let contents = std::fs::read_to_string(&dipfile)?;
+        if !contents.lines().any(|line| line.trim() == "overrides[]") {
+            std::fs::write(
+                &dipfile,
+                format!(
+                    "{}\noverrides[]\n  file = \"{USER_OVERRIDE}\"\n",
+                    contents.trim_end()
+                ),
+            )?;
+        }
+    }
+    migrate_legacy_user_state(project, directory)?;
+    remove_legacy_runtime_tree(project, directory)?;
+    Ok(())
+}
+
+fn migrate_legacy_user_state(
+    project: &std::path::Path,
+    user_directory: &std::path::Path,
+) -> std::io::Result<()> {
+    let runtime_directory = project.parent().unwrap_or(project);
+    let settings_directory = user_directory.parent().unwrap_or(user_directory);
+    let project_is_settings_root = runtime_directory == settings_directory;
+    let user_override = user_directory.join(USER_OVERRIDE);
+    let legacy_overrides = [
+        runtime_directory.join(USER_OVERRIDE),
+        settings_directory.join(USER_OVERRIDE),
+    ];
+    if override_is_blank(&user_override) {
+        for legacy in &legacy_overrides {
+            if legacy == &user_override || !legacy.is_file() || override_is_blank(legacy) {
+                continue;
+            }
+            std::fs::copy(&legacy, &user_override)?;
+            break;
+        }
+    }
+    if !user_override.exists() {
+        std::fs::write(&user_override, "# Local settings overrides\n")?;
+    }
+    for legacy in legacy_overrides {
+        if !project_is_settings_root && legacy != user_override && legacy.is_file() {
+            let _ = std::fs::remove_file(legacy);
+        }
+    }
+    let user_cache = user_directory.join(".cache");
+    let legacy_caches = [
+        runtime_directory.join(".cache"),
+        settings_directory.join(".cache"),
+    ];
+    let mut has_user_cache = std::fs::read_dir(&user_cache)?.next().is_some();
+    if !has_user_cache {
+        for legacy in &legacy_caches {
+            if legacy != &user_cache && legacy.is_dir() {
+                copy_directory_contents(legacy, &user_cache)?;
+                has_user_cache = std::fs::read_dir(&user_cache)?.next().is_some();
+                break;
+            }
+        }
+    }
+    if has_user_cache {
+        for legacy in legacy_caches {
+            if legacy != user_cache && legacy.is_dir() {
+                let _ = std::fs::remove_dir_all(legacy);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn copy_directory_contents(
+    source: &std::path::Path,
+    destination: &std::path::Path,
+) -> std::io::Result<()> {
+    std::fs::create_dir_all(destination)?;
+    for entry in std::fs::read_dir(source)? {
+        let entry = entry?;
+        let target = destination.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_directory_contents(&entry.path(), &target)?;
+        } else if entry.file_type()?.is_file() {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
+fn override_is_blank(path: &std::path::Path) -> bool {
+    let Ok(contents) = std::fs::read_to_string(path) else {
+        return true;
+    };
+    !contents
+        .lines()
+        .map(str::trim)
+        .any(|line| !line.is_empty() && !line.starts_with('#'))
+}
+
+fn remove_legacy_runtime_tree(
+    project: &std::path::Path,
+    user_directory: &std::path::Path,
+) -> std::io::Result<()> {
+    let runtime_directory = project.parent().unwrap_or(project);
+    let settings_directory = user_directory.parent().unwrap_or(user_directory);
+    if runtime_directory == settings_directory || !settings_directory.join("DIPfile").is_file() {
+        return Ok(());
+    }
+    for name in [
+        "DIPfile",
+        "README.md",
+        "dataset",
+        "overrides.dip",
+        "pics",
+        "plugins",
+        "plugins.dip",
+        "schemas",
+        "settings-report.pdf",
+        "themes",
+        "viewer.dip",
+        "viewers",
+    ] {
+        let path = settings_directory.join(name);
+        if path.is_dir() {
+            std::fs::remove_dir_all(path)?;
+        } else if path.is_file() {
+            std::fs::remove_file(path)?;
+        }
+    }
+    Ok(())
+}
+
+fn load_project_with_user_resources(
+    project_file: &std::path::Path,
+    user_directory: &std::path::Path,
+) -> Result<Project, Box<dyn std::error::Error>> {
+    let mut project = Project::new()?;
+    project.add_project(project_file)?;
+    let user_dipfile = user_directory.join(USER_DIPFILE);
+    if user_dipfile.is_file() {
+        let user_dipfile = dunce::canonicalize(&user_dipfile).unwrap_or(user_dipfile);
+        project.add_project(user_dipfile)?;
+    }
+    project.parse()?;
+    Ok(project)
 }
 
 pub(super) fn settings_help(path: &str) -> Result<String, Box<dyn std::error::Error>> {
@@ -638,6 +828,7 @@ pub(super) fn settings_help(path: &str) -> Result<String, Box<dyn std::error::Er
 impl Settings {
     pub(super) fn load() -> Result<Self, Box<dyn std::error::Error>> {
         let (dip, project) = load_runtime_project()?;
+        let user_directory = user_settings_directory(&project);
         let values = ViewerValues(&dip);
         let default_view = values.string("application.default_view")?;
         let default_view = ViewMode::from_key(&default_view)
@@ -679,7 +870,8 @@ impl Settings {
         let palette = profiles[active_profile].palette.clone();
         let settings = Self {
             tutorial_tips: values.boolean("application.tutorial_tips")?,
-            tutorial_override_path: project.parent().unwrap().join("overrides.dip"),
+            show_hidden_files: values.boolean("application.show_hidden_files")?,
+            tutorial_override_path: user_directory.join(USER_OVERRIDE),
             path_comparison_enabled: values.boolean("plugins.path_comparison_enabled")?,
             path_comparison_show_groups: values.boolean("plugins.path_comparison.show_groups")?,
             value_comparison_enabled: values.boolean("plugins.value_comparison_enabled")?,
@@ -693,7 +885,11 @@ impl Settings {
             spatiotemporal_subset_preview_max_points: values
                 .count("plugins.spatiotemporal_subset.preview_max_points")?,
             dataset_rules: read_dataset_rules(&dip)?,
-            dataset_sources: read_dataset_sources(&dip, project.parent().unwrap())?,
+            dataset_sources: read_dataset_sources(
+                &dip,
+                project.parent().unwrap(),
+                &user_directory,
+            )?,
             profiles,
             active_profile,
             default_view,
@@ -706,6 +902,8 @@ impl Settings {
             details_panel_fraction: values.fraction("layout.details_fraction")?,
             panel_min_height: values.pixels("layout.panel_min_height")?,
             splitter_width: values.pixels("layout.splitter_width")?,
+            dual_split_fraction: values.fraction("layout.dual_split_fraction")?,
+            dual_min_pane_fraction: values.fraction("layout.dual_min_pane_fraction")?,
             view_button_height: values.pixels("layout.view_button_height")?,
             view_button_gap: values.pixels("layout.view_button_gap")?,
             update_button_width: values.pixels("layout.refresh_button_width")?,
@@ -822,7 +1020,7 @@ fn packaged_settings_project(
     } else {
         None
     };
-    let Some(package) = package.filter(|dir| dir.join("DIPfile").is_file()) else {
+    let Some(package) = package.filter(|dir| dir.join("runtime/DIPfile").is_file()) else {
         return Ok(None);
     };
     let home = std::env::var_os("HOME").ok_or("HOME is needed for packaged settings")?;
@@ -836,7 +1034,20 @@ fn packaged_settings_project(
             .join("h5jive/settings")
     };
     copy_packaged_settings(&package, &destination)?;
-    Ok(Some(destination.join("DIPfile")))
+    std::fs::create_dir_all(destination.join("user"))?;
+    Ok(Some(destination.join("runtime/DIPfile")))
+}
+
+fn adjacent_bundle_project(executable: &std::path::Path) -> Option<std::path::PathBuf> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let app = executable.parent()?.parent()?.parent()?;
+    if !app.extension().is_some_and(|extension| extension == "app") {
+        return None;
+    }
+    app.parent()
+        .map(|directory| directory.join("settings/runtime/DIPfile"))
 }
 
 fn copy_packaged_settings(
@@ -847,7 +1058,7 @@ fn copy_packaged_settings(
     for entry in std::fs::read_dir(source)? {
         let entry = entry?;
         let name = entry.file_name();
-        if name == "overrides.dip" || name == ".cache" {
+        if name == "overrides.dip" || name == ".cache" || name == "user" {
             continue;
         }
         let target = destination.join(name);
@@ -858,6 +1069,200 @@ fn copy_packaged_settings(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::{
+        ensure_user_project, load_project_with_user_resources, user_settings_directory, Settings,
+    };
+    use std::path::Path;
+
+    #[test]
+    fn file_picker_hides_dot_prefixed_entries_by_default() {
+        assert!(!Settings::load().unwrap().show_hidden_files);
+    }
+
+    #[test]
+    fn user_settings_follow_the_installed_or_source_settings_root() {
+        assert_eq!(
+            user_settings_directory(Path::new("/opt/h5jive/settings/DIPfile")),
+            Path::new("/opt/h5jive/settings/user")
+        );
+        assert_eq!(
+            user_settings_directory(Path::new("/repo/settings/runtime/DIPfile")),
+            Path::new("/repo/settings/user")
+        );
+    }
+
+    #[test]
+    fn user_project_is_created_with_resource_and_override_examples() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-user-dipfile-template-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let runtime = root.join("runtime");
+        let user = root.join("user");
+        std::fs::create_dir_all(&runtime).unwrap();
+        std::fs::write(runtime.join("DIPfile"), "").unwrap();
+
+        ensure_user_project(&runtime.join("DIPfile"), &user).unwrap();
+
+        let dipfile = std::fs::read_to_string(user.join("DIPfile")).unwrap();
+        assert!(dipfile.contains("code[]"));
+        assert!(dipfile.contains("dataset/sources/my_source.dip"));
+        assert!(dipfile.contains("overrides[]\n  file = \"overrides.dip\"\n"));
+        assert!(user.join("overrides.dip").is_file());
+        assert!(user.join(".cache").is_dir());
+        assert!(user.join("dataset/formats").is_dir());
+        assert!(user.join("dataset/sources").is_dir());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn legacy_runtime_override_moves_to_the_user_project() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-user-override-migration-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let runtime = root.join("runtime");
+        let user = root.join("user");
+        std::fs::create_dir_all(&runtime).unwrap();
+        std::fs::write(runtime.join("DIPfile"), "").unwrap();
+        std::fs::write(
+            runtime.join("overrides.dip"),
+            "viewer.data.pinned_default = \"end\"\n",
+        )
+        .unwrap();
+
+        ensure_user_project(&runtime.join("DIPfile"), &user).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(user.join("overrides.dip")).unwrap(),
+            "viewer.data.pinned_default = \"end\"\n"
+        );
+        assert!(!runtime.join("overrides.dip").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn legacy_flat_install_moves_state_and_removes_old_runtime_files() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-flat-layout-migration-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let runtime = root.join("runtime");
+        let user = root.join("user");
+        std::fs::create_dir_all(runtime.join("schemas")).unwrap();
+        std::fs::create_dir_all(root.join(".cache/datasets")).unwrap();
+        std::fs::write(runtime.join("DIPfile"), "").unwrap();
+        std::fs::write(root.join("DIPfile"), "legacy").unwrap();
+        std::fs::write(root.join("viewer.dip"), "legacy").unwrap();
+        std::fs::write(root.join("overrides.dip"), "base = 7\n").unwrap();
+        std::fs::write(root.join(".cache/datasets/index.json"), "cached").unwrap();
+
+        ensure_user_project(&runtime.join("DIPfile"), &user).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(user.join("overrides.dip")).unwrap(),
+            "base = 7\n"
+        );
+        assert!(user.join(".cache/datasets/index.json").is_file());
+        assert!(!root.join(".cache").exists());
+        assert!(!root.join("DIPfile").exists());
+        assert!(!root.join("viewer.dip").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn active_legacy_flat_project_keeps_its_override_file() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-active-flat-settings-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let user = root.join("user");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join("DIPfile"),
+            "overrides[]\n  file = \"overrides.dip\"\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("overrides.dip"), "base = 7\n").unwrap();
+
+        ensure_user_project(&root.join("DIPfile"), &user).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(user.join("overrides.dip")).unwrap(),
+            "base = 7\n"
+        );
+        assert!(root.join("overrides.dip").is_file());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn user_dipfile_registers_only_schema_aware_resources() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-user-settings-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let project_directory = root.join("project");
+        let user_directory = root.join("user");
+        std::fs::create_dir_all(&project_directory).unwrap();
+        std::fs::create_dir_all(user_directory.join("dataset/sources")).unwrap();
+        let project_file = project_directory.join("DIPfile");
+        std::fs::write(
+            &project_file,
+            "schemas[]\n  name = \"custom_item\"\n  string = \"value int\"\n\ncode[]\n  file = \"base.dip\"\n",
+        )
+        .unwrap();
+        std::fs::write(project_directory.join("base.dip"), "base int = 1\n").unwrap();
+        std::fs::write(
+            user_directory.join("DIPfile"),
+            "code[]\n  file = \"dataset/sources/custom.dip\"\n\noverrides[]\n  file = \"overrides.dip\"\n",
+        )
+        .unwrap();
+        std::fs::write(user_directory.join("overrides.dip"), "base = 3\n").unwrap();
+        std::fs::write(
+            user_directory.join("dataset/sources/custom.dip"),
+            "custom[example] : custom_item\n  value = 5\n",
+        )
+        .unwrap();
+        std::fs::write(user_directory.join("stray.dip"), "stray int = 9\n").unwrap();
+
+        let project = load_project_with_user_resources(&project_file, &user_directory).unwrap();
+
+        assert_eq!(project.node("base").unwrap().as_i64().unwrap(), 3);
+        assert_eq!(
+            project
+                .node("custom[example].value")
+                .unwrap()
+                .as_i64()
+                .unwrap(),
+            5
+        );
+        assert!(project.node("stray").is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
 
 #[cfg(test)]
@@ -892,6 +1297,23 @@ mod limit_tests {
 #[cfg(test)]
 mod package_tests {
     use super::{copy_packaged_settings, write_tutorial_tip_override};
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn app_bundle_uses_sibling_settings() {
+        use std::path::{Path, PathBuf};
+
+        assert_eq!(
+            super::adjacent_bundle_project(Path::new(
+                "/tmp/h5jive/H5Jive.app/Contents/MacOS/h5jive"
+            )),
+            Some(PathBuf::from("/tmp/h5jive/settings/runtime/DIPfile"))
+        );
+        assert_eq!(
+            super::adjacent_bundle_project(Path::new("/tmp/h5jive")),
+            None
+        );
+    }
 
     #[test]
     fn tutorial_tip_choice_preserves_other_dipl_overrides() {
@@ -930,31 +1352,48 @@ mod package_tests {
         ));
         let source = root.join("source");
         let destination = root.join("user");
-        std::fs::create_dir_all(source.join("schemas")).unwrap();
-        std::fs::create_dir_all(destination.join(".cache")).unwrap();
-        std::fs::write(source.join("DIPfile"), "first").unwrap();
+        std::fs::create_dir_all(source.join("runtime/schemas")).unwrap();
+        std::fs::create_dir_all(source.join("user/dataset/sources")).unwrap();
+        std::fs::create_dir_all(destination.join("user/.cache/datasets")).unwrap();
+        std::fs::create_dir_all(destination.join("user/dataset/sources")).unwrap();
+        std::fs::write(source.join("runtime/DIPfile"), "first").unwrap();
         std::fs::write(source.join("overrides.dip"), "bundled").unwrap();
-        std::fs::write(source.join("schemas/viewer.dip"), "schema").unwrap();
+        std::fs::write(source.join("runtime/schemas/viewer.dip"), "schema").unwrap();
+        std::fs::write(source.join("user/dataset/sources/local.dip"), "bundled").unwrap();
         std::fs::write(destination.join("overrides.dip"), "user").unwrap();
-        std::fs::write(destination.join(".cache/index.json"), "cached").unwrap();
+        std::fs::write(destination.join("user/overrides.dip"), "local override").unwrap();
+        std::fs::write(
+            destination.join("user/.cache/datasets/index.json"),
+            "cached",
+        )
+        .unwrap();
+        std::fs::write(
+            destination.join("user/dataset/sources/local.dip"),
+            "local user source",
+        )
+        .unwrap();
         copy_packaged_settings(&source, &destination).unwrap();
-        std::fs::write(source.join("DIPfile"), "second").unwrap();
+        std::fs::write(source.join("runtime/DIPfile"), "second").unwrap();
         copy_packaged_settings(&source, &destination).unwrap();
         assert_eq!(
-            std::fs::read_to_string(destination.join("DIPfile")).unwrap(),
+            std::fs::read_to_string(destination.join("runtime/DIPfile")).unwrap(),
             "second"
         );
         assert_eq!(
-            std::fs::read_to_string(destination.join("overrides.dip")).unwrap(),
-            "user"
+            std::fs::read_to_string(destination.join("user/overrides.dip")).unwrap(),
+            "local override"
         );
         assert_eq!(
-            std::fs::read_to_string(destination.join(".cache/index.json")).unwrap(),
+            std::fs::read_to_string(destination.join("user/.cache/datasets/index.json")).unwrap(),
             "cached"
         );
         assert_eq!(
-            std::fs::read_to_string(destination.join("schemas/viewer.dip")).unwrap(),
+            std::fs::read_to_string(destination.join("runtime/schemas/viewer.dip")).unwrap(),
             "schema"
+        );
+        assert_eq!(
+            std::fs::read_to_string(destination.join("user/dataset/sources/local.dip")).unwrap(),
+            "local user source"
         );
         std::fs::remove_dir_all(root).unwrap();
     }

@@ -16,7 +16,7 @@ pub(super) struct SessionState {
     pub(super) view_rect: [f32; 4],
     pub(super) selection: Option<Selection>,
     pub(super) sync_restore_selection: Option<Selection>,
-    pub(super) startup_tab: Option<usize>,
+    pub(super) tree_tab_request: Option<usize>,
     pub(super) queued_selection: Option<Selection>,
 }
 
@@ -26,18 +26,23 @@ impl SessionState {
         inputs: &[(PathBuf, Option<String>)],
         selection: Option<Selection>,
     ) -> Self {
-        let startup_tab = selection.as_ref().map(|selected| selected.file);
+        let tree_tab_request = selection.as_ref().map(|selected| selected.file);
+        let file_paths = inputs
+            .iter()
+            .map(|(path, _)| canonical_path(path))
+            .collect::<Vec<_>>();
+        let file_path_inputs = [
+            file_paths
+                .first()
+                .map_or_else(String::new, |path| display_path(path)),
+            file_paths
+                .get(1)
+                .map_or_else(String::new, |path| display_path(path)),
+        ];
         Self {
             files,
-            file_paths: inputs.iter().map(|(path, _)| path.clone()).collect(),
-            file_path_inputs: [
-                inputs
-                    .first()
-                    .map_or_else(String::new, |(path, _)| path.display().to_string()),
-                inputs
-                    .get(1)
-                    .map_or_else(String::new, |(path, _)| path.display().to_string()),
-            ],
+            file_paths,
+            file_path_inputs,
             notices: NoticeCenter::default(),
             file_open_jobs: std::array::from_fn(|_| BackgroundJob::default()),
             pending_browser_b: None,
@@ -48,7 +53,7 @@ impl SessionState {
             view_rect: [0.0; 4],
             selection,
             sync_restore_selection: None,
-            startup_tab,
+            tree_tab_request,
             queued_selection: None,
         }
     }
@@ -60,8 +65,11 @@ pub(super) struct WorkspaceState {
     pub(super) workspace_mode: WorkspaceMode,
     pub(super) plugins: plugins::PluginLab,
     pub(super) dataset_browser: DatasetBrowser,
-    pub(super) browser_footer_height: f32,
     pub(super) view: ViewMode,
+    pub(super) dual_view: Option<DualViewState>,
+    pub(super) dual_selections: [Option<Selection>; 2],
+    pub(super) dual_views: [Option<ViewMode>; 2],
+    pub(super) dual_split_fraction: f32,
     pub(super) view_load_generation: Arc<AtomicU64>,
     pub(super) value_visibility: ValueVisibility,
     pub(super) sidebar_width: f32,
@@ -69,17 +77,25 @@ pub(super) struct WorkspaceState {
     pub(super) show_about: bool,
     pub(super) show_section_help: bool,
     pub(super) show_dataset_registration_help: bool,
+    pub(super) show_dip_override_help: bool,
 }
 
 impl WorkspaceState {
     pub(super) fn new(settings: &Settings, view_override: Option<ViewMode>) -> Self {
+        let view = view_override.unwrap_or(settings.default_view);
         Self {
-            view_selector_height: settings.view_button_height + 4.0,
+            view_selector_height: 2.0 * settings.view_button_height
+                + PANEL_GAP
+                + settings.view_button_gap
+                + 9.0,
             workspace_mode: WorkspaceMode::DataInspector,
             plugins: plugins::PluginLab::default(),
             dataset_browser: DatasetBrowser::new(&settings.dataset_sources),
-            browser_footer_height: 105.0,
-            view: view_override.unwrap_or(settings.default_view),
+            view,
+            dual_view: None,
+            dual_selections: [None, None],
+            dual_views: [None, None],
+            dual_split_fraction: settings.dual_split_fraction,
             view_load_generation: Arc::new(AtomicU64::new(0)),
             value_visibility: ValueVisibility::default(),
             sidebar_width: settings.sidebar_width,
@@ -87,6 +103,7 @@ impl WorkspaceState {
             show_about: false,
             show_section_help: false,
             show_dataset_registration_help: false,
+            show_dip_override_help: false,
         }
     }
 }
@@ -308,4 +325,139 @@ impl GeoState {
             globe_rotation: None,
         }
     }
+}
+
+/// Controls and caches that belong to one side of a dual view.
+///
+/// The active pane lives in the regular `App` fields. The other pane is stored
+/// here and swapped in for its render pass, which keeps the existing view code
+/// working unchanged while giving each pane independent controls and jobs.
+pub(super) struct PaneViewState {
+    pub(super) selection: Option<Selection>,
+    pub(super) view: ViewMode,
+    view_rect: [f32; 4],
+    view_load_generation: Arc<AtomicU64>,
+    selection_key: Option<Selection>,
+    axis_names: Vec<String>,
+    draft_table: Option<TableSlice>,
+    applied_table: Option<TableSlice>,
+    table_column_page: usize,
+    table_footer_height: f32,
+    table_scroll_to_row: Option<usize>,
+    pub(super) find_replace_dialog: Option<FindReplaceDialog>,
+    region_cache: Vec<(RegionKey, Arc<Result<Region, String>>)>,
+    coordinates_cache: Option<Result<Vec<CoordinateAxis>, String>>,
+    coordinate_value_cache: HashMap<(usize, usize), Option<String>>,
+    value_visibility: ValueVisibility,
+    heatmap: HeatmapState,
+    profile: ProfileState,
+    volume: VolumeState,
+    geo: GeoState,
+}
+
+impl PaneViewState {
+    pub(super) fn new(settings: &Settings, view: ViewMode) -> Self {
+        Self {
+            selection: None,
+            view,
+            view_rect: [0.0; 4],
+            view_load_generation: Arc::new(AtomicU64::new(0)),
+            selection_key: None,
+            axis_names: Vec::new(),
+            draft_table: None,
+            applied_table: None,
+            table_column_page: 0,
+            table_footer_height: 150.0,
+            table_scroll_to_row: None,
+            find_replace_dialog: None,
+            region_cache: Vec::new(),
+            coordinates_cache: None,
+            coordinate_value_cache: HashMap::new(),
+            value_visibility: ValueVisibility::default(),
+            heatmap: HeatmapState::new(),
+            profile: ProfileState::new(),
+            volume: VolumeState::new(settings),
+            geo: GeoState::new(settings),
+        }
+    }
+
+    pub(super) fn swap_with_app(&mut self, app: &mut App) {
+        std::mem::swap(&mut self.view, &mut app.workspace.view);
+        std::mem::swap(
+            &mut self.view_load_generation,
+            &mut app.workspace.view_load_generation,
+        );
+        std::mem::swap(&mut self.view_rect, &mut app.session.view_rect);
+        std::mem::swap(&mut self.selection_key, &mut app.dataset.selection_key);
+        std::mem::swap(&mut self.axis_names, &mut app.dataset.axis_names);
+        std::mem::swap(&mut self.draft_table, &mut app.dataset.draft_table);
+        std::mem::swap(&mut self.applied_table, &mut app.dataset.applied_table);
+        std::mem::swap(
+            &mut self.table_column_page,
+            &mut app.dataset.table_column_page,
+        );
+        std::mem::swap(
+            &mut self.table_footer_height,
+            &mut app.dataset.table_footer_height,
+        );
+        std::mem::swap(
+            &mut self.table_scroll_to_row,
+            &mut app.dataset.table_scroll_to_row,
+        );
+        std::mem::swap(
+            &mut self.find_replace_dialog,
+            &mut app.dataset.find_replace_dialog,
+        );
+        std::mem::swap(&mut self.region_cache, &mut app.dataset.region_cache);
+        std::mem::swap(
+            &mut self.coordinates_cache,
+            &mut app.dataset.coordinates_cache,
+        );
+        std::mem::swap(
+            &mut self.coordinate_value_cache,
+            &mut app.dataset.coordinate_value_cache,
+        );
+        std::mem::swap(
+            &mut self.value_visibility,
+            &mut app.workspace.value_visibility,
+        );
+        std::mem::swap(&mut self.heatmap, &mut app.heatmap);
+        std::mem::swap(&mut self.profile, &mut app.profile);
+        std::mem::swap(&mut self.volume, &mut app.volume);
+        std::mem::swap(&mut self.geo, &mut app.geo);
+    }
+
+    pub(super) fn jobs_busy(&self) -> bool {
+        self.heatmap.overview_job.is_busy()
+            || self.heatmap.view_overview_job.is_busy()
+            || self.profile.job.is_busy()
+            || self.volume.raster_job.is_some()
+            || self.geo.map_job.is_busy()
+    }
+
+    pub(super) fn globe_rotating(&self) -> bool {
+        self.geo.globe_rotation.is_some()
+    }
+
+    #[cfg(test)]
+    pub(super) fn geo_mut(&mut self) -> &mut GeoState {
+        &mut self.geo
+    }
+
+    #[cfg(test)]
+    pub(super) fn geo(&self) -> &GeoState {
+        &self.geo
+    }
+
+    pub(super) fn navigation_deadlines(&self) -> impl Iterator<Item = Instant> {
+        [self.heatmap.navigation_at, self.volume.navigation_at]
+            .into_iter()
+            .flatten()
+    }
+}
+
+pub(super) struct DualViewState {
+    pub(super) active: usize,
+    pub(super) inactive: Option<PaneViewState>,
+    pub(super) selections: [Option<Selection>; 2],
 }

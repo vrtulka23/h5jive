@@ -1,7 +1,7 @@
 //! Reusable bounded NetCDF geographic inspection, coverage, and export.
 use super::{
-    geographic_coordinate_role, select_geographic_axes, CoordinateCandidate, File, Geolocation,
-    GeolocationRule, ScanDirectionClass, ScanFilter, StagedOutput,
+    display_path, geographic_coordinate_role, select_geographic_axes, CoordinateCandidate, File,
+    Geolocation, GeolocationRule, ScanDirectionClass, ScanFilter, StagedOutput,
 };
 use netcdf::{self, AttributeValue as Attr, Variable};
 use std::path::{Path, PathBuf};
@@ -363,6 +363,11 @@ fn row_coords(
     let lon = file
         .variable(&choice.longitude)
         .ok_or("Longitude variable missing")?;
+    if [&lat, &lon].iter().any(|coordinate| {
+        coordinate.dimensions().len() == 3 && coordinate.dimensions()[0].len() > 1
+    }) {
+        return Err("Time-varying latitude/longitude coordinates are not supported by this export or coverage preview; split the product into static-coordinate samples first".into());
+    }
     if choice.regular_grid {
         let latitude = value(&lat, &[row])?;
         let longitudes = lon
@@ -370,17 +375,15 @@ fn row_coords(
             .map_err(err)?;
         Ok((vec![latitude; len], longitudes))
     } else {
-        let coordinate_rank = lat.dimensions().len();
-        let (start, count) = if coordinate_rank == 3 {
-            (vec![0, row, col], vec![1, 1, len])
-        } else {
-            (vec![row, col], vec![1, len])
+        let read = |coordinate: &Variable<'_>| {
+            let (start, count) = if coordinate.dimensions().len() == 3 {
+                (vec![0, row, col], vec![1, 1, len])
+            } else {
+                (vec![row, col], vec![1, len])
+            };
+            coordinate.get_values::<f64, _>((start, count)).map_err(err)
         };
-        Ok((
-            lat.get_values::<f64, _>((start.clone(), count.clone()))
-                .map_err(err)?,
-            lon.get_values::<f64, _>((start, count)).map_err(err)?,
-        ))
+        Ok((read(&lat)?, read(&lon)?))
     }
 }
 fn data_row(
@@ -776,9 +779,10 @@ pub fn export_subset(request: &SubsetRequest) -> Result<String, String> {
                         &request.through_date,
                         i,
                     )? {
+                        let source_file = display_path(path);
                         out.add_attribute(
                             &format!("product_{i:04}/source_file"),
-                            path.to_string_lossy().as_ref(),
+                            source_file.as_str(),
                         )
                         .map_err(err)?;
                         used += 1;
@@ -808,7 +812,7 @@ pub fn export_subset(request: &SubsetRequest) -> Result<String, String> {
         staged_output.publish_new(&request.output).map_err(err)?;
         Ok(format!(
             "Exported {used} products to {}",
-            request.output.display()
+            display_path(&request.output)
         ))
     })();
     result
@@ -1105,6 +1109,118 @@ mod tests {
             geolocation_rules: Vec::new(),
         }
     }
+    #[test]
+    fn combined_series_rejects_different_packing_before_publication() {
+        for regular in [true, false] {
+            let dir = directory();
+            let a = dir.join("a.nc");
+            let b = dir.join("b.nc");
+            if regular {
+                series_grid(&a, Some(&[0.0]), 10.0);
+                series_grid(&b, Some(&[24.0]), 100.0);
+            } else {
+                swath(&a, 2, 50.0, 10.0);
+                swath(&b, 2, 50.0, 100.0);
+            }
+            for (path, scale) in [(&a, 0.1), (&b, 0.01)] {
+                let mut file = netcdf::append(path).unwrap();
+                file.variable_mut("u10")
+                    .unwrap()
+                    .put_attribute("scale_factor", scale)
+                    .unwrap();
+                file.close().unwrap();
+            }
+            let mut request = request(
+                vec![a, b.clone()],
+                dir.join("scale.nc"),
+                SubsetMode::TimeSeries,
+            );
+            assert!(export_subset(&request)
+                .unwrap_err()
+                .contains("scale_factor"));
+            assert!(!request.output.exists());
+            {
+                let mut file = netcdf::append(&b).unwrap();
+                let mut variable = file.variable_mut("u10").unwrap();
+                variable.put_attribute("scale_factor", 0.1).unwrap();
+                variable.put_attribute("add_offset", 1.0).unwrap();
+                file.close().unwrap();
+            }
+            request.output = dir.join("offset.nc");
+            assert!(export_subset(&request).unwrap_err().contains("add_offset"));
+            assert!(!request.output.exists());
+            {
+                let mut file = netcdf::append(&b).unwrap();
+                file.variable_mut("u10")
+                    .unwrap()
+                    .put_attribute("add_offset", 0.0)
+                    .unwrap();
+                file.close().unwrap();
+            }
+            request.output = dir.join("matching.nc");
+            export_subset(&request).unwrap();
+            let file = netcdf::open(&request.output).unwrap();
+            let variable = file.variable("u10").unwrap();
+            assert_eq!(attr_number(&variable, "scale_factor"), Some(0.1));
+            assert_eq!(
+                variable.get_values::<f64, _>(..).unwrap(),
+                [vec![10.0; 4], vec![100.0; 4]].concat()
+            );
+            drop(file);
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn moving_coordinates_are_rejected_without_publishing_mislocated_samples() {
+        let dir = directory();
+        let input = dir.join("moving.nc");
+        {
+            let mut file = netcdf::create(&input).unwrap();
+            for (name, len) in [("time", 2), ("row", 1), ("column", 1)] {
+                file.add_dimension(name, len).unwrap();
+            }
+            let mut time = file.add_variable::<f64>("time", &["time"]).unwrap();
+            time.put_attribute("units", "hours since 2024-01-01")
+                .unwrap();
+            time.put_values(&[0.0, 24.0], ..).unwrap();
+            for (name, units, values) in [
+                ("latitude", "degrees_north", [51.0, 0.0]),
+                ("longitude", "degrees_east", [0.0, 50.0]),
+            ] {
+                let mut coordinate = file
+                    .add_variable::<f64>(name, &["time", "row", "column"])
+                    .unwrap();
+                coordinate.put_attribute("units", units).unwrap();
+                coordinate.put_values(&values, ..).unwrap();
+            }
+            let mut variable = file
+                .add_variable::<f64>("u10", &["time", "row", "column"])
+                .unwrap();
+            variable
+                .put_attribute("coordinates", "latitude longitude")
+                .unwrap();
+            variable.put_values(&[10.0, 20.0], ..).unwrap();
+            file.close().unwrap();
+        }
+        for mode in [
+            SubsetMode::Native,
+            SubsetMode::TimeSeries,
+            SubsetMode::Mosaic,
+        ] {
+            let request = request(vec![input.clone()], dir.join(format!("{mode:?}.nc")), mode);
+            let error = export_subset(&request).unwrap_err();
+            assert!(error.contains("coordinates"), "{mode:?}: {error}");
+            assert!(!request.output.exists());
+        }
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            1,
+            "Staged output must be cleaned up"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn native_keeps_different_swath_shapes_and_coordinates() {
         let dir = directory();

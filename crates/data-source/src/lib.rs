@@ -9,7 +9,12 @@ use hdf5_metno::{
 };
 use ndarray::{ArrayD, IxDyn};
 use netcdf_reader::{NcAttrValue, NcAttribute, NcFile, NcSliceInfo, NcSliceInfoElem, NcType};
-use std::{cell::RefCell, error::Error, fmt, path::Path};
+use std::{
+    cell::RefCell,
+    error::Error,
+    fmt,
+    path::{Component, Path, PathBuf},
+};
 mod dataset_operations;
 mod file_operations;
 mod find_replace;
@@ -59,6 +64,51 @@ impl Error for DataError {}
 type Result<T> = std::result::Result<T, DataError>;
 fn error(value: impl fmt::Display) -> DataError {
     DataError(value.to_string())
+}
+
+/// Resolve a filesystem path without Windows verbatim prefixes.
+///
+/// If the path cannot be resolved, normalize it lexically so displayed paths
+/// are still absolute and do not contain parent-directory segments.
+pub fn canonical_path(path: &Path) -> PathBuf {
+    let resolved = dunce::canonicalize(path).unwrap_or_else(|_| {
+        let absolute = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .map(|directory| directory.join(path))
+                .unwrap_or_else(|_| path.to_path_buf())
+        };
+        lexical_path(&absolute)
+    });
+    dunce::simplified(&resolved).to_path_buf()
+}
+
+/// Format a filesystem path for user-visible messages.
+pub fn display_path(path: &Path) -> String {
+    canonical_path(path).display().to_string()
+}
+
+fn lexical_path(path: &Path) -> PathBuf {
+    let mut normalized = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::Prefix(_) | Component::RootDir | Component::Normal(_) => {
+                normalized.push(component.as_os_str());
+            }
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if normalized
+                    .components()
+                    .next_back()
+                    .is_some_and(|last| matches!(last, Component::Normal(_)))
+                {
+                    normalized.pop();
+                }
+            }
+        }
+    }
+    normalized
 }
 
 enum Backend {
@@ -458,6 +508,50 @@ impl File {
             })
             .collect())
     }
+    /// Read a region with all declared missing markers represented by one fill value.
+    ///
+    /// Analysis and visualization can use the returned `fill_value` consistently
+    /// for both `_FillValue` and `missing_value` (including vector attributes).
+    /// Use `region` when the original numeric samples must be preserved.
+    pub fn masked_region(&self, path: &str, start: &[usize], count: &[usize]) -> Result<Region> {
+        let mut region = self.region(path, start, count)?;
+        let mut markers = Vec::new();
+        match &self.inner {
+            Backend::Hdf5(file) => {
+                let dataset = self.region_h5_dataset(file, path)?;
+                for name in ["_FillValue", "missing_value"] {
+                    if let Ok(values) = dataset.attr(name).and_then(|attr| attr.read_raw::<f64>()) {
+                        markers.extend(values);
+                    }
+                }
+            }
+            Backend::ClassicNetcdf(file) => {
+                let variable = file.variable(path.trim_start_matches('/')).map_err(error)?;
+                for name in ["_FillValue", "missing_value"] {
+                    if let Some(attribute) = variable.attribute(name) {
+                        markers.extend(netcdf_numeric_attribute(&attribute.value));
+                    }
+                }
+            }
+            Backend::Unavailable => return Err(error("file is being updated")),
+        }
+        // Keep NaN and infinities in their own classes, as statistics does.
+        // A finite sentinel is needed to represent additional finite missing values.
+        region.fill_value = region
+            .fill_value
+            .filter(|value| value.is_finite())
+            .or_else(|| markers.iter().copied().find(|value| value.is_finite()))
+            .or(region.fill_value);
+        if let Some(fill) = region.fill_value {
+            for value in &mut region.data {
+                if value.is_finite() && markers.contains(value) {
+                    *value = fill;
+                }
+            }
+        }
+        Ok(region)
+    }
+
     /// Read only the requested rectangular region; all axes retain their rank.
     pub fn region(&self, path: &str, start: &[usize], count: &[usize]) -> Result<Region> {
         if start.len() != count.len() || count.is_empty() || count.iter().any(|&n| n == 0) {
@@ -649,5 +743,70 @@ impl File {
             }
             Backend::Unavailable => Err(error("file is being updated")),
         }
+    }
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn missing_paths_are_absolute_and_have_no_parent_segments() {
+        let path = std::env::temp_dir()
+            .join("h5jive-path-display-test")
+            .join("..")
+            .join("missing.nc");
+        let displayed = display_path(&path);
+        let displayed = Path::new(&displayed);
+        assert!(displayed.is_absolute());
+        assert!(!displayed
+            .components()
+            .any(|part| part == Component::ParentDir));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn lexical_windows_paths_keep_drive_and_unc_roots() {
+        assert_eq!(
+            lexical_path(Path::new(r"C:\data\products\..\missing.nc")),
+            PathBuf::from(r"C:\data\missing.nc")
+        );
+        assert_eq!(
+            lexical_path(Path::new(r"C:/data/products/../missing.nc")),
+            PathBuf::from(r"C:\data\missing.nc")
+        );
+        assert_eq!(
+            lexical_path(Path::new(r"\\server\share\products\..\missing.nc")),
+            PathBuf::from(r"\\server\share\missing.nc")
+        );
+        assert_eq!(
+            dunce::simplified(&lexical_path(Path::new(
+                r"\\?\C:\data\products\..\missing.nc"
+            ))),
+            Path::new(r"C:\data\missing.nc")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn displayed_windows_paths_have_no_verbatim_prefix() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-display-path-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join("sample.nc");
+        std::fs::write(&file, b"test").unwrap();
+
+        let displayed = display_path(&file);
+        assert!(!displayed.starts_with(r"\\?\"));
+        assert!(!displayed.contains('/'));
+
+        std::fs::remove_file(file).unwrap();
+        std::fs::remove_dir(root).unwrap();
     }
 }

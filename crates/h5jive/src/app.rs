@@ -57,10 +57,10 @@ use dear_implot::{
     PlotContext, PlotUi, XAxis, YAxis,
 };
 use h5jive_data::{
-    apply_metadata_edit, inspect_metadata, same_file, validate_metadata_edit, AttributeValue,
-    CoordinateAxis, DatasetDistribution, DatasetStatistics, Entry, File, Geolocation,
-    GeolocationRule, Kind, MetadataEdit, MetadataFormat, MetadataKind, MetadataSnapshot,
-    NumericEdit, OpenOptions, Region, ScanFilter,
+    apply_metadata_edit, canonical_path, display_path, inspect_metadata, same_file,
+    validate_metadata_edit, AttributeValue, CoordinateAxis, DatasetDistribution, DatasetStatistics,
+    Entry, File, Geolocation, GeolocationRule, Kind, MetadataEdit, MetadataFormat, MetadataKind,
+    MetadataSnapshot, NumericEdit, OpenOptions, Region, ScanFilter,
 };
 use scinumtools3::Project;
 use std::{
@@ -140,6 +140,8 @@ impl Application for App {
         _context: &mut dear_app::InitializedContext<'_>,
         _gpu: &mut dear_app::GpuContext<'_>,
     ) -> Result<(), RunError> {
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        _context.window().set_window_icon(runtime_window_icon());
         self.gpu_initialized.store(true, Ordering::Relaxed);
         Ok(())
     }
@@ -191,8 +193,20 @@ impl Application for App {
         self.advance_export();
         self.expire_notices(Instant::now());
         self.ensure_earth_texture(frame.gpu());
+        if self.workspace.dual_view.is_some() {
+            let _ = self.with_inactive_view_state(|app| app.ensure_earth_texture(frame.gpu()));
+        }
         if self.workspace.view == ViewMode::Spatial3d {
             self.poll_volume_raster(frame.gpu());
+        }
+        let inactive_spatial = self
+            .workspace
+            .dual_view
+            .as_ref()
+            .and_then(|dual| dual.inactive.as_ref())
+            .is_some_and(|pane| pane.view == ViewMode::Spatial3d);
+        if inactive_spatial {
+            let _ = self.with_inactive_view_state(|app| app.poll_volume_raster(frame.gpu()));
         }
         let ui = frame.ui();
         let plot_ctx = frame.addons().implot().expect("ImPlot add-on enabled");
@@ -200,7 +214,15 @@ impl Application for App {
         let frame_start = Instant::now();
         self.draw(ui, &plot_ui, plot_ctx);
         self.resource_monitor.record_ui_time(frame_start.elapsed());
-        if self.workspace.view == ViewMode::Globe && self.geo.globe_rotation.is_some() {
+        let inactive_globe_rotating = self
+            .workspace
+            .dual_view
+            .as_ref()
+            .and_then(|dual| dual.inactive.as_ref())
+            .is_some_and(|pane| pane.view == ViewMode::Globe && pane.globe_rotating());
+        if (self.workspace.view == ViewMode::Globe && self.geo.globe_rotation.is_some())
+            || inactive_globe_rotating
+        {
             let _ = frame
                 .wake_handle()
                 .request_redraw_at(Instant::now() + Duration::from_millis(16));
@@ -216,6 +238,12 @@ impl Application for App {
         if let Some(deadline) = self.next_notice_deadline() {
             let _ = frame.wake_handle().request_redraw_at(deadline);
         }
+        let inactive_busy = self
+            .workspace
+            .dual_view
+            .as_ref()
+            .and_then(|dual| dual.inactive.as_ref())
+            .is_some_and(PaneViewState::jobs_busy);
         if self.workspace.plugins.poll(&mut self.session.notices)
             || self.dataset.cell_edit_job.is_some()
             || self.dataset.bulk_replace_job.is_some()
@@ -234,14 +262,24 @@ impl Application for App {
             || self.profile.job.is_busy()
             || self.volume.raster_job.is_some()
             || self.geo.map_job.is_busy()
+            || inactive_busy
         {
             let _ = frame.wake_handle().request_redraw_at(
                 std::time::Instant::now() + std::time::Duration::from_millis(80),
             );
         }
+        let inactive_navigation = self
+            .workspace
+            .dual_view
+            .as_ref()
+            .and_then(|dual| dual.inactive.as_ref())
+            .map(|state| state.navigation_deadlines())
+            .into_iter()
+            .flatten();
         for activity in [self.heatmap.navigation_at, self.volume.navigation_at]
             .into_iter()
             .flatten()
+            .chain(inactive_navigation)
         {
             let deadline = activity + REFINEMENT_IDLE;
             if deadline > Instant::now() {
@@ -250,6 +288,15 @@ impl Application for App {
         }
         Ok(())
     }
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn runtime_window_icon() -> Option<winit::window::Icon> {
+    let image = image::load_from_memory(include_bytes!(concat!(env!("OUT_DIR"), "/h5jive.png")))
+        .ok()?
+        .into_rgba8();
+    let (width, height) = image.dimensions();
+    winit::window::Icon::from_rgba(image.into_raw(), width, height).ok()
 }
 
 struct FilePickerEntry {
@@ -317,7 +364,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        println!("H5Jive [--inspect] [--view-VIEW] [FILE_A[:/DATASET]] [FILE_B[:/DATASET]]\nH5Jive --settings-help DIPL_PATH\nH5Jive -v|--version\nVIEW: data, 1d-profiles, 2d-slice, 3d, world-map, globe (requires :/DATASET)\nReads HDF5 and NetCDF files. DIPL: settings/runtime/DIPfile in source or settings/DIPfile in installs; overrides.dip beside it");
+        println!("H5Jive [--inspect] [--view-VIEW] [FILE_A[:/DATASET]] [FILE_B[:/DATASET]]\nH5Jive --settings-help DIPL_PATH\nH5Jive -v|--version\nVIEW: data, 1d-profiles, 2d-slice, 3d, world-map, globe (requires :/DATASET)\nReads HDF5 and NetCDF files. DIPL: settings/runtime/DIPfile; local overrides and resources are registered in settings/user/");
         return Ok(());
     }
     if args.first().is_some_and(|arg| arg == "--settings-help") {

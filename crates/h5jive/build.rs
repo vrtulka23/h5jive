@@ -1,6 +1,6 @@
 use scinumtools3_build::{Config, RustType};
 use std::{
-    fs, io,
+    env, fs, io,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -23,9 +23,12 @@ fn dip_sources(directory: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
 fn format_dip_settings() -> Result<(), Box<dyn std::error::Error>> {
     let settings = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings");
     let mut files = Vec::new();
-    dip_sources(&settings, &mut files)?;
+    for project in ["build", "runtime"] {
+        let directory = settings.join(project);
+        dip_sources(&directory, &mut files)?;
+        println!("cargo:rerun-if-changed={}", directory.display());
+    }
     files.sort();
-    println!("cargo:rerun-if-changed={}", settings.display());
 
     match Command::new("snt")
         .args(["dip", "format", "--help"])
@@ -87,7 +90,62 @@ fn generate_settings_report() {
 #[cfg(not(unix))]
 fn generate_settings_report() {}
 
+fn bundle_runtime_icon() -> io::Result<()> {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../website/public/h5jive.png");
+    println!("cargo:rerun-if-changed={}", source.display());
+    fs::copy(
+        source,
+        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("h5jive.png"),
+    )?;
+    Ok(())
+}
+
+fn embed_windows_icon() -> Result<(), Box<dyn std::error::Error>> {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return Ok(());
+    }
+    let target = env::var("TARGET")?;
+    if !target.contains("windows-gnu") {
+        return Ok(());
+    }
+
+    let icon_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let icon = icon_dir.join("h5jive.ico");
+    println!("cargo:rerun-if-changed={}", icon.display());
+    let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let resource = out_dir.join("h5jive.rc");
+    let object = out_dir.join("h5jive-icon.o");
+    fs::write(
+        &resource,
+        format!(
+            "1 ICON \"{}\"\n",
+            icon.display().to_string().replace('\\', "\\\\")
+        ),
+    )?;
+
+    let windres = env::var_os("WINDRES").unwrap_or_else(|| "windres".into());
+    let output = Command::new(windres)
+        .arg("-O")
+        .arg("coff")
+        .arg("-i")
+        .arg(&resource)
+        .arg("-o")
+        .arg(&object)
+        .output()?;
+    if !output.status.success() {
+        return Err(io::Error::other(format!(
+            "windres failed while embedding the application icon: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))
+        .into());
+    }
+    println!("cargo:rustc-link-arg={}", object.display());
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    bundle_runtime_icon()?;
+    embed_windows_icon()?;
     format_dip_settings()?;
     generate_settings_report();
     Config::new("../../settings/build/DIPfile")
@@ -129,5 +187,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             RustType::Usize,
         )
         .generate("compiled_limits.rs")?;
+    Config::new("../../settings/build/DIPfile")
+        .rust_struct("crate::app::model::NoticeDisplay")
+        .const_name("NOTICE_DISPLAY")
+        .field(
+            "info_timeout_secs",
+            "notice_display.info_timeout_secs",
+            RustType::U64,
+        )
+        .field(
+            "success_timeout_secs",
+            "notice_display.success_timeout_secs",
+            RustType::U64,
+        )
+        .field(
+            "warning_timeout_secs",
+            "notice_display.warning_timeout_secs",
+            RustType::U64,
+        )
+        .field("padding_x", "notice_display.padding_x", RustType::F32)
+        .field("padding_y", "notice_display.padding_y", RustType::F32)
+        .field("icon_width", "notice_display.icon_width", RustType::F32)
+        .field("line_gap", "notice_display.line_gap", RustType::F32)
+        .field("close_size", "notice_display.close_size", RustType::F32)
+        .field("close_gap", "notice_display.close_gap", RustType::F32)
+        .field("rounding", "notice_display.rounding", RustType::F32)
+        .field("min_width", "notice_display.min_width", RustType::F32)
+        .generate("compiled_notice_display.rs")?;
     Ok(())
 }

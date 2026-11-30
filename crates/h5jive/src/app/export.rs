@@ -124,7 +124,7 @@ impl App {
                 .session
                 .file_paths
                 .get(selection.file)
-                .map_or_else(|| file.name.clone(), |path| path.display().to_string());
+                .map_or_else(|| file.name.clone(), |path| display_path(path));
             description.push(format!("File: {source}"));
             description.push(format!("Dataset: {}", selection.path));
             if let Some(entry) = find_entry(&file.tree, &selection.path) {
@@ -248,7 +248,7 @@ impl App {
         match save_view_image(&request) {
             Ok(()) => self.show_notice(
                 NoticeKind::Success,
-                format!("Saved {}", request.path.display()),
+                format!("Saved {}", display_path(&request.path)),
             ),
             Err(error) => {
                 self.show_notice(NoticeKind::Error, format!("Could not save view: {error}"))

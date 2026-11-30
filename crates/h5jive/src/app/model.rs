@@ -1,9 +1,25 @@
 //! Draft widget state and view-specific controls kept on the GUI side.
 use super::*;
 
-const INFO_NOTICE_DURATION: Duration = Duration::from_secs(5);
-const SUCCESS_NOTICE_DURATION: Duration = Duration::from_secs(4);
-const WARNING_NOTICE_DURATION: Duration = Duration::from_secs(10);
+mod compiled_notice_display {
+    include!(concat!(env!("OUT_DIR"), "/compiled_notice_display.rs"));
+}
+
+pub(super) struct NoticeDisplay {
+    pub(super) info_timeout_secs: u64,
+    pub(super) success_timeout_secs: u64,
+    pub(super) warning_timeout_secs: u64,
+    pub(super) padding_x: f32,
+    pub(super) padding_y: f32,
+    pub(super) icon_width: f32,
+    pub(super) line_gap: f32,
+    pub(super) close_size: f32,
+    pub(super) close_gap: f32,
+    pub(super) rounding: f32,
+    pub(super) min_width: f32,
+}
+
+pub(super) use compiled_notice_display::NOTICE_DISPLAY;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NoticeKind {
@@ -18,9 +34,9 @@ impl NoticeKind {
     fn duration(self) -> Option<Duration> {
         match self {
             Self::Loading | Self::Error => None,
-            Self::Info => Some(INFO_NOTICE_DURATION),
-            Self::Success => Some(SUCCESS_NOTICE_DURATION),
-            Self::Warning => Some(WARNING_NOTICE_DURATION),
+            Self::Info => Some(Duration::from_secs(NOTICE_DISPLAY.info_timeout_secs)),
+            Self::Success => Some(Duration::from_secs(NOTICE_DISPLAY.success_timeout_secs)),
+            Self::Warning => Some(Duration::from_secs(NOTICE_DISPLAY.warning_timeout_secs)),
         }
     }
 }

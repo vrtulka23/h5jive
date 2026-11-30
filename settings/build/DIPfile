@@ -8,8 +8,16 @@ schemas[]
 
   file = "schemas/resource_limits.dip"
 
+schemas[]
+  name = "notice_display_settings"
+
+  file = "schemas/notice_display.dip"
+
 code[]
   file = "plugin_layout.dip"
 
 code[]
   file = "resource_limits.dip"
+
+code[]
+  file = "notice_display.dip"

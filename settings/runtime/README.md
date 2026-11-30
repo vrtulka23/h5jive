@@ -12,6 +12,8 @@ evaluated project in `crates/h5jive/src/app/settings.rs`.
   Dataset Browser and geospatial export.
 - [Themes](themes/README.md) and [PICS sites](pics/README.md) provide catalogs.
 
-`overrides.dip` is a local, Git-ignored user override applied after project
-defaults and preserved by the installer. `.cache/` contains generated browser
-indexes; it is not DIPL source and is omitted from source documentation.
+This directory is release-owned. It is replaced on upgrade so bundled defaults,
+schemas, dataset formats, and fixes stay current. The app loads the sibling
+[`user/`](../user/README.md) project after it; that project contains local
+overrides under `overrides.dip`, generated caches, and additional resources
+registered under `code[]`. Installers preserve the whole user project.

@@ -3,7 +3,9 @@
 //! The UI describes an operation with paths and axis ranges; this module owns
 //! staging, datatype selection, chunked HDF5 reads and writes, and publication.
 
-use crate::{copy_hdf5_object, dataset_path_parts, Hdf5ObjectKind, StagedOutput, WritableFile};
+use crate::{
+    copy_hdf5_object, dataset_path_parts, display_path, Hdf5ObjectKind, StagedOutput, WritableFile,
+};
 use hdf5_metno::{
     types::{FloatSize, IntSize, TypeDescriptor},
     Dataset, Hyperslab, SliceOrIndex,
@@ -229,7 +231,7 @@ pub fn execute_dataset_operation(request: &DatasetOperationRequest) -> Result<St
     Ok(format!(
         "Saved {} in {}",
         request.output_path,
-        destination_path.display()
+        display_path(destination_path)
     ))
 }
 

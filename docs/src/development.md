@@ -23,7 +23,12 @@
   transient state.
 
 - `settings/build/` contains compiled DIPL constants; `settings/runtime/`
-  contains editable DIPL configuration, schemas, and appearance profiles.
+  contains release-owned DIPL defaults, schemas, and appearance profiles.
+  `settings/user/` is the persistent local project. Its `DIPfile` applies
+  `overrides.dip` and registers local sources with `code[]`; it also owns the
+  dataset cache. It is composed with the runtime project at startup and must be
+  preserved in packaging and upgrade paths. Installed releases use the same
+  `settings/runtime/` and `settings/user/` peer layout as the source checkout.
 - `examples/arrays/`, `examples/satellite/`, and `examples/plugins/` keep the
   general, geospatial, and Plugin Lab fixtures separate.
 - `website/` is the static Astro project page; `docs/` is this mdBook guide.
@@ -55,9 +60,9 @@ cargo doc --workspace --no-deps
 backend imports in the UI or raw channel polling outside the shared job layer.
 
 When the `snt` CLI with `dip format` is on `PATH`, the H5Jive build script
-checks and, when needed, formats the build and runtime settings (including
-`DIPfile` and local overrides) before generating compiled settings. Builds
-without that formatter skip this step.
+checks and, when needed, formats the build and runtime settings before
+generating compiled settings. User overrides and resources are never formatted
+by the build. Builds without that formatter skip this step.
 
 Run the reproducible demo generator with:
 

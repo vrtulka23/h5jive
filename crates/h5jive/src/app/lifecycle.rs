@@ -51,6 +51,8 @@ impl App {
         self.heatmap.overview_job.cancel();
         self.heatmap.view_overview_cache = None;
         self.heatmap.view_overview_job.cancel();
+        self.heatmap.range_cache = None;
+        self.heatmap.range_job.cancel();
         self.profile.cache = None;
         self.profile.job.cancel();
         self.volume.cache = None;

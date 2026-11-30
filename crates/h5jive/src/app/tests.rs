@@ -1,5 +1,5 @@
 use super::{
-    axis_ticks, draw_profile_plot, draw_workspace_mode_icon, extend_finite_range,
+    axis_ticks, canonical_path, draw_profile_plot, draw_workspace_mode_icon, extend_finite_range,
     format_attribute_value, format_value, heatmap_axis_ticks, heatmap_tile_bounds,
     heatmap_visible_bounds, heatmap_zoom_limits, human_bytes, load_heatmap_overview,
     load_heatmap_overview_with_cancel, load_heatmap_tile, load_map_data, load_profile,
@@ -8,7 +8,7 @@ use super::{
     scan_heatmap_range, settings_help, AppNotice, AttributeValue, ColormapPreset, File,
     GeoViewControls, MapViewport, NoticeCenter, NoticeKind, PinnedDefault, ProfileBin, ProfileData,
     ProfileLine, ProfileSlice, ScanFilter, Selection, Settings, SpecialValue, TableSlice,
-    ThemeColors, ValueVisibility, ViewMode, WorkspaceMode,
+    ThemeColors, ValueVisibility, ViewMode, WorkspaceMode, NOTICE_DISPLAY,
 };
 use h5jive_data::ScanDirectionClass;
 use scinumtools3::Project;
@@ -38,6 +38,121 @@ fn copy_settings_for_schema_test(from: &Path, to: &Path) {
 fn test_settings() -> &'static Settings {
     static SETTINGS: OnceLock<Settings> = OnceLock::new();
     SETTINGS.get_or_init(|| Settings::load().unwrap())
+}
+
+#[cfg(test)]
+#[test]
+fn numeric_views_classify_all_missing_markers_like_statistics() {
+    let path = std::env::temp_dir().join(format!("h5jive-view-missing-{}.h5", std::process::id()));
+    {
+        let file = hdf5_metno::File::create(&path).unwrap();
+        let dataset = file
+            .new_dataset::<f64>()
+            .shape([2, 2])
+            .create("values")
+            .unwrap();
+        dataset.write_raw(&[1.0, -9999.0, -8888.0, 3.0]).unwrap();
+        dataset
+            .new_attr::<f64>()
+            .create("_FillValue")
+            .unwrap()
+            .write_scalar(&-9999.0)
+            .unwrap();
+        dataset
+            .new_attr::<f64>()
+            .create("missing_value")
+            .unwrap()
+            .write_scalar(&-8888.0)
+            .unwrap();
+    }
+    let file = File::open(&path).unwrap();
+    let slice = TableSlice::new(&[2, 2], PinnedDefault::Start);
+    let image = load_heatmap_tile(&file, "/values", &[2, 2], &slice, [0, 2, 0, 2], 0.0).unwrap();
+    assert_eq!(image.range, Some((1.0, 3.0)));
+    assert_eq!(
+        image
+            .values
+            .iter()
+            .filter(|&&v| SpecialValue::from_value(v, image.fill_value) == Some(SpecialValue::Fill))
+            .count(),
+        2
+    );
+    let profile = load_profile(
+        &file,
+        "/values",
+        &[2, 2],
+        &ProfileSlice {
+            x_axis: 0,
+            y_axis: None,
+            pinned: vec![0, 0],
+            y_indexes: String::new(),
+        },
+        &ValueVisibility::default(),
+    )
+    .unwrap();
+    assert_eq!((profile.min, profile.max), (1.0, 1.0));
+    assert_eq!(profile.lines[0].bins[1].count, 0);
+    let volume = super::load_exact_volume(
+        &file,
+        "/values",
+        &[2, 2],
+        &super::VolumeSlice::new(&[2, 2], false, PinnedDefault::Start),
+    )
+    .unwrap();
+    assert_eq!(volume.specials, [0, 1, 1, 0]);
+    let statistics = file.statistics("/values", 10).unwrap();
+    assert_eq!((statistics.fill, statistics.valid), (2, 2));
+    drop(file);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn canonical_path_removes_parent_segments() {
+    let root = std::env::temp_dir().join(format!(
+        "h5jive-canonical-path-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let nested = root.join("nested");
+    std::fs::create_dir_all(&nested).unwrap();
+    let file = root.join("sample.nc");
+    std::fs::write(&file, b"test").unwrap();
+    let unresolved = nested.join("..").join("sample.nc");
+
+    let resolved = canonical_path(&unresolved);
+    assert_eq!(resolved, dunce::canonicalize(&file).unwrap());
+    assert!(!resolved
+        .components()
+        .any(|part| part == std::path::Component::ParentDir));
+
+    std::fs::remove_file(file).unwrap();
+    std::fs::remove_dir(nested).unwrap();
+    std::fs::remove_dir(root).unwrap();
+}
+
+#[test]
+fn dual_layout_geometry_is_loaded_from_dipl() {
+    let settings = test_settings();
+    assert!((settings.dual_split_fraction - 0.5).abs() < f32::EPSILON);
+    assert!((settings.dual_min_pane_fraction - 0.12).abs() < f32::EPSILON);
+}
+
+#[test]
+fn notice_display_is_loaded_from_build_dipl() {
+    assert_eq!(NOTICE_DISPLAY.info_timeout_secs, 5);
+    assert_eq!(NOTICE_DISPLAY.success_timeout_secs, 4);
+    assert_eq!(NOTICE_DISPLAY.warning_timeout_secs, 10);
+    assert!((NOTICE_DISPLAY.padding_x - 12.0).abs() < f32::EPSILON);
+    assert!((NOTICE_DISPLAY.padding_y - 7.0).abs() < f32::EPSILON);
+    assert!((NOTICE_DISPLAY.icon_width - 18.0).abs() < f32::EPSILON);
+    assert!((NOTICE_DISPLAY.line_gap - 2.0).abs() < f32::EPSILON);
+    assert!((NOTICE_DISPLAY.close_size - 18.0).abs() < f32::EPSILON);
+    assert!((NOTICE_DISPLAY.close_gap - 4.0).abs() < f32::EPSILON);
+    assert!((NOTICE_DISPLAY.rounding - 10.0).abs() < f32::EPSILON);
+    assert!((NOTICE_DISPLAY.min_width - 90.0).abs() < f32::EPSILON);
 }
 
 #[test]

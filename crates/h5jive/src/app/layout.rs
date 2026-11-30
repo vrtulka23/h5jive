@@ -22,7 +22,7 @@ impl App {
             }
             self.session.pending_browser_b = self.session.file_paths.get(1).cloned();
             if let Some(path) = self.session.file_paths.first() {
-                self.session.file_path_inputs[0] = path.display().to_string();
+                self.session.file_path_inputs[0] = display_path(path);
                 self.load_file_slot(0);
             }
         }
@@ -161,6 +161,10 @@ impl App {
                         self.workspace.show_dataset_registration_help = true;
                     }
                     item_tip(ui, tutorial_tips, "", "See how to register a Dataset Browser source and format.");
+                    if ui.menu_item("DIPL overrides...") {
+                        self.workspace.show_dip_override_help = true;
+                    }
+                    item_tip(ui, tutorial_tips, "", "See how to point registered datasets at local directories without editing bundled settings.");
                     ui.separator();
                     if ui.menu_item_enabled_selected_no_shortcut(
                         "Tutorial tips",
@@ -344,6 +348,17 @@ impl App {
                     .clamp(minimum, (panel_space - minimum).max(minimum));
                 let tree_height = (panel_space - details_height).max(1.0);
                 let prior_selection = self.session.selection.clone();
+                let prior_pane_selections = self
+                    .workspace
+                    .dual_view
+                    .as_ref()
+                    .map(|dual| dual.selections.clone());
+                let mut pane_selections = prior_pane_selections.clone();
+                let requested_tree_pane = self
+                    .session
+                    .tree_tab_request
+                    .filter(|index| *index < 2);
+                let mut active_tree_pane = None;
                 let mut reload_requested = false;
                 let mut picker_slot = None;
                 ui.child_window("file_tree")
@@ -352,12 +367,19 @@ impl App {
                         if let Some(_tabs) = ui.tab_bar("file_tree_tabs") {
                             for index in 0..2 {
                                 let label = if index == 0 { "File A" } else { "File B" };
-                                let tab_flags = if self.session.startup_tab == Some(index) {
+                                let tab_flags = if self.session.tree_tab_request == Some(index) {
                                     TabItemFlags::SET_SELECTED
                                 } else {
                                     TabItemFlags::NONE
                                 };
                                 if let Some(_tab) = ui.tab_item_with_flags(label, None, tab_flags) {
+                                    if pane_selections.is_some() {
+                                        active_tree_pane = Some(index);
+                                    }
+                                    let selection = match pane_selections.as_mut() {
+                                        Some(selections) => &mut selections[index],
+                                        None => &mut self.session.selection,
+                                    };
                                     item_tip(ui, self.settings.tutorial_tips, "", "Switch between the two loaded file trees.");
                                     ui.child_window(format!("file_tree_slot_{index}"))
                                         .size([0.0, 0.0])
@@ -367,7 +389,7 @@ impl App {
                                                     ui,
                                                     file,
                                                     index,
-                                                    &mut self.session.selection,
+                                                    selection,
                                                     self.settings.tutorial_tips,
                                                     &self.settings.palette,
                                                 ) {
@@ -381,7 +403,7 @@ impl App {
                                                         file,
                                                         index,
                                                         false,
-                                                        &mut self.session.selection,
+                                                        selection,
                                                         &mut self.dataset.tree_geolocation_cache,
                                                         &self.settings.dataset_rules,
                                                         self.settings.show_dataset_shape,
@@ -400,9 +422,26 @@ impl App {
                                         });
                                 }
                             }
-                            self.session.startup_tab = None;
+                            self.session.tree_tab_request = None;
                         }
                     });
+                if let Some(selections) = pane_selections {
+                    let active_tree_pane = requested_tree_pane.or(active_tree_pane);
+                    if let Some(index) = active_tree_pane {
+                        self.session.selection = selections[index].clone();
+                    }
+                    if let Some(dual) = self.workspace.dual_view.as_mut() {
+                        dual.selections = selections.clone();
+                    }
+                    self.workspace.dual_selections = selections;
+                    if let Some(index) = active_tree_pane {
+                        self.set_dual_active(index);
+                    }
+                }
+                let prior_selection = match (&prior_pane_selections, active_tree_pane) {
+                    (Some(selections), Some(index)) => selections[index].clone(),
+                    _ => prior_selection,
+                };
                 if let Some(slot) = picker_slot {
                     self.open_file_picker(slot);
                 }
@@ -421,7 +460,9 @@ impl App {
                         self.session.queued_selection = Some(requested);
                     }
                 }
+                self.sync_dual_active_from_selection();
                 self.refresh_selection();
+                self.sync_dual_inactive();
                 let delta = draw_splitter(
                     ui,
                     "##tree_details_splitter",
@@ -440,6 +481,7 @@ impl App {
                     ui.dummy([1.0, gap]);
                 }
                 let selector_start = ui.cursor_pos_y();
+                ui.separator();
                 self.draw_view_selector(ui);
                 self.workspace.view_selector_height = (ui.cursor_pos_y() - selector_start).max(1.0);
             });
@@ -486,31 +528,11 @@ impl App {
                 ui.child_window("##active_view_content")
                     .size([0.0, available[1]])
                     .build(ui, || {
-                        if self.workspace.view == ViewMode::Spatial3d {
-                            self.draw_volume_view(ui, plot_ui, plot_ctx);
-                            return;
+                        if self.workspace.dual_view.is_some() {
+                            self.draw_dual_view(ui, plot_ui, plot_ctx);
+                        } else {
+                            self.draw_view_body(ui, plot_ui, plot_ctx);
                         }
-                        if self.workspace.view == ViewMode::Profiles1d {
-                            self.draw_profile_view(ui);
-                            return;
-                        }
-                        if self.workspace.view == ViewMode::WorldMap {
-                            self.draw_world_map_view(ui, plot_ctx);
-                            return;
-                        }
-                        if self.workspace.view == ViewMode::Globe {
-                            self.draw_globe_view(ui, plot_ctx);
-                            return;
-                        }
-                        if self.workspace.view == ViewMode::Metadata {
-                            self.draw_metadata_view(ui);
-                            return;
-                        }
-                        if !matches!(self.workspace.view, ViewMode::Data | ViewMode::Slice2d) {
-                            self.draw_view_placeholder(ui);
-                            return;
-                        }
-                        self.draw_data_view(ui, plot_ui, plot_ctx);
                     });
             });
         self.draw_help_dialogs(ui);
@@ -519,6 +541,175 @@ impl App {
         self.draw_export_dialog(ui);
         self.draw_global_status_overlays(ui, size);
         self.draw_file_drop_overlay(ui, size);
+    }
+
+    fn draw_view_body(&mut self, ui: &Ui, plot_ui: &PlotUi<'_>, plot_ctx: &PlotContext) {
+        if self.workspace.view == ViewMode::Spatial3d {
+            self.draw_volume_view(ui, plot_ui, plot_ctx);
+            return;
+        }
+        if self.workspace.view == ViewMode::Profiles1d {
+            self.draw_profile_view(ui);
+            return;
+        }
+        if self.workspace.view == ViewMode::WorldMap {
+            self.draw_world_map_view(ui, plot_ctx);
+            return;
+        }
+        if self.workspace.view == ViewMode::Globe {
+            self.draw_globe_view(ui, plot_ctx);
+            return;
+        }
+        if self.workspace.view == ViewMode::Metadata {
+            self.draw_metadata_view(ui);
+            return;
+        }
+        if !matches!(self.workspace.view, ViewMode::Data | ViewMode::Slice2d) {
+            self.draw_view_placeholder(ui);
+            return;
+        }
+        self.draw_data_view(ui, plot_ui, plot_ctx);
+    }
+
+    fn draw_dual_view(&mut self, ui: &Ui, plot_ui: &PlotUi<'_>, plot_ctx: &PlotContext) {
+        let available = ui.content_region_avail();
+        let splitter = self.settings.splitter_width;
+        let gap = PANEL_GAP;
+        let usable = (available[0] - splitter - 2.0 * gap).max(1.0);
+        let min_fraction = self.settings.dual_min_pane_fraction;
+        let max_fraction = 1.0 - min_fraction;
+        let left = (usable * self.workspace.dual_split_fraction)
+            .clamp(usable * min_fraction, usable * max_fraction);
+        let active = self
+            .workspace
+            .dual_view
+            .as_ref()
+            .map_or(0, |dual| dual.active);
+        let selections = self
+            .workspace
+            .dual_view
+            .as_ref()
+            .map(|dual| dual.selections.clone())
+            .unwrap_or_default();
+        let focused_selection = self.session.selection.clone();
+        let mut clicked_pane = None;
+
+        ui.child_window("##dual_view_a")
+            .size([left, available[1]])
+            .build(ui, || {
+                if ui.is_window_hovered_with_flags(
+                    dear_app::imgui::WindowHoveredFlags::CHILD_WINDOWS,
+                ) && ui.is_mouse_clicked(dear_app::imgui::MouseButton::Left)
+                {
+                    clicked_pane = Some(0);
+                }
+                self.draw_dual_pane(ui, plot_ui, plot_ctx, 0, active, selections[0].clone());
+            });
+        ui.same_line_with_spacing(0.0, gap);
+        let delta = draw_splitter(
+            ui,
+            "##dual_view_splitter",
+            [splitter, available[1]],
+            true,
+            &self.settings.palette,
+        );
+        if delta != 0.0 {
+            self.workspace.dual_split_fraction =
+                ((left + delta) / usable).clamp(min_fraction, max_fraction);
+        }
+        ui.same_line_with_spacing(0.0, gap);
+        ui.child_window("##dual_view_b")
+            .size([(usable - left).max(1.0), available[1]])
+            .build(ui, || {
+                if ui.is_window_hovered_with_flags(
+                    dear_app::imgui::WindowHoveredFlags::CHILD_WINDOWS,
+                ) && ui.is_mouse_clicked(dear_app::imgui::MouseButton::Left)
+                {
+                    clicked_pane = Some(1);
+                }
+                self.draw_dual_pane(ui, plot_ui, plot_ctx, 1, active, selections[1].clone());
+            });
+        self.session.selection = focused_selection;
+        if let Some(pane) = clicked_pane {
+            self.activate_dual_pane(pane);
+        }
+    }
+
+    fn activate_dual_pane(&mut self, pane: usize) {
+        if self.workspace.dual_view.is_none() {
+            return;
+        }
+        self.set_dual_active(pane);
+        self.session.selection = self
+            .workspace
+            .dual_view
+            .as_ref()
+            .and_then(|dual| dual.selections[pane].clone());
+        self.session.tree_tab_request = Some(pane);
+    }
+
+    fn draw_dual_pane(
+        &mut self,
+        ui: &Ui,
+        plot_ui: &PlotUi<'_>,
+        plot_ctx: &PlotContext,
+        pane: usize,
+        active: usize,
+        selection: Option<Selection>,
+    ) {
+        let _pane_id = ui.push_id(pane as i32);
+        let file_label = if pane == 0 { "A" } else { "B" };
+        let file_name = self
+            .session
+            .files
+            .get(pane)
+            .map_or_else(|| "not loaded".to_owned(), |file| file.name.clone());
+        let header_color = if pane == active {
+            self.settings.palette.accent
+        } else {
+            self.settings.palette.muted
+        };
+        ui.text_colored(header_color, format!("File {file_label}  ·  {file_name}"));
+        ui.separator();
+
+        if self.session.files.get(pane).is_none() {
+            ui.text_wrapped(format!("File {file_label} is not loaded."));
+            return;
+        }
+        let Some(selection) = selection.filter(|selection| selection.file == pane) else {
+            ui.text(format!("Select a dataset from the File {file_label} tree."));
+            return;
+        };
+        let Some(file) = self.session.files.get(pane) else {
+            return;
+        };
+        if find_entry(&file.tree, &selection.path).is_none() {
+            ui.text(format!("Dataset not found in File {file_label}."));
+            return;
+        }
+
+        let saved_selection = self.session.selection.clone();
+        self.session.selection = Some(selection);
+        if pane == active {
+            self.draw_view_body(ui, plot_ui, plot_ctx);
+        } else {
+            let Some(mut state) = self
+                .workspace
+                .dual_view
+                .as_mut()
+                .and_then(|dual| dual.inactive.take())
+            else {
+                self.session.selection = saved_selection;
+                return;
+            };
+            state.swap_with_app(self);
+            self.draw_view_body(ui, plot_ui, plot_ctx);
+            state.swap_with_app(self);
+            if let Some(dual) = self.workspace.dual_view.as_mut() {
+                dual.inactive = Some(state);
+            }
+        }
+        self.session.selection = saved_selection;
     }
 
     fn draw_file_drop_overlay(&self, ui: &Ui, size: [f32; 2]) {
@@ -943,86 +1134,287 @@ impl App {
         }
     }
 
-    fn draw_help_dialogs(&mut self, ui: &Ui) {
-        const SECTION_HELP_POPUP: &str = "Current section help##section_help";
-        if self.workspace.show_section_help {
-            ui.open_popup(SECTION_HELP_POPUP);
-            self.workspace.show_section_help = false;
+    fn draw_help_popup<F>(
+        &mut self,
+        ui: &Ui,
+        popup: &str,
+        content_id: &str,
+        show: bool,
+        title: &str,
+        content: F,
+    ) where
+        F: FnOnce(&Ui, &Palette),
+    {
+        if show {
+            ui.open_popup(popup);
         }
-        if let Some(_popup) = ui
-            .begin_modal_popup_config(SECTION_HELP_POPUP)
-            .flags(WindowFlags::ALWAYS_AUTO_RESIZE)
-            .begin()
-        {
-            let (title, help) = self.current_help_topic();
-            ui.text(title);
+        let palette = self.settings.palette.clone();
+        let mut open = true;
+        if let Some(_popup) = ui.begin_modal_popup_config(popup).opened(&mut open).begin() {
+            ui.set_window_size_with_cond([720.0, 560.0], Condition::Always);
+            help_title(ui, &palette, title);
             ui.separator();
-            ui.child_window("section_help_text")
-                .size([500.0, 170.0])
-                .build(ui, || {
-                    ui.text_wrapped(help);
-                    ui.spacing();
-                    ui.text_wrapped("Tutorial tips add extra guidance when you hover controls. Turn them on or off in Help → Tutorial tips; the choice is saved for future launches.");
-                    if self.workspace.workspace_mode == WorkspaceMode::DataInspector {
-                        ui.spacing();
-                        ui.text("Inspector details");
-                        ui.text_wrapped("Statistics exclude fill and nonfinite values. Large-dataset quartiles may use a bounded sample and are marked approximate in the table.");
-                    }
-                });
-            if draw_accent_button(
-                ui,
-                &self.settings.palette,
-                "Close##section_help",
-                [0.0, 0.0],
-            ) {
-                ui.close_current_popup();
-            }
-        }
+            let _padding = ui.push_style_var(StyleVar::WindowPadding([12.0, 10.0]));
+            ui.child_window(content_id)
+                .size([0.0, 0.0])
+                .child_flags(ChildFlags::ALWAYS_USE_WINDOW_PADDING)
+                .build(ui, || content(ui, &palette));
+        };
+    }
+
+    fn draw_help_dialogs(&mut self, ui: &Ui) {
+        const SECTION_HELP_POPUP: &str = "Help###section_help";
+        let show_section_help = std::mem::take(&mut self.workspace.show_section_help);
+        let (title, help) = self.current_help_topic();
+        let show_inspector_details = self.workspace.workspace_mode == WorkspaceMode::DataInspector;
+        self.draw_help_popup(
+            ui,
+            SECTION_HELP_POPUP,
+            "section_help_content",
+            show_section_help,
+            title,
+            |ui, palette| {
+                help_heading(ui, palette, "Overview");
+                help_paragraph(ui, palette, help);
+                help_heading(ui, palette, "Tutorial tips");
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Tutorial tips add extra guidance when you hover controls. Turn them on or off in Help -> Tutorial tips; the choice is saved for future launches.",
+                );
+                if show_inspector_details {
+                    help_heading(ui, palette, "Inspector details");
+                    help_paragraph(
+                        ui,
+                        palette,
+                        "Statistics exclude fill and nonfinite values. Large-dataset quartiles may use a bounded sample and are marked approximate in the table.",
+                    );
+                }
+            },
+        );
         self.draw_dataset_registration_help(ui);
+        self.draw_dip_override_help(ui);
         self.draw_about_dialog(ui);
     }
 
     fn draw_dataset_registration_help(&mut self, ui: &Ui) {
-        const POPUP: &str = "Register datasets in DIPL###dataset_registration_help";
-        if self.workspace.show_dataset_registration_help {
-            ui.open_popup(POPUP);
-            self.workspace.show_dataset_registration_help = false;
-        }
-        let mut open = true;
-        if let Some(_popup) = ui.begin_modal_popup_config(POPUP).opened(&mut open).begin() {
-            ui.set_window_size_with_cond([680.0, 485.0], Condition::FirstUseEver);
-            ui.child_window("dataset_registration_help_content")
-                .size([0.0, 0.0])
-                .build(ui, || {
-                    ui.text("Register a Dataset Browser source");
-                    ui.separator();
-                    ui.text_wrapped("1. Add a DIPL file under settings/dataset/sources/ (settings/runtime/dataset/sources/ in a source checkout). Give dataset_sources a unique ID, a local root directory, and a link to a dataset_formats entry.");
-                    ui.spacing();
-                    ui.text("dataset_sources[my_data] : dataset_source\n  name = \"My data\"\n  root = \"/data/my_data\"\n  format link = {?dataset_formats[era5_single_levels]}\n  tags = \"example, local\"\n  product_regex = \"^(?P<year>[0-9]{4})_(?P<month>[0-9]{2})[.]nc$\"");
-                    ui.spacing();
-                    ui.text_wrapped("2. The regex matches file paths relative to root. Named year, month, day, and orbit captures populate the Browser columns. Use an existing format when its coordinate rules fit your products.");
-                    ui.spacing();
-                    ui.text_wrapped("3. Register the new source file in settings/DIPfile under code[]. For a new format, also add dataset/formats/<id>.dip using the dataset_format schema, register that file under code[], and point the source's format link to dataset_formats[<id>]. A format can define coordinate groups, latitude/longitude and bounds paths, a time coordinate name, and scan direction flags.");
-                    ui.spacing();
-                    ui.text_wrapped("4. Restart H5Jive, select the source in Dataset Browser, and click Refresh index. Use h5jive --settings-help 'dataset_sources[my_data].product_regex' for schema guidance. For an existing source, change only its root in settings/overrides.dip; that file is preserved by the installer.");
-                });
-        };
+        const POPUP: &str = "Help###dataset_registration_help";
+        const SOURCE_EXAMPLE: &str = "dataset_sources[my_data] : dataset_source\n  name = \"My data\"\n  root = \"/data/my_data\"\n  format link = {?dataset_formats[era5_single_levels]}\n  product_regex = \"^(?P<year>[0-9]{4})_(?P<month>[0-9]{2})[.]nc$\"";
+        const DIPFILE_EXAMPLE: &str = "overrides[]\n  file = \"overrides.dip\"\n\ncode[]\n  file = \"dataset/sources/my_data.dip\"";
+        let show = std::mem::take(&mut self.workspace.show_dataset_registration_help);
+        self.draw_help_popup(
+            ui,
+            POPUP,
+            "dataset_registration_help_content",
+            show,
+            "Register a Dataset Browser source",
+            |ui, palette| {
+                help_heading(ui, palette, "Overview");
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Registration uses two different files: a source file that describes your data, and DIPfile, which loads that source.",
+                );
+
+                help_heading(ui, palette, "1. Create the source file");
+                ui.text("settings/user/dataset/sources/my_data.dip");
+                help_paragraph(
+                    ui,
+                    palette,
+                    "This file contains only the dataset_sources[...] definition. name sets the Browser label, root is the data directory, format link selects an existing format, and product_regex matches paths below root. Named year, month, day, and orbit captures become Browser columns. Use forward slashes on Windows.",
+                );
+                help_code_block(
+                    ui,
+                    palette,
+                    "dataset_registration_source_example",
+                    SOURCE_EXAMPLE,
+                );
+
+                help_heading(ui, palette, "2. Register the source in the DIPfile");
+                ui.text("settings/user/DIPfile");
+                help_paragraph(
+                    ui,
+                    palette,
+                    "DIPfile contains imports only: overrides[] and code[]. Do not paste dataset_sources[...] here. Keep existing entries and add one code[] block for each file that should be loaded. Paths are relative to DIPfile.",
+                );
+                help_code_block(
+                    ui,
+                    palette,
+                    "dataset_registration_dipfile_example",
+                    DIPFILE_EXAMPLE,
+                );
+
+                help_heading(ui, palette, "3. Load the source");
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Restart H5Jive, select My data in Dataset Browser, then click Refresh index.",
+                );
+
+                help_heading(ui, palette, "Custom format");
+                help_paragraph(
+                    ui,
+                    palette,
+                    "If no bundled format fits, create settings/user/dataset/formats/my_format.dip using the dataset_format schema. Register that file with another code[] entry in DIPfile, then use format link = {?dataset_formats[my_format]} in the source.",
+                );
+
+                help_heading(ui, palette, "Schema help");
+                help_code_block(
+                    ui,
+                    palette,
+                    "dataset_registration_schema_example",
+                    "h5jive --settings-help 'dataset_sources[my_data].product_regex'",
+                );
+            },
+        );
+    }
+
+    fn draw_dip_override_help(&mut self, ui: &Ui) {
+        const POPUP: &str = "Help###dip_override_help";
+        let show = std::mem::take(&mut self.workspace.show_dip_override_help);
+        self.draw_help_popup(
+            ui,
+            POPUP,
+            "dip_override_help_content",
+            show,
+            "Override a bundled setting",
+            |ui, palette| {
+                help_heading(ui, palette, "Overview");
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Edit settings/user/overrides.dip. This file changes existing runtime values only; it does not load files or define datasets. Do not edit the release-owned settings/runtime/ files.",
+                );
+
+                help_heading(ui, palette, "Point a bundled source at your data");
+                help_code_block(
+                    ui,
+                    palette,
+                    "dip_override_source_root_example",
+                    "dataset_sources[s5p].root = \"/path/to/products\"",
+                );
+
+                help_heading(ui, palette, "Hide a bundled source");
+                help_code_block(
+                    ui,
+                    palette,
+                    "dip_override_hide_source_example",
+                    "dataset_sources[gridmet].enabled = false",
+                );
+
+                help_heading(ui, palette, "Change appearance and guidance");
+                help_code_block(
+                    ui,
+                    palette,
+                    "dip_override_viewer_example",
+                    "viewer.appearance.profile = \"light\"\nviewer.application.tutorial_tips = false",
+                );
+
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Use the source ID shown in Dataset Browser. Source roots in this file resolve from settings/runtime/; an absolute path is usually clearer. Use forward slashes on Windows, such as D:/satellite/S5P. Save, restart H5Jive, then refresh the source index. The installer preserves settings/user/.",
+                );
+                help_paragraph(
+                    ui,
+                    palette,
+                    "For a new source or format, use Help -> Register datasets in DIPL... instead of overrides.dip.",
+                );
+
+                help_heading(ui, palette, "Schema help");
+                help_code_block(
+                    ui,
+                    palette,
+                    "dip_override_schema_example",
+                    "h5jive --settings-help 'dataset_sources[s5p].root'",
+                );
+            },
+        );
     }
 
     fn draw_about_dialog(&mut self, ui: &Ui) {
-        if self.workspace.show_about {
-            ui.window("About H5Jive")
-                .size([440.0, 150.0], Condition::FirstUseEver)
-                .opened(&mut self.workspace.show_about)
-                .build(|| {
-                    ui.text(format!("H5Jive v{}", env!("CARGO_PKG_VERSION")));
-                    ui.separator();
-                    ui.text("Author and maintainer: Ondrej Pêgo Jaura");
-                    ui.text_wrapped("Dig into your data.");
-                });
-        }
+        const POPUP: &str = "Help###about";
+        let show = std::mem::take(&mut self.workspace.show_about);
+        self.draw_help_popup(
+            ui,
+            POPUP,
+            "about_help_content",
+            show,
+            "About H5Jive",
+            |ui, palette| {
+                help_heading(ui, palette, "Overview");
+                help_paragraph(
+                    ui,
+                    palette,
+                    &format!(
+                        "H5Jive v{} - Dig into your data.",
+                        env!("CARGO_PKG_VERSION")
+                    ),
+                );
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Author and maintainer: Ondrej Pêgo Jaura. Licensed under MIT.",
+                );
+
+                help_heading(ui, palette, "Project links");
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Open the project page, source repository, user guide, or issue tracker:",
+                );
+                help_link(
+                    ui,
+                    palette,
+                    "Website: https://vrtulka23.github.io/h5jive/",
+                    "https://vrtulka23.github.io/h5jive/",
+                );
+                help_link(
+                    ui,
+                    palette,
+                    "GitHub: https://github.com/vrtulka23/h5jive",
+                    "https://github.com/vrtulka23/h5jive",
+                );
+                help_link(
+                    ui,
+                    palette,
+                    "Documentation: https://vrtulka23.github.io/h5jive/guide/",
+                    "https://vrtulka23.github.io/h5jive/guide/",
+                );
+                help_link(
+                    ui,
+                    palette,
+                    "Issues: https://github.com/vrtulka23/h5jive/issues",
+                    "https://github.com/vrtulka23/h5jive/issues",
+                );
+
+                help_heading(ui, palette, "Contributing");
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Contributions are welcome: bug reports, dataset-format examples, documentation fixes, and focused Plugin Lab tools. If a dataset layout or workflow is missing, please open an issue. Useful reports include the H5Jive version, operating system, steps to reproduce, and a small sample or format reference when available. Code and plugin pull requests are welcome too.",
+                );
+                help_link(
+                    ui,
+                    palette,
+                    "Open a new issue: https://github.com/vrtulka23/h5jive/issues/new",
+                    "https://github.com/vrtulka23/h5jive/issues/new",
+                );
+                help_link(
+                    ui,
+                    palette,
+                    "Contributor guide: https://vrtulka23.github.io/h5jive/guide/plugin-lab.html",
+                    "https://vrtulka23.github.io/h5jive/guide/plugin-lab.html",
+                );
+            },
+        );
     }
     pub(super) fn draw_view_selector(&mut self, ui: &Ui) {
+        let available = ui.content_region_avail()[0];
+        let count = ViewMode::ALL.len() as f32;
+        let max_gap = ((available - count * 20.0) / (count - 1.0)).max(0.0);
+        let gap = self.settings.view_button_gap.min(max_gap);
+        let _selector_spacing = ui.push_style_var(StyleVar::ItemSpacing([gap, gap]));
         let dataset_available = self.session.selection.as_ref().is_some_and(|selection| {
             self.session.files.get(selection.file).is_some_and(|file| {
                 find_entry(&file.tree, &selection.path)
@@ -1030,11 +1422,17 @@ impl App {
             })
         });
         let geo_available = self.selected_geo_source().is_some();
-        let available = ui.content_region_avail()[0];
-        let width = ((available - 6.0 * self.settings.view_button_gap) / 7.0).max(20.0);
+        let active_pane_label = self.workspace.dual_view.as_ref().map(|dual| {
+            if dual.active == 0 {
+                "File A"
+            } else {
+                "File B"
+            }
+        });
+        let width = ((available - (count - 1.0) * gap) / count).max(1.0);
         for (index, mode) in ViewMode::ALL.into_iter().enumerate() {
             if index > 0 {
-                ui.same_line_with_spacing(0.0, self.settings.view_button_gap);
+                ui.same_line_with_spacing(0.0, gap);
             }
             let clicked = ui.invisible_button(
                 format!("##view_{}", mode.key()),
@@ -1079,15 +1477,223 @@ impl App {
                     "Choose a numeric dataset in the tree first.",
                 );
             } else {
+                let title = match active_pane_label {
+                    Some(label) => {
+                        format!("{} - {} for {label}", mode.title(), mode.description())
+                    }
+                    None => format!("{} - {}", mode.title(), mode.description()),
+                };
                 item_tip(
                     ui,
                     self.settings.tutorial_tips,
-                    &format!("{} - {}", mode.title(), mode.description()),
-                    "Click to switch views without changing the selected dataset.",
+                    &title,
+                    if active_pane_label.is_some() {
+                        "Switch this view for the active pane without changing its selected dataset."
+                    } else {
+                        "Click to switch views without changing the selected dataset."
+                    },
                 );
             }
         }
+        self.draw_view_layout_control(ui);
     }
+
+    fn draw_view_layout_control(&mut self, ui: &Ui) {
+        let dual = self.workspace.dual_view.is_some();
+        let min_width = 2.0 * self.settings.viewer_min_width + self.settings.splitter_width;
+        let wide_enough = self.session.view_rect[2] >= min_width;
+        let width = ui.content_region_avail()[0].max(1.0);
+        let height = self.settings.view_button_height;
+        let clicked = ui.invisible_button("##view_layout_control", [width, height]);
+        let hovered = ui.is_item_hovered();
+        let min = ui.item_rect_min();
+        let max = ui.item_rect_max();
+        let middle_x = (min[0] + max[0]) * 0.5;
+        let center_y = (min[1] + max[1]) * 0.5;
+        let pointer_x = ui.io().mouse_pos()[0];
+        let over_single = hovered && pointer_x < middle_x;
+        let over_dual = hovered && pointer_x >= middle_x;
+        let text_height = ui.text_line_height();
+        let single_text = ui.calc_text_size("Single");
+        let dual_text = ui.calc_text_size("Dual");
+        let palette = &self.settings.palette;
+        let rounding = ui.clone_style().frame_rounding();
+        let inner_rounding = (rounding - 1.0).max(0.0);
+        let divider_inset = (height * 0.12).clamp(4.0, 7.0);
+        let draw = ui.get_window_draw_list();
+        draw.add_rect(min, max, palette.panel)
+            .filled(true)
+            .rounding(rounding)
+            .build();
+        let selected_min = if dual { [middle_x, min[1]] } else { min };
+        let selected_max = if dual { max } else { [middle_x, max[1]] };
+        draw.add_rect(
+            selected_min,
+            selected_max,
+            mix_color(palette.panel, palette.accent, 0.30),
+        )
+        .filled(true)
+        .rounding(inner_rounding)
+        .build();
+        if !dual && over_dual && wide_enough {
+            draw.add_rect([middle_x, min[1]], max, palette.view_hover)
+                .filled(true)
+                .rounding(inner_rounding)
+                .build();
+        }
+        if dual && over_single {
+            draw.add_rect(min, [middle_x, max[1]], palette.view_hover)
+                .filled(true)
+                .rounding(inner_rounding)
+                .build();
+        }
+        draw.add_rect(min, max, palette.border)
+            .rounding(rounding)
+            .thickness(1.0)
+            .build();
+        draw.add_line(
+            [middle_x, min[1] + divider_inset],
+            [middle_x, max[1] - divider_inset],
+            palette.border,
+        )
+        .thickness(1.0)
+        .build();
+
+        for (index, label, text_size, selected, icon_hovered, icon_enabled) in [
+            (0, "Single", single_text, !dual, over_single, true),
+            (1, "Dual", dual_text, dual, over_dual, dual || wide_enough),
+        ] {
+            let half_width = width * 0.5;
+            let center_x = min[0] + half_width * (index as f32 + 0.5);
+            let icon_width = 17.0;
+            let icon_gap = 6.0;
+            let group_width = icon_width + icon_gap + text_size[0];
+            let group_left = center_x - group_width * 0.5;
+            let icon_left = group_left;
+            let icon_top = center_y - 6.0;
+            let color = if selected || icon_hovered && icon_enabled {
+                palette.text
+            } else if icon_enabled {
+                palette.muted
+            } else {
+                mix_color(palette.muted, palette.panel, 0.55)
+            };
+            if index == 0 {
+                draw.add_rect(
+                    [icon_left + 2.0, icon_top],
+                    [icon_left + 15.0, icon_top + 12.0],
+                    color,
+                )
+                .thickness(1.5)
+                .build();
+            } else {
+                draw.add_rect(
+                    [icon_left, icon_top],
+                    [icon_left + 7.0, icon_top + 12.0],
+                    color,
+                )
+                .thickness(1.5)
+                .build();
+                draw.add_rect(
+                    [icon_left + 10.0, icon_top],
+                    [icon_left + 17.0, icon_top + 12.0],
+                    color,
+                )
+                .thickness(1.5)
+                .build();
+            }
+            draw.add_text(
+                [
+                    group_left + icon_width + icon_gap,
+                    center_y - text_height * 0.5,
+                ],
+                color,
+                label,
+            );
+        }
+
+        if clicked {
+            if pointer_x < middle_x {
+                self.set_dual_view(false);
+            } else if wide_enough {
+                self.set_dual_view(true);
+            }
+        }
+        item_tip(
+            ui,
+            self.settings.tutorial_tips,
+            if over_single {
+                "Switch to single-pane layout"
+            } else if over_dual && wide_enough {
+                "Switch to side-by-side layout"
+            } else if over_dual {
+                "Widen the window to enable side-by-side view"
+            } else {
+                ""
+            },
+            if over_dual && !wide_enough {
+                "Dual layout needs enough width for both panes."
+            } else {
+                "Choose one view pane or two independent view panes."
+            },
+        );
+    }
+
+    pub(super) fn set_dual_view(&mut self, enabled: bool) {
+        if enabled {
+            if self.workspace.dual_view.is_some() {
+                return;
+            }
+            let mut selections = self.workspace.dual_selections.clone();
+            let mut views = [
+                self.workspace.dual_views[0].unwrap_or(self.workspace.view),
+                self.workspace.dual_views[1].unwrap_or(self.workspace.view),
+            ];
+            let active = self.session.selection.as_ref().map_or_else(
+                || {
+                    if let Some(pane) = (0..2).find(|pane| views[*pane] == self.workspace.view) {
+                        return pane;
+                    }
+                    if selections[0].is_some() {
+                        0
+                    } else if selections[1].is_some() {
+                        1
+                    } else {
+                        0
+                    }
+                },
+                |selection| selection.file.min(1),
+            );
+            if let Some(selection) = self.session.selection.clone() {
+                selections[active] = Some(selection.clone());
+            }
+            if self.session.selection.is_some() {
+                views[active] = self.workspace.view;
+            }
+            self.workspace.dual_views = views.map(Some);
+            self.workspace.dual_view = Some(DualViewState {
+                active,
+                inactive: None,
+                selections: selections.clone(),
+            });
+            self.workspace.dual_selections = selections;
+            self.session.tree_tab_request = Some(active);
+            self.sync_dual_inactive();
+        } else {
+            if let Some(dual) = self.workspace.dual_view.take() {
+                self.workspace.dual_selections = dual.selections;
+                self.workspace.dual_views[dual.active] = Some(self.workspace.view);
+                if let Some(inactive) = dual.inactive {
+                    self.workspace.dual_views[1 - dual.active] = Some(inactive.view);
+                }
+            }
+            if let Some(selection) = self.session.selection.clone() {
+                let pane = selection.file.min(1);
+                self.workspace.dual_selections[pane] = Some(selection);
+            }
+        }
+    }
+
     pub(super) fn draw_view_placeholder(&self, ui: &Ui) {
         ui.text(self.workspace.view.description());
         ui.spacing();
@@ -1117,6 +1723,7 @@ fn make_file_picker_state(
     target: FilePickerTarget,
     directory: PathBuf,
     filename: String,
+    show_hidden_files: bool,
 ) -> FilePickerState {
     let mut state = FilePickerState {
         target,
@@ -1135,15 +1742,18 @@ fn make_file_picker_state(
             for entry in entries {
                 match entry {
                     Ok(entry) => {
+                        let name = entry.file_name();
+                        if !show_hidden_files && name.to_string_lossy().starts_with('.') {
+                            continue;
+                        }
                         let path = entry.path();
                         let is_directory = path.is_dir();
                         if !is_directory && (!path.is_file() || !target.accepts(&path)) {
                             continue;
                         }
-                        let name = entry.file_name().to_string_lossy().into_owned();
                         state.entries.push(FilePickerEntry {
                             path,
-                            label: name,
+                            label: name.to_string_lossy().into_owned(),
                             is_directory,
                         });
                     }
@@ -1173,6 +1783,39 @@ fn make_file_picker_state(
         Err(error) => state.error = Some(error.to_string()),
     }
     state
+}
+
+fn user_home_directory() -> Option<PathBuf> {
+    let home = if cfg!(windows) {
+        std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
+            .or_else(|| {
+                let drive = std::env::var_os("HOMEDRIVE")?;
+                let path = std::env::var_os("HOMEPATH")?;
+                let mut home = PathBuf::from(drive);
+                home.push(path);
+                Some(home.into_os_string())
+            })
+    } else {
+        std::env::var_os("HOME")
+    };
+    home.map(PathBuf::from).filter(|path| path.is_dir())
+}
+
+fn file_picker_directory(
+    current: &std::path::Path,
+    home: Option<PathBuf>,
+    cwd: Option<PathBuf>,
+) -> PathBuf {
+    if current.is_dir() {
+        return current.to_path_buf();
+    }
+    if let Some(parent) = current.parent().filter(|parent| parent.is_dir()) {
+        return parent.to_path_buf();
+    }
+    home.filter(|path| path.is_dir())
+        .or_else(|| cwd.filter(|path| path.is_dir()))
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 fn create_file_picker_folder(directory: &std::path::Path, name: &str) -> Result<PathBuf, String> {
@@ -1227,8 +1870,8 @@ pub(super) fn is_supported_input_file(path: &std::path::Path) -> bool {
 #[cfg(test)]
 mod file_picker_tests {
     use super::{
-        create_file_picker_folder, delete_file_picker_selection, is_supported_input_file,
-        make_file_picker_state, FilePickerTarget,
+        create_file_picker_folder, delete_file_picker_selection, file_picker_directory,
+        is_supported_input_file, make_file_picker_state, FilePickerTarget,
     };
     use std::path::Path;
 
@@ -1259,8 +1902,12 @@ mod file_picker_tests {
         assert!(FilePickerTarget::SubsetOutput.accepts(Path::new("subset.nc")));
         assert!(!FilePickerTarget::SubsetOutput.accepts(Path::new("subset.h5")));
         let folder = std::env::temp_dir();
-        let picker =
-            make_file_picker_state(FilePickerTarget::SubsetOutput, folder, "new.nc".into());
+        let picker = make_file_picker_state(
+            FilePickerTarget::SubsetOutput,
+            folder,
+            "new.nc".into(),
+            false,
+        );
         assert_eq!(picker.filename, "new.nc");
         assert!(picker.target.is_save());
     }
@@ -1281,14 +1928,114 @@ mod file_picker_tests {
         assert_eq!(created.file_name().unwrap(), "New folder");
         assert!(created.is_dir());
         assert!(create_file_picker_folder(&root, "New folder").is_err());
-        let picker =
-            make_file_picker_state(FilePickerTarget::SubsetOutput, root.clone(), String::new());
+        let picker = make_file_picker_state(
+            FilePickerTarget::SubsetOutput,
+            root.clone(),
+            String::new(),
+            false,
+        );
         assert!(picker
             .entries
             .iter()
             .any(|entry| entry.path == created && entry.is_directory));
         std::fs::remove_dir(created).unwrap();
         std::fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    fn shared_picker_hides_dot_prefixed_entries_by_default() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-picker-hidden-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let visible_file = root.join("visible.nc");
+        let hidden_file = root.join(".hidden.nc");
+        let hidden_directory = root.join(".hidden-directory");
+        std::fs::write(&visible_file, b"visible").unwrap();
+        std::fs::write(&hidden_file, b"hidden").unwrap();
+        std::fs::create_dir(&hidden_directory).unwrap();
+
+        let picker = make_file_picker_state(
+            FilePickerTarget::SubsetOutput,
+            root.clone(),
+            String::new(),
+            false,
+        );
+
+        assert!(picker
+            .entries
+            .iter()
+            .any(|entry| entry.path == visible_file));
+        assert!(!picker.entries.iter().any(|entry| entry.path == hidden_file));
+        assert!(!picker
+            .entries
+            .iter()
+            .any(|entry| entry.path == hidden_directory));
+
+        let picker = make_file_picker_state(
+            FilePickerTarget::SubsetOutput,
+            root.clone(),
+            String::new(),
+            true,
+        );
+        assert!(picker.entries.iter().any(|entry| entry.path == hidden_file));
+        assert!(picker
+            .entries
+            .iter()
+            .any(|entry| entry.path == hidden_directory));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn file_picker_prefers_home_when_current_path_has_no_directory() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-picker-home-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let home = root.join("home");
+        let cwd = root.join("cwd");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&cwd).unwrap();
+
+        let directory = file_picker_directory(
+            &root.join("missing").join("data.nc"),
+            Some(home.clone()),
+            Some(cwd),
+        );
+
+        assert_eq!(directory, home);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn file_picker_keeps_an_existing_parent_directory() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-picker-parent-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let parent = root.join("data");
+        let home = root.join("home");
+        std::fs::create_dir_all(&parent).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+
+        let directory =
+            file_picker_directory(&parent.join("missing.nc"), Some(home), Some(root.clone()));
+
+        assert_eq!(directory, parent);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1304,8 +2051,12 @@ mod file_picker_tests {
         std::fs::create_dir(&root).unwrap();
         let file = root.join("sample.nc");
         std::fs::write(&file, b"temporary test file").unwrap();
-        let mut picker =
-            make_file_picker_state(FilePickerTarget::SubsetOutput, root.clone(), String::new());
+        let mut picker = make_file_picker_state(
+            FilePickerTarget::SubsetOutput,
+            root.clone(),
+            String::new(),
+            false,
+        );
         picker.selected = Some(file.clone());
         assert!(delete_file_picker_selection(&picker, &file, &[], &[None, None]).is_err());
         assert!(file.exists());
@@ -1320,6 +2071,651 @@ mod file_picker_tests {
     }
 }
 
+#[cfg(test)]
+mod dual_view_tests {
+    use super::*;
+    use std::path::Path;
+
+    fn test_app(selection: Option<Selection>) -> App {
+        test_app_with_file_count(selection, 2)
+    }
+
+    fn test_app_with_file_count(selection: Option<Selection>, file_count: usize) -> App {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/arrays/space_demo.hdf5");
+        let files = (0..file_count)
+            .map(|_| File::open(&path).unwrap())
+            .collect();
+        let inputs = vec![(path, None); file_count];
+        let settings = Settings::load().unwrap();
+        App {
+            session: SessionState::new(files, &inputs, selection),
+            workspace: WorkspaceState::new(&settings, None),
+            dataset: DatasetState::new(),
+            metadata: MetadataState::default(),
+            heatmap: HeatmapState::new(),
+            profile: ProfileState::new(),
+            volume: VolumeState::new(&settings),
+            geo: GeoState::new(&settings),
+            resource_monitor: ResourceMonitor::new(),
+            gpu_initialized: Arc::new(AtomicBool::new(false)),
+            wayland_session: false,
+            display_backend: None,
+            settings,
+        }
+    }
+
+    fn test_find_dialog(selection: Selection) -> FindReplaceDialog {
+        FindReplaceDialog {
+            selection,
+            open_requested: false,
+            needle: String::new(),
+            replacement: String::new(),
+            match_mode: 0,
+            tolerance: String::new(),
+            decimals: 2,
+            first_result: 0,
+            summary: None,
+            progress: Arc::new(AtomicU64::new(0)),
+            cancel: Arc::new(AtomicBool::new(false)),
+            search_job: BackgroundJob::default(),
+            message: None,
+            preserved: false,
+        }
+    }
+
+    #[test]
+    fn dual_layout_preserves_pane_selections_across_switches() {
+        let file_a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let file_b = Selection {
+            file: 1,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let mut app = test_app(Some(file_a.clone()));
+
+        app.set_dual_view(true);
+        assert_eq!(app.session.selection, Some(file_a.clone()));
+        assert_eq!(
+            app.workspace.dual_view.as_ref().unwrap().selections[0],
+            Some(file_a.clone())
+        );
+
+        app.session.selection = Some(file_b.clone());
+        app.sync_dual_active_from_selection();
+        app.set_dual_view(false);
+        app.set_dual_view(true);
+
+        let selections = &app.workspace.dual_view.as_ref().unwrap().selections;
+        assert_eq!(selections[0], Some(file_a));
+        assert_eq!(selections[1], Some(file_b));
+    }
+
+    #[test]
+    fn enabling_dual_layout_leaves_an_unselected_file_unselected() {
+        let file_b = Selection {
+            file: 1,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let mut app = test_app_with_file_count(None, 1);
+        let file_b_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/plugins/value_comparison/value_demo_b.hdf5");
+        let file_b_data = File::open(&file_b_path).unwrap();
+        app.finish_file_load(1, file_b_path, file_b_data, true);
+        app.session.selection = Some(file_b.clone());
+        app.sync_dual_active_from_selection();
+
+        app.set_dual_view(true);
+
+        let dual = app.workspace.dual_view.as_ref().unwrap();
+        assert_eq!(dual.active, 1);
+        assert_eq!(dual.selections, [None, Some(file_b)]);
+    }
+
+    #[test]
+    fn activating_an_unselected_dual_pane_clears_the_previous_selection() {
+        let file_b = Selection {
+            file: 1,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let mut app = test_app(None);
+        app.set_dual_view(true);
+        app.session.selection = Some(file_b);
+        app.sync_dual_active_from_selection();
+
+        app.activate_dual_pane(0);
+
+        assert_eq!(app.workspace.dual_view.as_ref().unwrap().active, 0);
+        assert_eq!(app.session.selection, None);
+        assert_eq!(app.session.tree_tab_request, Some(0));
+    }
+
+    #[test]
+    fn missing_selection_does_not_read_attributes_or_show_an_error() {
+        let selection = Selection {
+            file: 0,
+            path: "/missing_object".into(),
+        };
+        let mut app = test_app(None);
+
+        app.ensure_attributes_loaded(&selection);
+
+        assert!(app.dataset.attributes_cache.is_none());
+        assert_eq!(app.session.notices.iter().count(), 0);
+    }
+
+    #[test]
+    fn dual_layout_keeps_independent_views_for_each_pane() {
+        let file_a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let mut app = test_app(Some(file_a));
+        app.workspace.view = ViewMode::Data;
+        app.set_dual_view(true);
+
+        app.switch_view(ViewMode::Profiles1d);
+        app.activate_dual_pane(1);
+        assert_eq!(app.workspace.view, ViewMode::Data);
+        app.switch_view(ViewMode::Slice2d);
+
+        app.activate_dual_pane(0);
+        assert_eq!(app.workspace.view, ViewMode::Profiles1d);
+        app.activate_dual_pane(1);
+        assert_eq!(app.workspace.view, ViewMode::Slice2d);
+        assert_eq!(
+            app.workspace.dual_views,
+            [Some(ViewMode::Profiles1d), Some(ViewMode::Slice2d)]
+        );
+    }
+
+    #[test]
+    fn dual_layout_preserves_pane_views_across_switches() {
+        let file_a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let mut app = test_app(Some(file_a));
+        app.workspace.view = ViewMode::Data;
+        app.set_dual_view(true);
+        app.switch_view(ViewMode::Profiles1d);
+        app.activate_dual_pane(1);
+        app.switch_view(ViewMode::Slice2d);
+
+        app.set_dual_view(false);
+        app.set_dual_view(true);
+
+        app.activate_dual_pane(0);
+        assert_eq!(app.workspace.view, ViewMode::Profiles1d);
+        app.activate_dual_pane(1);
+        assert_eq!(app.workspace.view, ViewMode::Slice2d);
+    }
+
+    #[test]
+    fn find_replace_dialog_follows_its_pane() {
+        let file_a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let mut app = test_app(Some(file_a.clone()));
+        app.set_dual_view(true);
+        app.dataset.find_replace_dialog = Some(test_find_dialog(file_a.clone()));
+
+        assert!(app
+            .with_inactive_view_state(|app| app.dataset.find_replace_dialog.is_none())
+            .unwrap());
+
+        app.set_dual_active(1);
+        assert!(app.dataset.find_replace_dialog.is_none());
+        assert_eq!(
+            app.workspace
+                .dual_view
+                .as_ref()
+                .unwrap()
+                .inactive
+                .as_ref()
+                .and_then(|pane| pane.find_replace_dialog.as_ref())
+                .map(|dialog| dialog.selection.clone()),
+            Some(file_a.clone())
+        );
+
+        app.set_dual_active(0);
+        assert_eq!(
+            app.dataset
+                .find_replace_dialog
+                .as_ref()
+                .map(|dialog| dialog.selection.clone()),
+            Some(file_a)
+        );
+    }
+
+    #[test]
+    fn find_replace_opened_from_the_inactive_pane_belongs_to_that_pane() {
+        use dear_app::imgui::{Context, MouseButton, PopupQueryFlags};
+
+        let file_a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let file_b = Selection {
+            file: 1,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let mut app = test_app(Some(file_a.clone()));
+        app.workspace.view = ViewMode::Data;
+        app.set_dual_view(true);
+        app.workspace.dual_view.as_mut().unwrap().selections[1] = Some(file_b);
+        app.workspace.dual_views[1] = Some(ViewMode::Data);
+        app.sync_dual_inactive();
+
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([1400.0, 900.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let plot_ctx = PlotContext::create(&context);
+        let draw = |context: &mut Context, app: &mut App| {
+            let ui = context.frame();
+            let plot_ui = ui.implot(&plot_ctx);
+            app.draw(&ui, &plot_ui, &plot_ctx);
+            let popup_open = ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP);
+            context.end_frame();
+            popup_open
+        };
+        draw(&mut context, &mut app);
+        context.io_mut().add_mouse_pos_event([1300.0, 875.0]);
+        draw(&mut context, &mut app);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, true);
+        draw(&mut context, &mut app);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, false);
+        draw(&mut context, &mut app);
+        let dual = app.workspace.dual_view.as_ref().unwrap();
+        assert_eq!(dual.active, 1);
+        assert_eq!(
+            app.dataset
+                .find_replace_dialog
+                .as_ref()
+                .map(|dialog| dialog.selection.file),
+            Some(1)
+        );
+        assert!(draw(&mut context, &mut app));
+        assert!(app.dataset.find_replace_dialog.is_some());
+    }
+
+    #[test]
+    fn activating_a_dual_pane_restores_its_selection_and_tree_tab() {
+        let file_a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let file_b = Selection {
+            file: 1,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let mut app = test_app(Some(file_a.clone()));
+        app.set_dual_view(true);
+
+        app.session.selection = Some(file_b.clone());
+        app.sync_dual_active_from_selection();
+        app.activate_dual_pane(0);
+
+        assert_eq!(app.workspace.dual_view.as_ref().unwrap().active, 0);
+        assert_eq!(app.session.selection, Some(file_a.clone()));
+        assert_eq!(app.session.tree_tab_request, Some(0));
+
+        app.activate_dual_pane(1);
+
+        assert_eq!(app.workspace.dual_view.as_ref().unwrap().active, 1);
+        assert_eq!(app.session.selection, Some(file_b));
+        assert_eq!(app.session.tree_tab_request, Some(1));
+    }
+
+    #[test]
+    fn pane_hover_includes_nested_view_widgets() {
+        let mut context = dear_app::imgui::Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([400.0, 300.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+
+        let draw = |context: &mut dear_app::imgui::Context| {
+            let ui = context.frame();
+            let mut child_hovered = false;
+            ui.window("dual pane hover")
+                .position([0.0, 0.0], Condition::Always)
+                .size([300.0, 220.0], Condition::Always)
+                .flags(WindowFlags::NO_TITLE_BAR)
+                .build(|| {
+                    ui.child_window("pane").size([260.0, 180.0]).build(&ui, || {
+                        child_hovered = ui.is_window_hovered_with_flags(
+                            dear_app::imgui::WindowHoveredFlags::CHILD_WINDOWS,
+                        );
+                        ui.child_window("nested view")
+                            .size([180.0, 100.0])
+                            .build(&ui, || {
+                                ui.invisible_button("figure", [120.0, 60.0]);
+                            });
+                    });
+                });
+            context.end_frame();
+            child_hovered
+        };
+
+        draw(&mut context);
+        context.io_mut().add_mouse_pos_event([50.0, 50.0]);
+        assert!(draw(&mut context));
+    }
+
+    #[test]
+    fn loading_file_b_keeps_the_file_a_selection_in_dual_layout() {
+        let file_a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let mut app = test_app_with_file_count(Some(file_a.clone()), 1);
+        app.set_dual_view(true);
+        app.switch_view(ViewMode::Profiles1d);
+
+        let file_b_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/plugins/value_comparison/value_demo_b.hdf5");
+        let file_b = File::open(&file_b_path).unwrap();
+        app.finish_file_load(1, file_b_path, file_b, true);
+
+        assert_eq!(app.session.selection, Some(file_a.clone()));
+        let dual = app.workspace.dual_view.as_ref().unwrap();
+        assert_eq!(dual.selections[0], Some(file_a));
+        assert_eq!(dual.selections[1], None);
+        assert_eq!(app.workspace.view, ViewMode::Profiles1d);
+        assert_eq!(
+            dual.inactive.as_ref().map(|pane| pane.view),
+            Some(ViewMode::Data)
+        );
+    }
+
+    #[test]
+    fn loading_file_b_in_the_b_pane_preserves_the_a_pane() {
+        let file_a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let mut app = test_app_with_file_count(Some(file_a.clone()), 1);
+        app.workspace.view = ViewMode::Data;
+        app.set_dual_view(true);
+        app.switch_view(ViewMode::Profiles1d);
+        app.set_dual_active(1);
+        app.session.selection = None;
+
+        let file_b_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/plugins/value_comparison/value_demo_b.hdf5");
+        let file_b = File::open(&file_b_path).unwrap();
+        app.finish_file_load(1, file_b_path, file_b, true);
+
+        let dual = app.workspace.dual_view.as_ref().unwrap();
+        assert_eq!(dual.active, 1);
+        assert_eq!(dual.selections[0], Some(file_a.clone()));
+        let inactive = dual.inactive.as_ref().unwrap();
+        assert_eq!(inactive.selection, Some(file_a.clone()));
+        assert_eq!(inactive.view, ViewMode::Profiles1d);
+        assert_eq!(app.workspace.view, ViewMode::Data);
+
+        app.activate_dual_pane(0);
+        assert_eq!(app.session.selection, Some(file_a));
+        assert_eq!(app.workspace.view, ViewMode::Profiles1d);
+    }
+
+    #[test]
+    fn replacing_file_a_preserves_the_inactive_b_globe_camera() {
+        let file_a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let file_b = Selection {
+            file: 1,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let mut app = test_app(Some(file_a));
+        app.set_dual_view(true);
+        let dual = app.workspace.dual_view.as_mut().unwrap();
+        dual.selections[1] = Some(file_b.clone());
+        app.workspace.dual_views[1] = Some(ViewMode::Globe);
+        app.sync_dual_inactive();
+        {
+            let globe = app
+                .workspace
+                .dual_view
+                .as_mut()
+                .unwrap()
+                .inactive
+                .as_mut()
+                .unwrap()
+                .geo_mut();
+            globe.globe_yaw = 1.25;
+            globe.globe_pitch = 0.5;
+            globe.globe_zoom = 2.0;
+            globe.globe_auto_center_source = Some((1, file_b.path.clone()));
+        }
+
+        let file_a_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/plugins/value_comparison/value_demo_b.hdf5");
+        let file_a = File::open(&file_a_path).unwrap();
+        app.finish_file_load(0, file_a_path, file_a, true);
+        app.sync_dual_inactive();
+
+        let globe = app
+            .workspace
+            .dual_view
+            .as_ref()
+            .unwrap()
+            .inactive
+            .as_ref()
+            .unwrap()
+            .geo();
+        assert_eq!(globe.globe_yaw, 1.25);
+        assert_eq!(globe.globe_pitch, 0.5);
+        assert_eq!(globe.globe_zoom, 2.0);
+        assert_eq!(globe.globe_auto_center_source, Some((1, file_b.path)));
+    }
+
+    #[test]
+    fn replacing_file_a_preserves_the_active_b_globe_camera() {
+        let file_a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let file_b = Selection {
+            file: 1,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let mut app = test_app(Some(file_a));
+        app.set_dual_view(true);
+        app.set_dual_active(1);
+        app.session.selection = Some(file_b.clone());
+        app.switch_view(ViewMode::Globe);
+        app.geo.globe_yaw = 1.25;
+        app.geo.globe_pitch = 0.5;
+        app.geo.globe_zoom = 2.0;
+        app.geo.globe_auto_center_source = Some((1, file_b.path.clone()));
+
+        let file_a_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/plugins/value_comparison/value_demo_b.hdf5");
+        let file_a = File::open(&file_a_path).unwrap();
+        app.finish_file_load(0, file_a_path, file_a, true);
+        app.sync_dual_inactive();
+
+        assert_eq!(app.workspace.view, ViewMode::Globe);
+        assert_eq!(app.geo.globe_yaw, 1.25);
+        assert_eq!(app.geo.globe_pitch, 0.5);
+        assert_eq!(app.geo.globe_zoom, 2.0);
+        assert_eq!(app.geo.globe_auto_center_source, Some((1, file_b.path)));
+    }
+
+    #[test]
+    fn switching_to_file_a_after_replacing_it_preserves_the_b_globe_camera() {
+        let file_a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let file_b = Selection {
+            file: 1,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let mut app = test_app(Some(file_a));
+        app.set_dual_view(true);
+        app.set_dual_active(1);
+        app.session.selection = Some(file_b.clone());
+        app.switch_view(ViewMode::Globe);
+        app.geo.globe_yaw = 1.25;
+        app.geo.globe_pitch = 0.5;
+        app.geo.globe_zoom = 2.0;
+        app.geo.globe_auto_center_source = Some((1, file_b.path.clone()));
+
+        let file_a_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/plugins/value_comparison/value_demo_b.hdf5");
+        let file_a = File::open(&file_a_path).unwrap();
+        app.finish_file_load(0, file_a_path, file_a, true);
+        app.set_dual_active(0);
+        app.sync_dual_inactive();
+
+        let globe = app
+            .workspace
+            .dual_view
+            .as_ref()
+            .unwrap()
+            .inactive
+            .as_ref()
+            .unwrap()
+            .geo();
+        assert_eq!(globe.globe_yaw, 1.25);
+        assert_eq!(globe.globe_pitch, 0.5);
+        assert_eq!(globe.globe_zoom, 2.0);
+        assert_eq!(globe.globe_auto_center_source, Some((1, file_b.path)));
+    }
+
+    #[test]
+    fn reloading_the_inactive_file_discards_its_cached_values_and_jobs() {
+        let a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let b = Selection {
+            file: 1,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let mut app = test_app(Some(a.clone()));
+        app.set_dual_view(true);
+        app.workspace.dual_view.as_mut().unwrap().selections[1] = Some(b.clone());
+        app.workspace.dual_views[1] = Some(ViewMode::Globe);
+        app.sync_dual_inactive();
+        let key = RegionKey {
+            file: 1,
+            path: b.path.clone(),
+            start: vec![0],
+            count: vec![1],
+        };
+        app.with_inactive_view_state(|app| {
+            app.dataset
+                .region_cache
+                .push((key, Arc::new(Err("stale".into()))));
+            app.dataset.coordinates_cache = Some(Err("stale".into()));
+            app.dataset.find_replace_dialog = Some(test_find_dialog(b.clone()));
+            app.profile.job.start(
+                ProfileKey {
+                    selection: b.clone(),
+                    slice: ProfileSlice::new(&[8], false, PinnedDefault::Start),
+                    visibility: ValueVisibility::default(),
+                },
+                |_, _| Err("stale worker".into()),
+            );
+            app.geo.globe_yaw = 1.25;
+            app.geo.globe_pitch = 0.5;
+            app.geo.globe_zoom = 2.0;
+        });
+        let path = app.session.file_paths[1].clone();
+        let file = File::open(&path).unwrap();
+        app.finish_file_load(1, path, file, false);
+        assert_eq!(app.session.selection, Some(a));
+        assert_eq!(app.workspace.dual_view.as_ref().unwrap().active, 0);
+        app.with_inactive_view_state(|app| {
+            assert!(app.dataset.region_cache.is_empty());
+            assert!(app
+                .dataset
+                .coordinates_cache
+                .as_ref()
+                .is_none_or(Result::is_ok));
+            assert!(app.dataset.find_replace_dialog.is_none());
+            assert!(!app.profile.job.is_busy());
+            assert_eq!(app.dataset.selection_key, Some(b));
+            assert_eq!(
+                (app.geo.globe_yaw, app.geo.globe_pitch, app.geo.globe_zoom),
+                (1.25, 0.5, 2.0)
+            );
+        });
+    }
+
+    #[test]
+    fn reloading_file_a_preserves_the_inactive_b_globe_camera() {
+        let file_a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let file_b = Selection {
+            file: 1,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let mut app = test_app(Some(file_a));
+        app.set_dual_view(true);
+        let dual = app.workspace.dual_view.as_mut().unwrap();
+        dual.selections[1] = Some(file_b.clone());
+        app.workspace.dual_views[1] = Some(ViewMode::Globe);
+        app.sync_dual_inactive();
+        {
+            let globe = app
+                .workspace
+                .dual_view
+                .as_mut()
+                .unwrap()
+                .inactive
+                .as_mut()
+                .unwrap()
+                .geo_mut();
+            globe.globe_yaw = 1.25;
+            globe.globe_pitch = 0.5;
+            globe.globe_zoom = 2.0;
+            globe.globe_auto_center_source = Some((1, file_b.path.clone()));
+        }
+
+        app.reload_selected_dataset();
+
+        let globe = app
+            .workspace
+            .dual_view
+            .as_ref()
+            .unwrap()
+            .inactive
+            .as_ref()
+            .unwrap()
+            .geo();
+        assert_eq!(globe.globe_yaw, 1.25);
+        assert_eq!(globe.globe_pitch, 0.5);
+        assert_eq!(globe.globe_zoom, 2.0);
+        assert_eq!(globe.globe_auto_center_source, Some((1, file_b.path)));
+    }
+}
+
 impl App {
     fn draw_dataset_browser(&mut self, ui: &Ui, top: f32, height: f32, flags: WindowFlags) {
         let mut open = None;
@@ -1330,76 +2726,24 @@ impl App {
             .size([ui.io().display_size()[0], height], Condition::Always)
             .flags(flags | WindowFlags::NO_TITLE_BAR)
             .build(|| {
-                let browser_height = (ui.content_region_avail()[1]
-                    - self.workspace.browser_footer_height)
-                    .max(120.0);
+                let browser_height = ui.content_region_avail()[1].max(120.0);
+                let file_paths = [
+                    self.session.file_paths.first().map(PathBuf::as_path),
+                    self.session.file_paths.get(1).map(PathBuf::as_path),
+                ];
                 open = self.workspace.dataset_browser.draw(
                     ui,
                     &self.settings.dataset_sources,
+                    file_paths,
                     self.session.pending_browser_b.as_deref(),
                     &self.settings.palette,
                     browser_height,
                     self.settings.tutorial_tips,
                 );
-                let footer_start = ui.cursor_pos_y();
-                let footer_top = ui.cursor_screen_pos()[1];
-                ui.get_window_draw_list()
-                    .add_line(
-                        [0.0, footer_top],
-                        [ui.io().display_size()[0], footer_top],
-                        self.settings.palette.border,
-                    )
-                    .build();
-                let _footer_padding =
-                    ui.push_style_var(StyleVar::CellPadding(BROWSER_PANEL_PADDING));
-                if let Some(_table) =
-                    ui.begin_table_with_flags("##inspected_file_slots", 2, TableOptions::new())
-                {
-                    for slot in 0..2 {
-                        ui.table_next_column();
-                        let color = if slot == 0 {
-                            self.settings.palette.accent
-                        } else {
-                            mix_color(
-                                self.settings.palette.heatmap_low,
-                                self.settings.palette.text,
-                                0.38,
-                            )
-                        };
-                        let label = if slot == 0 { "A" } else { "B" };
-                        let loading = self.session.file_open_jobs[slot].is_busy();
-                        let path = self.session.file_open_jobs[slot]
-                            .key()
-                            .filter(|_| loading)
-                            .or_else(|| self.session.file_paths.get(slot))
-                            .or_else(|| {
-                                (slot == 1)
-                                    .then_some(self.session.pending_browser_b.as_ref())
-                                    .flatten()
-                            });
-                        let status = if loading {
-                            "Loading"
-                        } else if slot == 1
-                            && self.session.pending_browser_b.is_some()
-                            && self.session.files.is_empty()
-                        {
-                            "Queued"
-                        } else if path.is_some() {
-                            "Loaded"
-                        } else {
-                            "Empty"
-                        };
-                        ui.text_colored(color, format!("File {label} · {status}"));
-                        ui.text_wrapped(path.map_or_else(
-                            || "No product selected".to_owned(),
-                            |path| path.display().to_string(),
-                        ));
-                    }
-                }
-                self.workspace.browser_footer_height = (ui.cursor_pos_y() - footer_start).max(1.0);
             });
         if let Some((slot, path)) = open {
-            self.session.file_path_inputs[slot] = path.display().to_string();
+            let path = canonical_path(&path);
+            self.session.file_path_inputs[slot] = display_path(&path);
             if slot == 1 && self.session.files.is_empty() {
                 self.session.pending_browser_b = Some(path);
             } else {
@@ -1416,16 +2760,11 @@ impl App {
 
     pub(super) fn open_file_picker_for(&mut self, target: FilePickerTarget, current: String) {
         let current = PathBuf::from(current.trim());
-        let directory = if current.is_dir() {
-            current.clone()
-        } else {
-            current
-                .parent()
-                .filter(|parent| parent.is_dir())
-                .map(PathBuf::from)
-                .or_else(|| std::env::current_dir().ok())
-                .unwrap_or_else(|| PathBuf::from("."))
-        };
+        let directory = file_picker_directory(
+            &current,
+            user_home_directory(),
+            std::env::current_dir().ok(),
+        );
         let filename = if current.is_dir() {
             String::new()
         } else {
@@ -1434,7 +2773,12 @@ impl App {
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default()
         };
-        self.session.file_picker = Some(make_file_picker_state(target, directory, filename));
+        self.session.file_picker = Some(make_file_picker_state(
+            target,
+            directory,
+            filename,
+            self.settings.show_hidden_files,
+        ));
     }
 
     fn draw_file_picker(&mut self, ui: &Ui) {
@@ -1515,7 +2859,7 @@ impl App {
                 "Delete the selected file",
                 "Select a file in the list, then confirm its deletion. Folders cannot be deleted here.",
             );
-            let path_text = picker.directory.display().to_string();
+            let path_text = display_path(&picker.directory);
             let path_width = ui.calc_text_size(&path_text)[0];
             let delete_right = ui.item_rect_max()[0];
             let content_right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
@@ -1556,7 +2900,7 @@ impl App {
             }
             if let Some(path) = picker.pending_delete.clone() {
                 ui.separator();
-                ui.text_wrapped(format!("Permanently delete {}?", path.display()));
+                ui.text_wrapped(format!("Permanently delete {}?", display_path(&path)));
                 if draw_accent_button(
                     ui,
                     &self.settings.palette,
@@ -1685,30 +3029,34 @@ impl App {
             picker.needs_open = true;
         }
         if let Some(directory) = navigate {
-            let mut next =
-                make_file_picker_state(picker.target, directory, picker.filename.clone());
+            let mut next = make_file_picker_state(
+                picker.target,
+                directory,
+                picker.filename.clone(),
+                self.settings.show_hidden_files,
+            );
             next.needs_open = false;
             self.session.file_picker = Some(next);
         } else if let Some((target, path)) = chosen {
             self.session.file_picker = None;
             match target {
                 FilePickerTarget::Input(slot) => {
-                    self.session.file_path_inputs[slot] = path.display().to_string();
+                    self.session.file_path_inputs[slot] = display_path(&path);
                     self.load_file_slot(slot);
                 }
                 FilePickerTarget::ViewExport => {
                     if let Some(dialog) = self.session.export_dialog.as_mut() {
-                        dialog.path = path.display().to_string();
+                        dialog.path = display_path(&path);
                     }
                 }
                 FilePickerTarget::ManipulationOutput => self
                     .workspace
                     .plugins
-                    .set_picker_path(target, path.display().to_string()),
+                    .set_picker_path(target, display_path(&path)),
                 FilePickerTarget::SubsetOutput => self
                     .workspace
                     .plugins
-                    .set_picker_path(target, path.display().to_string()),
+                    .set_picker_path(target, display_path(&path)),
             }
         } else if !opened {
             self.session.file_picker = None;
@@ -1716,7 +3064,8 @@ impl App {
     }
 
     pub(super) fn open_dropped_file(&mut self, slot: usize, path: PathBuf) {
-        self.session.file_path_inputs[slot] = path.display().to_string();
+        let path = canonical_path(&path);
+        self.session.file_path_inputs[slot] = display_path(&path);
         if slot == 1 && self.session.files.is_empty() {
             self.session.pending_browser_b = Some(path);
             self.show_notice(
@@ -1772,7 +3121,7 @@ impl App {
             );
             return;
         }
-        let path = PathBuf::from(path);
+        let path = canonical_path(std::path::Path::new(path));
         let worker_path = path.clone();
         let options = OpenOptions {
             max_depth: self.settings.tree_max_depth,
@@ -1792,20 +3141,7 @@ impl App {
                 Some((path, Ok(file))) => {
                     loaded_a |= slot == 0;
                     let different_file = self.session.file_paths.get(slot) != Some(&path);
-                    if slot < self.session.files.len() {
-                        self.session.files[slot] = file;
-                        self.session.file_paths[slot] = path;
-                    } else {
-                        self.session.files.push(file);
-                        self.session.file_paths.push(path);
-                    }
-                    self.session.file_path_inputs[slot] =
-                        self.session.file_paths[slot].display().to_string();
-                    self.workspace.plugins.invalidate();
-                    self.reset_file_selection();
-                    if different_file {
-                        self.switch_view(ViewMode::Data);
-                    }
+                    self.finish_file_load(slot, path, file, different_file);
                 }
                 Some((_, Err(error))) => {
                     self.session.sync_restore_selection = None;
@@ -1816,7 +3152,7 @@ impl App {
         }
         if loaded_a {
             if let Some(path) = self.session.pending_browser_b.take() {
-                self.session.file_path_inputs[1] = path.display().to_string();
+                self.session.file_path_inputs[1] = display_path(&path);
                 self.load_file_slot(1);
             }
         }
@@ -1835,6 +3171,107 @@ impl App {
                     self.refresh_selection();
                 }
             }
+        }
+    }
+
+    fn finish_file_load(&mut self, slot: usize, path: PathBuf, file: File, different_file: bool) {
+        let path = canonical_path(&path);
+        if slot < self.session.files.len() {
+            self.session.files[slot] = file;
+            self.session.file_paths[slot] = path;
+        } else {
+            self.session.files.push(file);
+            self.session.file_paths.push(path);
+        }
+        self.session.file_path_inputs[slot] = display_path(&self.session.file_paths[slot]);
+        self.dataset
+            .tree_geolocation_cache
+            .retain(|(file, _), _| *file != slot);
+        self.workspace.plugins.invalidate();
+        if different_file {
+            if let Some(dual) = self.workspace.dual_view.as_mut() {
+                dual.selections[slot] = None;
+            }
+            self.workspace.dual_selections[slot] = None;
+        }
+        let dual_active = self.workspace.dual_view.as_ref().map(|dual| dual.active);
+        if let Some(active) = dual_active {
+            if slot != active {
+                if different_file {
+                    if let Some(dual) = self.workspace.dual_view.as_mut() {
+                        dual.inactive = None;
+                    }
+                    self.workspace.dual_views[slot] = Some(ViewMode::Data);
+                } else {
+                    // Reopening the same path can change its contents or schema.
+                    // Preserve the pane's camera, but discard derived data.
+                    let selection = self
+                        .workspace
+                        .dual_view
+                        .as_ref()
+                        .and_then(|dual| dual.selections[slot].clone())
+                        .filter(|selection| {
+                            find_entry(&self.session.files[slot].tree, &selection.path).is_some()
+                        });
+                    if let Some(dual) = self.workspace.dual_view.as_mut() {
+                        dual.selections[slot] = selection.clone();
+                        if let Some(inactive) = dual.inactive.as_mut() {
+                            inactive.selection = selection.clone();
+                        }
+                    }
+                    self.workspace.dual_selections[slot] = selection.clone();
+                    let active_selection =
+                        std::mem::replace(&mut self.session.selection, selection);
+                    self.with_inactive_view_state(|app| {
+                        app.dataset.selection_key = None;
+                        app.clear_selection_details();
+                        app.clear_selected_dataset_views();
+                        if let Some(dialog) = app.dataset.find_replace_dialog.take() {
+                            dialog.cancel.store(true, Ordering::Relaxed);
+                        }
+                        app.refresh_selected_view();
+                    });
+                    self.session.selection = active_selection;
+                }
+                self.sync_dual_inactive();
+                return;
+            }
+            let keep_selection = self
+                .session
+                .selection
+                .as_ref()
+                .is_some_and(|selection| selection.file != slot);
+            if different_file || !keep_selection {
+                let other = 1 - slot;
+                let preserved = self.workspace.dual_view.as_mut().map(|dual| {
+                    let selection = dual.selections[other].clone();
+                    let inactive = dual.inactive.take();
+                    (selection, inactive)
+                });
+                self.reset_file_selection();
+                if let Some((selection, inactive)) = preserved {
+                    if let Some(dual) = self.workspace.dual_view.as_mut() {
+                        dual.selections[other] = selection;
+                        dual.inactive = inactive;
+                    }
+                }
+            }
+            if different_file {
+                self.switch_view(ViewMode::Data);
+                self.workspace.dual_views[active] = Some(ViewMode::Data);
+            }
+            return;
+        }
+        let keep_selection = self
+            .session
+            .selection
+            .as_ref()
+            .is_some_and(|selection| selection.file != slot);
+        if !keep_selection {
+            self.reset_file_selection();
+        }
+        if different_file {
+            self.switch_view(ViewMode::Data);
         }
     }
 
@@ -1875,6 +3312,10 @@ impl App {
         self.dataset.applied_table = None;
         self.profile.draft_slice = None;
         self.profile.applied_slice = None;
+        if let Some(dual) = self.workspace.dual_view.as_mut() {
+            dual.inactive = None;
+            dual.selections = [None, None];
+        }
     }
 }
 

@@ -161,7 +161,7 @@ fn load_exact_volume_with_cancel(
         start[slow_axis] = full_start + offset;
         count[slow_axis] = chunk_size.min(full_count - offset);
         let region = file
-            .region(path, &start, &count)
+            .masked_region(path, &start, &count)
             .map_err(|err| err.to_string())?;
         for value in region.data {
             let special = SpecialValue::from_value(value, region.fill_value);
@@ -293,7 +293,7 @@ pub(crate) fn load_volume_data_with_cancel(
         }
         start[slow_axis] = slow;
         let region = file
-            .region(path, &start, &count)
+            .masked_region(path, &start, &count)
             .map_err(|err| err.to_string())?;
         let mut push = |offset: usize| {
             let value = region.data[offset];

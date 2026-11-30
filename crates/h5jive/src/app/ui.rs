@@ -1,5 +1,81 @@
 use super::*;
 
+/// Draw a non-interactive circled `?` hint for static content that needs a
+/// brief explanation. Returns whether the hint was rendered.
+pub(super) fn tutorial_hint(ui: &Ui, palette: &Palette, tutorial_tips: bool, text: &str) -> bool {
+    if !tutorial_tips {
+        return false;
+    }
+    let diameter = ui.text_line_height().clamp(16.0, 18.0);
+    ui.dummy([diameter; 2]);
+    let hovered = ui.is_item_hovered();
+    let min = ui.item_rect_min();
+    let max = ui.item_rect_max();
+    let center = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5];
+    let color = if hovered {
+        palette.accent
+    } else {
+        palette.muted
+    };
+    let draw = ui.get_window_draw_list();
+    draw.add_circle(center, diameter * 0.42, color)
+        .thickness(1.2)
+        .build();
+    let text_size = ui.calc_text_size("?");
+    draw.add_text(
+        [
+            center[0] - text_size[0] * 0.5,
+            center[1] - text_size[1] * 0.5,
+        ],
+        color,
+        "?",
+    );
+    item_plain_tip(ui, text);
+    true
+}
+
+/// Draw a help-popup topic title in the palette accent color.
+pub(super) fn help_title(ui: &Ui, palette: &Palette, text: &str) {
+    ui.text_colored(palette.accent, text);
+}
+
+/// Draw a help-popup section heading in the palette accent color.
+pub(super) fn help_heading(ui: &Ui, palette: &Palette, text: &str) {
+    ui.spacing();
+    ui.text_colored(palette.accent, text);
+}
+
+/// Draw wrapped explanatory help text with secondary emphasis.
+pub(super) fn help_paragraph(ui: &Ui, palette: &Palette, text: &str) {
+    let _text = ui.push_style_color(StyleColor::Text, palette.muted);
+    ui.text_wrapped(text);
+}
+
+/// Draw a framed, copy-ready code example for help popups.
+pub(super) fn help_code_block(ui: &Ui, palette: &Palette, id: &str, code: &str) {
+    ui.spacing();
+    let background = mix_color(palette.panel, palette.background, 0.4);
+    let _background = ui.push_style_color(StyleColor::ChildBg, background);
+    let _border = ui.push_style_color(StyleColor::Border, palette.border);
+    let _padding = ui.push_style_var(StyleVar::WindowPadding([10.0, 8.0]));
+    let _rounding = ui.push_style_var(StyleVar::ChildRounding(4.0));
+    let _border_size = ui.push_style_var(StyleVar::ChildBorderSize(1.0));
+    let height = code.lines().count() as f32 * ui.text_line_height() + 20.0;
+    ui.child_window(id)
+        .size([0.0, height])
+        .child_flags(ChildFlags::BORDERS | ChildFlags::ALWAYS_USE_WINDOW_PADDING)
+        .build(ui, || {
+            ui.text(code);
+        });
+    ui.spacing();
+}
+
+/// Draw a themed external link in a help popup.
+pub(super) fn help_link(ui: &Ui, palette: &Palette, label: &str, url: &str) {
+    let _link = ui.push_style_color(StyleColor::TextLink, palette.accent);
+    ui.text_link_open_url(label, url);
+}
+
 /// Draw a sampled or native heatmap with the same ImPlot settings in core views and plugins.
 pub(super) fn plot_heatmap_grid(
     plot_ui: &PlotUi<'_>,
@@ -740,6 +816,56 @@ mod notice_tests {
         let (_, dismissed) = draw(&mut context, false);
         assert!(dismissed, "error notice should dismiss over a modal popup");
     }
+
+    #[test]
+    fn error_notice_dismisses_without_a_popup() {
+        let palette = Settings::load().unwrap().palette;
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([800.0, 600.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let message = "Could not read coordinate metadata: not a dataset. ".repeat(8);
+        let draw = |context: &mut Context| {
+            let ui = context.frame();
+            ui.window("Notice host")
+                .position([0.0, 0.0], Condition::Always)
+                .size([800.0, 600.0], Condition::Always)
+                .build(|| {});
+            let result = draw_notice_bubble(
+                &ui,
+                "error",
+                400.0,
+                40.0,
+                &message,
+                NoticeKind::Error,
+                &palette,
+                520.0,
+            );
+            context.end_frame();
+            result
+        };
+
+        let (height, _) = draw(&mut context);
+        assert!(height > 0.0);
+        context
+            .io_mut()
+            .add_mouse_pos_event([400.0 + 260.0 - 21.0, 40.0 + height * 0.5]);
+        draw(&mut context);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, true);
+        draw(&mut context);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, false);
+        let (_, dismissed) = draw(&mut context);
+        assert!(dismissed, "error notice should dismiss without a popup");
+    }
 }
 
 pub(super) fn draw_update_button(ui: &Ui, settings: &Settings, pending: bool) -> bool {
@@ -955,13 +1081,14 @@ pub(super) fn draw_notice_bubble(
     palette: &Palette,
     max_width: f32,
 ) -> (f32, bool) {
-    const PADDING_X: f32 = 12.0;
-    const PADDING_Y: f32 = 7.0;
-    const ICON_WIDTH: f32 = 18.0;
-    const LINE_GAP: f32 = 2.0;
-    const CLOSE_SIZE: f32 = 18.0;
-    const CLOSE_GAP: f32 = 4.0;
-    const ROUNDING: f32 = 10.0;
+    let display = &NOTICE_DISPLAY;
+    let padding_x = display.padding_x;
+    let padding_y = display.padding_y;
+    let icon_width = display.icon_width;
+    let line_gap = display.line_gap;
+    let close_size = display.close_size;
+    let close_gap = display.close_gap;
+    let rounding = display.rounding;
 
     let color = match kind {
         NoticeKind::Loading | NoticeKind::Info => palette.notice_info,
@@ -975,22 +1102,22 @@ pub(super) fn draw_notice_bubble(
         NoticeKind::Warning | NoticeKind::Error => "!",
     };
     let close_width = if kind == NoticeKind::Error {
-        CLOSE_SIZE + CLOSE_GAP
+        close_size + close_gap
     } else {
         0.0
     };
-    let text_width = (max_width - 2.0 * PADDING_X - ICON_WIDTH - close_width).max(1.0);
+    let text_width = (max_width - 2.0 * padding_x - icon_width - close_width).max(1.0);
     let lines = wrap_notice_text(ui, label, text_width);
     let line_height = ui.text_line_height();
     let text_height =
-        lines.len() as f32 * line_height + lines.len().saturating_sub(1) as f32 * LINE_GAP;
-    let height = text_height + 2.0 * PADDING_Y;
+        lines.len() as f32 * line_height + lines.len().saturating_sub(1) as f32 * line_gap;
+    let height = text_height + 2.0 * padding_y;
     let content_width = lines
         .iter()
         .map(|line| ui.calc_text_size(line)[0])
         .fold(0.0, f32::max);
-    let width = (content_width + ICON_WIDTH + close_width + 2.0 * PADDING_X)
-        .max(90.0)
+    let width = (content_width + icon_width + close_width + 2.0 * padding_x)
+        .max(display.min_width)
         .min(max_width);
     let min = [center_x - width * 0.5, top];
     let max = [min[0] + width, top + height];
@@ -1017,62 +1144,51 @@ pub(super) fn draw_notice_bubble(
         .build(|| {
             let draw = ui.get_foreground_draw_list();
             draw.add_rect(min, max, palette.panel)
-                .rounding(ROUNDING)
+                .rounding(rounding)
                 .filled(true)
                 .build();
             draw.add_rect(min, max, color)
-                .rounding(ROUNDING)
+                .rounding(rounding)
                 .thickness(1.5)
                 .build();
-            let icon_center = [min[0] + PADDING_X + ICON_WIDTH * 0.5, min[1] + height * 0.5];
+            let icon_center = [min[0] + padding_x + icon_width * 0.5, min[1] + height * 0.5];
             match kind {
                 NoticeKind::Loading => draw_notice_spinner(ui, &draw, icon_center, palette),
                 NoticeKind::Success => draw_notice_success_mark(&draw, icon_center, color),
                 NoticeKind::Info | NoticeKind::Warning | NoticeKind::Error => {
                     let icon_size = ui.calc_text_size(icon);
                     draw.add_text(
-                        [min[0] + PADDING_X, min[1] + (height - icon_size[1]) * 0.5],
+                        [min[0] + padding_x, min[1] + (height - icon_size[1]) * 0.5],
                         color,
                         icon,
                     );
                 }
             }
-            let mut y = min[1] + PADDING_Y;
+            let mut y = min[1] + padding_y;
             for line in lines {
-                draw.add_text([min[0] + PADDING_X + ICON_WIDTH, y], palette.text, line);
-                y += line_height + LINE_GAP;
+                draw.add_text([min[0] + padding_x + icon_width, y], palette.text, line);
+                y += line_height + line_gap;
             }
             if kind == NoticeKind::Error {
                 let close_min = [
-                    max[0] - PADDING_X - CLOSE_SIZE,
-                    min[1] + (height - CLOSE_SIZE) * 0.5,
+                    max[0] - padding_x - close_size,
+                    min[1] + (height - close_size) * 0.5,
                 ];
-                let popup_open =
-                    ui.is_popup_open_with_flags("", dear_app::imgui::PopupQueryFlags::ANY_POPUP);
-                let hovered = if popup_open {
-                    let mouse = ui.io().mouse_pos();
-                    let inside = mouse[0] >= close_min[0]
-                        && mouse[0] <= close_min[0] + CLOSE_SIZE
-                        && mouse[1] >= close_min[1]
-                        && mouse[1] <= close_min[1] + CLOSE_SIZE;
-                    dismissed = inside && ui.is_mouse_released(dear_app::imgui::MouseButton::Left);
-                    inside
-                } else {
-                    ui.set_cursor_screen_pos(close_min);
-                    dismissed = ui.invisible_button(
-                        format!("##notice_dismiss_{id}"),
-                        [CLOSE_SIZE, CLOSE_SIZE],
-                    );
-                    ui.is_item_hovered()
-                };
+                let close_max = [close_min[0] + close_size, close_min[1] + close_size];
+                let mouse = ui.io().mouse_pos();
+                let hovered = mouse[0] >= close_min[0]
+                    && mouse[0] <= close_max[0]
+                    && mouse[1] >= close_min[1]
+                    && mouse[1] <= close_max[1];
+                dismissed = hovered && ui.is_mouse_released(dear_app::imgui::MouseButton::Left);
                 if hovered {
                     ui.set_mouse_cursor(Some(MouseCursor::Hand));
                 }
-                let close_size = ui.calc_text_size("x");
+                let close_text_size = ui.calc_text_size("x");
                 draw.add_text(
                     [
-                        close_min[0] + (CLOSE_SIZE - close_size[0]) * 0.5,
-                        close_min[1] + (CLOSE_SIZE - close_size[1]) * 0.5,
+                        close_min[0] + (close_size - close_text_size[0]) * 0.5,
+                        close_min[1] + (close_size - close_text_size[1]) * 0.5,
                     ],
                     if hovered { palette.text } else { palette.muted },
                     "x",

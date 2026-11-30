@@ -3,32 +3,46 @@
 ## DIPL settings
 
 The [settings tree](../../settings/README.md) has a README in each source
-directory, connecting the two DIPL projects, their schemas, and their values.
+directory, connecting the DIPL projects, their schemas, and their values.
+`settings/runtime/` is the release-owned bundled project.
+[`settings/user/`](../../settings/user/README.md) is the preserved local
+project: its `DIPfile` applies `overrides.dip` and registers new local files
+under `code[]`. The app creates the user project on first launch and composes it
+with the runtime project. Installers preserve the whole user directory during
+upgrades. Bundled dataset sources and formats remain in the runtime project:
+they receive fixes in new releases while local roots and other overrides remain
+in `settings/user/overrides.dip`.
 
 **Tutorial tips** are on by default for new installations. They add short
 instructions to tooltips on interactive controls. Use **Help → Tutorial tips**
-to turn them off or on; the choice is saved in `settings/runtime/overrides.dip`
-(or the installed settings directory). Normal tooltips remain when tutorial
-tips are off. You can also set `viewer.application.tutorial_tips = false` in
-that override file.
+to turn them off or on; the choice is saved in `settings/user/overrides.dip`.
+Normal tooltips remain when tutorial tips are off. You can also set
+`viewer.application.tutorial_tips = false` in that override file.
 
-The editable project is `settings/runtime/DIPfile`. It loads the viewer
-configuration, appearance profiles, PICS catalog, and their schemas. Values
-such as map zoom, point limits, color ranges, and view defaults live in DIPL.
-Constraints that DIPL can express belong in schemas rather than duplicated
-Rust checks. The dataset-format schema checks scan direction options and the
-syntax and required presence of scan flag lists.
+File pickers hide files and folders whose names start with a dot by default.
+Set `viewer.application.show_hidden_files = true` in the override file to show
+them.
+
+The bundled project is `settings/runtime/DIPfile`; local changes belong in
+`settings/user/`. The runtime project loads the viewer configuration, appearance
+profiles, PICS catalog, and their schemas. Values such as map zoom, point limits,
+color ranges, and view defaults live in DIPL. Constraints that DIPL can express
+belong in schemas rather than duplicated Rust checks. The dataset-format schema
+checks scan direction options and the syntax and required presence of scan flag
+lists.
 Rust still converts those lists to integers and checks that forward and
 backward codes do not overlap.
 
 `settings/build/DIPfile` holds values compiled into the executable, including
-Plugin Lab icon rail dimensions. `settings/build/resource_limits.dip` sets
-ceilings for file tree depth and object count, statistics sampling, 2D slice
-sampling, and 3D preview sampling. The corresponding runtime settings remain
-editable up to those ceilings; exceeding one produces a startup error. Build
-settings never read
-`settings/runtime/overrides.dip`; release packages contain only the runtime
-project.
+Plugin Lab icon rail dimensions and notice bubble timing and geometry.
+`settings/build/resource_limits.dip` sets ceilings for file tree depth and
+object count, statistics sampling, 2D slice sampling, and 3D preview sampling.
+The corresponding runtime values can be overridden through
+`settings/user/overrides.dip` up to those ceilings; exceeding one produces a
+startup error. Notice accent colors stay in runtime appearance profiles so each
+theme can preserve contrast. Build settings never read the user project;
+release packages contain the same `runtime/` and `user/` directories as a
+source checkout.
 
 The main files are:
 
@@ -37,6 +51,9 @@ The main files are:
 - `settings/runtime/dataset/formats/*.dip` and `settings/runtime/schemas/dataset_format.dip`
 - `settings/runtime/dataset/sources/*.dip` and `settings/runtime/schemas/dataset_source.dip`
 - `settings/runtime/themes/*.dip` and `settings/runtime/schemas/appearance.dip`
+- `settings/user/DIPfile` and the local resources it registers
+- `settings/user/overrides.dip` for local value changes and dataset roots
+- `settings/user/.cache/datasets/` for generated Dataset Browser indexes
 
 PICS source pages use DIPL's `?url` metadata on each `pics[...]` entry, rather
 than a `source_url` value. If an older local override sets `source_url`, remove
@@ -76,7 +93,8 @@ its regex. Product metadata can be read on demand when a field is missing.
 The `tags` setting is a comma-separated list used by the dataset tag picker
 and tag search. The product table has separate searches for name/path, date,
 and orbit. Date accepts compact or separated dates and partial prefixes;
-orbit accepts a full number or prefix.
+orbit accepts a full number or prefix. Set `version` on the source when its
+products share a release version that should appear in the source summary.
 
 Each source declares its own format link, for example
 `format link = {?dataset_formats[gome_l1b]}`. The source schema requires the
@@ -86,16 +104,38 @@ repositories can use different formats.
 The bundled source definitions are examples of DIPL settings for supported
 product formats. Most use `root = "./"` as a portable default; the source
 checkout's ERA5 example points to its bundled sample directory. Put your local
-dataset roots in `settings/runtime/overrides.dip`; the app creates this
-Git-ignored file on first launch if it is missing. Relative roots are resolved
-from the `settings` directory. A native release includes a blank override file
-in its `settings` directory; the installer preserves local edits when upgrading.
+dataset roots in `settings/user/overrides.dip`; the app creates this Git-ignored
+file on first launch if it is missing. Relative roots are resolved from
+`settings/runtime/` in both a source checkout and an installed release. The
+installer preserves local edits when upgrading.
+
+To hide a bundled source without changing the runtime project, set
+`dataset_sources[<id>].enabled = false` in `settings/user/overrides.dip`. A
+disabled source is omitted from the Dataset Browser and plugin source lists.
+
+Put a new `dataset_sources[...]` entry in a `.dip` file under
+`settings/user/dataset/sources/`. Put a custom `dataset_formats[...]` entry under
+`settings/user/dataset/formats/` and link the source to it. Then register both
+files in `settings/user/DIPfile`:
+
+```text
+code[]
+  file = "dataset/formats/my_format.dip"
+
+code[]
+  file = "dataset/sources/my_source.dip"
+```
+
+Paths resolve relative to the manifest. Only files registered under `code[]` are
+loaded; other DIPL files in `settings/user/` are ignored unless `DIPfile`
+registers them. H5Jive creates an example manifest and override on first launch.
+No user resource is listed in the runtime `DIPfile`.
 If an older override uses a `mock_` source ID, remove that prefix. For example,
 use `dataset_sources[gome].root` instead of
 `dataset_sources[mock_gome].root`.
 
 The browser stores one index per source under
-`settings/runtime/.cache/datasets/` and loads a cached index on startup. If no
+`settings/user/.cache/datasets/` and loads a cached index on startup. If no
 cache exists, select the source and click **Refresh index** to start a
 background scan. **Cancel scan** stops it. Scanning reads directory
 entries and file metadata without opening every product. Missing mounts are
@@ -171,7 +211,8 @@ bounds names remain a fallback for older files without those attributes.
 NetCDF groups can put observations and geolocation in sibling groups. The
 bundled GOME, SCIAMACHY, GOME-2, and Sentinel-5P TROPOMI formats use
 `OBSERVATIONS` and sibling `GEODATA` groups under each band. Each format has
-its own DIPL entry in `settings/runtime/dataset/formats/`. Its `identification`
+its own DIPL entry in `settings/runtime/dataset/formats/` for bundled formats or
+`settings/user/dataset/formats/` for local formats. Its `identification`
 subnode specifies patterns for root `platform`, `sensor`, and `product_type`
 attributes, plus a fallback filename glob. Two matching metadata attributes
 identify a format even if the filename is damaged. With fewer available
