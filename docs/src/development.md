@@ -79,6 +79,27 @@ editors exist because changing them changes how stored values are interpreted.
 
 ## Build and API reference
 
+The SNT3 runtime and build helper are pinned together at 0.11.1. The sys crate
+builds the matching bundled native source, including the MinGW thread-local
+storage and C++ runtime linking fixes. Windows builds use UCRT64's native
+compiler and HDF5 paths; no separate SNT3 source patch or build is needed.
+
+The workspace uses the Dear ImGui 0.23 release train. ImPlot entry points take
+`PlotUi`; axis configuration runs in the `with_plot_setup` setup closure, and
+plot items and coordinate queries take the drawing closure's `PlotScope`.
+Colormaps use `with_colormap` so their scope closes with the drawing callback.
+
+`dear-app` and `dear-implot` temporarily use upstream Git `main`, with the
+selected commit recorded in `Cargo.lock`. The upstream display-handle fix
+merged as `3d926e83e33fdc7e4f5c867d1a3d7646f440c28b` passes the native display
+connection to WGPU so Mesa can present to X11 windows. Both crates must use
+the same Git source to keep their shared Dear ImGui types and native bindings
+aligned. Normal builds retain the locked commit; an explicit dependency
+update can advance it. Switch both dependencies back to crates.io as soon
+as a published release includes this fix. Linux CI runs `graphics_smoke`
+under Xvfb with Mesa software rendering to exercise native surface creation
+and frame rendering, which headless data tests do not cover.
+
 ```sh
 ./scripts/check-layering.sh
 cargo check --workspace
@@ -89,10 +110,11 @@ cargo doc --workspace --no-deps
 `check-layering.sh` verifies the crate dependency directions and rejects new
 backend imports in the UI or raw channel polling outside the shared job layer.
 
-When the `snt` CLI with `dip format` is on `PATH`, the H5Jive build script
-checks and, when needed, formats the build and runtime settings before
-generating compiled settings. User overrides and resources are never formatted
-by the build. Builds without that formatter skip this step.
+The H5Jive build script uses `scinumtools3::format_dip_file` to check and,
+when needed, format the build and runtime settings before generating compiled
+settings. Formatting uses the nearest DIPfile's style options and requires no
+installed `snt` CLI. All files are formatted successfully before any changes
+are written. User overrides and resources are never formatted by the build.
 
 macOS CI and release builds source `.github/scripts/build-hdf5-macos.sh`.
 It builds checksum-verified HDF5 2.2.0 with the small

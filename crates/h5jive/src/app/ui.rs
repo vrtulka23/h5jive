@@ -78,7 +78,7 @@ pub(super) fn help_link(ui: &Ui, palette: &Palette, label: &str, url: &str) {
 
 /// Draw a sampled or native heatmap with the same ImPlot settings in core views and plugins.
 pub(super) fn plot_heatmap_grid(
-    plot_ui: &PlotUi<'_>,
+    plot_ui: &PlotScope<'_>,
     label: &str,
     values: &[f64],
     grid: [usize; 2],

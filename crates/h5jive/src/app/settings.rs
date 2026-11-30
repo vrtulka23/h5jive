@@ -594,9 +594,8 @@ fn load_runtime_project() -> Result<(Project, PathBuf), Box<dyn std::error::Erro
     let local_project = std::path::Path::new("settings/runtime/DIPfile");
     // An extracted release keeps its settings tree beside the executable.
     let executable = std::env::current_exe()?;
-    // Windows canonicalize() and current_exe() add a \\?\ verbatim prefix
-    // that the SNT3 C++ loader cannot reopen after its MinGW std::filesystem::absolute
-    // misparses it as a relative path. dunce strips this prefix safely on Windows.
+    // Keep executable paths canonical with platform-native spelling for the
+    // bundled settings lookup and any user-visible path text.
     let executable = dunce::canonicalize(&executable).unwrap_or(executable);
     let bundled = executable
         .parent()

@@ -52,7 +52,7 @@ jobs:
           sudo apt-get install -y build-essential clang cmake libclang-dev pkg-config \
             libhdf5-dev libnetcdf-dev libxcb1-dev libxrandr-dev libdbus-1-dev libx11-dev \
             libwayland-dev libegl-dev libxkbcommon-dev libxkbcommon-x11-dev \
-            libgl1-mesa-dev libvulkan-dev
+            libgl1-mesa-dev libvulkan-dev libgl1-mesa-dri xvfb xauth
 
       - name: Install macOS build dependencies
         if: runner.os == 'macOS'
@@ -79,6 +79,14 @@ jobs:
           cargo build --workspace --locked --target ${{ matrix.target }}
           cargo test --workspace --locked --target ${{ matrix.target }} -- --test-threads=1
 
+      - name: Check Linux software OpenGL window rendering
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --locked -p h5jive --example graphics_smoke --target ${{ matrix.target }}
+          timeout 30s xvfb-run -a -s '-screen 0 1024x768x24' \
+            env -u WAYLAND_DISPLAY LIBGL_ALWAYS_SOFTWARE=1 WGPU_BACKEND=gl \
+            target/${{ matrix.target }}/debug/examples/graphics_smoke
+
       - name: Build and test on macOS
         if: runner.os == 'macOS'
         run: |
@@ -94,16 +102,18 @@ jobs:
           # Consume all output; grep -q can close rustc's pipe early on Windows.
           rustc -vV | grep -F 'host: x86_64-pc-windows-gnu'
           export HDF5_DIR=/ucrt64
-          export HDF5_ROOT=/ucrt64
+          export HDF5_ROOT="$(cygpath -m /ucrt64)"
           # netcdf-sys runs as a native Windows process and needs a Windows path.
           export NETCDF_DIR="$(cygpath -m /ucrt64)"
           export LIBCLANG_PATH=/ucrt64/bin
           export PKG_CONFIG_PATH=/ucrt64/lib/pkgconfig
           export CMAKE_GENERATOR=Ninja
+          export CMAKE_PREFIX_PATH="$HDF5_ROOT"
+          export CC="$(cygpath -m /ucrt64/bin/gcc.exe)"
+          export CXX="$(cygpath -m /ucrt64/bin/g++.exe)"
+          export SNT3_HDF5_LIB_DIR="$(cygpath -m /ucrt64/lib)"
           test -f /ucrt64/include/netcdf_meta.h
           test -f /ucrt64/lib/libnetcdf.dll.a
-          # The GNU Rust host also links the SNT3 C++ library in h5jive/build.rs.
-          export RUSTFLAGS="-C link-arg=-lstdc++"
           # hdf5-metno-sys checks a fixed list of DLL names; MSYS2 uses a versioned name.
           hdf5_dll=$(find /ucrt64/bin -maxdepth 1 -type f -name 'libhdf5-*.dll' -print -quit)
           if [ -z "$hdf5_dll" ]; then
@@ -111,8 +121,5 @@ jobs:
             exit 1
           fi
           cp "$hdf5_dll" /ucrt64/bin/hdf5.dll
-          # Build the pinned SNT3 source with its MinGW TLS linker fix.
-          source .github/scripts/build-snt3-windows.sh
-          # Avoid --target here: Cargo then omits RUSTFLAGS from host build scripts.
           cargo build --workspace --locked --target-dir target/${{ matrix.target }}
           cargo test --workspace --locked --target-dir target/${{ matrix.target }} -- --test-threads=1

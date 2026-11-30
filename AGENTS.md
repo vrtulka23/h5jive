@@ -39,6 +39,14 @@ directions. Preserve them when adding code.
    drive and UNC syntax and separators, and use `dunce` through these helpers
    so verbatim `\\?\` prefixes never reach the UI.
 
+`dear-app` and `dear-implot` temporarily use upstream Git `main` for the WGPU
+native-display-handle fix. Keep both on the same Git source and preserve the
+commit in `Cargo.lock`; CI builds use `--locked`. As soon as a published release
+includes the fix, switch both dependencies back to crates.io in the same change,
+update the lockfile and documentation, and verify Linux software-OpenGL window
+rendering with the `graphics_smoke` example under Xvfb. Do not retain the Git
+dependency after adopting the fixed published release.
+
 Read `docs/src/development.md` before changing a cross-cutting flow. Deferred
 until a concrete need appears: extracting `h5jive-core`, a separate config
 crate, merging core into `h5jive-data`, and per-plugin crates.

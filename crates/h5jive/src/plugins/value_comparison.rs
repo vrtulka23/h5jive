@@ -413,95 +413,105 @@ fn draw_preview(
     } else {
         Colormap::Viridis
     };
-    let _colormap = plot_ui.push_colormap(map);
-    let title = format!(
-        "##value-comparison-{}-{}-{}-{}-{:?}-{:?}",
-        key.left.file, key.left.path, key.right.file, key.right.path, key.slice, key.operation
-    );
-    if let Some(_plot) = plot_ui.begin_plot_with_size(&title, [plot_width, plot_height]) {
-        let row_name = axis_name(axis_names, key.slice.row_axis.unwrap_or(0));
-        let column_name = axis_name(axis_names, key.slice.column_axis);
-        plot_ui.setup_axes(
-            Some(&column_name),
-            Some(&row_name),
-            AxisFlags::NONE,
-            AxisFlags::NONE,
+    plot_ui.with_colormap(map, || {
+        let title = format!(
+            "##value-comparison-{}-{}-{}-{}-{:?}-{:?}",
+            key.left.file, key.left.path, key.right.file, key.right.path, key.slice, key.operation
         );
-        plot_ui.setup_axes_limits(0.0, columns as f64, 0.0, rows as f64, PlotCond::Once);
-        plot_ui.setup_finish();
-        if visibility.any_enabled() {
-            plot_heatmap_grid(
-                plot_ui,
-                "comparison",
-                &preview.plotted,
-                key.grid,
-                (min, max),
-                [0.0, 0.0, columns as f64, rows as f64],
-            );
-        }
-        if visibility.any_enabled()
-            && (preview.invalid > 0
-                || !visibility.positive
-                || !visibility.zero
-                || !visibility.negative)
-        {
-            let draw = ui.get_window_draw_list();
-            let plot_pos = plot_ui.plot_pos();
-            let plot_size = plot_ui.plot_size();
-            let _clip = draw.push_clip_rect(
-                plot_pos,
-                [plot_pos[0] + plot_size[0], plot_pos[1] + plot_size[1]],
-                true,
-            );
-            for row in 0..key.grid[0] {
-                for column in 0..key.grid[1] {
-                    let index = row * key.grid[1] + column;
-                    let special = preview.specials[index];
-                    let color = match special {
-                        Some(special)
-                            if visibility.allows_class(preview.values[index], Some(special)) =>
-                        {
-                            Some(special.color(palette))
-                        }
-                        Some(_) => Some(palette.background),
-                        None if !visibility.allows_class(preview.values[index], None) => {
-                            Some(palette.background)
-                        }
-                        None => None,
-                    };
-                    let Some(color) = color else {
-                        continue;
-                    };
-                    let x0 = column as f64 * columns as f64 / key.grid[1] as f64;
-                    let x1 = (column + 1) as f64 * columns as f64 / key.grid[1] as f64;
-                    let y0 = row as f64 * rows as f64 / key.grid[0] as f64;
-                    let y1 = (row + 1) as f64 * rows as f64 / key.grid[0] as f64;
-                    let first = plot_ui.plot_to_pixels_axes(
-                        ImPlotPoint { x: x0, y: y1 },
-                        XAxis::X1,
-                        YAxis::Y1,
+        plot_ui.with_plot_setup(
+            &title,
+            [plot_width, plot_height],
+            |setup| {
+                let row_name = axis_name(axis_names, key.slice.row_axis.unwrap_or(0));
+                let column_name = axis_name(axis_names, key.slice.column_axis);
+                setup.setup_axes(
+                    Some(&column_name),
+                    Some(&row_name),
+                    AxisFlags::NONE,
+                    AxisFlags::NONE,
+                );
+                setup.setup_axes_limits(0.0, columns as f64, 0.0, rows as f64, PlotCond::Once);
+            },
+            |plot_ui| {
+                if visibility.any_enabled() {
+                    plot_heatmap_grid(
+                        plot_ui,
+                        "comparison",
+                        &preview.plotted,
+                        key.grid,
+                        (min, max),
+                        [0.0, 0.0, columns as f64, rows as f64],
                     );
-                    let last = plot_ui.plot_to_pixels_axes(
-                        ImPlotPoint { x: x1, y: y0 },
-                        XAxis::X1,
-                        YAxis::Y1,
-                    );
-                    cover_heatmap_cell(&draw, first, last, color);
                 }
-            }
-        }
-        if plot_ui.is_plot_hovered() {
-            let point = plot_ui.get_plot_mouse_pos_axes(XAxis::X1, YAxis::Y1);
-            if point.x >= 0.0 && point.y >= 0.0 && point.x < columns as f64 && point.y < rows as f64
-            {
-                let row_bin = ((point.y / rows as f64) * key.grid[0] as f64).floor() as usize;
-                let col_bin = ((point.x / columns as f64) * key.grid[1] as f64).floor() as usize;
-                let index = row_bin * key.grid[1] + col_bin;
-                let native_row = overview_sample_index(row_bin, rows, key.grid[0]);
-                let native_col = overview_sample_index(col_bin, columns, key.grid[1]);
-                show_plain_tip(
-                    ui,
-                    &format!(
+                if visibility.any_enabled()
+                    && (preview.invalid > 0
+                        || !visibility.positive
+                        || !visibility.zero
+                        || !visibility.negative)
+                {
+                    let draw = ui.get_window_draw_list();
+                    let plot_pos = plot_ui.plot_pos();
+                    let plot_size = plot_ui.plot_size();
+                    let _clip = draw.push_clip_rect(
+                        plot_pos,
+                        [plot_pos[0] + plot_size[0], plot_pos[1] + plot_size[1]],
+                        true,
+                    );
+                    for row in 0..key.grid[0] {
+                        for column in 0..key.grid[1] {
+                            let index = row * key.grid[1] + column;
+                            let special = preview.specials[index];
+                            let color = match special {
+                                Some(special)
+                                    if visibility
+                                        .allows_class(preview.values[index], Some(special)) =>
+                                {
+                                    Some(special.color(palette))
+                                }
+                                Some(_) => Some(palette.background),
+                                None if !visibility.allows_class(preview.values[index], None) => {
+                                    Some(palette.background)
+                                }
+                                None => None,
+                            };
+                            let Some(color) = color else {
+                                continue;
+                            };
+                            let x0 = column as f64 * columns as f64 / key.grid[1] as f64;
+                            let x1 = (column + 1) as f64 * columns as f64 / key.grid[1] as f64;
+                            let y0 = row as f64 * rows as f64 / key.grid[0] as f64;
+                            let y1 = (row + 1) as f64 * rows as f64 / key.grid[0] as f64;
+                            let first = plot_ui.plot_to_pixels_axes(
+                                ImPlotPoint { x: x0, y: y1 },
+                                XAxis::X1,
+                                YAxis::Y1,
+                            );
+                            let last = plot_ui.plot_to_pixels_axes(
+                                ImPlotPoint { x: x1, y: y0 },
+                                XAxis::X1,
+                                YAxis::Y1,
+                            );
+                            cover_heatmap_cell(&draw, first, last, color);
+                        }
+                    }
+                }
+                if plot_ui.is_plot_hovered() {
+                    let point = plot_ui.get_plot_mouse_pos_axes(XAxis::X1, YAxis::Y1);
+                    if point.x >= 0.0
+                        && point.y >= 0.0
+                        && point.x < columns as f64
+                        && point.y < rows as f64
+                    {
+                        let row_bin =
+                            ((point.y / rows as f64) * key.grid[0] as f64).floor() as usize;
+                        let col_bin =
+                            ((point.x / columns as f64) * key.grid[1] as f64).floor() as usize;
+                        let index = row_bin * key.grid[1] + col_bin;
+                        let native_row = overview_sample_index(row_bin, rows, key.grid[0]);
+                        let native_col = overview_sample_index(col_bin, columns, key.grid[1]);
+                        show_plain_tip(
+                            ui,
+                            &format!(
                         "Row {native_row}, column {native_col}\nLeft: {}\nRight: {}\n{}: {}",
                         format_value(preview.left_values[index], decimals),
                         format_value(preview.right_values[index], decimals),
@@ -512,25 +522,27 @@ fn draw_preview(
                             format_value(preview.values[index], decimals)
                         }
                     ),
+                        );
+                    }
+                }
+            },
+        );
+        ui.same_line_with_spacing(0.0, 6.0);
+        plot_ui.colormap_scale("##comparison_scale", min, max, plot_height, map);
+        ui.same_line_with_spacing(0.0, 6.0);
+        ui.child_window("comparison_special_controls")
+            .size([116.0, plot_height])
+            .build(ui, || {
+                visibility.draw_comparison_panel(
+                    ui,
+                    palette,
+                    ui.content_region_avail()[0],
+                    tutorial_tips,
+                    preview.finite_counts,
+                    preview.special_counts,
                 );
-            }
-        }
-    }
-    ui.same_line_with_spacing(0.0, 6.0);
-    plot_ui.colormap_scale("##comparison_scale", min, max, plot_height, map);
-    ui.same_line_with_spacing(0.0, 6.0);
-    ui.child_window("comparison_special_controls")
-        .size([116.0, plot_height])
-        .build(ui, || {
-            visibility.draw_comparison_panel(
-                ui,
-                palette,
-                ui.content_region_avail()[0],
-                tutorial_tips,
-                preview.finite_counts,
-                preview.special_counts,
-            );
-        });
+            });
+    });
 }
 
 pub(super) fn draw(

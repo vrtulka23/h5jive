@@ -191,16 +191,18 @@ jobs:
           # Consume all output; grep -q can close rustc's pipe early on Windows.
           rustc -vV | grep -F 'host: x86_64-pc-windows-gnu'
           export HDF5_DIR=/ucrt64
-          export HDF5_ROOT=/ucrt64
+          export HDF5_ROOT="$(cygpath -m /ucrt64)"
           # netcdf-sys runs as a native Windows process and needs a Windows path.
           export NETCDF_DIR="$(cygpath -m /ucrt64)"
           export LIBCLANG_PATH=/ucrt64/bin
           export PKG_CONFIG_PATH=/ucrt64/lib/pkgconfig
           export CMAKE_GENERATOR=Ninja
+          export CMAKE_PREFIX_PATH="$HDF5_ROOT"
+          export CC="$(cygpath -m /ucrt64/bin/gcc.exe)"
+          export CXX="$(cygpath -m /ucrt64/bin/g++.exe)"
+          export SNT3_HDF5_LIB_DIR="$(cygpath -m /ucrt64/lib)"
           test -f /ucrt64/include/netcdf_meta.h
           test -f /ucrt64/lib/libnetcdf.dll.a
-          # The GNU Rust host also links the SNT3 C++ library in h5jive/build.rs.
-          export RUSTFLAGS="-C link-arg=-lstdc++"
           # hdf5-metno-sys checks a fixed list of DLL names; MSYS2 uses a versioned name.
           hdf5_dll=$(find /ucrt64/bin -maxdepth 1 -type f -name 'libhdf5-*.dll' -print -quit)
           if [ -z "$hdf5_dll" ]; then
@@ -208,9 +210,6 @@ jobs:
             exit 1
           fi
           cp "$hdf5_dll" /ucrt64/bin/hdf5.dll
-          # Build the pinned SNT3 source with its MinGW TLS linker fix.
-          source .github/scripts/build-snt3-windows.sh
-          # Avoid --target here: Cargo then omits RUSTFLAGS from host build scripts.
           cargo build --release --locked -p h5jive --target-dir target/${{ matrix.target }}
 
       - name: Package Linux executable

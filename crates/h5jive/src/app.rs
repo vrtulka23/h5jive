@@ -54,7 +54,7 @@ use dear_app::{
 };
 use dear_implot::{
     AxisFlags, Colormap, HeatmapPlot, ImPlotExt, ImPlotPoint, ItemFlags, Plot, PlotCond,
-    PlotContext, PlotUi, XAxis, YAxis,
+    PlotContext, PlotScope, PlotUi, XAxis, YAxis,
 };
 use h5jive_data::{
     apply_metadata_delete, apply_metadata_edit, canonical_path, display_path, inspect_metadata,

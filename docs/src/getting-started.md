@@ -63,7 +63,7 @@ values such as local dataset roots. Add new sources and formats under
 ## Requirements
 
 Builds need Rust and Cargo, CMake, a C++ compiler, and the HDF5 C library. The
-SNT3 0.10.2 Rust binding builds its matching native source by default. On macOS,
+SNT3 0.11.1 Rust binding builds its matching native source by default. On macOS,
 the launch script uses the system graphics backend; Linux also needs a working
 graphics backend to run the app. On Ubuntu 22.04, install build dependencies with:
 
@@ -149,6 +149,19 @@ desktop session on the Linux machine or use a remote desktop with graphics
 support. You can also run
 `./h5jive.sh --run` from a source checkout after building it. Building alone
 does not require an X11 session.
+
+If the remote host provides Mesa software rendering, you can try:
+
+```sh
+LIBGL_ALWAYS_SOFTWARE=1 WGPU_BACKEND=gl h5jive
+```
+
+`glxinfo -B` checks GLX rendering, while H5Jive's OpenGL backend uses EGL.
+Successful `glxinfo` output alone does not verify EGL window support. Builds
+with the native-display-handle fix pass the X11 display connection to EGL;
+older binaries can report `incompatible_surface_backends: Backends(GL)` even
+with working Mesa llvmpipe. Upgrade or rebuild those binaries before repeating
+the software-rendering test. The display still needs EGL window support.
 
 ## Build and launch
 

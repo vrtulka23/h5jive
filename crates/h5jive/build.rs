@@ -30,34 +30,18 @@ fn format_dip_settings() -> Result<(), Box<dyn std::error::Error>> {
     }
     files.sort();
 
-    match Command::new("snt")
-        .args(["dip", "format", "--help"])
-        .output()
-    {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error.into()),
-        Ok(output) if !output.status.success() => {
-            println!("cargo:warning=snt is installed without dip format; skipping DIPL formatting");
-            return Ok(());
+    // Validate every source before writing, so a formatter error cannot leave
+    // the settings project partly reformatted. Preserve unchanged timestamps.
+    let mut changes = Vec::new();
+    for path in files {
+        let original = fs::read_to_string(&path)?;
+        let formatted = scinumtools3::format_dip_file(&path)?;
+        if formatted != original {
+            changes.push((path, formatted));
         }
-        Ok(_) => {}
     }
-
-    let mut check = Command::new("snt");
-    check.args(["dip", "format", "--check"]).args(&files);
-    match check.output() {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error.into()),
-        Ok(output) if output.status.success() => return Ok(()),
-        Ok(_) => {}
-    }
-
-    let status = Command::new("snt")
-        .args(["dip", "format", "--write"])
-        .args(&files)
-        .status()?;
-    if !status.success() {
-        return Err(io::Error::other("snt dip format --write failed").into());
+    for (path, formatted) in changes {
+        fs::write(path, formatted)?;
     }
     Ok(())
 }
