@@ -1710,6 +1710,7 @@ mod tests {
             dataset.attr("keep").unwrap().read_scalar::<i16>().unwrap(),
             4
         );
+        drop(dataset);
         drop(file);
         std::fs::remove_file(file_path).unwrap();
     }
@@ -1851,6 +1852,8 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["gamma, one", "delta"]
         );
+        drop(labels);
+        drop(limits);
         drop(file);
 
         let wrong_count = MetadataEdit {
@@ -1893,6 +1896,8 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["one", "two"]
         );
+        drop(created_labels);
+        drop(created);
         drop(file);
         std::fs::remove_file(file_path).unwrap();
     }
@@ -2079,6 +2084,7 @@ mod tests {
             -99
         );
         assert_eq!(dataset.read_raw::<i16>().unwrap(), vec![1, -99, 2, -99]);
+        drop(dataset);
         drop(file);
         std::fs::remove_file(file_path).unwrap();
     }
@@ -2136,6 +2142,7 @@ mod tests {
             dataset.read_raw::<f64>().unwrap(),
             vec![1.0, -7777.0, -8888.0, 3.0]
         );
+        drop(dataset);
         drop(file);
         std::fs::remove_file(file_path).unwrap();
     }
