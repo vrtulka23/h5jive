@@ -1,0 +1,5 @@
+--- a/src/H5B2.c
++++ b/src/H5B2.c
+@@ -1229 +1229 @@
+-            bool changed; /* Whether the 'modify' callback changed the record */
++            bool changed = false; /* Whether the 'modify' callback changed the record */
