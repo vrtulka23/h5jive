@@ -56,7 +56,7 @@ jobs:
 
       - name: Install macOS build dependencies
         if: runner.os == 'macOS'
-        run: brew install hdf5 netcdf pkg-config llvm
+        run: brew install hdf5 netcdf cmake pkg-config llvm
 
       - uses: msys2/setup-msys2@v2
         if: runner.os == 'Windows'
@@ -82,8 +82,7 @@ jobs:
       - name: Build and test on macOS
         if: runner.os == 'macOS'
         run: |
-          export HDF5_DIR="$(brew --prefix hdf5)"
-          export SNT3_HDF5_LIB_DIR="$HDF5_DIR/lib"
+          source .github/scripts/build-hdf5-macos.sh
           export LIBCLANG_PATH="$(brew --prefix llvm)/lib"
           cargo build --workspace --locked --target ${{ matrix.target }}
           cargo test --workspace --locked --target ${{ matrix.target }} -- --test-threads=1

@@ -152,7 +152,7 @@ jobs:
 
       - name: Install macOS build dependencies
         if: runner.os == 'macOS'
-        run: brew install hdf5 netcdf pkg-config llvm dylibbundler
+        run: brew install hdf5 netcdf cmake pkg-config llvm dylibbundler
 
       - uses: msys2/setup-msys2@v2
         if: runner.os == 'Windows'
@@ -180,8 +180,7 @@ jobs:
       - name: Build on macOS
         if: runner.os == 'macOS'
         run: |
-          export HDF5_DIR="$(brew --prefix hdf5)"
-          export SNT3_HDF5_LIB_DIR="$HDF5_DIR/lib"
+          source .github/scripts/build-hdf5-macos.sh
           export LIBCLANG_PATH="$(brew --prefix llvm)/lib"
           cargo build --release --locked -p h5jive --target ${{ matrix.target }}
 
@@ -264,6 +263,7 @@ jobs:
           cp settings/user/dataset/sources/README.md bundle/settings/user/dataset/sources/
           printf '# Local settings overrides\n' > bundle/settings/user/overrides.dip
           cp README.md LICENSE assets/h5jive.icns bundle/
+          cp "$RUNNER_TEMP/hdf5-patched/install/lib/HDF5-LICENSE" bundle/lib/
           dylibbundler -b -x bundle/h5jive -d bundle/lib -p @executable_path/lib
           find bundle/lib -type f -name '*.dylib' -exec codesign --force --sign - {} \;
           codesign --force --sign - bundle/h5jive
