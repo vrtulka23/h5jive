@@ -1561,13 +1561,26 @@ pub fn apply_metadata_edit(
         }
         match format {
             MetadataFormat::Hdf5 | MetadataFormat::Netcdf4 => {
-                let file = WritableFile::open(file_path).map_err(|e| e.to_string())?;
-                let dataset = file.dataset(object_path).map_err(|e| e.to_string())?;
-                write_h5(&dataset, edit)?;
-                if let Some(old) = old {
-                    rewrite_h5_markers(&dataset, &old, &new)?;
+                if format == MetadataFormat::Netcdf4 && edit.name == "missing_value" {
+                    let mut file = netcdf::append(file_path).map_err(|e| e.to_string())?;
+                    write_netcdf_attribute(&mut file, object_path, edit)?;
+                    file.sync().map_err(|e| e.to_string())?;
+                    drop(file);
+                    if let Some(old) = old {
+                        let file = WritableFile::open(file_path).map_err(|e| e.to_string())?;
+                        let dataset = file.dataset(object_path).map_err(|e| e.to_string())?;
+                        rewrite_h5_markers(&dataset, &old, &new)?;
+                        file.flush().map_err(|e| e.to_string())?;
+                    }
+                } else {
+                    let file = WritableFile::open(file_path).map_err(|e| e.to_string())?;
+                    let dataset = file.dataset(object_path).map_err(|e| e.to_string())?;
+                    write_h5(&dataset, edit)?;
+                    if let Some(old) = old {
+                        rewrite_h5_markers(&dataset, &old, &new)?;
+                    }
+                    file.flush().map_err(|e| e.to_string())?;
                 }
-                file.flush().map_err(|e| e.to_string())?;
             }
             MetadataFormat::NetcdfClassic => {
                 let mut file = netcdf::append(file_path).map_err(|e| e.to_string())?;

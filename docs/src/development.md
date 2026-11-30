@@ -61,9 +61,12 @@ marker and rewrites every stored cell equal to the previous marker, in bounded
 chunks, so the dataset and attribute remain consistent. `_FillValue` is scalar.
 `missing_value` may be scalar or a numeric vector; vector replacements map
 positionally and must have the same number of markers as the previous value.
-HDF5 and NetCDF-4 marker rewrites use the HDF5 backend; classic NetCDF uses the
-NetCDF API. The HDF5 dataset creation fill property still governs future
-unallocated storage and is not changed by this operation.
+HDF5 marker rewrites and NetCDF-4 marker value rewrites use the HDF5 backend;
+classic NetCDF uses the NetCDF API. NetCDF-4 `_FillValue` attribute updates also
+use HDF5 because NetCDF rejects changing it after data exists, while NetCDF-4
+`missing_value` attribute updates use the NetCDF API before the value rewrite.
+The HDF5 dataset creation fill property still governs future unallocated
+storage and is not changed by this operation.
 
 NetCDF convention metadata is edited only when its meaning can be validated
 without rewriting data. `coordinates` must name existing, compatible latitude
