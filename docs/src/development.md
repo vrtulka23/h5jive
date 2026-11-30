@@ -29,8 +29,9 @@
   dataset cache. It is composed with the runtime project at startup and must be
   preserved in packaging and upgrade paths. Installed releases use the same
   `settings/runtime/` and `settings/user/` peer layout as the source checkout.
-- `examples/arrays/`, `examples/satellite/`, and `examples/plugins/` keep the
-  general, geospatial, and Plugin Lab fixtures separate.
+- `examples/arrays/`, `examples/metadata/`, `examples/satellite/`, and
+  `examples/plugins/` keep the general, metadata-editor, geospatial, and
+  Plugin Lab fixtures separate.
 - `website/` is the static Astro project page; `docs/` is this mdBook guide.
 
 General explanations for the active browser, inspector view, or plugin belong
@@ -38,14 +39,40 @@ in **Help → Help for current section**, which opens a popup. Keep controls and
 viewers focused on the task; show loading, errors, and actionable empty states
 where they occur.
 
-The Metadata inspector stages one typed scalar attribute change at a time. Its
-worker reopens the file after writing, then invalidates dataset and view caches.
-NetCDF writes use the NetCDF API. Internal HDF5 attributes that NetCDF hides,
-including `DIMENSION_LIST`, are shown read-only. NetCDF does not permit changing a variable's physical
-`_FillValue` after creation, so the inspector shows it without offering a late
-rewrite. Ordinary HDF5 attributes and fill markers use the HDF5 backend.
-Changing an HDF5 `_FillValue` attribute does not rewrite stored cells or the
-dataset creation fill property.
+The Metadata inspector validates and applies one typed attribute change at a
+time. Scalar values use their ordinary text form. Numeric arrays use
+`[value, value, ...]` syntax. Text arrays use JSON-style quoted values such as
+`["alpha", "beta"]`; `\\`, `\"`, `\n`, `\r`, `\t`, and `\uXXXX` escapes are
+accepted. Existing arrays keep their shape and new attributes can be created as
+one-dimensional arrays. Fixed-width HDF5 strings remain read-only because they
+are a separate storage type. Its worker reopens the file after writing, then
+invalidates dataset and view caches.
+Ordinary NetCDF attribute writes use the NetCDF API. Internal HDF5 attributes
+that NetCDF hides, including `DIMENSION_LIST`, are shown read-only. Other NetCDF
+convention attributes that need dedicated handling also remain read-only.
+Deleting an attribute requires a confirmation prompt and a matching value from
+the loaded snapshot. Deletion removes only the attribute; it never rewrites
+dataset values. HDF5 deletion uses the HDF5 backend, while NetCDF deletion uses
+the NetCDF API for both classic and NetCDF-4 files.
+
+`_FillValue` and `missing_value` use a dedicated editing convention. The
+replacement must keep the dataset's numeric type. Applying the edit updates the
+marker and rewrites every stored cell equal to the previous marker, in bounded
+chunks, so the dataset and attribute remain consistent. `_FillValue` is scalar.
+`missing_value` may be scalar or a numeric vector; vector replacements map
+positionally and must have the same number of markers as the previous value.
+HDF5 and NetCDF-4 marker rewrites use the HDF5 backend; classic NetCDF uses the
+NetCDF API. The HDF5 dataset creation fill property still governs future
+unallocated storage and is not changed by this operation.
+
+NetCDF convention metadata is edited only when its meaning can be validated
+without rewriting data. `coordinates` must name existing, compatible latitude
+and longitude variables. `bounds` must reference an existing variable with the
+coordinate's dimensions plus a trailing size-2 dimension. `grid_mapping` must
+reference one existing scalar variable, and `axis` must be `X`, `Y`, `Z`, or
+`T`. `units` and `standard_name` are ordinary nonempty text edits.
+`scale_factor`, `add_offset`, and `calendar` remain read-only until dedicated
+editors exist because changing them changes how stored values are interpreted.
 
 ## Build and API reference
 
@@ -68,6 +95,13 @@ Run the reproducible demo generator with:
 
 ```sh
 cargo run -p h5jive --example generate_demo -- examples/arrays/space_demo.hdf5
+```
+
+Regenerate the metadata-editing fixtures, including the full set of ordinary
+scalar kinds and protected NetCDF conventions, with:
+
+```sh
+cargo run -p h5jive-data --example generate_metadata_demo
 ```
 
 The Band 3 sample is regenerated from a local Level 1B product with:

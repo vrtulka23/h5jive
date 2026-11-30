@@ -1201,6 +1201,7 @@ dependencies = [
  "ndarray",
  "netcdf",
  "netcdf-reader",
+ "netcdf-sys",
 ]
 
 [[package]]

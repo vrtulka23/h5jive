@@ -42,8 +42,9 @@ pub use geolocation::{
     ScanDirectionRule, ScanFilter,
 };
 pub use metadata::{
-    apply_metadata_edit, inspect_metadata, validate_metadata_edit, MetadataAttribute, MetadataEdit,
-    MetadataFormat, MetadataKind, MetadataSnapshot,
+    apply_metadata_delete, apply_metadata_edit, inspect_metadata, validate_metadata_delete,
+    validate_metadata_edit, MetadataAttribute, MetadataDelete, MetadataEdit, MetadataFormat,
+    MetadataKind, MetadataSnapshot,
 };
 pub use model::*;
 pub use statistics::{DatasetDistribution, DatasetStatistics};

@@ -3,13 +3,21 @@
 use crate::{geographic_coordinate_role, File, Kind, WritableFile};
 use hdf5_metno::{
     types::{FloatSize, IntSize, TypeDescriptor, VarLenArray, VarLenAscii, VarLenUnicode},
-    Attribute as H5Attribute, File as H5File, Location, ObjectReference1, ReferencedObject,
+    Attribute as H5Attribute, Dataset as H5Dataset, File as H5File, H5Type, Hyperslab, Location,
+    ObjectReference1, ReferencedObject, SliceOrIndex,
 };
+use ndarray::{ArrayD, IxDyn};
 use netcdf::{
-    types::{FloatType, IntType, NcVariableType},
+    types::{FloatType, IntType, NcTypeDescriptor, NcVariableType},
     AttributeValue as NcValue,
 };
-use std::{path::Path, str::FromStr};
+use std::{
+    ffi::{CStr, CString},
+    path::Path,
+    str::FromStr,
+};
+
+const FILL_CHUNK: usize = 4096;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MetadataFormat {
@@ -51,6 +59,22 @@ impl MetadataKind {
             Self::Other => "Other",
         }
     }
+
+    pub fn is_numeric(self) -> bool {
+        matches!(
+            self,
+            Self::I8
+                | Self::U8
+                | Self::I16
+                | Self::U16
+                | Self::I32
+                | Self::U32
+                | Self::I64
+                | Self::U64
+                | Self::F32
+                | Self::F64
+        )
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -58,6 +82,8 @@ pub struct MetadataAttribute {
     pub name: String,
     pub value: String,
     pub kind: MetadataKind,
+    /// Empty for scalar attributes and the original dimensions for array attributes.
+    pub shape: Vec<usize>,
     pub editable: bool,
     pub read_only_reason: Option<String>,
 }
@@ -76,8 +102,154 @@ pub struct MetadataEdit {
     pub name: String,
     pub value: String,
     pub kind: MetadataKind,
-    /// Value read when the edit was staged; None means the attribute must not exist.
+    /// Whether this edit writes a one-dimensional array. Existing arrays keep their shape.
+    pub array: bool,
+    /// Value read when the edit was created; None means the attribute must not exist.
     pub expected: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct MetadataDelete {
+    pub name: String,
+    /// Value read when the delete was requested; protects against stale metadata.
+    pub expected: String,
+}
+
+fn shape_len(shape: &[usize]) -> Result<usize, String> {
+    shape.iter().try_fold(1usize, |total, &size| {
+        total
+            .checked_mul(size)
+            .ok_or_else(|| "Attribute shape is too large".to_owned())
+    })
+}
+
+fn format_array<T: std::fmt::Display>(values: &[T]) -> String {
+    format!(
+        "[{}]",
+        values
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+}
+
+fn format_string_array(values: &[String]) -> String {
+    let mut formatted = String::from("[");
+    for (index, value) in values.iter().enumerate() {
+        if index > 0 {
+            formatted.push_str(", ");
+        }
+        formatted.push('"');
+        for character in value.chars() {
+            match character {
+                '\\' => formatted.push_str("\\\\"),
+                '"' => formatted.push_str("\\\""),
+                '\n' => formatted.push_str("\\n"),
+                '\r' => formatted.push_str("\\r"),
+                '\t' => formatted.push_str("\\t"),
+                character if character.is_control() => {
+                    formatted.push_str(&format!("\\u{:04x}", character as u32));
+                }
+                character => formatted.push(character),
+            }
+        }
+        formatted.push('"');
+    }
+    formatted.push(']');
+    formatted
+}
+
+fn parsed_string_array(text: &str, expected_len: Option<usize>) -> Result<Vec<String>, String> {
+    let body = text.trim();
+    if !(body.starts_with('[') && body.ends_with(']')) {
+        return Err(
+            "Text array values must be double-quoted and enclosed in brackets, for example [\"alpha\", \"beta\"]"
+                .into(),
+        );
+    }
+    let mut characters = body[1..body.len() - 1].chars().peekable();
+    let mut values = Vec::new();
+    loop {
+        while characters
+            .peek()
+            .is_some_and(|character| character.is_whitespace())
+        {
+            characters.next();
+        }
+        if characters.peek().is_none() {
+            break;
+        }
+        if !values.is_empty() {
+            if characters.next() != Some(',') {
+                return Err("Text array values must be separated by commas".into());
+            }
+            while characters
+                .peek()
+                .is_some_and(|character| character.is_whitespace())
+            {
+                characters.next();
+            }
+            if characters.peek().is_none() {
+                return Err("Text array values cannot end with a comma".into());
+            }
+        }
+        if characters.next() != Some('"') {
+            return Err("Each text array value must be double-quoted".into());
+        }
+        let mut value = String::new();
+        let mut closed = false;
+        while let Some(character) = characters.next() {
+            match character {
+                '"' => {
+                    closed = true;
+                    break;
+                }
+                '\\' => match characters.next() {
+                    Some('\\') => value.push('\\'),
+                    Some('"') => value.push('"'),
+                    Some('n') => value.push('\n'),
+                    Some('r') => value.push('\r'),
+                    Some('t') => value.push('\t'),
+                    Some('u') => {
+                        let mut code = 0_u32;
+                        for _ in 0..4 {
+                            let digit = characters
+                                .next()
+                                .and_then(|character| character.to_digit(16))
+                                .ok_or_else(|| "Invalid \\u escape in text array".to_owned())?;
+                            code = code * 16 + digit;
+                        }
+                        value
+                            .push(char::from_u32(code).ok_or_else(|| {
+                                "Invalid Unicode escape in text array".to_owned()
+                            })?);
+                    }
+                    Some(character) => {
+                        return Err(format!("Unsupported text array escape \\{character}"));
+                    }
+                    None => return Err("Unterminated text array escape".into()),
+                },
+                character => value.push(character),
+            }
+        }
+        if !closed {
+            return Err("Unterminated text array value".into());
+        }
+        values.push(value);
+    }
+    if values.is_empty() {
+        return Err("Text array values cannot be empty".into());
+    }
+    if let Some(expected_len) = expected_len {
+        if values.len() != expected_len {
+            return Err(format!(
+                "Expected {expected_len} array values, found {}",
+                values.len()
+            ));
+        }
+    }
+    Ok(values)
 }
 
 fn h5_location<T>(
@@ -116,7 +288,8 @@ fn h5_attribute(name: String, attr: H5Attribute) -> Result<MetadataAttribute, St
         .and_then(|d| d.to_descriptor())
         .map_err(|e| e.to_string())?;
     let kind = h5_kind(&descriptor);
-    let scalar = attr.ndim() == 0;
+    let shape = attr.shape();
+    let scalar = shape.is_empty();
     let value = if scalar {
         macro_rules! read {
             ($ty:ty) => {
@@ -142,38 +315,92 @@ fn h5_attribute(name: String, attr: H5Attribute) -> Result<MetadataAttribute, St
             MetadataKind::Text => read!(VarLenUnicode),
             MetadataKind::Other => format!("<{descriptor}; shape {:?}>", attr.shape()),
         }
+    } else if kind.is_numeric() {
+        macro_rules! read_array {
+            ($ty:ty) => {
+                format_array(&attr.read_raw::<$ty>().map_err(|error| error.to_string())?)
+            };
+        }
+        match kind {
+            MetadataKind::I8 => read_array!(i8),
+            MetadataKind::U8 => read_array!(u8),
+            MetadataKind::I16 => read_array!(i16),
+            MetadataKind::U16 => read_array!(u16),
+            MetadataKind::I32 => read_array!(i32),
+            MetadataKind::U32 => read_array!(u32),
+            MetadataKind::I64 => read_array!(i64),
+            MetadataKind::U64 => read_array!(u64),
+            MetadataKind::F32 => read_array!(f32),
+            MetadataKind::F64 => read_array!(f64),
+            _ => unreachable!(),
+        }
+    } else if kind == MetadataKind::Text {
+        let values = if matches!(descriptor, TypeDescriptor::VarLenAscii) {
+            attr.read_raw::<VarLenAscii>()
+                .map_err(|error| error.to_string())?
+                .into_iter()
+                .map(|value| value.to_string())
+                .collect::<Vec<_>>()
+        } else {
+            attr.read_raw::<VarLenUnicode>()
+                .map_err(|error| error.to_string())?
+                .into_iter()
+                .map(|value| value.to_string())
+                .collect::<Vec<_>>()
+        };
+        format_string_array(&values)
     } else {
-        format!("<{descriptor}; shape {:?}>", attr.shape())
+        format!("<{descriptor}; shape {shape:?}>")
+    };
+    let read_only_reason = if kind == MetadataKind::Other {
+        Some("This attribute has an unsupported HDF5 type.".into())
+    } else {
+        None
     };
     Ok(MetadataAttribute {
         name,
         value,
         kind,
-        editable: scalar && kind != MetadataKind::Other,
-        read_only_reason: (!scalar || kind == MetadataKind::Other)
-            .then(|| "This attribute has an array or unsupported HDF5 type.".into()),
+        shape,
+        editable: read_only_reason.is_none(),
+        read_only_reason,
     })
 }
 
-fn netcdf_kind(value: &NcValue) -> (MetadataKind, String) {
+fn netcdf_value(value: &NcValue) -> (MetadataKind, String, Vec<usize>) {
     macro_rules! scalar {
         ($value:expr, $kind:expr) => {
-            ($kind, $value.to_string())
+            ($kind, $value.to_string(), vec![])
+        };
+    }
+    macro_rules! array {
+        ($value:expr, $kind:expr) => {
+            ($kind, format_array($value), vec![$value.len()])
         };
     }
     match value {
         NcValue::Schar(v) => scalar!(v, MetadataKind::I8),
+        NcValue::Schars(v) => array!(v, MetadataKind::I8),
         NcValue::Uchar(v) => scalar!(v, MetadataKind::U8),
+        NcValue::Uchars(v) => array!(v, MetadataKind::U8),
         NcValue::Short(v) => scalar!(v, MetadataKind::I16),
+        NcValue::Shorts(v) => array!(v, MetadataKind::I16),
         NcValue::Ushort(v) => scalar!(v, MetadataKind::U16),
+        NcValue::Ushorts(v) => array!(v, MetadataKind::U16),
         NcValue::Int(v) => scalar!(v, MetadataKind::I32),
+        NcValue::Ints(v) => array!(v, MetadataKind::I32),
         NcValue::Uint(v) => scalar!(v, MetadataKind::U32),
+        NcValue::Uints(v) => array!(v, MetadataKind::U32),
         NcValue::Longlong(v) => scalar!(v, MetadataKind::I64),
+        NcValue::Longlongs(v) => array!(v, MetadataKind::I64),
         NcValue::Ulonglong(v) => scalar!(v, MetadataKind::U64),
+        NcValue::Ulonglongs(v) => array!(v, MetadataKind::U64),
         NcValue::Float(v) => scalar!(v, MetadataKind::F32),
+        NcValue::Floats(v) => array!(v, MetadataKind::F32),
         NcValue::Double(v) => scalar!(v, MetadataKind::F64),
-        NcValue::Str(v) => (MetadataKind::Text, v.clone()),
-        _ => (MetadataKind::Other, "<array attribute>".into()),
+        NcValue::Doubles(v) => array!(v, MetadataKind::F64),
+        NcValue::Str(v) => (MetadataKind::Text, v.clone(), vec![]),
+        NcValue::Strs(v) => (MetadataKind::Text, format_string_array(v), vec![v.len()]),
     }
 }
 
@@ -199,14 +426,19 @@ fn collect_netcdf_attrs<'a>(
     let mut result = Vec::new();
     for attr in attributes {
         let name = attr.name().to_owned();
-        let (kind, value) = netcdf_kind(&attr.value().map_err(|e| e.to_string())?);
+        let (kind, value, shape) = netcdf_value(&attr.value().map_err(|e| e.to_string())?);
+        let read_only_reason = if kind == MetadataKind::Other {
+            Some("This attribute has an unsupported NetCDF type.".into())
+        } else {
+            None
+        };
         result.push(MetadataAttribute {
             name,
             value,
             kind,
-            editable: kind != MetadataKind::Other,
-            read_only_reason: (kind == MetadataKind::Other)
-                .then(|| "This attribute has an array or unsupported NetCDF type.".into()),
+            shape,
+            editable: read_only_reason.is_none(),
+            read_only_reason,
         });
     }
     result.sort_by(|a, b| a.name.cmp(&b.name));
@@ -466,13 +698,122 @@ fn parsed_value(kind: MetadataKind, text: &str) -> Result<NcValue, String> {
     })
 }
 
+fn array_items(text: &str) -> Result<Vec<&str>, String> {
+    let mut body = text.trim();
+    let bracketed = body.starts_with('[') || body.ends_with(']');
+    if bracketed {
+        if !(body.starts_with('[') && body.ends_with(']')) {
+            return Err("Array values must be enclosed by matching brackets".into());
+        }
+        body = &body[1..body.len() - 1];
+    }
+    let body = body.trim();
+    if body.is_empty() {
+        return Err("Array values cannot be empty".into());
+    }
+    let items = if body.contains(',') {
+        body.split(',').map(str::trim).collect::<Vec<_>>()
+    } else {
+        body.split_whitespace().collect::<Vec<_>>()
+    };
+    if items.iter().any(|item| item.is_empty()) {
+        return Err("Array values must be separated by commas without empty items".into());
+    }
+    Ok(items)
+}
+
+fn parsed_values(
+    kind: MetadataKind,
+    text: &str,
+    array: bool,
+    expected_len: Option<usize>,
+) -> Result<NcValue, String> {
+    if !array {
+        return parsed_value(kind, text);
+    }
+    if kind == MetadataKind::Text {
+        return Ok(NcValue::Strs(parsed_string_array(text, expected_len)?));
+    }
+    let items = array_items(text)?;
+    if let Some(expected_len) = expected_len {
+        if items.len() != expected_len {
+            return Err(format!(
+                "Expected {expected_len} array values, found {}",
+                items.len()
+            ));
+        }
+    }
+    macro_rules! parsed {
+        ($ty:ty, $variant:ident) => {
+            NcValue::$variant(
+                items
+                    .iter()
+                    .map(|item| {
+                        item.parse::<$ty>()
+                            .map_err(|_| format!("Expected {} array values", kind.label()))
+                    })
+                    .collect::<Result<Vec<_>, _>>()?,
+            )
+        };
+    }
+    Ok(match kind {
+        MetadataKind::I8 => parsed!(i8, Schars),
+        MetadataKind::U8 => parsed!(u8, Uchars),
+        MetadataKind::I16 => parsed!(i16, Shorts),
+        MetadataKind::U16 => parsed!(u16, Ushorts),
+        MetadataKind::I32 => parsed!(i32, Ints),
+        MetadataKind::U32 => parsed!(u32, Uints),
+        MetadataKind::I64 => parsed!(i64, Longlongs),
+        MetadataKind::U64 => parsed!(u64, Ulonglongs),
+        MetadataKind::F32 => parsed!(f32, Floats),
+        MetadataKind::F64 => parsed!(f64, Doubles),
+        MetadataKind::Text => unreachable!(),
+        MetadataKind::Other => return Err("This attribute type is read-only".into()),
+    })
+}
+
+fn parsed_markers(kind: MetadataKind, text: &str, array: bool) -> Result<Vec<NcValue>, String> {
+    let value = parsed_values(kind, text, array, None)?;
+    Ok(match value {
+        NcValue::Schar(value) => vec![NcValue::Schar(value)],
+        NcValue::Schars(values) => values.into_iter().map(NcValue::Schar).collect(),
+        NcValue::Uchar(value) => vec![NcValue::Uchar(value)],
+        NcValue::Uchars(values) => values.into_iter().map(NcValue::Uchar).collect(),
+        NcValue::Short(value) => vec![NcValue::Short(value)],
+        NcValue::Shorts(values) => values.into_iter().map(NcValue::Short).collect(),
+        NcValue::Ushort(value) => vec![NcValue::Ushort(value)],
+        NcValue::Ushorts(values) => values.into_iter().map(NcValue::Ushort).collect(),
+        NcValue::Int(value) => vec![NcValue::Int(value)],
+        NcValue::Ints(values) => values.into_iter().map(NcValue::Int).collect(),
+        NcValue::Uint(value) => vec![NcValue::Uint(value)],
+        NcValue::Uints(values) => values.into_iter().map(NcValue::Uint).collect(),
+        NcValue::Longlong(value) => vec![NcValue::Longlong(value)],
+        NcValue::Longlongs(values) => values.into_iter().map(NcValue::Longlong).collect(),
+        NcValue::Ulonglong(value) => vec![NcValue::Ulonglong(value)],
+        NcValue::Ulonglongs(values) => values.into_iter().map(NcValue::Ulonglong).collect(),
+        NcValue::Float(value) => vec![NcValue::Float(value)],
+        NcValue::Floats(values) => values.into_iter().map(NcValue::Float).collect(),
+        NcValue::Double(value) => vec![NcValue::Double(value)],
+        NcValue::Doubles(values) => values.into_iter().map(NcValue::Double).collect(),
+        NcValue::Str(_) | NcValue::Strs(_) => {
+            return Err("Missing markers must be numeric values".into())
+        }
+    })
+}
+
 fn write_h5(location: &Location, edit: &MetadataEdit) -> Result<(), String> {
     let existing = location.attr(&edit.name).ok();
-    macro_rules! write {
+    macro_rules! write_scalar {
         ($ty:ty, $value:expr) => {{
             let value: $ty = $value;
             if let Some(attr) = &existing {
-                attr.write_scalar(&value).map_err(|e| e.to_string())?;
+                if attr.ndim() == 0 {
+                    attr.write_scalar(&value).map_err(|e| e.to_string())?;
+                } else if attr.shape() == [1] {
+                    attr.write_raw(&[value]).map_err(|e| e.to_string())?;
+                } else {
+                    return Err("Only scalar attributes can be edited".into());
+                }
             } else {
                 location
                     .new_attr::<$ty>()
@@ -482,43 +823,391 @@ fn write_h5(location: &Location, edit: &MetadataEdit) -> Result<(), String> {
             }
         }};
     }
-    match parsed_value(edit.kind, &edit.value)? {
-        NcValue::Schar(v) => write!(i8, v),
-        NcValue::Uchar(v) => write!(u8, v),
-        NcValue::Short(v) => write!(i16, v),
-        NcValue::Ushort(v) => write!(u16, v),
-        NcValue::Int(v) => write!(i32, v),
-        NcValue::Uint(v) => write!(u32, v),
-        NcValue::Longlong(v) => write!(i64, v),
-        NcValue::Ulonglong(v) => write!(u64, v),
-        NcValue::Float(v) => write!(f32, v),
-        NcValue::Double(v) => write!(f64, v),
-        NcValue::Str(v) => {
+    macro_rules! write_array {
+        ($ty:ty, $values:expr) => {{
+            let values: Vec<$ty> = $values;
             if let Some(attr) = &existing {
-                match attr
-                    .dtype()
-                    .and_then(|d| d.to_descriptor())
-                    .map_err(|e| e.to_string())?
-                {
-                    TypeDescriptor::VarLenAscii => write!(
+                let shape = attr.shape();
+                let expected = shape_len(&shape)?;
+                if values.len() != expected {
+                    return Err(format!(
+                        "Expected {expected} array values for shape {shape:?}, found {}",
+                        values.len()
+                    ));
+                }
+                attr.write_raw(&values).map_err(|e| e.to_string())?;
+            } else {
+                location
+                    .new_attr::<$ty>()
+                    .shape([values.len()])
+                    .create(edit.name.as_str())
+                    .and_then(|attr| attr.write_raw(&values))
+                    .map_err(|e| e.to_string())?;
+            }
+        }};
+    }
+    if edit.array {
+        let expected = existing
+            .as_ref()
+            .map(|attr| shape_len(&attr.shape()))
+            .transpose()?;
+        match parsed_values(edit.kind, &edit.value, true, expected)? {
+            NcValue::Schars(v) => write_array!(i8, v),
+            NcValue::Uchars(v) => write_array!(u8, v),
+            NcValue::Shorts(v) => write_array!(i16, v),
+            NcValue::Ushorts(v) => write_array!(u16, v),
+            NcValue::Ints(v) => write_array!(i32, v),
+            NcValue::Uints(v) => write_array!(u32, v),
+            NcValue::Longlongs(v) => write_array!(i64, v),
+            NcValue::Ulonglongs(v) => write_array!(u64, v),
+            NcValue::Floats(v) => write_array!(f32, v),
+            NcValue::Doubles(v) => write_array!(f64, v),
+            NcValue::Strs(values) => {
+                let descriptor = existing
+                    .as_ref()
+                    .map(|attr| {
+                        attr.dtype()
+                            .and_then(|dtype| dtype.to_descriptor())
+                            .map_err(|e| e.to_string())
+                    })
+                    .transpose()?;
+                match descriptor {
+                    Some(TypeDescriptor::VarLenAscii) => write_array!(
                         VarLenAscii,
-                        VarLenAscii::from_ascii(&v).map_err(|e| e.to_string())?
+                        values
+                            .into_iter()
+                            .map(|value| VarLenAscii::from_ascii(&value))
+                            .collect::<Result<Vec<_>, _>>()
+                            .map_err(|e| e.to_string())?
                     ),
-                    _ => write!(
+                    Some(TypeDescriptor::VarLenUnicode) | None => write_array!(
+                        VarLenUnicode,
+                        values
+                            .into_iter()
+                            .map(|value| VarLenUnicode::from_str(&value))
+                            .collect::<Result<Vec<_>, _>>()
+                            .map_err(|e| e.to_string())?
+                    ),
+                    Some(_) => return Err("Only variable-length text arrays can be edited".into()),
+                }
+            }
+            _ => unreachable!(),
+        }
+    } else {
+        match parsed_values(edit.kind, &edit.value, false, None)? {
+            NcValue::Schar(v) => write_scalar!(i8, v),
+            NcValue::Uchar(v) => write_scalar!(u8, v),
+            NcValue::Short(v) => write_scalar!(i16, v),
+            NcValue::Ushort(v) => write_scalar!(u16, v),
+            NcValue::Int(v) => write_scalar!(i32, v),
+            NcValue::Uint(v) => write_scalar!(u32, v),
+            NcValue::Longlong(v) => write_scalar!(i64, v),
+            NcValue::Ulonglong(v) => write_scalar!(u64, v),
+            NcValue::Float(v) => write_scalar!(f32, v),
+            NcValue::Double(v) => write_scalar!(f64, v),
+            NcValue::Str(v) => {
+                if let Some(attr) = &existing {
+                    match attr
+                        .dtype()
+                        .and_then(|d| d.to_descriptor())
+                        .map_err(|e| e.to_string())?
+                    {
+                        TypeDescriptor::VarLenAscii => write_scalar!(
+                            VarLenAscii,
+                            VarLenAscii::from_ascii(&v).map_err(|e| e.to_string())?
+                        ),
+                        _ => write_scalar!(
+                            VarLenUnicode,
+                            VarLenUnicode::from_str(&v).map_err(|e| e.to_string())?
+                        ),
+                    }
+                } else {
+                    write_scalar!(
                         VarLenUnicode,
                         VarLenUnicode::from_str(&v).map_err(|e| e.to_string())?
-                    ),
+                    );
                 }
-            } else {
-                write!(
-                    VarLenUnicode,
-                    VarLenUnicode::from_str(&v).map_err(|e| e.to_string())?
-                );
             }
+            _ => unreachable!(),
         }
-        _ => unreachable!(),
     }
     Ok(())
+}
+
+fn rewrite_h5_marker_values<T: H5Type + Copy>(
+    dataset: &H5Dataset,
+    replacements: &[(T, T)],
+    matches: impl Fn(T, T) -> bool,
+) -> Result<u64, String> {
+    let shape = dataset.shape();
+    if shape.is_empty() {
+        let current = dataset.read_scalar::<T>().map_err(|e| e.to_string())?;
+        if let Some(index) = replacements
+            .iter()
+            .position(|(old, _)| matches(current, *old))
+        {
+            dataset
+                .write_scalar(&replacements[index].1)
+                .map_err(|e| e.to_string())?;
+            return Ok(1);
+        }
+        return Ok(0);
+    }
+    if shape.iter().any(|&size| size == 0) {
+        return Ok(0);
+    }
+    let width = *shape.last().expect("shape is not empty");
+    let prefix = &shape[..shape.len() - 1];
+    let rows = prefix
+        .iter()
+        .try_fold(1usize, |total, &size| total.checked_mul(size))
+        .ok_or_else(|| "Dataset is too large to rewrite".to_owned())?;
+    let mut rewritten = 0;
+    for row in 0..rows {
+        let mut position = vec![0; prefix.len()];
+        let mut remaining = row;
+        for axis in (0..prefix.len()).rev() {
+            position[axis] = remaining % prefix[axis];
+            remaining /= prefix[axis];
+        }
+        for offset in (0..width).step_by(FILL_CHUNK) {
+            let length = (width - offset).min(FILL_CHUNK);
+            let mut start = position.clone();
+            start.push(offset);
+            let mut count = vec![1; shape.len()];
+            *count.last_mut().expect("shape is not empty") = length;
+            let selection = Hyperslab::from(
+                start
+                    .iter()
+                    .zip(&count)
+                    .map(|(&start, &length)| SliceOrIndex::from(start..start + length))
+                    .collect::<Vec<_>>(),
+            );
+            let mut values = dataset
+                .read_slice::<T, _, IxDyn>(selection.clone())
+                .map_err(|e| e.to_string())?
+                .into_raw_vec_and_offset()
+                .0;
+            let mut changed = false;
+            for value in &mut values {
+                if let Some(index) = replacements
+                    .iter()
+                    .position(|(old, _)| matches(*value, *old))
+                {
+                    *value = replacements[index].1;
+                    rewritten += 1;
+                    changed = true;
+                }
+            }
+            if changed {
+                let array =
+                    ArrayD::from_shape_vec(IxDyn(&count), values).map_err(|e| e.to_string())?;
+                dataset
+                    .write_slice(array.view(), selection)
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    Ok(rewritten)
+}
+
+fn rewrite_h5_markers(
+    dataset: &H5Dataset,
+    old: &[NcValue],
+    new: &[NcValue],
+) -> Result<u64, String> {
+    if old.is_empty() || old.len() != new.len() {
+        return Err("Missing marker and replacement counts must match".into());
+    }
+    macro_rules! rewrite {
+        ($variant:ident, $ty:ty, $matches:expr) => {{
+            let old = old
+                .iter()
+                .map(|value| match value {
+                    NcValue::$variant(value) => Ok(*value),
+                    _ => Err("Missing markers must keep the dataset's numeric type".to_owned()),
+                })
+                .collect::<Result<Vec<$ty>, _>>()?;
+            let new = new
+                .iter()
+                .map(|value| match value {
+                    NcValue::$variant(value) => Ok(*value),
+                    _ => Err("Missing markers must keep the dataset's numeric type".to_owned()),
+                })
+                .collect::<Result<Vec<$ty>, _>>()?;
+            let replacements = old.into_iter().zip(new).collect::<Vec<_>>();
+            rewrite_h5_marker_values(dataset, &replacements, $matches)
+        }};
+    }
+    match old.first().expect("markers are nonempty") {
+        NcValue::Schar(_) => rewrite!(Schar, i8, |a: i8, b: i8| a == b),
+        NcValue::Uchar(_) => rewrite!(Uchar, u8, |a: u8, b: u8| a == b),
+        NcValue::Short(_) => rewrite!(Short, i16, |a: i16, b: i16| a == b),
+        NcValue::Ushort(_) => rewrite!(Ushort, u16, |a: u16, b: u16| a == b),
+        NcValue::Int(_) => rewrite!(Int, i32, |a: i32, b: i32| a == b),
+        NcValue::Uint(_) => rewrite!(Uint, u32, |a: u32, b: u32| a == b),
+        NcValue::Longlong(_) => rewrite!(Longlong, i64, |a: i64, b: i64| a == b),
+        NcValue::Ulonglong(_) => rewrite!(Ulonglong, u64, |a: u64, b: u64| a == b),
+        NcValue::Float(_) => rewrite!(Float, f32, |a: f32, b: f32| {
+            a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
+        }),
+        NcValue::Double(_) => rewrite!(Double, f64, |a: f64, b: f64| {
+            a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
+        }),
+        _ => Err("Missing markers must be numeric values".into()),
+    }
+}
+
+fn rewrite_netcdf_marker_values<T: NcTypeDescriptor + Copy>(
+    file: &mut netcdf::FileMut,
+    name: &str,
+    replacements: &[(T, T)],
+    matches: impl Fn(T, T) -> bool,
+) -> Result<u64, String> {
+    let shape = file
+        .variable(name)
+        .ok_or_else(|| "Fill-value dataset is no longer available".to_owned())?
+        .dimensions()
+        .iter()
+        .map(netcdf::Dimension::len)
+        .collect::<Vec<_>>();
+    if shape.is_empty() {
+        let mut variable = file
+            .variable_mut(name)
+            .ok_or_else(|| "Missing-value dataset is no longer available".to_owned())?;
+        let current = variable.get_value::<T, _>(..).map_err(|e| e.to_string())?;
+        if let Some(index) = replacements
+            .iter()
+            .position(|(old, _)| matches(current, *old))
+        {
+            variable
+                .put_values(&[replacements[index].1], ..)
+                .map_err(|e| e.to_string())?;
+            return Ok(1);
+        }
+        return Ok(0);
+    }
+    let width = *shape.last().expect("shape is not empty");
+    let prefix = &shape[..shape.len() - 1];
+    let rows = prefix
+        .iter()
+        .try_fold(1usize, |total, &size| total.checked_mul(size))
+        .ok_or_else(|| "Dataset is too large to rewrite".to_owned())?;
+    let mut rewritten = 0;
+    for row in 0..rows {
+        let mut position = vec![0; prefix.len()];
+        let mut remaining = row;
+        for axis in (0..prefix.len()).rev() {
+            position[axis] = remaining % prefix[axis];
+            remaining /= prefix[axis];
+        }
+        for offset in (0..width).step_by(FILL_CHUNK) {
+            let length = (width - offset).min(FILL_CHUNK);
+            let mut start = position.clone();
+            start.push(offset);
+            let mut count = vec![1; shape.len()];
+            *count.last_mut().expect("shape is not empty") = length;
+            let mut values = {
+                let variable = file
+                    .variable_mut(name)
+                    .ok_or_else(|| "Missing-value dataset is no longer available".to_owned())?;
+                variable
+                    .get_values::<T, _>((start.clone(), count.clone()))
+                    .map_err(|e| e.to_string())?
+            };
+            let mut changed = false;
+            for value in &mut values {
+                if let Some(index) = replacements
+                    .iter()
+                    .position(|(old, _)| matches(*value, *old))
+                {
+                    *value = replacements[index].1;
+                    rewritten += 1;
+                    changed = true;
+                }
+            }
+            if changed {
+                let mut variable = file
+                    .variable_mut(name)
+                    .ok_or_else(|| "Missing-value dataset is no longer available".to_owned())?;
+                variable
+                    .put_values(&values, (start, count))
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    Ok(rewritten)
+}
+
+fn rewrite_netcdf_markers(
+    file: &mut netcdf::FileMut,
+    name: &str,
+    old: &[NcValue],
+    new: &[NcValue],
+) -> Result<u64, String> {
+    if old.is_empty() || old.len() != new.len() {
+        return Err("Missing marker and replacement counts must match".into());
+    }
+    macro_rules! rewrite {
+        ($variant:ident, $ty:ty, $matches:expr) => {{
+            let old = old
+                .iter()
+                .map(|value| match value {
+                    NcValue::$variant(value) => Ok(*value),
+                    _ => Err("Missing markers must keep the dataset's numeric type".to_owned()),
+                })
+                .collect::<Result<Vec<$ty>, _>>()?;
+            let new = new
+                .iter()
+                .map(|value| match value {
+                    NcValue::$variant(value) => Ok(*value),
+                    _ => Err("Missing markers must keep the dataset's numeric type".to_owned()),
+                })
+                .collect::<Result<Vec<$ty>, _>>()?;
+            let replacements = old.into_iter().zip(new).collect::<Vec<_>>();
+            rewrite_netcdf_marker_values(file, name, &replacements, $matches)
+        }};
+    }
+    match old.first().expect("markers are nonempty") {
+        NcValue::Schar(_) => rewrite!(Schar, i8, |a: i8, b: i8| a == b),
+        NcValue::Uchar(_) => rewrite!(Uchar, u8, |a: u8, b: u8| a == b),
+        NcValue::Short(_) => rewrite!(Short, i16, |a: i16, b: i16| a == b),
+        NcValue::Ushort(_) => rewrite!(Ushort, u16, |a: u16, b: u16| a == b),
+        NcValue::Int(_) => rewrite!(Int, i32, |a: i32, b: i32| a == b),
+        NcValue::Uint(_) => rewrite!(Uint, u32, |a: u32, b: u32| a == b),
+        NcValue::Longlong(_) => rewrite!(Longlong, i64, |a: i64, b: i64| a == b),
+        NcValue::Ulonglong(_) => rewrite!(Ulonglong, u64, |a: u64, b: u64| a == b),
+        NcValue::Float(_) => rewrite!(Float, f32, |a: f32, b: f32| {
+            a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
+        }),
+        NcValue::Double(_) => rewrite!(Double, f64, |a: f64, b: f64| {
+            a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
+        }),
+        _ => Err("Missing markers must be numeric values".into()),
+    }
+}
+
+fn related_variable_path(object_path: &str, name: &str) -> String {
+    let parent = object_path
+        .rsplit_once('/')
+        .map_or("", |(parent, _)| parent);
+    if parent.is_empty() || parent == "/" {
+        format!("/{name}")
+    } else {
+        format!("{parent}/{name}")
+    }
+}
+
+fn validate_attribute_name(name: &str) -> Result<(), String> {
+    if name.is_empty() || name.contains('/') || name.contains('\0') {
+        Err("Attribute name must be nonempty and contain no slash".into())
+    } else {
+        Ok(())
+    }
+}
+
+fn netcdf_protected_attribute(name: &str) -> bool {
+    matches!(name, "scale_factor" | "add_offset" | "calendar")
 }
 
 pub fn validate_metadata_edit(
@@ -526,9 +1215,7 @@ pub fn validate_metadata_edit(
     object_path: &str,
     edit: &MetadataEdit,
 ) -> Result<(), String> {
-    if edit.name.is_empty() || edit.name.contains('/') || edit.name.contains('\0') {
-        return Err("Attribute name must be nonempty and contain no slash".into());
-    }
+    validate_attribute_name(&edit.name)?;
     let snapshot = inspect_metadata(file_path, object_path)?;
     let current = snapshot
         .attributes
@@ -537,12 +1224,37 @@ pub fn validate_metadata_edit(
     if current.map(|attr| attr.value.as_str()) != edit.expected.as_deref() {
         return Err("Attribute changed on disk; reload metadata before applying".into());
     }
-    if current.is_some_and(|attr| !attr.editable || attr.kind != edit.kind) {
+    if current.is_some_and(|attr| {
+        !attr.editable || attr.kind != edit.kind || attr.shape.is_empty() == edit.array
+    }) {
         return Err(current
             .and_then(|attribute| attribute.read_only_reason.clone())
-            .unwrap_or_else(|| "Existing attribute type cannot be changed in place".into()));
+            .unwrap_or_else(|| {
+                "Existing attribute type or shape cannot be changed in place".into()
+            }));
     }
-    parsed_value(edit.kind, &edit.value)?;
+    let expected_len = current
+        .filter(|attr| !attr.shape.is_empty())
+        .map(|attr| shape_len(&attr.shape))
+        .transpose()?;
+    parsed_values(edit.kind, &edit.value, edit.array, expected_len)?;
+    if matches!(edit.name.as_str(), "_FillValue" | "missing_value") {
+        if snapshot.dataset_kind.is_none() {
+            return Err(format!("{} can only be edited on a dataset", edit.name));
+        }
+        if edit.name == "_FillValue" && edit.array {
+            return Err("_FillValue must be a scalar attribute".into());
+        }
+        if !edit.kind.is_numeric() {
+            return Err(format!("{} must be a numeric value", edit.name));
+        }
+        if snapshot.dataset_kind != Some(edit.kind) {
+            return Err(format!(
+                "{} must have the dataset's numeric type",
+                edit.name
+            ));
+        }
+    }
     if snapshot.format != MetadataFormat::Hdf5 {
         if matches!(
             edit.name.as_str(),
@@ -551,16 +1263,7 @@ pub fn validate_metadata_edit(
         {
             return Err("NetCDF manages this HDF5 attribute internally".into());
         }
-        if matches!(
-            edit.name.as_str(),
-            "scale_factor"
-                | "add_offset"
-                | "missing_value"
-                | "bounds"
-                | "grid_mapping"
-                | "axis"
-                | "calendar"
-        ) {
+        if netcdf_protected_attribute(&edit.name) {
             return Err("This NetCDF convention attribute needs a dedicated editor; use ordinary HDF5 mode only for raw edits".into());
         }
         if matches!(edit.name.as_str(), "units" | "standard_name")
@@ -609,12 +1312,232 @@ pub fn validate_metadata_edit(
                 return Err("coordinates must be text".into());
             }
         }
-        if edit.name == "_FillValue" {
-            if snapshot.dataset_kind != Some(edit.kind) {
-                return Err("_FillValue must have the dataset's numeric type".into());
+        if edit.name == "axis" {
+            if edit.kind != MetadataKind::Text || edit.array {
+                return Err("axis must be nonempty text".into());
             }
-            return Err("NetCDF cannot change _FillValue after the variable has been created; create a new file with the desired fill value".into());
+            if !matches!(edit.value.trim(), "X" | "Y" | "Z" | "T") {
+                return Err("axis must be X, Y, Z, or T".into());
+            }
         }
+        if matches!(edit.name.as_str(), "bounds" | "grid_mapping") {
+            if edit.kind != MetadataKind::Text || edit.array {
+                return Err(format!("{} must name one variable", edit.name));
+            }
+            let names = edit.value.split_whitespace().collect::<Vec<_>>();
+            if names.len() != 1 {
+                return Err(format!("{} must name exactly one variable", edit.name));
+            }
+            let nc = netcdf::open(file_path).map_err(|e| e.to_string())?;
+            let data = nc
+                .variable(object_path.trim_start_matches('/'))
+                .ok_or_else(|| format!("{} can only be edited on a variable", edit.name))?;
+            let target_path = related_variable_path(object_path, names[0]);
+            let target = nc
+                .variable(target_path.trim_start_matches('/'))
+                .ok_or_else(|| format!("{} references missing variable {}", edit.name, names[0]))?;
+            if edit.name == "bounds" {
+                let data_dims = data
+                    .dimensions()
+                    .iter()
+                    .map(netcdf::Dimension::len)
+                    .collect::<Vec<_>>();
+                let target_dims = target
+                    .dimensions()
+                    .iter()
+                    .map(netcdf::Dimension::len)
+                    .collect::<Vec<_>>();
+                let valid = target_dims.len() == data_dims.len() + 1
+                    && target_dims[..data_dims.len()] == data_dims
+                    && target_dims.last() == Some(&2);
+                if !valid {
+                    return Err(
+                        "bounds must have the coordinate dimensions plus a trailing size-2 dimension"
+                            .into(),
+                    );
+                }
+            } else if !target.dimensions().is_empty() {
+                return Err("grid_mapping must reference a scalar variable".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn validate_metadata_delete(
+    file_path: &Path,
+    object_path: &str,
+    deletion: &MetadataDelete,
+) -> Result<(), String> {
+    validate_attribute_name(&deletion.name)?;
+    let snapshot = inspect_metadata(file_path, object_path)?;
+    let current = snapshot
+        .attributes
+        .iter()
+        .find(|attribute| attribute.name == deletion.name)
+        .ok_or_else(|| "Attribute no longer exists; reload metadata before deleting".to_owned())?;
+    if current.value != deletion.expected {
+        return Err("Attribute changed on disk; reload metadata before deleting".into());
+    }
+    if !current.editable {
+        return Err(current
+            .read_only_reason
+            .clone()
+            .unwrap_or_else(|| "This attribute is read-only".into()));
+    }
+    if snapshot.format != MetadataFormat::Hdf5 && netcdf_protected_attribute(&deletion.name) {
+        return Err("This NetCDF convention attribute needs a dedicated editor".into());
+    }
+    Ok(())
+}
+
+fn netcdf_status(code: i32, action: &str) -> Result<(), String> {
+    if code == netcdf_sys::NC_NOERR {
+        return Ok(());
+    }
+    let message = unsafe { CStr::from_ptr(netcdf_sys::nc_strerror(code)) };
+    Err(format!("{action}: {}", message.to_string_lossy()))
+}
+
+fn delete_netcdf_attribute(
+    file_path: &Path,
+    object_path: &str,
+    attribute_name: &str,
+    classic: bool,
+) -> Result<(), String> {
+    let path = CString::new(
+        file_path
+            .to_str()
+            .ok_or_else(|| "NetCDF file path is not valid UTF-8".to_owned())?,
+    )
+    .map_err(|e| e.to_string())?;
+    let attribute = CString::new(attribute_name).map_err(|e| e.to_string())?;
+    let mut segments = object_path
+        .trim_matches('/')
+        .split('/')
+        .filter(|segment| !segment.is_empty())
+        .collect::<Vec<_>>();
+    let leaf = segments.pop();
+    let groups = segments
+        .into_iter()
+        .map(CString::new)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    let leaf = leaf
+        .map(CString::new)
+        .transpose()
+        .map_err(|e| e.to_string())?;
+
+    let _lock = netcdf_sys::libnetcdf_lock.lock();
+    let mut ncid = 0;
+    netcdf_status(
+        unsafe { netcdf_sys::nc_open(path.as_ptr(), netcdf_sys::NC_WRITE, &mut ncid) },
+        "Could not open NetCDF file for attribute deletion",
+    )?;
+    let result = (|| {
+        let mut object_ncid = ncid;
+        for group in groups {
+            let mut group_ncid = 0;
+            netcdf_status(
+                unsafe { netcdf_sys::nc_inq_ncid(object_ncid, group.as_ptr(), &mut group_ncid) },
+                "Could not locate NetCDF group",
+            )?;
+            object_ncid = group_ncid;
+        }
+        let varid = if let Some(leaf) = leaf {
+            let mut varid = 0;
+            if unsafe { netcdf_sys::nc_inq_varid(object_ncid, leaf.as_ptr(), &mut varid) }
+                == netcdf_sys::NC_NOERR
+            {
+                varid
+            } else {
+                let mut group_ncid = 0;
+                netcdf_status(
+                    unsafe { netcdf_sys::nc_inq_ncid(object_ncid, leaf.as_ptr(), &mut group_ncid) },
+                    "Could not locate NetCDF variable or group",
+                )?;
+                object_ncid = group_ncid;
+                netcdf_sys::NC_GLOBAL
+            }
+        } else {
+            netcdf_sys::NC_GLOBAL
+        };
+        if classic {
+            netcdf_status(
+                unsafe { netcdf_sys::nc_redef(ncid) },
+                "Could not enter NetCDF define mode",
+            )?;
+        }
+        netcdf_status(
+            unsafe { netcdf_sys::nc_del_att(object_ncid, varid, attribute.as_ptr()) },
+            "Could not delete NetCDF attribute",
+        )?;
+        if classic {
+            netcdf_status(
+                unsafe { netcdf_sys::nc_enddef(ncid) },
+                "Could not leave NetCDF define mode",
+            )?;
+        }
+        netcdf_status(
+            unsafe { netcdf_sys::nc_sync(ncid) },
+            "Could not sync NetCDF file",
+        )
+    })();
+    let close = netcdf_status(
+        unsafe { netcdf_sys::nc_close(ncid) },
+        "Could not close NetCDF file",
+    );
+    result.and(close)
+}
+
+pub fn apply_metadata_delete(
+    file_path: &Path,
+    object_path: &str,
+    deletion: &MetadataDelete,
+) -> Result<(), String> {
+    validate_metadata_delete(file_path, object_path, deletion)?;
+    let format = inspect_metadata(file_path, object_path)?.format;
+    match format {
+        MetadataFormat::Hdf5 => {
+            let file = WritableFile::open(file_path).map_err(|e| e.to_string())?;
+            h5_location(&file, object_path, |location| {
+                location
+                    .delete_attr(&deletion.name)
+                    .map_err(|e| e.to_string())
+            })?;
+            file.flush().map_err(|e| e.to_string())?;
+        }
+        MetadataFormat::Netcdf4 | MetadataFormat::NetcdfClassic => delete_netcdf_attribute(
+            file_path,
+            object_path,
+            &deletion.name,
+            format == MetadataFormat::NetcdfClassic,
+        )?,
+    }
+    Ok(())
+}
+
+fn write_netcdf_attribute(
+    file: &mut netcdf::FileMut,
+    object_path: &str,
+    edit: &MetadataEdit,
+) -> Result<(), String> {
+    let value = parsed_values(edit.kind, &edit.value, edit.array, None)?;
+    if object_path == "/" {
+        file.add_attribute(&edit.name, value)
+            .map_err(|e| e.to_string())?;
+    } else if let Some(mut variable) = file.variable_mut(object_path.trim_start_matches('/')) {
+        variable
+            .put_attribute(&edit.name, value)
+            .map_err(|e| e.to_string())?;
+    } else {
+        let mut group = file
+            .group_mut(object_path.trim_start_matches('/'))
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "Metadata group is no longer available".to_owned())?;
+        group
+            .add_attribute(&edit.name, value)
+            .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -626,6 +1549,44 @@ pub fn apply_metadata_edit(
 ) -> Result<(), String> {
     validate_metadata_edit(file_path, object_path, edit)?;
     let format = inspect_metadata(file_path, object_path)?.format;
+    if matches!(edit.name.as_str(), "_FillValue" | "missing_value") {
+        let old = edit
+            .expected
+            .as_deref()
+            .map(|value| parsed_markers(edit.kind, value, edit.array))
+            .transpose()?;
+        let new = parsed_markers(edit.kind, &edit.value, edit.array)?;
+        if old.as_ref().is_some_and(|old| old.len() != new.len()) {
+            return Err("Missing marker and replacement counts must match".into());
+        }
+        match format {
+            MetadataFormat::Hdf5 | MetadataFormat::Netcdf4 => {
+                let file = WritableFile::open(file_path).map_err(|e| e.to_string())?;
+                let dataset = file.dataset(object_path).map_err(|e| e.to_string())?;
+                write_h5(&dataset, edit)?;
+                if let Some(old) = old {
+                    rewrite_h5_markers(&dataset, &old, &new)?;
+                }
+                file.flush().map_err(|e| e.to_string())?;
+            }
+            MetadataFormat::NetcdfClassic => {
+                let mut file = netcdf::append(file_path).map_err(|e| e.to_string())?;
+                file.redef().map_err(|e| e.to_string())?;
+                write_netcdf_attribute(&mut file, object_path, edit)?;
+                file.enddef().map_err(|e| e.to_string())?;
+                if let Some(old) = old {
+                    rewrite_netcdf_markers(
+                        &mut file,
+                        object_path.trim_start_matches('/'),
+                        &old,
+                        &new,
+                    )?;
+                }
+                file.sync().map_err(|e| e.to_string())?;
+            }
+        }
+        return Ok(());
+    }
     match format {
         MetadataFormat::Hdf5 => {
             let file = WritableFile::open(file_path).map_err(|e| e.to_string())?;
@@ -637,25 +1598,7 @@ pub fn apply_metadata_edit(
             if format == MetadataFormat::NetcdfClassic {
                 file.redef().map_err(|e| e.to_string())?;
             }
-            let value = parsed_value(edit.kind, &edit.value)?;
-            if object_path == "/" {
-                file.add_attribute(&edit.name, value)
-                    .map_err(|e| e.to_string())?;
-            } else if let Some(mut variable) =
-                file.variable_mut(object_path.trim_start_matches('/'))
-            {
-                variable
-                    .put_attribute(&edit.name, value)
-                    .map_err(|e| e.to_string())?;
-            } else {
-                let mut group = file
-                    .group_mut(object_path.trim_start_matches('/'))
-                    .map_err(|e| e.to_string())?
-                    .ok_or_else(|| "Metadata group is no longer available".to_owned())?;
-                group
-                    .add_attribute(&edit.name, value)
-                    .map_err(|e| e.to_string())?;
-            }
+            write_netcdf_attribute(&mut file, object_path, edit)?;
             if format == MetadataFormat::NetcdfClassic {
                 file.enddef().map_err(|e| e.to_string())?;
             }
@@ -703,6 +1646,7 @@ mod tests {
             name: "quality".into(),
             value: "7".into(),
             kind: MetadataKind::I16,
+            array: false,
             expected: Some("3".into()),
         };
         apply_metadata_edit(&file_path, "/values", &edit).unwrap();
@@ -724,30 +1668,511 @@ mod tests {
     }
 
     #[test]
-    fn hdf5_fill_marker_keeps_the_dataset_numeric_type() {
-        let file_path = path("hdf5_fill");
+    fn hdf5_attribute_delete_requires_the_current_value_and_removes_it() {
+        let file_path = path("hdf5_delete");
         let file = H5File::create(&file_path).unwrap();
-        file.new_dataset::<i16>()
+        let dataset = file
+            .new_dataset::<f64>()
             .shape([2])
             .create("values")
             .unwrap();
+        dataset
+            .new_attr::<i16>()
+            .create("quality")
+            .unwrap()
+            .write_scalar(&3)
+            .unwrap();
+        dataset
+            .new_attr::<i16>()
+            .create("keep")
+            .unwrap()
+            .write_scalar(&4)
+            .unwrap();
+        drop(file);
+
+        let stale = MetadataDelete {
+            name: "quality".into(),
+            expected: "2".into(),
+        };
+        assert!(validate_metadata_delete(&file_path, "/values", &stale)
+            .unwrap_err()
+            .contains("changed on disk"));
+        let deletion = MetadataDelete {
+            name: "quality".into(),
+            expected: "3".into(),
+        };
+        apply_metadata_delete(&file_path, "/values", &deletion).unwrap();
+
+        let file = H5File::open(&file_path).unwrap();
+        let dataset = file.dataset("values").unwrap();
+        assert!(dataset.attr("quality").is_err());
+        assert_eq!(
+            dataset.attr("keep").unwrap().read_scalar::<i16>().unwrap(),
+            4
+        );
+        drop(file);
+        std::fs::remove_file(file_path).unwrap();
+    }
+
+    #[test]
+    fn netcdf_attribute_delete_works_for_classic_and_netcdf4() {
+        fn check(classic: bool) {
+            let file_path = path(if classic {
+                "netcdf_delete_classic"
+            } else {
+                "netcdf_delete4"
+            });
+            let mut file = netcdf::create_with(
+                &file_path,
+                if classic {
+                    netcdf::Options::empty()
+                } else {
+                    netcdf::Options::NETCDF4
+                },
+            )
+            .unwrap();
+            file.add_dimension("sample", 2).unwrap();
+            let mut variable = file.add_variable::<f32>("values", &["sample"]).unwrap();
+            variable.put_attribute("description", "measured").unwrap();
+            variable.put_attribute("keep", 7_i16).unwrap();
+            variable.put_attribute("scale_factor", 0.5_f32).unwrap();
+            drop(variable);
+            drop(file);
+
+            let snapshot = inspect_metadata(&file_path, "/values").unwrap();
+            assert_eq!(
+                snapshot.format,
+                if classic {
+                    MetadataFormat::NetcdfClassic
+                } else {
+                    MetadataFormat::Netcdf4
+                }
+            );
+            let protected = MetadataDelete {
+                name: "scale_factor".into(),
+                expected: "0.5".into(),
+            };
+            assert!(validate_metadata_delete(&file_path, "/values", &protected).is_err());
+            let deletion = MetadataDelete {
+                name: "description".into(),
+                expected: "measured".into(),
+            };
+            apply_metadata_delete(&file_path, "/values", &deletion).unwrap();
+
+            let file = netcdf::open(&file_path).unwrap();
+            let variable = file.variable("values").unwrap();
+            assert!(variable.attribute_value("description").is_none());
+            assert_eq!(
+                variable.attribute_value("keep").unwrap().unwrap(),
+                NcValue::Short(7)
+            );
+            drop(file);
+            std::fs::remove_file(file_path).unwrap();
+        }
+
+        check(true);
+        check(false);
+    }
+
+    #[test]
+    fn hdf5_numeric_arrays_preserve_shape_and_support_creation() {
+        let file_path = path("hdf5_array");
+        let file = H5File::create(&file_path).unwrap();
+        let dataset = file
+            .new_dataset::<f32>()
+            .shape([2])
+            .create("values")
+            .unwrap();
+        dataset
+            .new_attr::<i16>()
+            .shape([2, 2])
+            .create("limits")
+            .unwrap()
+            .write_raw(&[1_i16, 2, 3, 4])
+            .unwrap();
+        dataset
+            .new_attr::<VarLenUnicode>()
+            .shape([2])
+            .create("labels")
+            .unwrap()
+            .write_raw(&[
+                VarLenUnicode::from_str("alpha").unwrap(),
+                VarLenUnicode::from_str("beta").unwrap(),
+            ])
+            .unwrap();
+        drop(file);
+
+        let snapshot = inspect_metadata(&file_path, "/values").unwrap();
+        let limits = snapshot
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == "limits")
+            .unwrap();
+        assert_eq!(limits.shape, vec![2, 2]);
+        assert_eq!(limits.value, "[1, 2, 3, 4]");
+        assert!(limits.editable);
+        let labels = snapshot
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == "labels")
+            .unwrap();
+        assert_eq!(labels.shape, vec![2]);
+        assert_eq!(labels.value, "[\"alpha\", \"beta\"]");
+        assert!(labels.editable);
+
+        let edit = MetadataEdit {
+            name: "limits".into(),
+            value: "[9, 8, 7, 6]".into(),
+            kind: MetadataKind::I16,
+            array: true,
+            expected: Some(limits.value.clone()),
+        };
+        apply_metadata_edit(&file_path, "/values", &edit).unwrap();
+        let labels_edit = MetadataEdit {
+            name: "labels".into(),
+            value: "[\"gamma, one\", \"delta\"]".into(),
+            kind: MetadataKind::Text,
+            array: true,
+            expected: Some(labels.value.clone()),
+        };
+        apply_metadata_edit(&file_path, "/values", &labels_edit).unwrap();
+        let file = H5File::open(&file_path).unwrap();
+        let limits = file.dataset("values").unwrap().attr("limits").unwrap();
+        assert_eq!(limits.shape(), vec![2, 2]);
+        assert_eq!(limits.read_raw::<i16>().unwrap(), vec![9, 8, 7, 6]);
+        let labels = file.dataset("values").unwrap().attr("labels").unwrap();
+        assert_eq!(labels.shape(), vec![2]);
+        assert_eq!(
+            labels
+                .read_raw::<VarLenUnicode>()
+                .unwrap()
+                .into_iter()
+                .map(|value| value.to_string())
+                .collect::<Vec<_>>(),
+            vec!["gamma, one", "delta"]
+        );
+        drop(file);
+
+        let wrong_count = MetadataEdit {
+            value: "[1, 2]".into(),
+            expected: Some("[9, 8, 7, 6]".into()),
+            ..edit
+        };
+        assert!(validate_metadata_edit(&file_path, "/values", &wrong_count)
+            .unwrap_err()
+            .contains("Expected 4"));
+
+        let new_array = MetadataEdit {
+            name: "new_values".into(),
+            value: "[5, 6, 7]".into(),
+            kind: MetadataKind::I16,
+            array: true,
+            expected: None,
+        };
+        apply_metadata_edit(&file_path, "/values", &new_array).unwrap();
+        let new_labels = MetadataEdit {
+            name: "new_labels".into(),
+            value: "[\"one\", \"two\"]".into(),
+            kind: MetadataKind::Text,
+            array: true,
+            expected: None,
+        };
+        apply_metadata_edit(&file_path, "/values", &new_labels).unwrap();
+        let file = H5File::open(&file_path).unwrap();
+        let created = file.dataset("values").unwrap().attr("new_values").unwrap();
+        assert_eq!(created.shape(), vec![3]);
+        assert_eq!(created.read_raw::<i16>().unwrap(), vec![5, 6, 7]);
+        let created_labels = file.dataset("values").unwrap().attr("new_labels").unwrap();
+        assert_eq!(created_labels.shape(), vec![2]);
+        assert_eq!(
+            created_labels
+                .read_raw::<VarLenUnicode>()
+                .unwrap()
+                .into_iter()
+                .map(|value| value.to_string())
+                .collect::<Vec<_>>(),
+            vec!["one", "two"]
+        );
+        drop(file);
+        std::fs::remove_file(file_path).unwrap();
+    }
+
+    #[test]
+    fn netcdf_numeric_arrays_round_trip_and_create_new_attributes() {
+        let file_path = path("netcdf_array");
+        let mut file = netcdf::create(&file_path).unwrap();
+        file.add_dimension("sample", 2).unwrap();
+        let mut variable = file.add_variable::<f32>("values", &["sample"]).unwrap();
+        variable
+            .put_attribute("array_values", vec![1_i16, 2, 3])
+            .unwrap();
+        variable
+            .put_attribute("array_labels", vec!["alpha".to_owned(), "beta".to_owned()])
+            .unwrap();
+        drop(variable);
+        drop(file);
+
+        let snapshot = inspect_metadata(&file_path, "/values").unwrap();
+        let array_values = snapshot
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == "array_values")
+            .unwrap();
+        assert_eq!(array_values.shape, vec![3]);
+        assert_eq!(array_values.value, "[1, 2, 3]");
+        assert!(array_values.editable);
+        let array_labels = snapshot
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == "array_labels")
+            .unwrap();
+        assert_eq!(array_labels.shape, vec![2]);
+        assert_eq!(array_labels.value, "[\"alpha\", \"beta\"]");
+        assert!(array_labels.editable);
+
+        let edit = MetadataEdit {
+            name: "array_values".into(),
+            value: "[4, 5, 6]".into(),
+            kind: MetadataKind::I16,
+            array: true,
+            expected: Some(array_values.value.clone()),
+        };
+        apply_metadata_edit(&file_path, "/values", &edit).unwrap();
+        let labels_edit = MetadataEdit {
+            name: "array_labels".into(),
+            value: "[\"gamma, one\", \"delta\"]".into(),
+            kind: MetadataKind::Text,
+            array: true,
+            expected: Some(array_labels.value.clone()),
+        };
+        apply_metadata_edit(&file_path, "/values", &labels_edit).unwrap();
+        let file = netcdf::open(&file_path).unwrap();
+        assert!(matches!(
+            file.variable("values")
+                .unwrap()
+                .attribute_value("array_values")
+                .unwrap()
+                .unwrap(),
+            NcValue::Shorts(values) if values == vec![4, 5, 6]
+        ));
+        assert_eq!(
+            file.variable("values")
+                .unwrap()
+                .attribute_value("array_labels")
+                .unwrap()
+                .unwrap(),
+            NcValue::Strs(vec!["gamma, one".into(), "delta".into()])
+        );
+        drop(file);
+
+        let wrong_count = MetadataEdit {
+            value: "[1, 2]".into(),
+            expected: Some("[4, 5, 6]".into()),
+            ..edit
+        };
+        assert!(validate_metadata_edit(&file_path, "/values", &wrong_count).is_err());
+
+        let new_array = MetadataEdit {
+            name: "new_array".into(),
+            value: "1.5, 2.5".into(),
+            kind: MetadataKind::F32,
+            array: true,
+            expected: None,
+        };
+        apply_metadata_edit(&file_path, "/values", &new_array).unwrap();
+        let new_labels = MetadataEdit {
+            name: "new_labels".into(),
+            value: "[\"one\", \"two\"]".into(),
+            kind: MetadataKind::Text,
+            array: true,
+            expected: None,
+        };
+        apply_metadata_edit(&file_path, "/values", &new_labels).unwrap();
+        let file = netcdf::open(&file_path).unwrap();
+        assert!(matches!(
+            file.variable("values")
+                .unwrap()
+                .attribute_value("new_array")
+                .unwrap()
+                .unwrap(),
+            NcValue::Floats(values) if values == vec![1.5, 2.5]
+        ));
+        assert_eq!(
+            file.variable("values")
+                .unwrap()
+                .attribute_value("new_labels")
+                .unwrap()
+                .unwrap(),
+            NcValue::Strs(vec!["one".into(), "two".into()])
+        );
+        drop(file);
+        std::fs::remove_file(file_path).unwrap();
+    }
+
+    #[test]
+    fn text_arrays_use_quoted_values_and_round_trip_escapes() {
+        let values = parsed_values(
+            MetadataKind::Text,
+            r#"["alpha", "a, b", "quote\"d", "back\\slash", "line\nbreak"]"#,
+            true,
+            Some(5),
+        )
+        .unwrap();
+        assert_eq!(
+            values,
+            NcValue::Strs(vec![
+                "alpha".into(),
+                "a, b".into(),
+                "quote\"d".into(),
+                "back\\slash".into(),
+                "line\nbreak".into(),
+            ])
+        );
+        assert_eq!(
+            format_string_array(&[
+                "alpha".into(),
+                "a, b".into(),
+                "quote\"d".into(),
+                "back\\slash".into(),
+                "line\nbreak".into(),
+            ]),
+            r#"["alpha", "a, b", "quote\"d", "back\\slash", "line\nbreak"]"#
+        );
+        assert!(parsed_values(MetadataKind::Text, "[\"alpha\", beta]", true, None).is_err());
+        assert!(parsed_values(MetadataKind::Text, "[\"alpha\",]", true, None).is_err());
+        assert!(parsed_values(MetadataKind::Text, "[\"alpha\"]", true, Some(2)).is_err());
+    }
+
+    #[test]
+    fn hdf5_fill_marker_keeps_the_dataset_numeric_type() {
+        let file_path = path("hdf5_fill");
+        let file = H5File::create(&file_path).unwrap();
+        let dataset = file
+            .new_dataset::<i16>()
+            .shape([4])
+            .create("values")
+            .unwrap();
+        dataset
+            .new_attr::<i16>()
+            .create("_FillValue")
+            .unwrap()
+            .write_scalar(&-1)
+            .unwrap();
+        dataset.write_raw(&[1_i16, -1, 2, -1]).unwrap();
         drop(file);
         let edit = MetadataEdit {
             name: "_FillValue".into(),
             value: "-99".into(),
             kind: MetadataKind::I16,
-            expected: None,
+            array: false,
+            expected: Some("-1".into()),
         };
         apply_metadata_edit(&file_path, "/values", &edit).unwrap();
         let file = H5File::open(&file_path).unwrap();
+        let dataset = file.dataset("values").unwrap();
         assert_eq!(
-            file.dataset("values")
-                .unwrap()
+            dataset
                 .attr("_FillValue")
                 .unwrap()
                 .read_scalar::<i16>()
                 .unwrap(),
             -99
+        );
+        assert_eq!(dataset.read_raw::<i16>().unwrap(), vec![1, -99, 2, -99]);
+        drop(file);
+        std::fs::remove_file(file_path).unwrap();
+    }
+
+    #[test]
+    fn hdf5_missing_markers_rewrite_as_one_mapping() {
+        let file_path = path("hdf5_missing");
+        let file = H5File::create(&file_path).unwrap();
+        let dataset = file
+            .new_dataset::<f64>()
+            .shape([4])
+            .create("values")
+            .unwrap();
+        dataset
+            .new_attr::<f64>()
+            .shape([2])
+            .create("missing_value")
+            .unwrap()
+            .write_raw(&[-8888.0, -7777.0])
+            .unwrap();
+        dataset
+            .write_raw(&[1.0_f64, -8888.0, -7777.0, 3.0])
+            .unwrap();
+        drop(file);
+
+        let snapshot = inspect_metadata(&file_path, "/values").unwrap();
+        let missing = snapshot
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == "missing_value")
+            .unwrap();
+        assert_eq!(missing.value, "[-8888, -7777]");
+        assert_eq!(missing.shape, vec![2]);
+        assert!(missing.editable);
+        let edit = MetadataEdit {
+            name: "missing_value".into(),
+            value: "[-7777, -8888]".into(),
+            kind: MetadataKind::F64,
+            array: true,
+            expected: Some(missing.value.clone()),
+        };
+        apply_metadata_edit(&file_path, "/values", &edit).unwrap();
+
+        let file = H5File::open(&file_path).unwrap();
+        let dataset = file.dataset("values").unwrap();
+        assert_eq!(
+            dataset
+                .attr("missing_value")
+                .unwrap()
+                .read_raw::<f64>()
+                .unwrap(),
+            vec![-7777.0, -8888.0]
+        );
+        assert_eq!(
+            dataset.read_raw::<f64>().unwrap(),
+            vec![1.0, -7777.0, -8888.0, 3.0]
+        );
+        drop(file);
+        std::fs::remove_file(file_path).unwrap();
+    }
+
+    #[test]
+    fn netcdf_classic_missing_marker_rewrites_stored_values() {
+        let file_path = path("missing_classic");
+        let mut file = netcdf::create_with(&file_path, netcdf::Options::empty()).unwrap();
+        file.add_dimension("sample", 4).unwrap();
+        let mut variable = file.add_variable::<i16>("values", &["sample"]).unwrap();
+        variable.put_attribute("missing_value", -1_i16).unwrap();
+        drop(variable);
+        file.enddef().unwrap();
+        file.variable_mut("values")
+            .unwrap()
+            .put_values(&[1_i16, -1, 2, -1], ..)
+            .unwrap();
+        drop(file);
+
+        let edit = MetadataEdit {
+            name: "missing_value".into(),
+            value: "-99".into(),
+            kind: MetadataKind::I16,
+            array: false,
+            expected: Some("-1".into()),
+        };
+        apply_metadata_edit(&file_path, "/values", &edit).unwrap();
+
+        let file = netcdf::open(&file_path).unwrap();
+        let variable = file.variable("values").unwrap();
+        assert!(matches!(
+            variable.attribute_value("missing_value").unwrap().unwrap(),
+            NcValue::Short(-99)
+        ));
+        assert_eq!(
+            variable.get_values::<i16, _>(..).unwrap(),
+            vec![1, -99, 2, -99]
         );
         drop(file);
         std::fs::remove_file(file_path).unwrap();
@@ -783,6 +2208,7 @@ mod tests {
                 name: "DIMENSION_LIST".into(),
                 value: "[/column, /row]".into(),
                 kind: dimensions.kind,
+                array: false,
                 expected: Some(dimensions.value.clone()),
             }
         )
@@ -793,6 +2219,7 @@ mod tests {
             name: "coordinates".into(),
             value: "lat lon".into(),
             kind: MetadataKind::Text,
+            array: false,
             expected: None,
         };
         apply_metadata_edit(&file_path, "/values", &edit).unwrap();
@@ -808,6 +2235,7 @@ mod tests {
             name: "coordinates".into(),
             value: "bad lon".into(),
             kind: MetadataKind::Text,
+            array: false,
             expected: Some("lat lon".into()),
         };
         assert!(validate_metadata_edit(&file_path, "/values", &invalid).is_err());
@@ -815,9 +2243,91 @@ mod tests {
             name: "coordinates".into(),
             value: "lat longitude_wrong".into(),
             kind: MetadataKind::Text,
+            array: false,
             expected: Some("lat lon".into()),
         };
         assert!(validate_metadata_edit(&file_path, "/values", &wrong_axis).is_err());
+        std::fs::remove_file(file_path).unwrap();
+    }
+
+    #[test]
+    fn netcdf_reference_attributes_validate_targets_and_axis_codes() {
+        let file_path = path("netcdf_references");
+        let mut file = netcdf::create(&file_path).unwrap();
+        file.add_dimension("row", 2).unwrap();
+        file.add_dimension("column", 3).unwrap();
+        file.add_dimension("nv", 2).unwrap();
+        let mut latitude = file.add_variable::<f32>("lat", &["row"]).unwrap();
+        latitude.put_values(&[50.0_f32, 51.0], ..).unwrap();
+        drop(latitude);
+        let mut bounds = file
+            .add_variable::<f32>("lat_bnds", &["row", "nv"])
+            .unwrap();
+        bounds
+            .put_values(&[49.0_f32, 49.5, 50.5, 51.5], ..)
+            .unwrap();
+        drop(bounds);
+        let mut crs = file.add_variable::<i32>("crs", &[]).unwrap();
+        crs.put_attribute("grid_mapping_name", "latitude_longitude")
+            .unwrap();
+        drop(crs);
+        file.add_variable::<f32>("values", &["row", "column"])
+            .unwrap();
+        drop(file);
+
+        let axis = MetadataEdit {
+            name: "axis".into(),
+            value: "Y".into(),
+            kind: MetadataKind::Text,
+            array: false,
+            expected: None,
+        };
+        validate_metadata_edit(&file_path, "/lat", &axis).unwrap();
+        assert!(validate_metadata_edit(
+            &file_path,
+            "/lat",
+            &MetadataEdit {
+                value: "Q".into(),
+                ..axis
+            }
+        )
+        .is_err());
+
+        let bounds_edit = MetadataEdit {
+            name: "bounds".into(),
+            value: "lat_bnds".into(),
+            kind: MetadataKind::Text,
+            array: false,
+            expected: None,
+        };
+        validate_metadata_edit(&file_path, "/lat", &bounds_edit).unwrap();
+        assert!(validate_metadata_edit(
+            &file_path,
+            "/lat",
+            &MetadataEdit {
+                value: "missing_bounds".into(),
+                ..bounds_edit
+            }
+        )
+        .is_err());
+
+        let grid_mapping = MetadataEdit {
+            name: "grid_mapping".into(),
+            value: "crs".into(),
+            kind: MetadataKind::Text,
+            array: false,
+            expected: None,
+        };
+        validate_metadata_edit(&file_path, "/values", &grid_mapping).unwrap();
+        assert!(validate_metadata_edit(
+            &file_path,
+            "/values",
+            &MetadataEdit {
+                value: "lat".into(),
+                ..grid_mapping
+            }
+        )
+        .is_err());
         std::fs::remove_file(file_path).unwrap();
     }
 
@@ -834,6 +2344,7 @@ mod tests {
             name: "description".into(),
             value: "measured".into(),
             kind: MetadataKind::Text,
+            array: false,
             expected: None,
         };
         apply_metadata_edit(&file_path, "/values", &edit).unwrap();
@@ -849,37 +2360,73 @@ mod tests {
     }
 
     #[test]
-    fn netcdf_fill_value_requires_the_exact_dataset_type() {
-        let file_path = path("fill");
+    fn netcdf_fill_marker_rewrites_stored_values() {
+        fn check(classic: bool) {
+            let file_path = path(if classic {
+                "fill_classic"
+            } else {
+                "fill_netcdf4"
+            });
+            let mut file = if classic {
+                netcdf::create_with(&file_path, netcdf::Options::empty()).unwrap()
+            } else {
+                netcdf::create(&file_path).unwrap()
+            };
+            file.add_dimension("sample", 4).unwrap();
+            let mut variable = file.add_variable::<i16>("values", &["sample"]).unwrap();
+            variable.put_attribute("_FillValue", -1_i16).unwrap();
+            drop(variable);
+            if classic {
+                file.enddef().unwrap();
+            }
+            file.variable_mut("values")
+                .unwrap()
+                .put_values(&[1_i16, -1, 2, -1], ..)
+                .unwrap();
+            drop(file);
+
+            let edit = MetadataEdit {
+                name: "_FillValue".into(),
+                value: "-99".into(),
+                kind: MetadataKind::I16,
+                array: false,
+                expected: Some("-1".into()),
+            };
+            apply_metadata_edit(&file_path, "/values", &edit).unwrap();
+
+            let file = netcdf::open(&file_path).unwrap();
+            let variable = file.variable("values").unwrap();
+            let fill = variable.attribute_value("_FillValue").unwrap().unwrap();
+            assert!(matches!(fill, NcValue::Short(-99)));
+            assert_eq!(
+                variable.get_values::<i16, _>(..).unwrap(),
+                vec![1, -99, 2, -99]
+            );
+            drop(file);
+            std::fs::remove_file(file_path).unwrap();
+        }
+
+        check(false);
+        check(true);
+    }
+
+    #[test]
+    fn netcdf_fill_marker_requires_the_exact_dataset_type() {
+        let file_path = path("fill_type");
         let mut file = netcdf::create(&file_path).unwrap();
         file.add_dimension("sample", 2).unwrap();
-        file.add_variable::<i16>("values", &["sample"]).unwrap();
+        let mut variable = file.add_variable::<i16>("values", &["sample"]).unwrap();
+        variable.put_attribute("_FillValue", -1_i16).unwrap();
+        drop(variable);
         drop(file);
         let wrong = MetadataEdit {
             name: "_FillValue".into(),
             value: "-9".into(),
             kind: MetadataKind::F64,
-            expected: None,
+            array: false,
+            expected: Some("-1".into()),
         };
-        assert!(validate_metadata_edit(&file_path, "/values", &wrong)
-            .unwrap_err()
-            .contains("numeric type"));
-        let right = MetadataEdit {
-            kind: MetadataKind::I16,
-            ..wrong
-        };
-        assert!(validate_metadata_edit(&file_path, "/values", &right)
-            .unwrap_err()
-            .contains("cannot change _FillValue"));
-        let file = netcdf::open(&file_path).unwrap();
-        assert_ne!(
-            file.variable("values")
-                .unwrap()
-                .fill_value::<i16>()
-                .unwrap(),
-            Some(-9)
-        );
-        drop(file);
+        assert!(validate_metadata_edit(&file_path, "/values", &wrong).is_err());
         std::fs::remove_file(file_path).unwrap();
     }
 }

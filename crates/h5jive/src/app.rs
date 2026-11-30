@@ -57,10 +57,11 @@ use dear_implot::{
     PlotContext, PlotUi, XAxis, YAxis,
 };
 use h5jive_data::{
-    apply_metadata_edit, canonical_path, display_path, inspect_metadata, same_file,
-    validate_metadata_edit, AttributeValue, CoordinateAxis, DatasetDistribution, DatasetStatistics,
-    Entry, File, Geolocation, GeolocationRule, Kind, MetadataEdit, MetadataFormat, MetadataKind,
-    MetadataSnapshot, NumericEdit, OpenOptions, Region, ScanFilter,
+    apply_metadata_delete, apply_metadata_edit, canonical_path, display_path, inspect_metadata,
+    same_file, validate_metadata_delete, validate_metadata_edit, AttributeValue, CoordinateAxis,
+    DatasetDistribution, DatasetStatistics, Entry, File, Geolocation, GeolocationRule, Kind,
+    MetadataDelete, MetadataEdit, MetadataFormat, MetadataKind, MetadataSnapshot, NumericEdit,
+    OpenOptions, Region, ScanFilter,
 };
 use scinumtools3::Project;
 use std::{

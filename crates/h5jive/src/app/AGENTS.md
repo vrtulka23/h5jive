@@ -5,8 +5,8 @@ settings, exports, and background job coordination. `../app.rs` declares the
 application shell and wires these modules together. Cohesive state groups live
 in `view_state.rs` (`SessionState`, `WorkspaceState`, `DatasetState`,
 `HeatmapState`, `ProfileState`, `VolumeState`, `GeoState`); add fields to the
-owning group rather than growing `App`. `MetadataState` owns the staged metadata
-draft and its read/write jobs. Read `docs/src/development.md` before
+owning group rather than growing `App`. `MetadataState` owns the metadata editor
+state and its read/write jobs. Read `docs/src/development.md` before
 changing a cross-cutting flow.
 
 1. Keep rendering and interaction in `views/`, `details/`, `layout.rs`, or

@@ -28,19 +28,25 @@ fn display_attribute_value(attribute: &MetadataAttribute, decimals: usize) -> St
     }
 }
 
+fn display_attribute_kind(attribute: &MetadataAttribute) -> String {
+    if attribute.shape.is_empty() {
+        attribute.kind.label().into()
+    } else {
+        format!(
+            "{}[{}]",
+            attribute.kind.label(),
+            attribute
+                .shape
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join("×")
+        )
+    }
+}
+
 fn netcdf_protected_attribute(name: &str) -> bool {
-    matches!(
-        name,
-        "coordinates"
-            | "_FillValue"
-            | "scale_factor"
-            | "add_offset"
-            | "missing_value"
-            | "bounds"
-            | "grid_mapping"
-            | "axis"
-            | "calendar"
-    )
+    matches!(name, "scale_factor" | "add_offset" | "calendar")
 }
 
 fn draw_access_icon(ui: &Ui, editable: bool) {
@@ -133,7 +139,7 @@ impl App {
                         ),
                     }
                     match outcome {
-                        Ok(()) => self.show_notice(NoticeKind::Success, "Metadata change saved."),
+                        Ok(()) => self.show_notice(NoticeKind::Success, "Metadata saved."),
                         Err(error) => self.show_notice(
                             NoticeKind::Error,
                             format!("Could not save metadata: {error}"),
@@ -145,31 +151,33 @@ impl App {
         }
     }
 
-    fn stage_metadata_edit(&mut self, selection: &Selection, edit: MetadataEdit) {
-        if self
-            .metadata
-            .draft
-            .as_ref()
-            .is_some_and(|draft| draft.name != edit.name)
-        {
-            self.metadata.validation =
-                Some("Apply or discard the staged change before staging another attribute.".into());
-            return;
-        }
-        let file_path = &self.session.file_paths[selection.file];
-        match validate_metadata_edit(file_path, &selection.path, &edit) {
-            Ok(()) => {
-                self.metadata.draft = Some(edit);
-                self.metadata.validation = None;
-            }
-            Err(error) => self.metadata.validation = Some(error),
-        }
+    fn start_metadata_edit(&mut self, selection: &Selection, edit: MetadataEdit) {
+        let validation_edit = edit.clone();
+        self.start_metadata_write(
+            selection,
+            move |file_path, object_path| {
+                validate_metadata_edit(file_path, object_path, &validation_edit)
+            },
+            move |file_path, object_path| apply_metadata_edit(file_path, object_path, &edit),
+        );
     }
 
-    fn start_metadata_edit(&mut self, selection: Selection) {
-        let Some(edit) = self.metadata.draft.clone() else {
-            return;
-        };
+    fn start_metadata_delete(&mut self, selection: &Selection, deletion: MetadataDelete) {
+        let validation_deletion = deletion.clone();
+        self.start_metadata_write(
+            selection,
+            move |file_path, object_path| {
+                validate_metadata_delete(file_path, object_path, &validation_deletion)
+            },
+            move |file_path, object_path| apply_metadata_delete(file_path, object_path, &deletion),
+        );
+    }
+
+    fn start_metadata_write<V, W>(&mut self, selection: &Selection, validate: V, write: W)
+    where
+        V: FnOnce(&std::path::Path, &str) -> Result<(), String>,
+        W: FnOnce(&std::path::Path, &str) -> Result<(), String> + Send + 'static,
+    {
         if self.metadata.edit_job.is_some()
             || self.dataset.cell_edit_job.is_some()
             || self.dataset.bulk_replace_job.is_some()
@@ -196,7 +204,7 @@ impl App {
             self.metadata.validation = Some("The same file is open in both slots. Replace the other slot before editing metadata.".into());
             return;
         }
-        if let Err(error) = validate_metadata_edit(&file_path, &selection.path, &edit) {
+        if let Err(error) = validate(&file_path, &selection.path) {
             self.metadata.validation = Some(error);
             return;
         }
@@ -205,18 +213,20 @@ impl App {
             return;
         }
         let object_path = selection.path.clone();
+        let selection = selection.clone();
         let options = OpenOptions {
             max_depth: self.settings.tree_max_depth,
             max_objects: self.settings.tree_max_objects,
         };
         let mut job = BackgroundJob::default();
         job.start(selection, move |_| {
-            let outcome = apply_metadata_edit(&file_path, &object_path, &edit);
+            let outcome = write(&file_path, &object_path);
             let reopened =
                 File::open_with_options(&file_path, options).map_err(|error| error.to_string());
             Ok((outcome, reopened))
         });
         self.metadata.edit_job = Some(job);
+        self.metadata.validation = None;
         self.reset_file_selection();
     }
 
@@ -231,7 +241,6 @@ impl App {
             self.metadata.selection = Some(selection.clone());
             self.metadata.load_job.cancel();
             self.metadata.snapshot = None;
-            self.metadata.draft = None;
             self.metadata.selected_attribute = None;
             self.metadata.creating_attribute = false;
             self.metadata.editor_height = 0.0;
@@ -297,12 +306,7 @@ impl App {
                         let hovered = ui.table_get_hovered_row().row() == ui.table_get_row_index();
                         let selected =
                             self.metadata.selected_attribute.as_deref() == Some(attr.name.as_str());
-                        let edited = self
-                            .metadata
-                            .draft
-                            .as_ref()
-                            .is_some_and(|draft| draft.name == attr.name)
-                            || (selected && self.metadata.new_value != attr.value);
+                        let edited = selected && self.metadata.new_value != attr.value;
                         if edited || selected {
                             let accent = self.settings.palette.accent;
                             ui.table_set_row_bg0_color([
@@ -318,13 +322,16 @@ impl App {
                             self.metadata.validation = None;
                             self.metadata.new_name = attr.name.clone();
                             self.metadata.new_value = attr.value.clone();
+                            self.metadata.new_array = !attr.shape.is_empty();
                             self.metadata.new_kind = KINDS
                                 .iter()
                                 .position(|kind| *kind == attr.kind)
                                 .unwrap_or(0);
                         }
                         ui.table_next_column();
+                        let fill_shape_ok = attr.name != "_FillValue" || attr.shape.is_empty();
                         let editable = attr.editable
+                            && fill_shape_ok
                             && (snapshot.format == MetadataFormat::Hdf5
                                 || !netcdf_protected_attribute(&attr.name));
                         let reason = if editable {
@@ -332,13 +339,14 @@ impl App {
                         } else if let Some(reason) = &attr.read_only_reason {
                             reason
                         } else if attr.name == "_FillValue" {
-                            "NetCDF locks _FillValue after variable creation."
+                            "This _FillValue attribute has an unsupported shape or type."
                         } else {
                             "Read-only NetCDF convention attribute"
                         };
                         draw_access_icon(ui, editable);
                         ui.table_next_column();
-                        ui.text(attr.kind.label());
+                        let kind_label = display_attribute_kind(attr);
+                        ui.text(&kind_label);
                         ui.table_next_column();
                         ui.text(&attr.name);
                         ui.table_next_column();
@@ -351,9 +359,7 @@ impl App {
                                 ui,
                                 &format!(
                                     "{} ({})\n{}\nClick to inspect this attribute.",
-                                    attr.name,
-                                    attr.kind.label(),
-                                    reason
+                                    attr.name, kind_label, reason
                                 ),
                             );
                         }
@@ -367,12 +373,13 @@ impl App {
             self.metadata.new_name.clear();
             self.metadata.new_value.clear();
             self.metadata.new_kind = 0;
+            self.metadata.new_array = false;
         }
         item_tip(
             ui,
             self.settings.tutorial_tips,
-            "Start a new scalar attribute.",
-            "Create a scalar text or numeric attribute.",
+            "Start a new scalar or one-dimensional array attribute.",
+            "Create a scalar or array attribute.",
         );
         if !self.metadata.creating_attribute && self.metadata.selected_attribute.is_none() {
             self.metadata.editor_height = 0.0;
@@ -403,8 +410,8 @@ impl App {
         item_tip(
             ui,
             self.settings.tutorial_tips,
-            "Enter the attribute value. It is validated against the selected type when staged.",
-            "Enter the value to stage.",
+            "Enter the attribute value. It is validated against the selected type when applied.",
+            "Enter the value to apply.",
         );
         let kinds = KINDS.iter().map(|kind| kind.label()).collect::<Vec<_>>();
         if existing.is_none() {
@@ -415,43 +422,63 @@ impl App {
                 "Choose how the new scalar value will be stored. Existing attribute types cannot be changed here.",
                 "Choose the new attribute's type.",
             );
+            ui.checkbox("Array (1-D)", &mut self.metadata.new_array);
+            item_tip(
+                ui,
+                self.settings.tutorial_tips,
+                "Create a one-dimensional numeric or text array. Numeric values may be separated by commas or spaces; text values use double quotes.",
+                "Create a one-dimensional array attribute.",
+            );
         }
+        let selected_kind = existing
+            .map_or(KINDS[self.metadata.new_kind.min(KINDS.len() - 1)], |attr| {
+                attr.kind
+            });
         if !editable {
             ui.text_wrapped(
                 existing
                     .and_then(|attr| attr.read_only_reason.as_deref())
-                    .unwrap_or(
-                        "This attribute is an array or unsupported type and is read-only here.",
-                    ),
+                    .unwrap_or("This attribute has an unsupported type and is read-only here."),
             );
         }
         if protected {
-            if self.metadata.new_name == "_FillValue" {
-                ui.text_wrapped("NetCDF locks _FillValue after variable creation. Changing it requires a new file.");
-            } else if self.metadata.new_name == "coordinates" {
-                ui.text_wrapped("This NetCDF coordinate attribute requires a dedicated editor.");
-            } else {
-                ui.text_wrapped("This NetCDF convention attribute requires a dedicated editor.");
-            }
+            ui.text_wrapped("This NetCDF convention attribute requires a dedicated editor.");
         }
-        if snapshot.format == MetadataFormat::Hdf5 && self.metadata.new_name == "_FillValue" {
-            ui.text_wrapped("Changing this attribute does not rewrite stored cells or the dataset creation fill property.");
+        if matches!(
+            self.metadata.new_name.as_str(),
+            "_FillValue" | "missing_value"
+        ) {
+            ui.text_wrapped(
+                "Applying this change updates the missing marker and replaces every stored value equal to the previous marker in this dataset.",
+            );
         }
-        let stage_clicked = {
-            let _disabled = ui.begin_disabled_with_cond(!editable || protected);
-            ui.button("Stage attribute")
+        let fill_array = self.metadata.new_name == "_FillValue"
+            && existing.map_or(self.metadata.new_array, |attr| !attr.shape.is_empty());
+        if fill_array {
+            ui.text_wrapped("_FillValue must remain a scalar numeric attribute.");
+        }
+        if existing.is_some_and(|attr| !attr.shape.is_empty()) {
+            ui.text_wrapped(format!(
+                "Array values use [value, value, ...] for numbers or [\"text\", \"text\"] for text and must keep the original {} shape.",
+                display_attribute_kind(existing.unwrap())
+            ));
+        } else if existing.is_none() && self.metadata.new_array {
+            ui.text_wrapped(
+                "Array values use [value, value, ...] for numbers or [\"text\", \"text\"] for text. A one-dimensional array is created.",
+            );
+        }
+        let apply_clicked = {
+            let _disabled = ui.begin_disabled_with_cond(!editable || protected || fill_array);
+            ui.button("Apply attribute")
         };
-        if stage_clicked {
-            let kind = existing
-                .map_or(KINDS[self.metadata.new_kind.min(KINDS.len() - 1)], |attr| {
-                    attr.kind
-                });
-            self.stage_metadata_edit(
+        if apply_clicked {
+            self.start_metadata_edit(
                 &selection,
                 MetadataEdit {
                     name: self.metadata.new_name.clone(),
                     value: self.metadata.new_value.clone(),
-                    kind,
+                    kind: selected_kind,
+                    array: existing.map_or(self.metadata.new_array, |attr| !attr.shape.is_empty()),
                     expected: existing.map(|attr| attr.value.clone()),
                 },
             );
@@ -459,43 +486,84 @@ impl App {
         item_tip(
             ui,
             self.settings.tutorial_tips,
-            "Validate and stage this attribute change for review. This does not write to the file yet.",
-            "Stage an attribute change for review.",
+            "Validate and write this attribute, then reopen the file and refresh dependent views.",
+            "Write the attribute and reload affected views.",
         );
+        if let Some(attribute) = existing {
+            ui.same_line_with_spacing(0.0, PANEL_GAP);
+            let delete_clicked = {
+                let _disabled = ui.begin_disabled_with_cond(!editable || protected);
+                ui.button("Delete attribute")
+            };
+            item_tip(
+                ui,
+                self.settings.tutorial_tips,
+                "Delete this attribute after a confirmation prompt.",
+                "Delete the selected attribute.",
+            );
+            if delete_clicked {
+                self.metadata.validation = None;
+                self.metadata.pending_delete = Some(PendingMetadataDelete {
+                    selection: selection.clone(),
+                    deletion: MetadataDelete {
+                        name: attribute.name.clone(),
+                        expected: attribute.value.clone(),
+                    },
+                });
+            }
+        }
         if let Some(error) = &self.metadata.validation {
             ui.text_wrapped(error);
         }
-        if let Some(draft) = self.metadata.draft.clone() {
-            ui.separator();
-            ui.text(format!("Review: {} ({})", draft.name, draft.kind.label()));
-            ui.text_wrapped(format!(
-                "Before: {}",
-                draft.expected.as_deref().unwrap_or("<absent>")
-            ));
-            ui.text_wrapped(format!("After: {}", draft.value));
-            ui.text_wrapped("Applying reloads the file and all views that depend on its metadata.");
-            if ui.button("Apply metadata change") {
-                self.start_metadata_edit(selection);
-            }
-            item_tip(
-                ui,
-                self.settings.tutorial_tips,
-                "Write the reviewed change, then reopen the file and refresh dependent views.",
-                "Write the reviewed attribute and reload affected views.",
-            );
-            ui.same_line();
-            if ui.button("Discard draft") {
-                self.metadata.draft = None;
-                self.metadata.validation = None;
-            }
-            item_tip(
-                ui,
-                self.settings.tutorial_tips,
-                "Remove the staged change without writing to the file.",
-                "Discard the staged metadata change.",
-            );
-        }
         self.metadata.editor_height = (ui.cursor_pos_y() - editor_start + 4.0).max(1.0);
+    }
+
+    pub(crate) fn draw_metadata_delete_dialog(&mut self, ui: &Ui) {
+        const POPUP: &str = "Delete attribute###metadata_delete";
+        let Some(pending) = self.metadata.pending_delete.clone() else {
+            return;
+        };
+        if !ui.is_popup_open(POPUP) {
+            ui.open_popup(POPUP);
+        }
+        let mut opened = true;
+        if let Some(_popup) = ui
+            .begin_modal_popup_config(POPUP)
+            .opened(&mut opened)
+            .flags(WindowFlags::ALWAYS_AUTO_RESIZE)
+            .begin()
+        {
+            ui.text_wrapped(format!(
+                "Delete attribute \"{}\" from {}?",
+                pending.deletion.name, pending.selection.path
+            ));
+            ui.text_wrapped(
+                "This removes only the attribute. Dataset values are not changed, and the action cannot be undone.",
+            );
+            if draw_accent_button(
+                ui,
+                &self.settings.palette,
+                "Delete attribute##metadata_confirm_delete",
+                [0.0, 0.0],
+            ) {
+                self.metadata.pending_delete = None;
+                ui.close_current_popup();
+                self.start_metadata_delete(&pending.selection, pending.deletion);
+            }
+            ui.same_line_with_spacing(0.0, PANEL_GAP);
+            if draw_accent_button(
+                ui,
+                &self.settings.palette,
+                "Cancel##metadata_cancel_delete",
+                [0.0, 0.0],
+            ) {
+                self.metadata.pending_delete = None;
+                ui.close_current_popup();
+            }
+        }
+        if !opened {
+            self.metadata.pending_delete = None;
+        }
     }
 }
 
@@ -509,6 +577,7 @@ mod tests {
             name: "value".into(),
             value: value.into(),
             kind,
+            shape: vec![],
             editable: true,
             read_only_reason: None,
         };
@@ -528,6 +597,15 @@ mod tests {
             display_attribute_value(&attribute("12.34567", MetadataKind::Text), 4),
             "12.34567"
         );
+        let array = MetadataAttribute {
+            name: "limits".into(),
+            value: "[1, 2, 3, 4, 5, 6]".into(),
+            kind: MetadataKind::I32,
+            shape: vec![2, 3],
+            editable: true,
+            read_only_reason: None,
+        };
+        assert_eq!(display_attribute_kind(&array), "i32[2×3]");
     }
 
     #[test]

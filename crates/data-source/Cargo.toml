@@ -11,5 +11,6 @@ hdf5-metno = "0.15"
 hdf5-metno-sys = "0.12"
 netcdf-reader = "0.9"
 netcdf = "0.12.1"
+netcdf-sys = "0.9"
 ndarray = "0.17"
 

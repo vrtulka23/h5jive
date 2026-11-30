@@ -59,6 +59,26 @@ the splitter is dragged.
   you to apply, discard, or keep editing. They are held in memory until
   applied; apply or discard them before closing H5Jive. Replacing a file with
   pending edits is blocked. Classic NetCDF files cannot be edited in the table.
+- **Metadata:** inspect attributes for the selected file, group, or dataset.
+  A pencil marks editable attributes and a lock marks read-only attributes;
+  hover over either for details. Select an existing editable attribute or
+  create a new one, enter its value, and click **Apply attribute**. Numeric
+  arrays use `[value, value, ...]` syntax, while text arrays use quoted values
+  such as `["alpha", "beta"]`. Backslash escapes are accepted inside quoted
+  text. Existing arrays keep their shape and new attributes can be created as
+  one-dimensional arrays. Fixed-width HDF5 strings remain read-only. The change
+  is validated and written in the background, then the file is reopened and
+  dependent views are refreshed. Applying `_FillValue` or `missing_value`
+  updates the marker and replaces every stored value equal to the previous
+  marker in that dataset; vector `missing_value` replacements map positionally
+  and must keep the same marker count. NetCDF `coordinates`, `bounds`,
+  `grid_mapping`, and `axis` are validated before they are written.
+  `scale_factor`, `add_offset`, and `calendar` remain read-only until dedicated
+  editors exist. **Delete attribute** asks for confirmation and removes only the
+  selected attribute; dataset values are not changed. The
+  [`examples/metadata/`](../../examples/metadata/README.md) fixtures cover every
+  editable scalar and array kind, read-only fixed strings, protected NetCDF
+  conventions, and fill-marked dataset values.
 - **Profiles:** plot a single line from the selected dataset against an index
   axis while every other dimension is pinned. Choose a comparison axis and
   indexes to plot multiple lines from that same dataset. When the first

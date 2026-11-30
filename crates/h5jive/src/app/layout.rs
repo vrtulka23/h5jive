@@ -537,6 +537,7 @@ impl App {
             });
         self.draw_help_dialogs(ui);
         self.draw_pending_selection_dialog(ui);
+        self.draw_metadata_delete_dialog(ui);
         self.draw_file_picker(ui);
         self.draw_export_dialog(ui);
         self.draw_global_status_overlays(ui, size);
@@ -1128,7 +1129,7 @@ impl App {
                 ),
                 ViewMode::Metadata => (
                     "Metadata",
-                    "Inspect attributes for the selected file, group, or dataset. A pencil icon marks editable attributes; a lock marks read-only attributes. Hover over an icon for the reason. NetCDF's internal HDF5 attributes, including DIMENSION_LIST, are visible but read-only. Select an editable attribute or create a new one, stage a change, review the old and new values, then apply it. Applying a change reloads the file and dependent views.",
+                    "Inspect attributes for the selected file, group, or dataset. A pencil icon marks editable attributes; a lock marks read-only attributes. Hover over an icon for the reason. NetCDF's internal HDF5 attributes, including DIMENSION_LIST, are visible but read-only. Select an editable attribute or create a new one, enter its value, and click Apply attribute. Numeric arrays use [value, value, ...] syntax; text arrays use [\"text\", \"text\"] with backslash escapes. Existing arrays keep their shape and new attributes can be created as one-dimensional arrays. Applying _FillValue or missing_value also updates the marker and replaces stored cells equal to the previous marker; missing_value replacements map positionally and need the same number of markers. NetCDF coordinates, bounds, grid_mapping, and axis are validated when applied. scale_factor, add_offset, and calendar remain read-only until dedicated editors are defined. Delete attribute asks for confirmation and removes only the attribute, not dataset values. The file is reopened and dependent views are refreshed.",
                 ),
             },
         }
@@ -3279,10 +3280,10 @@ impl App {
         self.metadata.load_job.cancel();
         self.metadata.snapshot = None;
         self.metadata.selection = None;
-        self.metadata.draft = None;
         self.metadata.selected_attribute = None;
         self.metadata.creating_attribute = false;
         self.metadata.editor_height = 0.0;
+        self.metadata.pending_delete = None;
         self.session.selection = None;
         self.dataset.selection_key = None;
         self.dataset.details_key = None;

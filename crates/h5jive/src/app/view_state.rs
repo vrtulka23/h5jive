@@ -153,14 +153,21 @@ pub(super) struct MetadataState {
     pub(super) load_job: BackgroundJob<Selection, MetadataSnapshot>,
     pub(super) edit_job:
         Option<BackgroundJob<Selection, (Result<(), String>, Result<File, String>)>>,
-    pub(super) draft: Option<MetadataEdit>,
     pub(super) selected_attribute: Option<String>,
     pub(super) creating_attribute: bool,
     pub(super) new_name: String,
     pub(super) new_value: String,
     pub(super) new_kind: usize,
+    pub(super) new_array: bool,
     pub(super) editor_height: f32,
     pub(super) validation: Option<String>,
+    pub(super) pending_delete: Option<PendingMetadataDelete>,
+}
+
+#[derive(Clone)]
+pub(super) struct PendingMetadataDelete {
+    pub(super) selection: Selection,
+    pub(super) deletion: MetadataDelete,
 }
 
 /// 2D heatmap and slice state.
