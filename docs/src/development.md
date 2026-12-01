@@ -139,6 +139,13 @@ search paths to the same bundle path, which dyld rejects. The Windows installer
 smoke check launches from outside the source checkout so its runtime settings
 and user-project initialization are checked in the installed directory.
 
+Native release builds compile the source selected by the release tag. The
+manual workflow's "Use workflow from" selector chooses the workflow definition
+only. Release preparation rejects source with SNT3 sys older than 0.11.1,
+which lacks the MinGW TLS and C++ runtime linking fixes, and records the tagged
+commit. All platform jobs check out that exact commit so a later tag change
+cannot make them build different sources.
+
 Run the reproducible demo generator with:
 
 ```sh

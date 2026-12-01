@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing GitHub release tag to build and update
+        description: Existing release tag whose source code will be built and assets updated
         required: true
         type: string
 
@@ -18,6 +18,7 @@ jobs:
     runs-on: ubuntu-22.04
     outputs:
       tag: ${{ steps.release.outputs.tag }}
+      source_sha: ${{ steps.source.outputs.commit }}
     steps:
       - name: Check release tag
         id: release
@@ -28,6 +29,7 @@ jobs:
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
+        id: source
         with:
           ref: ${{ steps.release.outputs.tag }}
           fetch-depth: 0
@@ -39,6 +41,56 @@ jobs:
             echo "::error::Release tag $RELEASE_TAG points to $(git rev-parse --short HEAD), before the Windows settings path fix. Create a release tag at or after 5191fb6."
             exit 1
           fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check Windows SNT3 fixes are in the release source
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_SHA: ${{ steps.source.outputs.commit }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+          import tomllib
+          from pathlib import Path
+
+          tag = os.environ["RELEASE_TAG"]
+          sha = os.environ["RELEASE_SHA"]
+          lock = tomllib.loads(Path("Cargo.lock").read_text())
+          versions = [
+              package["version"]
+              for package in lock.get("package", [])
+              if package["name"] == "scinumtools3-sys"
+          ]
+          minimum = (0, 11, 1)
+          for version in versions:
+              match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", version)
+              if not match or tuple(map(int, match.groups())) < minimum:
+                  break
+          else:
+              if versions:
+                  print(f"Release source: {tag} at {sha}; SNT3 sys {', '.join(versions)}")
+                  summary = os.environ.get("GITHUB_STEP_SUMMARY")
+                  if summary:
+                      with open(summary, "a") as output:
+                          output.write(f"Release tag: `{tag}`\n\nSource commit: `{sha}`\n\n")
+                          output.write(f"SNT3 sys: `{', '.join(versions)}`\n")
+                  sys.exit(0)
+
+          found = ", ".join(versions) or "missing"
+          print(
+              f"::error::Release tag {tag} points to {sha[:7]} with scinumtools3-sys "
+              f"{found}. This workflow requires 0.11.1 or newer for the Windows "
+              "MinGW TLS and C++ runtime linking fixes. Select a release tag at a "
+              "commit containing those fixes. 'Use workflow from: main' selects "
+              "the workflow definition; the release tag still selects the source."
+          )
+          sys.exit(1)
+          PY
 
   build:
     needs: prepare
@@ -68,7 +120,7 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.prepare.outputs.tag }}
+          ref: ${{ needs.prepare.outputs.source_sha }}
 
       - uses: dtolnay/rust-toolchain@stable
         with:
