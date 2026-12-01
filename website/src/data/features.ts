@@ -8,6 +8,16 @@ export const featurePages = [
     imageAlt: 'H5Jive window showing two drag and drop targets labeled Drop as File A and Drop as File B, with a local file hovering over the left target',
   },
   {
+    title: 'Make it yours with DIPL.',
+    body: 'Set view defaults, themes, dataset sources, plugin switches, and processing limits in the DIPL settings language. Schemas document each setting and validate its type, allowed values, and constraints. Override bundled defaults in your user settings, which are preserved across upgrades.',
+    image: 'feature-dipl-settings.png',
+    imageWidth: 1368,
+    imageHeight: 736,
+    imageAlt: 'DIPL viewer settings schema with typed window title, default view choices, tutorial tip default, descriptions, and validation rules',
+    link: '../guide/settings-and-formats.html#dipl-settings',
+    linkLabel: 'Configure H5Jive with DIPL',
+  },
+  {
     title: 'Switch files from the tree.',
     body: 'Click the file name under File A or File B to open the file picker for that tab. Choose a different file without leaving the dataset tree.',
     image: 'feature-quick-file-select.png',
