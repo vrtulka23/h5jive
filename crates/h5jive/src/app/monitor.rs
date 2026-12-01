@@ -2,11 +2,15 @@ use std::time::{Duration, Instant};
 
 use super::{show_plain_tip_with, wgpu, DrawListMut, Palette, Ui};
 
+mod process_io;
+use process_io::ProcessIo;
+
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
 
 pub(super) struct ResourceMonitor {
     sampled_at: Instant,
     resident_bytes: Option<u64>,
+    process_io: ProcessIo,
     ui_millis: Option<f64>,
     frames_per_second: Option<f64>,
     ui_time_sum: Duration,
@@ -22,6 +26,7 @@ impl ResourceMonitor {
         Self {
             sampled_at: Instant::now() - SAMPLE_INTERVAL,
             resident_bytes: None,
+            process_io: ProcessIo::default(),
             ui_millis: None,
             frames_per_second: None,
             ui_time_sum: Duration::ZERO,
@@ -44,6 +49,7 @@ impl ResourceMonitor {
         }
         self.sampled_at = now;
         self.resident_bytes = resident_memory_bytes();
+        self.process_io.sample(now);
         if self.ui_frames > 0 {
             self.ui_millis = Some(self.ui_time_sum.as_secs_f64() * 1000.0 / self.ui_frames as f64);
             // Count frames over wall-clock time, including rendering and idle waits.
@@ -95,6 +101,7 @@ impl ResourceMonitor {
             .unwrap_or_else(|| "—".into());
         metrics.extend([
             (StatIcon::Memory, ram),
+            (StatIcon::Io, self.io_label()),
             (StatIcon::Ui, ui),
             (StatIcon::Framerate, fps),
         ]);
@@ -113,6 +120,19 @@ impl ResourceMonitor {
             metrics.push((StatIcon::Window, display.into()));
         }
         metrics
+    }
+
+    fn io_label(&self) -> String {
+        self.process_io
+            .rates
+            .map(|rates| {
+                format!(
+                    "R {} W {}",
+                    format_io_rate(rates.read_per_second),
+                    format_io_rate(rates.written_per_second)
+                )
+            })
+            .unwrap_or_else(|| "R — W —".into())
     }
 
     /// Keep a compact strip at the right edge; all metrics remain in its tooltip
@@ -136,6 +156,7 @@ impl ResourceMonitor {
             StatIcon::Raw,
             StatIcon::Window,
             StatIcon::Ui,
+            StatIcon::Io,
             StatIcon::Memory,
         ] {
             if width(&visible) <= available {
@@ -174,8 +195,28 @@ impl ResourceMonitor {
                         draw_stat_icon(&draw, *icon, origin, icon_size, palette.accent);
                     }
                     ui.same_line();
-                    ui.text(format!("{}: {value}. {}", icon.title(), icon.explanation()));
+                    if *icon == StatIcon::Io {
+                        let totals = self
+                            .process_io
+                            .totals
+                            .map(|totals| {
+                                format!(
+                                    "R {} W {}",
+                                    format_bytes(totals.read_bytes as u128),
+                                    format_bytes(totals.written_bytes as u128)
+                                )
+                            })
+                            .unwrap_or_else(|| "unavailable".into());
+                        ui.text(format!(
+                            "{}: {value}. Totals since launch: {totals}.",
+                            icon.title()
+                        ));
+                    } else {
+                        ui.text(format!("{}: {value}. {}", icon.title(), icon.explanation()));
+                    }
                 }
+                ui.spacing();
+                ui.text(process_io::accounting_note());
                 if let Some(adapter) = &self.adapter {
                     ui.spacing();
                     ui.text(format!(
@@ -269,6 +310,7 @@ pub(super) fn graphics_settings_status(
 enum StatIcon {
     Raw,
     Memory,
+    Io,
     Ui,
     Framerate,
     Graphics,
@@ -280,6 +322,7 @@ impl StatIcon {
         match self {
             Self::Raw => "Dataset size",
             Self::Memory => "RAM",
+            Self::Io => "Process I/O",
             Self::Ui => "UI time",
             Self::Framerate => "Framerate",
             Self::Graphics => "Graphics",
@@ -291,6 +334,7 @@ impl StatIcon {
         match self {
             Self::Raw => "Uncompressed data size, not measured memory use.",
             Self::Memory => "Resident CPU memory of the whole H5Jive process.",
+            Self::Io => "Read/write throughput sampled once per second from OS counters.",
             Self::Ui => "Average UI build time over the last sample; excludes GPU rendering.",
             Self::Framerate => {
                 "UI frames per second over the last sample, including rendering and idle waits."
@@ -349,6 +393,21 @@ fn draw_stat_icon(
             line((0.5, 0.1), (0.5, 0.25));
             line((0.34, 0.1), (0.66, 0.1));
         }
+        StatIcon::Io => {
+            draw.add_rect(p(0.1, 0.12), p(0.9, 0.88), color)
+                .rounding(1.0)
+                .build();
+            line((0.1, 0.62), (0.9, 0.62));
+            line((0.34, 0.24), (0.34, 0.52));
+            line((0.22, 0.4), (0.34, 0.52));
+            line((0.46, 0.4), (0.34, 0.52));
+            line((0.66, 0.52), (0.66, 0.24));
+            line((0.54, 0.36), (0.66, 0.24));
+            line((0.78, 0.36), (0.66, 0.24));
+            draw.add_circle(p(0.73, 0.75), size * 0.04, color)
+                .filled(true)
+                .build();
+        }
         StatIcon::Framerate => {
             for (x, y) in [(0.15, 0.62), (0.42, 0.4), (0.69, 0.15)] {
                 draw.add_rect(p(x, y), p(x + 0.16, 0.85), color)
@@ -389,6 +448,19 @@ fn format_bytes(bytes: u128) -> String {
     } else {
         format!("{bytes} B")
     }
+}
+
+fn format_io_rate(bytes_per_second: f64) -> String {
+    for (unit, divisor) in [
+        ("GiB/s", 1_u64 << 30),
+        ("MiB/s", 1 << 20),
+        ("KiB/s", 1 << 10),
+    ] {
+        if bytes_per_second >= divisor as f64 {
+            return format!("{:.1} {unit}", bytes_per_second / divisor as f64);
+        }
+    }
+    format!("{bytes_per_second:.0} B/s")
 }
 
 #[cfg(target_os = "linux")]

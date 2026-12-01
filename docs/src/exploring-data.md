@@ -3,9 +3,19 @@
 ## Resource and graphics stats
 
 The upper-right stats strip uses icons for the selected dataset's uncompressed
-size, process RAM, UI build time, framerate, graphics backend, and window system.
+size, process RAM, process I/O, UI build time, framerate, graphics backend, and
+window system.
 Hover over the strip for a separate explanation beside each icon. On narrow
 windows, some values move into the tooltip to leave room for the menus.
+
+The disk icon shows process read (`R`) and write (`W`) throughput, sampled once
+per second from OS counters. Its tooltip line includes cumulative bytes since
+launch. A dash means unavailable or waiting for the first complete interval;
+zero means no counted activity. These are process counters, not drive speed or
+utilization: Linux includes cached read/write syscall bytes and the monitor's
+own small `/proc` reads, macOS reports attributed storage I/O, and Windows
+includes file, network, and device transfers.
+The tooltip states the accounting scope on the current platform.
 
 Framerate counts UI frames over elapsed time, including rendering and idle
 waits; it is separate from the CPU time spent building a UI frame. Graphics
