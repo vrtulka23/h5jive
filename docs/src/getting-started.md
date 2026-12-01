@@ -3,9 +3,11 @@
 ## Install a native release
 
 The [release archives](https://github.com/vrtulka23/h5jive/releases)
-contain the executable and a runtime `settings/` directory. The installers
-verify the archive checksum and place the files in a user-owned directory.
-They preserve `settings/overrides.dip` when upgrading.
+contain the executable and a `settings/` tree. The installers verify the archive
+checksum and place the files in a user-owned directory.
+Installed and source-checkout layouts both place bundled settings under
+`settings/runtime/` and preserved user state under `settings/user/`. Installers
+preserve the whole `settings/user/` directory when upgrading.
 
 The macOS DMGs are currently ad hoc signed and not Apple notarized. If macOS
 shows “Apple could not verify H5Jive is free of malware,” confirm that the DMG
@@ -30,6 +32,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\h5jive-install.ps
 The Unix command puts a launcher in `~/.local/bin`; add that directory to
 `PATH` if your shell does not already include it. The Windows installer adds
 its directory to the user `PATH`; open a new terminal to pick up the change.
+On macOS, the installer also creates `H5Jive.app` beside the bundled settings so
+the Dock and application switcher use the H5Jive icon.
 No administrator permission is needed for either installer. A specific release
 can be selected with `sh install.sh --version vX.Y.Z` or
 `install.ps1 -Version vX.Y.Z` after downloading the installer script.
@@ -47,17 +51,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\h5jive-install.ps
 ```
 
 Uninstall removes the program and bundled libraries, removes the Windows user
-`PATH` entry, and retains `settings/` for a later reinstall.
+`PATH` entry, and retains `settings/user/` for a later reinstall.
 
-The bundled DIPL project is read every time the application starts. Edit
-`settings/overrides.dip` in the installation directory to set local dataset
-roots. The [settings guide](settings-and-formats.md) explains how to register
-additional sources and formats.
+The runtime DIPL project is composed with the preserved user project every time
+the application starts. Edit `settings/user/overrides.dip` to change existing
+values such as local dataset roots. Add new sources and formats under
+`settings/user/dataset/` and register them under `code[]` in
+`settings/user/DIPfile`. The
+[settings guide](settings-and-formats.md) explains both workflows.
 
 ## Requirements
 
 Builds need Rust and Cargo, CMake, a C++ compiler, and the HDF5 C library. The
-SNT3 0.10.2 Rust binding builds its matching native source by default. On macOS,
+SNT3 0.11.1 Rust binding builds its matching native source by default. On macOS,
 the launch script uses the system graphics backend; Linux also needs a working
 graphics backend to run the app. On Ubuntu 22.04, install build dependencies with:
 
@@ -86,7 +92,7 @@ session, install or enable your distribution's Vulkan or OpenGL driver. You can
 try Vulkan with an existing installation using `WGPU_BACKEND=vulkan h5jive`.
 For a forwarded X11 display, you can try both
 backends by adding this line to
-`~/.local/share/h5jive/settings/overrides.dip`:
+`~/.local/share/h5jive/settings/user/overrides.dip`:
 
 ```text
 viewer.graphics.forwarded_x11_backend = "vulkan,gl"
@@ -143,6 +149,19 @@ desktop session on the Linux machine or use a remote desktop with graphics
 support. You can also run
 `./h5jive.sh --run` from a source checkout after building it. Building alone
 does not require an X11 session.
+
+If the remote host provides Mesa software rendering, you can try:
+
+```sh
+LIBGL_ALWAYS_SOFTWARE=1 WGPU_BACKEND=gl h5jive
+```
+
+`glxinfo -B` checks GLX rendering, while H5Jive's OpenGL backend uses EGL.
+Successful `glxinfo` output alone does not verify EGL window support. Builds
+with the native-display-handle fix pass the X11 display connection to EGL;
+older binaries can report `incompatible_surface_backends: Backends(GL)` even
+with working Mesa llvmpipe. Upgrade or rebuild those binaries before repeating
+the software-rendering test. The display still needs EGL window support.
 
 ## Build and launch
 

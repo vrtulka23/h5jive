@@ -1,24 +1,117 @@
 use super::*;
-use std::{
-    path::Path,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    },
-};
+use std::path::Path;
 
 struct SourceIndex {
     products: Vec<Product>,
     error: Option<String>,
-    scanning: bool,
     visited: usize,
-    receiver: Option<mpsc::Receiver<ScanMessage>>,
-    cancel: Option<Arc<AtomicBool>>,
+    scan_job: ProgressJob<(), Vec<Product>, usize>,
+    cache_write_job: BackgroundJob<(), ()>,
+    cache_dirty: bool,
     available: Option<bool>,
-    availability_job: Option<mpsc::Receiver<bool>>,
+    availability_job: BackgroundJob<(), bool>,
     last_availability_check: Option<std::time::Instant>,
-    metadata_job: Option<mpsc::Receiver<(String, Result<[String; 4], String>)>>,
-    metadata_status: Option<String>,
+    metadata_job: BackgroundJob<String, [String; 4]>,
+}
+
+fn normalized_identity(text: &str) -> String {
+    text.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|character| character.to_ascii_lowercase())
+        .collect()
+}
+
+fn product_level(source: &DatasetSource) -> Option<&'static str> {
+    let identity = normalized_identity(&format!(
+        "{} {} {}",
+        source.name,
+        source.format,
+        source.tags.join(" ")
+    ));
+    [
+        ("l1a", "Level 1A"),
+        ("l1b", "Level 1B"),
+        ("l1c", "Level 1C"),
+        ("l2", "Level 2"),
+        ("l3", "Level 3"),
+    ]
+    .into_iter()
+    .find_map(|(needle, label)| identity.contains(needle).then_some(label))
+}
+
+fn display_identity_pattern(value: &str) -> Option<String> {
+    let mut values = Vec::new();
+    for part in value.split(',') {
+        let words = part
+            .split_whitespace()
+            .filter(|word| !word.contains('?') && !word.contains('*'))
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !words.is_empty() && !values.contains(&words) {
+            values.push(words);
+        }
+    }
+    (!values.is_empty()).then(|| values.join(", "))
+}
+
+fn display_product_type(value: &str) -> Option<String> {
+    let normalized = value.replace('_', " ");
+    let words = normalized
+        .split_whitespace()
+        .filter(|word| !word.contains('?') && !word.contains('*'))
+        .collect::<Vec<_>>();
+    (!words.is_empty()).then(|| words.join(" "))
+}
+
+fn source_facts(source: &DatasetSource) -> Vec<String> {
+    let level = product_level(source);
+    let platform = display_identity_pattern(&source.platform);
+    let sensor = display_identity_pattern(&source.sensor);
+    let product_type = display_product_type(&source.product_type);
+    let identity = normalized_identity(&format!(
+        "{} {} {} {} {} {}",
+        source.name,
+        source.format,
+        level.unwrap_or_default(),
+        source.platform,
+        source.sensor,
+        source.product_type
+    ));
+    let mut facts = Vec::new();
+    if let Some(level) = level {
+        facts.push(level.to_owned());
+    }
+    if let Some(platform) = platform {
+        facts.push(platform);
+    }
+    if let Some(sensor) = sensor {
+        facts.push(sensor);
+    }
+    if let Some(product_type) = product_type {
+        facts.push(product_type);
+    }
+    if !source.version.trim().is_empty() {
+        facts.push(format!("Version {}", source.version.trim()));
+    }
+    for tag in &source.tags {
+        if facts.len() >= 6 {
+            break;
+        }
+        let tag_identity = normalized_identity(tag);
+        if tag_identity.len() >= 2 && !identity.contains(&tag_identity) {
+            facts.push(format!("#{tag}"));
+        }
+    }
+    facts
+}
+
+const EMPTY_FILE_SLOT_HINT: &str = "Select a product to assign it to file A or B.";
+
+fn file_slot_summary(label: &str, path: Option<&Path>) -> String {
+    match path {
+        Some(path) => format!("File {label}: {}", display_path(path)),
+        None => format!("File {label}: {EMPTY_FILE_SLOT_HINT}"),
+    }
 }
 
 pub(super) struct DatasetBrowser {
@@ -65,15 +158,14 @@ impl DatasetBrowser {
                 SourceIndex {
                     products: cached.unwrap_or_default(),
                     error: None,
-                    scanning: false,
                     visited: 0,
-                    receiver: None,
-                    cancel: None,
+                    scan_job: ProgressJob::default(),
+                    cache_write_job: BackgroundJob::default(),
+                    cache_dirty: false,
                     available: None,
-                    availability_job: None,
+                    availability_job: BackgroundJob::default(),
                     last_availability_check: None,
-                    metadata_job: None,
-                    metadata_status: None,
+                    metadata_job: BackgroundJob::default(),
                 }
             })
             .collect();
@@ -92,7 +184,7 @@ impl DatasetBrowser {
             sort_column: 0,
             sort_descending: false,
             dirty: true,
-            product_footer_height: 105.0,
+            product_footer_height: 150.0,
         }
     }
 
@@ -100,11 +192,13 @@ impl DatasetBrowser {
         self.sources
             .iter()
             .filter_map(|source| {
-                if source.scanning {
+                if source.scan_job.is_busy() {
                     Some("index")
-                } else if source.metadata_job.is_some() {
+                } else if source.metadata_job.is_busy() {
                     Some("metadata")
-                } else if source.availability_job.is_some() {
+                } else if source.cache_write_job.is_busy() {
+                    Some("index cache")
+                } else if source.availability_job.is_busy() {
                     Some("source check")
                 } else {
                     None
@@ -113,11 +207,14 @@ impl DatasetBrowser {
             .collect()
     }
 
-    pub fn poll(&mut self, sources: &[DatasetSource]) {
+    pub fn poll(&mut self, sources: &[DatasetSource], notices: &mut NoticeCenter) {
         for (number, (index, config)) in self.sources.iter_mut().zip(sources).enumerate() {
-            if let Some(job) = &index.metadata_job {
-                match job.try_recv() {
-                    Ok((relative, Ok(fields))) => {
+            if let Some((relative, result)) = index
+                .metadata_job
+                .poll("Metadata reader stopped unexpectedly.")
+            {
+                match result {
+                    Ok(fields) => {
                         if let Some(product) = index
                             .products
                             .iter_mut()
@@ -136,63 +233,48 @@ impl DatasetBrowser {
                                     *current = value;
                                 }
                             }
-                            let config = config.clone();
-                            let products = index.products.clone();
-                            thread::spawn(move || {
-                                let _ = write_cache(&config, &products);
-                            });
+                            index.cache_dirty = true;
                             self.dirty = true;
                             self.products_revision = self.products_revision.wrapping_add(1);
                         }
-                        index.metadata_status = Some("Product metadata read".into());
-                        index.metadata_job = None;
+                        notices.info("Product metadata read.");
                     }
-                    Ok((_, Err(error))) => {
-                        index.metadata_status = Some(error);
-                        index.metadata_job = None;
+                    Err(error) => {
+                        notices.error(format!("Could not read product metadata: {error}"));
                     }
-                    Err(mpsc::TryRecvError::Disconnected) => {
-                        index.metadata_status = Some("Metadata reader stopped".into());
-                        index.metadata_job = None;
-                    }
-                    Err(mpsc::TryRecvError::Empty) => {}
                 }
             }
-            if let Some(job) = &index.availability_job {
-                match job.try_recv() {
-                    Ok(available) => {
-                        index.available = Some(available);
-                        index.availability_job = None;
-                    }
-                    Err(mpsc::TryRecvError::Disconnected) => index.availability_job = None,
-                    Err(mpsc::TryRecvError::Empty) => {}
+            if let Some((_, result)) = index
+                .availability_job
+                .poll("Dataset source availability check stopped unexpectedly.")
+            {
+                match result {
+                    Ok(available) => index.available = Some(available),
+                    Err(error) => notices.warning(error),
                 }
             }
-            if index.availability_job.is_none()
+            if !index.availability_job.is_busy()
                 && index
                     .last_availability_check
                     .is_none_or(|time| time.elapsed().as_secs() >= 10)
             {
                 let root = config.root.clone();
-                let (sender, receiver) = mpsc::channel();
-                thread::spawn(move || {
-                    let _ = sender.send(root.is_dir());
-                });
-                index.availability_job = Some(receiver);
+                index.availability_job.start((), move |_| Ok(root.is_dir()));
                 index.last_availability_check = Some(std::time::Instant::now());
             }
-            let Some(receiver) = &index.receiver else {
-                continue;
-            };
             loop {
-                match receiver.try_recv() {
-                    Ok(ScanMessage::Progress(visited)) => index.visited = visited,
-                    Ok(ScanMessage::Finished(result)) => {
+                match index
+                    .scan_job
+                    .poll("Dataset index scan stopped unexpectedly.")
+                {
+                    Some((_, JobEvent::Progress(visited))) => index.visited = visited,
+                    Some((_, JobEvent::Finished(result))) => {
                         match result {
-                            Ok((products, cache_error)) => {
+                            Ok(products) => {
                                 index.products = products;
                                 self.products_revision = self.products_revision.wrapping_add(1);
-                                index.error = cache_error;
+                                index.error = None;
+                                index.cache_dirty = true;
                                 if number == self.selected_source
                                     && self.selected_product.as_ref().is_some_and(|selected| {
                                         !index
@@ -205,22 +287,31 @@ impl DatasetBrowser {
                                 }
                                 self.dirty = true;
                             }
-                            Err(error) => index.error = Some(error),
+                            Err(error) => {
+                                notices.error(format!("Index scan failed: {error}"));
+                                index.error = Some(error);
+                            }
                         }
-                        index.scanning = false;
-                        index.receiver = None;
-                        index.cancel = None;
                         break;
                     }
-                    Err(mpsc::TryRecvError::Empty) => break,
-                    Err(mpsc::TryRecvError::Disconnected) => {
-                        index.error = Some("Scan worker stopped unexpectedly".into());
-                        index.scanning = false;
-                        index.receiver = None;
-                        index.cancel = None;
-                        break;
-                    }
+                    None => break,
                 }
+            }
+            if let Some((_, result)) = index
+                .cache_write_job
+                .poll("Dataset index cache writer stopped unexpectedly.")
+            {
+                if let Err(error) = result {
+                    notices.error(format!("Could not save dataset index cache: {error}"));
+                }
+            }
+            if index.cache_dirty && !index.cache_write_job.is_busy() {
+                let config = config.clone();
+                let products = index.products.clone();
+                index
+                    .cache_write_job
+                    .start((), move |_| write_cache(&config, &products));
+                index.cache_dirty = false;
             }
         }
     }
@@ -229,27 +320,18 @@ impl DatasetBrowser {
         let Some(index) = self.sources.get_mut(source_number) else {
             return;
         };
-        if index.scanning {
+        if index.scan_job.is_busy() {
             return;
         }
-        let (sender, receiver) = mpsc::channel();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let worker_cancel = Arc::clone(&cancel);
         let source = source.clone();
-        thread::spawn(move || {
-            let result = scan_source(&source, &sender, &worker_cancel).map(|products| {
-                let cache_error = write_cache(&source, &products)
-                    .err()
-                    .map(|error| format!("Products found, but cache could not be saved: {error}"));
-                (products, cache_error)
-            });
-            let _ = sender.send(ScanMessage::Finished(result));
+        index.scan_job.start((), move |cancelled, progress| {
+            let report = |visited| {
+                let _ = progress(visited);
+            };
+            scan_source(&source, cancelled, &report)
         });
         index.visited = 0;
         index.error = None;
-        index.scanning = true;
-        index.cancel = Some(cancel);
-        index.receiver = Some(receiver);
     }
 
     fn read_selected_metadata(
@@ -259,17 +341,13 @@ impl DatasetBrowser {
         relative: String,
     ) {
         let index = &mut self.sources[source_number];
-        if index.metadata_job.is_some() {
+        if index.metadata_job.is_busy() {
             return;
         }
         let path = source.root.join(&relative);
-        let (sender, receiver) = mpsc::channel();
-        thread::spawn(move || {
-            let result = read_product_metadata(&path);
-            let _ = sender.send((relative, result));
-        });
-        index.metadata_status = None;
-        index.metadata_job = Some(receiver);
+        index
+            .metadata_job
+            .start(relative, move |_| read_product_metadata(&path));
     }
 
     fn rebuild_visible(&mut self) {
@@ -294,12 +372,12 @@ impl DatasetBrowser {
         &mut self,
         ui: &Ui,
         sources: &[DatasetSource],
+        file_paths: [Option<&Path>; 2],
         pending_b: Option<&Path>,
         palette: &Palette,
         height: f32,
         tutorial_tips: bool,
     ) -> Option<(usize, PathBuf)> {
-        self.poll(sources);
         if sources.is_empty() {
             ui.text("No datasets are registered in DIPL.");
             return None;
@@ -443,19 +521,36 @@ impl DatasetBrowser {
                 let source = &sources[source_number];
                 let index = &self.sources[source_number];
                 ui.text(&source.name);
+                item_plain_tip(
+                    ui,
+                    &format!(
+                        "Source ID: {}\nFormat: {}\nTags: {}",
+                        source.id,
+                        source.format,
+                        source.tags.join(", ")
+                    ),
+                );
                 ui.same_line();
                 ui.text_disabled(format!("{} products", index.products.len()));
-                ui.text_disabled(format!(
-                    "{}  |  {}  |  {}",
-                    source.id,
-                    source.format,
-                    source.tags.join(", ")
-                ));
-                ui.text_wrapped(source.root.display().to_string());
+                let facts = source_facts(source);
+                if !facts.is_empty() {
+                    let _muted = ui.push_style_color(StyleColor::Text, palette.muted);
+                    ui.text_wrapped(facts.join("  ·  "));
+                }
+                let _muted = ui.push_style_color(StyleColor::Text, palette.muted);
+                if tutorial_hint(
+                    ui,
+                    palette,
+                    tutorial_tips,
+                    "See Help > DIPL overrides for instructions on changing this dataset path.",
+                ) {
+                    ui.same_line_with_spacing(0.0, 6.0);
+                }
+                ui.text_wrapped(display_path(&source.root));
                 if let Some(path) = pending_b {
                     ui.text_wrapped(format!(
                         "File B queued until file A loads: {}",
-                        path.display()
+                        display_path(path)
                     ));
                 }
                 if self.sources[source_number].available == Some(false) {
@@ -465,12 +560,9 @@ impl DatasetBrowser {
                     );
                 }
                 ui.spacing();
-                if index.scanning {
-                    ui.text(format!("Scanning: {} files visited", index.visited));
+                if self.sources[source_number].scan_job.is_busy() {
                     if ui.button("Cancel scan") {
-                        if let Some(cancel) = &index.cancel {
-                            cancel.store(true, Ordering::Relaxed);
-                        }
+                        self.sources[source_number].scan_job.cancel();
                     }
                     item_tip(
                         ui,
@@ -654,28 +746,34 @@ impl DatasetBrowser {
                 let footer_start = ui.cursor_pos_y();
                 ui.separator();
                 ui.text("SELECTED PRODUCT");
-                if let Some(relative) = &self.selected_product {
-                    let path = source.root.join(relative);
-                    ui.text_wrapped(path.display().to_string());
-                    if ui.button("Open as A") {
-                        open = Some((0, path.clone()));
+                let file_b = file_paths[1].or(pending_b);
+                let selected_path = self
+                    .selected_product
+                    .as_ref()
+                    .map(|relative| source.root.join(relative));
+                for (slot, label, path) in [(0, "A", file_paths[0]), (1, "B", file_b)] {
+                    let _disabled = ui.begin_disabled_with_cond(selected_path.is_none());
+                    let open_selected = ui.button(format!("Open as {label}"));
+                    drop(_disabled);
+                    if open_selected {
+                        if let Some(path) = selected_path.clone() {
+                            open = Some((slot, path));
+                        }
                     }
                     item_tip(
                         ui,
                         tutorial_tips,
                         "",
-                        "Open this product in the primary file slot.",
+                        if slot == 0 {
+                            "Open the selected product in the primary file slot."
+                        } else {
+                            "Open the selected product for comparison with File A."
+                        },
                     );
                     ui.same_line();
-                    if ui.button("Open as B") {
-                        open = Some((1, path));
-                    }
-                    item_tip(
-                        ui,
-                        tutorial_tips,
-                        "",
-                        "Open this product for comparison with File A.",
-                    );
+                    ui.text_wrapped(file_slot_summary(label, path));
+                }
+                if let Some(relative) = &self.selected_product {
                     let selected = self.sources[source_number]
                         .products
                         .iter()
@@ -686,13 +784,12 @@ impl DatasetBrowser {
                             || product.day.is_empty()
                             || product.orbit.is_empty()
                     }) {
-                        ui.same_line();
-                        let pending = self.sources[source_number].metadata_job.is_some();
-                        if pending {
-                            ui.text("Reading metadata...");
-                        } else if ui.button("Read product metadata") {
+                        let pending = self.sources[source_number].metadata_job.is_busy();
+                        let _disabled = ui.begin_disabled_with_cond(pending);
+                        if ui.button("Read product metadata") {
                             self.read_selected_metadata(source_number, source, relative.clone());
                         }
+                        drop(_disabled);
                         if !pending {
                             item_tip(
                                 ui,
@@ -702,11 +799,6 @@ impl DatasetBrowser {
                             );
                         }
                     }
-                    if let Some(status) = &self.sources[source_number].metadata_status {
-                        ui.text_disabled(status);
-                    }
-                } else {
-                    ui.text("Select a product to assign it to file A or B.");
                 }
                 self.product_footer_height = (ui.cursor_pos_y() - footer_start).max(1.0);
             });
@@ -722,6 +814,66 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn file_slot_summary_uses_path_or_assign_hint() {
+        let path = Path::new("/data/file_a.nc");
+        assert_eq!(
+            file_slot_summary("A", Some(path)),
+            format!("File A: {}", display_path(path))
+        );
+        assert_eq!(
+            file_slot_summary("B", None),
+            "File B: Select a product to assign it to file A or B."
+        );
+    }
+
+    #[test]
+    fn source_facts_summarize_level_platform_sensor_and_tags() {
+        let source = DatasetSource {
+            id: "gome2".into(),
+            name: "GOME-2 L1B".into(),
+            root: PathBuf::from("/data/gome2"),
+            format: "GOME-2 Level 1B".into(),
+            platform: "MetOp M0?".into(),
+            sensor: "GOME-2".into(),
+            product_type: "GO2_L1B___".into(),
+            version: "3.1".into(),
+            tags: vec!["gome2".into(), "metop".into(), "uvn".into(), "l1b".into()],
+            product_regex: "[.]nc$".into(),
+            cache_path: PathBuf::from("/tmp/gome2.json"),
+            overpass: OverpassDiscovery::default(),
+        };
+        assert_eq!(
+            source_facts(&source),
+            [
+                "Level 1B",
+                "MetOp",
+                "GOME-2",
+                "GO2 L1B",
+                "Version 3.1",
+                "#uvn"
+            ]
+        );
+
+        let source = DatasetSource {
+            platform: String::new(),
+            sensor: String::new(),
+            product_type: String::new(),
+            version: String::new(),
+            name: "Sentinel-5P TROPOMI L1B".into(),
+            format: "Sentinel-5P TROPOMI".into(),
+            tags: vec![
+                "s5p".into(),
+                "sentinel-5p".into(),
+                "tropomi".into(),
+                "radiance".into(),
+                "l1b".into(),
+            ],
+            ..source
+        };
+        assert_eq!(source_facts(&source), ["Level 1B", "#s5p", "#radiance"]);
+    }
+
+    #[test]
     fn registered_example_repositories_are_indexed() {
         let settings = Settings::load().unwrap();
         let gome = settings
@@ -730,6 +882,9 @@ mod tests {
             .find(|source| source.id == "gome")
             .unwrap();
         assert_eq!(gome.format, "GOME Level 1B");
+        assert_eq!(gome.platform, "ERS-2");
+        assert_eq!(gome.sensor, "GOME");
+        assert_eq!(gome.product_type, "GOM_L1B___");
         assert!(source_matches_tags(gome, Some("gome"), "uvn"));
         assert!(!source_matches_tags(gome, Some("s5p"), ""));
         assert!(settings
@@ -744,8 +899,7 @@ mod tests {
             if !source.root.is_dir() {
                 continue;
             }
-            let (sender, _receiver) = mpsc::channel();
-            let products = scan_source(source, &sender, &AtomicBool::new(false)).unwrap();
+            let products = scan_source(source, &|| false, &|_| {}).unwrap();
             if products.is_empty() {
                 continue;
             }
@@ -786,15 +940,14 @@ mod tests {
                 })
                 .collect(),
             error: None,
-            scanning: false,
             visited: 0,
-            receiver: None,
-            cancel: None,
+            scan_job: ProgressJob::default(),
+            cache_write_job: BackgroundJob::default(),
+            cache_dirty: false,
             available: None,
-            availability_job: None,
+            availability_job: BackgroundJob::default(),
             last_availability_check: None,
-            metadata_job: None,
-            metadata_status: None,
+            metadata_job: BackgroundJob::default(),
         });
         browser.rebuild_visible();
         assert_eq!(browser.filtered.len(), 70_001);
@@ -836,15 +989,14 @@ mod tests {
                 })
                 .collect(),
             error: None,
-            scanning: false,
             visited: 0,
-            receiver: None,
-            cancel: None,
+            scan_job: ProgressJob::default(),
+            cache_write_job: BackgroundJob::default(),
+            cache_dirty: false,
             available: None,
-            availability_job: None,
+            availability_job: BackgroundJob::default(),
             last_availability_check: None,
-            metadata_job: None,
-            metadata_status: None,
+            metadata_job: BackgroundJob::default(),
         });
         for (label, name, date, orbit) in [
             ("all", "", "", ""),
@@ -884,6 +1036,10 @@ mod tests {
             name: "Test dataset".into(),
             root: PathBuf::from("/missing-dataset-browser-test"),
             format: "gome_l1b".into(),
+            platform: String::new(),
+            sensor: String::new(),
+            product_type: String::new(),
+            version: String::new(),
             tags: vec!["test".into()],
             product_regex: "[.]nc$".into(),
             cache_path: PathBuf::from("/missing-cache-test.json"),
@@ -898,6 +1054,7 @@ mod tests {
                 browser.draw(
                     ui,
                     &sources,
+                    [None, None],
                     None,
                     &settings.palette,
                     640.0,
@@ -918,18 +1075,21 @@ mod tests {
             name: "Mount test".into(),
             root: root.clone(),
             format: "gome_l1b".into(),
+            platform: String::new(),
+            sensor: String::new(),
+            product_type: String::new(),
+            version: String::new(),
             tags: vec!["test".into()],
             product_regex: "^(?P<year>[0-9]{4})_(?P<orbit>[0-9]+)[.]nc$".into(),
             cache_path: base.join("index.json"),
             overpass: OverpassDiscovery::default(),
         };
-        let (sender, _receiver) = mpsc::channel();
-        let products = scan_source(&source, &sender, &AtomicBool::new(false)).unwrap();
+        let products = scan_source(&source, &|| false, &|_| {}).unwrap();
         write_cache(&source, &products).unwrap();
         fs::remove_dir_all(root).unwrap();
         let browser = DatasetBrowser::new(&[source]);
         assert_eq!(browser.sources[0].products.len(), 1);
-        assert!(!browser.sources[0].scanning);
+        assert!(!browser.sources[0].scan_job.is_busy());
         fs::remove_dir_all(base).unwrap();
     }
 
@@ -947,20 +1107,27 @@ mod tests {
             name: "Initial scan".into(),
             root,
             format: "gome_l1b".into(),
+            platform: String::new(),
+            sensor: String::new(),
+            product_type: String::new(),
+            version: String::new(),
             tags: vec!["test".into()],
             product_regex: "[.]nc$".into(),
             cache_path: base.join("index.json"),
             overpass: OverpassDiscovery::default(),
         };
         let mut browser = DatasetBrowser::new(&[source.clone()]);
-        browser.poll(&[source.clone()]);
-        assert!(!browser.sources[0].scanning);
+        browser.poll(&[source.clone()], &mut NoticeCenter::default());
+        assert!(!browser.sources[0].scan_job.is_busy());
         assert!(browser.sources[0].products.is_empty());
         assert!(!source.cache_path.exists());
         browser.refresh(0, &source);
         for _ in 0..100 {
-            browser.poll(&[source.clone()]);
-            if !browser.sources[0].scanning {
+            browser.poll(&[source.clone()], &mut NoticeCenter::default());
+            if !browser.sources[0].scan_job.is_busy()
+                && !browser.sources[0].cache_write_job.is_busy()
+                && source.cache_path.exists()
+            {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
@@ -968,6 +1135,91 @@ mod tests {
         assert_eq!(browser.sources[0].products.len(), 1);
         assert!(source.cache_path.exists());
         fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn cache_write_failure_is_reported() {
+        let base =
+            std::env::temp_dir().join(format!("h5jive_cache_failure_test_{}", std::process::id()));
+        fs::create_dir_all(&base).unwrap();
+        fs::write(base.join("blocked"), b"file").unwrap();
+        let source = DatasetSource {
+            id: "cache_failure_test".into(),
+            name: "Cache failure test".into(),
+            root: base.clone(),
+            format: "gome_l1b".into(),
+            platform: String::new(),
+            sensor: String::new(),
+            product_type: String::new(),
+            version: String::new(),
+            tags: vec![],
+            product_regex: "[.]nc$".into(),
+            cache_path: base.join("blocked/index.json"),
+            overpass: OverpassDiscovery::default(),
+        };
+        let mut browser = DatasetBrowser::new(&[source.clone()]);
+        browser.sources[0].cache_dirty = true;
+        let mut notices = NoticeCenter::default();
+        for _ in 0..100 {
+            browser.poll(&[source.clone()], &mut notices);
+            if notices.iter().any(|notice| {
+                notice.kind == NoticeKind::Error
+                    && notice
+                        .message
+                        .contains("Could not save dataset index cache")
+            }) {
+                fs::remove_dir_all(base).unwrap();
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        fs::remove_dir_all(base).unwrap();
+        panic!("cache write failure did not reach the notice stack");
+    }
+
+    #[test]
+    fn newer_cache_snapshot_is_saved_after_an_inflight_write() {
+        let base =
+            std::env::temp_dir().join(format!("h5jive_cache_update_test_{}", std::process::id()));
+        fs::create_dir_all(&base).unwrap();
+        let source = DatasetSource {
+            id: "cache_update_test".into(),
+            name: "Cache update test".into(),
+            root: base.clone(),
+            format: "gome_l1b".into(),
+            platform: String::new(),
+            sensor: String::new(),
+            product_type: String::new(),
+            version: String::new(),
+            tags: vec![],
+            product_regex: "[.]nc$".into(),
+            cache_path: base.join("index.json"),
+            overpass: OverpassDiscovery::default(),
+        };
+        let mut browser = DatasetBrowser::new(&[source.clone()]);
+        browser.sources[0].cache_dirty = true;
+        browser.poll(&[source.clone()], &mut NoticeCenter::default());
+        browser.sources[0].products.push(Product {
+            filename: "new.nc".into(),
+            relative_path: "new.nc".into(),
+            year: "2026".into(),
+            month: "11".into(),
+            day: "28".into(),
+            orbit: "1".into(),
+            size: 1,
+        });
+        browser.sources[0].cache_dirty = true;
+        for _ in 0..100 {
+            browser.poll(&[source.clone()], &mut NoticeCenter::default());
+            if !browser.sources[0].cache_dirty && !browser.sources[0].cache_write_job.is_busy() {
+                assert_eq!(read_cache(&source).unwrap().len(), 1);
+                fs::remove_dir_all(base).unwrap();
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        fs::remove_dir_all(base).unwrap();
+        panic!("newer cache snapshot was not saved");
     }
 
     #[test]

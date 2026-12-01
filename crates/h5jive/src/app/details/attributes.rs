@@ -2,18 +2,20 @@ use super::super::*;
 
 impl App {
     pub(crate) fn draw_attributes_tab(&mut self, ui: &Ui) {
-        let Some(selection) = self.selection.clone() else {
+        let Some(selection) = self.session.selection.clone() else {
             ui.text_wrapped("Select a group or dataset to see its attributes.");
             return;
         };
-        if self.attributes_cache.is_none() {
-            self.attributes_cache = Some(
-                self.files[selection.file]
-                    .attributes(&selection.path)
-                    .map_err(|err| err.to_string()),
-            );
+        let Some(file) = self.session.files.get(selection.file) else {
+            ui.text_wrapped("The selected file is no longer available.");
+            return;
+        };
+        if find_entry(&file.tree, &selection.path).is_none() {
+            ui.text_wrapped("The selected object is no longer available.");
+            return;
         }
-        let Some(result) = &self.attributes_cache else {
+        self.ensure_attributes_loaded(&selection);
+        let Some(result) = &self.dataset.attributes_cache else {
             return;
         };
         let attributes = match result {

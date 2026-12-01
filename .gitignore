@@ -7,6 +7,11 @@ settings/.cache/
 settings/overrides.dip
 settings/runtime/.cache/
 settings/runtime/overrides.dip
+settings/user/DIPfile
+settings/user/overrides.dip
+settings/user/.cache/
+settings/user/**/*.dip
+settings/user/**/*.dipl
 PROPOSALS/*
 .spacegit/
 *.diph5

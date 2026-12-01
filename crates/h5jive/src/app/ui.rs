@@ -1,8 +1,84 @@
 use super::*;
 
+/// Draw a non-interactive circled `?` hint for static content that needs a
+/// brief explanation. Returns whether the hint was rendered.
+pub(super) fn tutorial_hint(ui: &Ui, palette: &Palette, tutorial_tips: bool, text: &str) -> bool {
+    if !tutorial_tips {
+        return false;
+    }
+    let diameter = ui.text_line_height().clamp(16.0, 18.0);
+    ui.dummy([diameter; 2]);
+    let hovered = ui.is_item_hovered();
+    let min = ui.item_rect_min();
+    let max = ui.item_rect_max();
+    let center = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5];
+    let color = if hovered {
+        palette.accent
+    } else {
+        palette.muted
+    };
+    let draw = ui.get_window_draw_list();
+    draw.add_circle(center, diameter * 0.42, color)
+        .thickness(1.2)
+        .build();
+    let text_size = ui.calc_text_size("?");
+    draw.add_text(
+        [
+            center[0] - text_size[0] * 0.5,
+            center[1] - text_size[1] * 0.5,
+        ],
+        color,
+        "?",
+    );
+    item_plain_tip(ui, text);
+    true
+}
+
+/// Draw a help-popup topic title in the palette accent color.
+pub(super) fn help_title(ui: &Ui, palette: &Palette, text: &str) {
+    ui.text_colored(palette.accent, text);
+}
+
+/// Draw a help-popup section heading in the palette accent color.
+pub(super) fn help_heading(ui: &Ui, palette: &Palette, text: &str) {
+    ui.spacing();
+    ui.text_colored(palette.accent, text);
+}
+
+/// Draw wrapped explanatory help text with secondary emphasis.
+pub(super) fn help_paragraph(ui: &Ui, palette: &Palette, text: &str) {
+    let _text = ui.push_style_color(StyleColor::Text, palette.muted);
+    ui.text_wrapped(text);
+}
+
+/// Draw a framed, copy-ready code example for help popups.
+pub(super) fn help_code_block(ui: &Ui, palette: &Palette, id: &str, code: &str) {
+    ui.spacing();
+    let background = mix_color(palette.panel, palette.background, 0.4);
+    let _background = ui.push_style_color(StyleColor::ChildBg, background);
+    let _border = ui.push_style_color(StyleColor::Border, palette.border);
+    let _padding = ui.push_style_var(StyleVar::WindowPadding([10.0, 8.0]));
+    let _rounding = ui.push_style_var(StyleVar::ChildRounding(4.0));
+    let _border_size = ui.push_style_var(StyleVar::ChildBorderSize(1.0));
+    let height = code.lines().count() as f32 * ui.text_line_height() + 20.0;
+    ui.child_window(id)
+        .size([0.0, height])
+        .child_flags(ChildFlags::BORDERS | ChildFlags::ALWAYS_USE_WINDOW_PADDING)
+        .build(ui, || {
+            ui.text(code);
+        });
+    ui.spacing();
+}
+
+/// Draw a themed external link in a help popup.
+pub(super) fn help_link(ui: &Ui, palette: &Palette, label: &str, url: &str) {
+    let _link = ui.push_style_color(StyleColor::TextLink, palette.accent);
+    ui.text_link_open_url(label, url);
+}
+
 /// Draw a sampled or native heatmap with the same ImPlot settings in core views and plugins.
 pub(super) fn plot_heatmap_grid(
-    plot_ui: &PlotUi<'_>,
+    plot_ui: &PlotScope<'_>,
     label: &str,
     values: &[f64],
     grid: [usize; 2],
@@ -413,17 +489,6 @@ mod navigation_tests {
     }
 
     #[test]
-    fn loading_indicator_stays_centered_as_label_width_changes() {
-        let center = [640.0, 15.0];
-        for width in [55.0, 180.0, 330.0] {
-            let (min, max) = loading_indicator_bounds(center, width);
-            assert_eq!((min[0] + max[0]) * 0.5, center[0]);
-            assert_eq!((min[1] + max[1]) * 0.5, center[1]);
-            assert_eq!(max[0] - min[0], width + 42.0);
-        }
-    }
-
-    #[test]
     fn selected_group_and_dataset_render_without_scope_errors() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/arrays/space_demo.hdf5");
@@ -689,6 +754,120 @@ mod navigation_tests {
     }
 }
 
+#[cfg(test)]
+mod notice_tests {
+    use super::*;
+    use dear_app::imgui::{Condition, Context, MouseButton};
+
+    #[test]
+    fn error_notice_dismisses_over_modal_popup() {
+        let palette = Settings::load().unwrap().palette;
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([800.0, 600.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let message =
+            "A long error message that forces the notice to use its maximum width. ".repeat(8);
+        let draw = |context: &mut Context, open_dialog: bool| {
+            let ui = context.frame();
+            let mut result = (0.0, false);
+            ui.window("Notice host")
+                .position([0.0, 0.0], Condition::Always)
+                .size([800.0, 600.0], Condition::Always)
+                .build(|| {
+                    if open_dialog {
+                        ui.open_popup("Modal dialog");
+                    }
+                    if let Some(_popup) = ui.begin_modal_popup_config("Modal dialog").begin() {
+                        ui.text("Dialog content");
+                    }
+                    result = draw_notice_bubble(
+                        &ui,
+                        "error",
+                        400.0,
+                        40.0,
+                        &message,
+                        NoticeKind::Error,
+                        &palette,
+                        520.0,
+                    );
+                });
+            context.end_frame();
+            result
+        };
+
+        let (height, _) = draw(&mut context, true);
+        assert!(height > 0.0);
+        let close = [400.0 + 260.0 - 21.0, 40.0 + height * 0.5];
+        context.io_mut().add_mouse_pos_event(close);
+        draw(&mut context, false);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, true);
+        draw(&mut context, false);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, false);
+        let (_, dismissed) = draw(&mut context, false);
+        assert!(dismissed, "error notice should dismiss over a modal popup");
+    }
+
+    #[test]
+    fn error_notice_dismisses_without_a_popup() {
+        let palette = Settings::load().unwrap().palette;
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([800.0, 600.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let message = "Could not read coordinate metadata: not a dataset. ".repeat(8);
+        let draw = |context: &mut Context| {
+            let ui = context.frame();
+            ui.window("Notice host")
+                .position([0.0, 0.0], Condition::Always)
+                .size([800.0, 600.0], Condition::Always)
+                .build(|| {});
+            let result = draw_notice_bubble(
+                &ui,
+                "error",
+                400.0,
+                40.0,
+                &message,
+                NoticeKind::Error,
+                &palette,
+                520.0,
+            );
+            context.end_frame();
+            result
+        };
+
+        let (height, _) = draw(&mut context);
+        assert!(height > 0.0);
+        context
+            .io_mut()
+            .add_mouse_pos_event([400.0 + 260.0 - 21.0, 40.0 + height * 0.5]);
+        draw(&mut context);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, true);
+        draw(&mut context);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, false);
+        let (_, dismissed) = draw(&mut context);
+        assert!(dismissed, "error notice should dismiss without a popup");
+    }
+}
+
 pub(super) fn draw_update_button(ui: &Ui, settings: &Settings, pending: bool) -> bool {
     draw_update_button_with_height(ui, settings, pending, settings.update_button_height)
 }
@@ -801,33 +980,53 @@ pub(super) fn draw_workspace_mode_icon(
     }
 }
 
-fn loading_indicator_bounds(center: [f32; 2], text_width: f32) -> ([f32; 2], [f32; 2]) {
-    let half_width = (text_width + 42.0) * 0.5;
-    (
-        [center[0] - half_width, center[1] - 12.5],
-        [center[0] + half_width, center[1] + 12.5],
-    )
+fn wrap_notice_text(ui: &Ui, text: &str, max_width: f32) -> Vec<String> {
+    fn push_word(ui: &Ui, lines: &mut Vec<String>, line: &mut String, word: &str, max_width: f32) {
+        if line.is_empty() {
+            if ui.calc_text_size(word)[0] <= max_width {
+                line.push_str(word);
+                return;
+            }
+        } else {
+            let candidate = format!("{line} {word}");
+            if ui.calc_text_size(&candidate)[0] <= max_width {
+                *line = candidate;
+                return;
+            }
+            lines.push(std::mem::take(line));
+        }
+        for character in word.chars() {
+            let mut candidate = line.clone();
+            candidate.push(character);
+            if !line.is_empty() && ui.calc_text_size(&candidate)[0] > max_width {
+                lines.push(std::mem::take(line));
+            }
+            line.push(character);
+        }
+    }
+
+    let max_width = max_width.max(1.0);
+    let mut lines = Vec::new();
+    for paragraph in text.split('\n') {
+        if paragraph.is_empty() {
+            lines.push(String::new());
+            continue;
+        }
+        let mut line = String::new();
+        for word in paragraph.split_whitespace() {
+            push_word(ui, &mut lines, &mut line, word, max_width);
+        }
+        if !line.is_empty() {
+            lines.push(line);
+        }
+    }
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    lines
 }
 
-pub(super) fn draw_loading_indicator(ui: &Ui, center: [f32; 2], label: &str, palette: &Palette) {
-    let draw = ui.get_foreground_draw_list();
-    let text_size = ui.calc_text_size(label);
-    let (min, max) = loading_indicator_bounds(center, text_size[0]);
-    let spinner_center = [min[0] + 16.0, center[1]];
-    let rounding = ui.clone_style().frame_rounding();
-    draw.add_rect(min, max, palette.panel)
-        .rounding(rounding)
-        .filled(true)
-        .build();
-    draw.add_rect(min, max, palette.accent)
-        .rounding(rounding)
-        .thickness(1.5)
-        .build();
-    draw.add_text(
-        [min[0] + 32.0, center[1] - text_size[1] * 0.5],
-        palette.text,
-        label,
-    );
+fn draw_notice_spinner(ui: &Ui, draw: &DrawListMut<'_>, center: [f32; 2], palette: &Palette) {
     let rotation = ui.time() as f32 * 4.0;
     for index in 0..10 {
         let angle = rotation + index as f32 * std::f32::consts::TAU / 10.0;
@@ -841,12 +1040,12 @@ pub(super) fn draw_loading_indicator(ui: &Ui, center: [f32; 2], label: &str, pal
         ];
         draw.add_line(
             [
-                spinner_center[0] + direction[0] * 5.0,
-                spinner_center[1] + direction[1] * 5.0,
+                center[0] + direction[0] * 4.0,
+                center[1] + direction[1] * 4.0,
             ],
             [
-                spinner_center[0] + direction[0] * 9.0,
-                spinner_center[1] + direction[1] * 9.0,
+                center[0] + direction[0] * 7.0,
+                center[1] + direction[1] * 7.0,
             ],
             color,
         )
@@ -855,33 +1054,148 @@ pub(super) fn draw_loading_indicator(ui: &Ui, center: [f32; 2], label: &str, pal
     }
 }
 
-pub(super) fn draw_error_indicator(ui: &Ui, top_right: [f32; 2], label: &str, palette: &Palette) {
-    let draw = ui.get_foreground_draw_list();
-    let text_size = ui.calc_text_size(label);
-    let height = 25.0;
-    let width = text_size[0] + 42.0;
-    let min = [top_right[0] - width, top_right[1] - height * 0.5];
-    let max = [top_right[0], top_right[1] + height * 0.5];
-    let color = [0.95, 0.38, 0.33, 1.0];
-    let rounding = ui.clone_style().frame_rounding();
-    draw.add_rect(min, max, palette.panel)
-        .rounding(rounding)
-        .filled(true)
-        .build();
-    draw.add_rect(min, max, color)
-        .rounding(rounding)
-        .thickness(1.5)
-        .build();
-    draw.add_text(
-        [min[0] + 14.0, top_right[1] - text_size[1] * 0.5],
+fn draw_notice_success_mark(draw: &DrawListMut<'_>, center: [f32; 2], color: [f32; 4]) {
+    draw.add_line(
+        [center[0] - 5.0, center[1]],
+        [center[0] - 1.0, center[1] + 4.0],
         color,
-        "!",
-    );
-    draw.add_text(
-        [min[0] + 32.0, top_right[1] - text_size[1] * 0.5],
-        palette.text,
-        label,
-    );
+    )
+    .thickness(2.0)
+    .build();
+    draw.add_line(
+        [center[0] - 1.0, center[1] + 4.0],
+        [center[0] + 6.0, center[1] - 4.0],
+        color,
+    )
+    .thickness(2.0)
+    .build();
+}
+
+pub(super) fn draw_notice_bubble(
+    ui: &Ui,
+    id: &str,
+    center_x: f32,
+    top: f32,
+    label: &str,
+    kind: NoticeKind,
+    palette: &Palette,
+    max_width: f32,
+) -> (f32, bool) {
+    let display = &NOTICE_DISPLAY;
+    let padding_x = display.padding_x;
+    let padding_y = display.padding_y;
+    let icon_width = display.icon_width;
+    let line_gap = display.line_gap;
+    let close_size = display.close_size;
+    let close_gap = display.close_gap;
+    let rounding = display.rounding;
+
+    let color = match kind {
+        NoticeKind::Loading | NoticeKind::Info => palette.notice_info,
+        NoticeKind::Success => palette.notice_success,
+        NoticeKind::Warning => palette.notice_warning,
+        NoticeKind::Error => palette.notice_error,
+    };
+    let icon = match kind {
+        NoticeKind::Loading | NoticeKind::Success => "",
+        NoticeKind::Info => "i",
+        NoticeKind::Warning | NoticeKind::Error => "!",
+    };
+    let close_width = if kind == NoticeKind::Error {
+        close_size + close_gap
+    } else {
+        0.0
+    };
+    let text_width = (max_width - 2.0 * padding_x - icon_width - close_width).max(1.0);
+    let lines = wrap_notice_text(ui, label, text_width);
+    let line_height = ui.text_line_height();
+    let text_height =
+        lines.len() as f32 * line_height + lines.len().saturating_sub(1) as f32 * line_gap;
+    let height = text_height + 2.0 * padding_y;
+    let content_width = lines
+        .iter()
+        .map(|line| ui.calc_text_size(line)[0])
+        .fold(0.0, f32::max);
+    let width = (content_width + icon_width + close_width + 2.0 * padding_x)
+        .max(display.min_width)
+        .min(max_width);
+    let min = [center_x - width * 0.5, top];
+    let max = [min[0] + width, top + height];
+    let mut flags = WindowFlags::NO_TITLE_BAR
+        | WindowFlags::NO_RESIZE
+        | WindowFlags::NO_MOVE
+        | WindowFlags::NO_SCROLLBAR
+        | WindowFlags::NO_SCROLL_WITH_MOUSE
+        | WindowFlags::NO_COLLAPSE
+        | WindowFlags::NO_BACKGROUND
+        | WindowFlags::NO_SAVED_SETTINGS
+        | WindowFlags::NO_FOCUS_ON_APPEARING
+        | WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS
+        | WindowFlags::NO_NAV;
+    if kind != NoticeKind::Error {
+        flags |= WindowFlags::NO_INPUTS;
+    }
+
+    let mut dismissed = false;
+    ui.window(format!("##notice_bubble_{id}"))
+        .position(min, Condition::Always)
+        .size([width, height], Condition::Always)
+        .flags(flags)
+        .build(|| {
+            let draw = ui.get_foreground_draw_list();
+            draw.add_rect(min, max, palette.panel)
+                .rounding(rounding)
+                .filled(true)
+                .build();
+            draw.add_rect(min, max, color)
+                .rounding(rounding)
+                .thickness(1.5)
+                .build();
+            let icon_center = [min[0] + padding_x + icon_width * 0.5, min[1] + height * 0.5];
+            match kind {
+                NoticeKind::Loading => draw_notice_spinner(ui, &draw, icon_center, palette),
+                NoticeKind::Success => draw_notice_success_mark(&draw, icon_center, color),
+                NoticeKind::Info | NoticeKind::Warning | NoticeKind::Error => {
+                    let icon_size = ui.calc_text_size(icon);
+                    draw.add_text(
+                        [min[0] + padding_x, min[1] + (height - icon_size[1]) * 0.5],
+                        color,
+                        icon,
+                    );
+                }
+            }
+            let mut y = min[1] + padding_y;
+            for line in lines {
+                draw.add_text([min[0] + padding_x + icon_width, y], palette.text, line);
+                y += line_height + line_gap;
+            }
+            if kind == NoticeKind::Error {
+                let close_min = [
+                    max[0] - padding_x - close_size,
+                    min[1] + (height - close_size) * 0.5,
+                ];
+                let close_max = [close_min[0] + close_size, close_min[1] + close_size];
+                let mouse = ui.io().mouse_pos();
+                let hovered = mouse[0] >= close_min[0]
+                    && mouse[0] <= close_max[0]
+                    && mouse[1] >= close_min[1]
+                    && mouse[1] <= close_max[1];
+                dismissed = hovered && ui.is_mouse_released(dear_app::imgui::MouseButton::Left);
+                if hovered {
+                    ui.set_mouse_cursor(Some(MouseCursor::Hand));
+                }
+                let close_text_size = ui.calc_text_size("x");
+                draw.add_text(
+                    [
+                        close_min[0] + (close_size - close_text_size[0]) * 0.5,
+                        close_min[1] + (close_size - close_text_size[1]) * 0.5,
+                    ],
+                    if hovered { palette.text } else { palette.muted },
+                    "x",
+                );
+            }
+        });
+    (height, dismissed)
 }
 
 pub(crate) fn draw_view_icon(
@@ -984,6 +1298,15 @@ pub(crate) fn draw_view_icon(
                     .thickness(1.7)
                     .build();
             }
+        }
+        ViewMode::Metadata => {
+            draw.add_rect(p(0.25, 0.20), p(0.75, 0.80), stroke).build();
+            for y in [0.34, 0.49, 0.64] {
+                draw.add_line(p(0.33, y), p(0.67, y), stroke).build();
+            }
+            draw.add_circle(p(0.68, 0.73), side * 0.09, stroke)
+                .filled(true)
+                .build();
         }
     }
 }

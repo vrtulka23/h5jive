@@ -8,8 +8,8 @@ cargo run -p h5jive-data --example generate_subset_demo
 
 Register `examples/plugins/spatiotemporal_subset/products` as a Dataset Browser
 source. For local development, save this as
-`settings/runtime/dataset/sources/subset_demo.dip` (or adapt its root to your
-repository), and add `code[]` with that file path to `settings/runtime/DIPfile`:
+`settings/user/dataset/sources/subset_demo.dip` (or adapt its root to your
+repository), and add `code[]` with that file path to `settings/user/DIPfile`:
 
 ```dip
 dataset_sources[subset_demo] : dataset_source
@@ -58,7 +58,7 @@ sample near southern China; the North Sea data above are synthetic. See the
 
 The source checkout registers the ERA5 sample automatically. Index **ERA5
 example** in Dataset Browser. Installed packages do not bundle this example;
-set `dataset_sources[era5_example].root` in `settings/overrides.dip` to a local
+set `dataset_sources[era5_example].root` in `settings/user/overrides.dip` to a local
 ERA5 directory when using an installed copy. Adjust its `product_regex` if
 your filenames use a different convention.
 

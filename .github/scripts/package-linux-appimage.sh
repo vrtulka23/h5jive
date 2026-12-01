@@ -35,4 +35,7 @@ chmod +x dist/h5jive-linux-x86_64.AppImage
 test_data=$(mktemp -d)
 trap 'rm -rf "$test_data"' EXIT
 XDG_DATA_HOME="$test_data" APPIMAGE_EXTRACT_AND_RUN=1 dist/h5jive-linux-x86_64.AppImage --inspect
-test -f "$test_data/h5jive/settings/DIPfile"
+test -f "$test_data/h5jive/settings/runtime/DIPfile"
+test -d "$test_data/h5jive/settings/user"
+test -f "$test_data/h5jive/settings/user/DIPfile"
+test -f "$test_data/h5jive/settings/user/overrides.dip"

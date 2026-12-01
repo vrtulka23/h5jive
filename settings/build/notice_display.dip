@@ -1,0 +1,22 @@
+notice_display : notice_display_settings
+  info_timeout_secs = 5
+
+  success_timeout_secs = 4
+
+  warning_timeout_secs = 10
+
+  padding_x = 12.0
+
+  padding_y = 7.0
+
+  icon_width = 18.0
+
+  line_gap = 2.0
+
+  close_size = 18.0
+
+  close_gap = 4.0
+
+  rounding = 10.0
+
+  min_width = 90.0

@@ -2,21 +2,36 @@
 
 ## Workspace
 
-- `crates/h5jive-data` handles file access, dataset discovery, attributes,
-  statistics, coordinate discovery, and bounded region reads.
+- `crates/data-source` (`h5jive-data`) is the backend boundary and handles file
+  access, dataset discovery, attributes, mutations, copies, statistics,
+  coordinate discovery, and bounded region reads. It is the only crate that
+  may depend on HDF5, NetCDF, or ndarray.
 - `crates/h5jive/src/core/` contains GUI-independent dataset indexing,
   slice models, value classification, and profile, heatmap, volume, and
-  geospatial loading routines.
+  geospatial loading routines. It may use `h5jive-data`, but not the UI or
+  plugin layers. Scanners accept cancellation and progress callbacks.
 - `crates/h5jive/src/app/` contains the native UI, view controls,
   rendering, settings, and background job coordination. Views call the core
-  routines to obtain data for display.
+  routines to obtain data for display. All long-running work is polled through
+  `BackgroundJob` or `ProgressJob`; do not add raw channel polling. The `App`
+  shell delegates state to cohesive groups in `app/view_state.rs`: session,
+  workspace, dataset inspector, 2D heatmap/slice, profile, volume, and
+  geospatial state. Add fields to the owning group rather than to `App`.
 - `crates/h5jive/src/plugins/` contains optional Plugin Lab tools. See
-  [Plugin Lab](plugin-lab.md) for the extension contract and demo.
+  [Plugin Lab](plugin-lab.md) for the extension contract and demo. Plugins use
+  `h5jive-data` for format-specific work and the shared job and notice APIs for
+  transient state.
 
 - `settings/build/` contains compiled DIPL constants; `settings/runtime/`
-  contains editable DIPL configuration, schemas, and appearance profiles.
-- `examples/arrays/`, `examples/satellite/`, and `examples/plugins/` keep the
-  general, geospatial, and Plugin Lab fixtures separate.
+  contains release-owned DIPL defaults, schemas, and appearance profiles.
+  `settings/user/` is the persistent local project. Its `DIPfile` applies
+  `overrides.dip` and registers local sources with `code[]`; it also owns the
+  dataset cache. It is composed with the runtime project at startup and must be
+  preserved in packaging and upgrade paths. Installed releases use the same
+  `settings/runtime/` and `settings/user/` peer layout as the source checkout.
+- `examples/arrays/`, `examples/metadata/`, `examples/satellite/`, and
+  `examples/plugins/` keep the general, metadata-editor, geospatial, and
+  Plugin Lab fixtures separate.
 - `website/` is the static Astro project page; `docs/` is this mdBook guide.
 
 General explanations for the active browser, inspector view, or plugin belong
@@ -24,23 +39,117 @@ in **Help → Help for current section**, which opens a popup. Keep controls and
 viewers focused on the task; show loading, errors, and actionable empty states
 where they occur.
 
+The Metadata inspector validates and applies one typed attribute change at a
+time. Scalar values use their ordinary text form. Numeric arrays use
+`[value, value, ...]` syntax. Text arrays use JSON-style quoted values such as
+`["alpha", "beta"]`; `\\`, `\"`, `\n`, `\r`, `\t`, and `\uXXXX` escapes are
+accepted. Existing arrays keep their shape and new attributes can be created as
+one-dimensional arrays. Fixed-width HDF5 strings remain read-only because they
+are a separate storage type. Its worker reopens the file after writing, then
+invalidates dataset and view caches.
+Ordinary NetCDF attribute writes use the NetCDF API. Internal HDF5 attributes
+that NetCDF hides, including `DIMENSION_LIST`, are shown read-only. Other NetCDF
+convention attributes that need dedicated handling also remain read-only.
+Deleting an attribute requires a confirmation prompt and a matching value from
+the loaded snapshot. Deletion removes only the attribute; it never rewrites
+dataset values. HDF5 deletion uses the HDF5 backend, while NetCDF deletion uses
+the NetCDF API for both classic and NetCDF-4 files.
+
+`_FillValue` and `missing_value` use a dedicated editing convention. The
+replacement must keep the dataset's numeric type. Applying the edit updates the
+marker and rewrites every stored cell equal to the previous marker, in bounded
+chunks, so the dataset and attribute remain consistent. `_FillValue` is scalar.
+`missing_value` may be scalar or a numeric vector; vector replacements map
+positionally and must have the same number of markers as the previous value.
+HDF5 marker rewrites and NetCDF-4 marker value rewrites use the HDF5 backend;
+classic NetCDF uses the NetCDF API. NetCDF-4 `_FillValue` attribute updates also
+use HDF5 because NetCDF rejects changing it after data exists, while NetCDF-4
+`missing_value` attribute updates use the NetCDF API before the value rewrite.
+The HDF5 dataset creation fill property still governs future unallocated
+storage and is not changed by this operation.
+
+NetCDF convention metadata is edited only when its meaning can be validated
+without rewriting data. `coordinates` must name existing, compatible latitude
+and longitude variables. `bounds` must reference an existing variable with the
+coordinate's dimensions plus a trailing size-2 dimension. `grid_mapping` must
+reference one existing scalar variable, and `axis` must be `X`, `Y`, `Z`, or
+`T`. `units` and `standard_name` are ordinary nonempty text edits.
+`scale_factor`, `add_offset`, and `calendar` remain read-only until dedicated
+editors exist because changing them changes how stored values are interpreted.
+
 ## Build and API reference
 
+The SNT3 runtime and build helper are pinned together at 0.11.1. The sys crate
+builds the matching bundled native source, including the MinGW thread-local
+storage and C++ runtime linking fixes. Windows builds use UCRT64's native
+compiler and HDF5 paths; no separate SNT3 source patch or build is needed.
+
+The workspace uses the Dear ImGui 0.23 release train. ImPlot entry points take
+`PlotUi`; axis configuration runs in the `with_plot_setup` setup closure, and
+plot items and coordinate queries take the drawing closure's `PlotScope`.
+Colormaps use `with_colormap` so their scope closes with the drawing callback.
+
+`dear-app` and `dear-implot` temporarily use upstream Git `main`, with the
+selected commit recorded in `Cargo.lock`. The upstream display-handle fix
+merged as `3d926e83e33fdc7e4f5c867d1a3d7646f440c28b` passes the native display
+connection to WGPU so Mesa can present to X11 windows. Both crates must use
+the same Git source to keep their shared Dear ImGui types and native bindings
+aligned. Normal builds retain the locked commit; an explicit dependency
+update can advance it. Switch both dependencies back to crates.io as soon
+as a published release includes this fix. Linux CI runs `graphics_smoke`
+under Xvfb with Mesa software rendering to exercise native surface creation
+and frame rendering, which headless data tests do not cover.
+
+Windows CI enables Git long-path support and sets `CARGO_HOME=D:/c` after
+installing the Rust toolchain, before any Cargo dependency resolution. The
+upstream Git dependency recursively includes native submodules whose paths
+exceed Windows' default path limit under the runner's usual Cargo cache.
+Keep the short cache setup in both build/test and native-release workflows.
+
 ```sh
+./scripts/check-layering.sh
 cargo check --workspace
 cargo doc --workspace --no-deps
 ./h5jive.sh --build
 ```
 
-When the `snt` CLI with `dip format` is on `PATH`, the H5Jive build script
-checks and, when needed, formats the build and runtime settings (including
-`DIPfile` and local overrides) before generating compiled settings. Builds
-without that formatter skip this step.
+`check-layering.sh` verifies the crate dependency directions and rejects new
+backend imports in the UI or raw channel polling outside the shared job layer.
+
+The H5Jive build script uses `scinumtools3::format_dip_file` to check and,
+when needed, format the build and runtime settings before generating compiled
+settings. Formatting uses the nearest DIPfile's style options and requires no
+installed `snt` CLI. All files are formatted successfully before any changes
+are written. User overrides and resources are never formatted by the build.
+
+macOS CI and release builds source `.github/scripts/build-hdf5-macos.sh`.
+It builds checksum-verified HDF5 2.2.0 with the small
+`hdf5-btree-modify.patch`: `H5B2_modify` must initialize the internal-node
+callback's `changed` flag, just as it does for leaf nodes. Dense attribute
+writes can leave that flag untouched; reading its uninitialized value causes
+metadata-cache flush failures and a subsequent NetCDF close crash on Intel.
+The script redirects a local copy of Homebrew NetCDF to the patched HDF5 so
+Cargo, SNT3, and packaged releases use the same library. A native smoke check
+updates a fresh copy of the metadata example ten times before Rust compilation.
+Keep this check when moving to a future HDF5 release without the patch.
+
+macOS release packaging removes duplicate `LC_RPATH` entries after
+`dylibbundler` and before signing. The bundler can rewrite multiple original
+search paths to the same bundle path, which dyld rejects. The Windows installer
+smoke check launches from outside the source checkout so its runtime settings
+and user-project initialization are checked in the installed directory.
 
 Run the reproducible demo generator with:
 
 ```sh
 cargo run -p h5jive --example generate_demo -- examples/arrays/space_demo.hdf5
+```
+
+Regenerate the metadata-editing fixtures, including the full set of ordinary
+scalar kinds and protected NetCDF conventions, with:
+
+```sh
+cargo run -p h5jive-data --example generate_metadata_demo
 ```
 
 The Band 3 sample is regenerated from a local Level 1B product with:

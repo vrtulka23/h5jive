@@ -26,3 +26,14 @@ dataset_formats[fdr_atmos_uvn] : dataset_format
   time_coordinate = ""
 
   overpass_group_depth = 1
+
+  scan_direction
+    group = "coordinate"
+
+    variable = "scan_direction"
+
+    forward_values = "1"
+
+    backward_values = "2"
+
+    default_filter = "forward"

@@ -7,7 +7,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const MAGIC: &[u8; 8] = b"H5JMAP01";
+const MAGIC: &[u8; 8] = b"H5JMAP02";
 const MAX_CACHE_BYTES: u64 = 512 * 1024 * 1024;
 pub(crate) const MAX_PLANE_CELLS: usize = 2_000_000;
 
@@ -26,7 +26,7 @@ impl MapPlaneCacheKey<'_> {
         let modified = metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
         let source = fs::canonicalize(self.source).unwrap_or_else(|_| self.source.to_path_buf());
         let identity = format!(
-            "map-plane-v1\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}",
+            "map-plane-v2\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}",
             source.to_string_lossy(),
             metadata.len(),
             modified.as_nanos(),

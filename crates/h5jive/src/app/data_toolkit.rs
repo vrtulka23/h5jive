@@ -12,8 +12,53 @@ impl SpecialValue {
 }
 
 impl App {
+    pub(super) fn ensure_attributes_loaded(&mut self, selection: &Selection) {
+        if self.dataset.attributes_cache.is_some() {
+            return;
+        }
+        let Some(file) = self.session.files.get(selection.file) else {
+            return;
+        };
+        if find_entry(&file.tree, &selection.path).is_none() {
+            return;
+        }
+        let result = file
+            .attributes(&selection.path)
+            .map_err(|err| err.to_string());
+        if let Err(error) = &result {
+            self.show_notice(
+                NoticeKind::Error,
+                format!("Could not read dataset attributes: {error}"),
+            );
+        }
+        self.dataset.attributes_cache = Some(result);
+    }
+
+    pub(super) fn ensure_coordinates_loaded(&mut self, selection: &Selection) {
+        if self.dataset.coordinates_cache.is_some() {
+            return;
+        }
+        let is_dataset = find_entry(&self.session.files[selection.file].tree, &selection.path)
+            .is_some_and(|entry| matches!(entry.kind, Kind::Dataset { .. }));
+        if !is_dataset {
+            self.dataset.coordinates_cache = Some(Ok(Vec::new()));
+            return;
+        }
+        let result = self.session.files[selection.file]
+            .coordinate_axes(&selection.path)
+            .map_err(|err| err.to_string());
+        if let Err(error) = &result {
+            self.show_notice(
+                NoticeKind::Error,
+                format!("Could not read coordinate metadata: {error}"),
+            );
+        }
+        self.dataset.coordinates_cache = Some(result);
+    }
+
     pub(super) fn cached_coordinate_label(&self, axis: usize, index: usize) -> String {
-        self.coordinate_value_cache
+        self.dataset
+            .coordinate_value_cache
             .get(&(axis, index))
             .and_then(Option::as_ref)
             .map_or_else(|| index.to_string(), |value| format!("{index} ({value})"))
@@ -35,7 +80,7 @@ impl App {
     }
 
     pub(super) fn pinned_coordinate_labels(&mut self, pinned: &[usize]) -> Vec<String> {
-        let selection = self.selection.clone();
+        let selection = self.session.selection.clone();
         pinned
             .iter()
             .enumerate()
@@ -56,14 +101,9 @@ impl App {
         &mut self,
         selection: &Selection,
     ) -> Option<&[CoordinateAxis]> {
-        if self.coordinates_cache.is_none() {
-            self.coordinates_cache = Some(
-                self.files[selection.file]
-                    .coordinate_axes(&selection.path)
-                    .map_err(|err| err.to_string()),
-            );
-        }
-        self.coordinates_cache
+        self.ensure_coordinates_loaded(selection);
+        self.dataset
+            .coordinates_cache
             .as_ref()?
             .as_ref()
             .ok()
@@ -87,21 +127,40 @@ impl App {
                 .map(|index| index.to_string())
                 .collect();
         };
-        if (start..start + count)
-            .any(|index| !self.coordinate_value_cache.contains_key(&(axis, index)))
-        {
-            if self.coordinate_value_cache.len() + count > 8192 {
-                self.coordinate_value_cache.clear();
+        if (start..start + count).any(|index| {
+            !self
+                .dataset
+                .coordinate_value_cache
+                .contains_key(&(axis, index))
+        }) {
+            if self.dataset.coordinate_value_cache.len() + count > 8192 {
+                self.dataset.coordinate_value_cache.clear();
             }
-            let rank = self.files[selection.file]
-                .dataset_info(&variable)
-                .ok()
-                .map_or(1, |info| info.shape.len());
-            let values = if rank == 2 {
-                self.files[selection.file].region(&variable, &[0, start], &[1, count])
-            } else {
-                self.files[selection.file].region(&variable, &[start], &[count])
+            let rank = match self.session.files[selection.file].dataset_info(&variable) {
+                Ok(info) => info.shape.len(),
+                Err(error) => {
+                    self.show_notice(
+                        NoticeKind::Error,
+                        format!("Could not inspect coordinate variable {variable}: {error}"),
+                    );
+                    1
+                }
             };
+            let values = if rank == 2 {
+                self.session.files[selection.file].masked_region(
+                    &variable,
+                    &[0, start],
+                    &[1, count],
+                )
+            } else {
+                self.session.files[selection.file].masked_region(&variable, &[start], &[count])
+            };
+            if let Err(error) = &values {
+                self.show_notice(
+                    NoticeKind::Error,
+                    format!("Could not read coordinate values from {variable}: {error}"),
+                );
+            }
             for offset in 0..count {
                 let value = values.as_ref().ok().and_then(|region| {
                     region.data.get(offset).map(|&value| {
@@ -112,13 +171,15 @@ impl App {
                         }
                     })
                 });
-                self.coordinate_value_cache
+                self.dataset
+                    .coordinate_value_cache
                     .insert((axis, start + offset), value);
             }
         }
         (start..start + count)
             .map(|index| {
-                self.coordinate_value_cache
+                self.dataset
+                    .coordinate_value_cache
                     .get(&(axis, index))
                     .and_then(|value| value.as_ref())
                     .map_or_else(|| index.to_string(), |value| format!("{index} ({value})"))

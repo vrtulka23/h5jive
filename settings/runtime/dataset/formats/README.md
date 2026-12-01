@@ -8,9 +8,11 @@ filename glob. The schema is
 [`schemas/dataset_format.dip`](../../schemas/dataset_format.dip).
 
 The parent [dataset metadata](../README.md) links these formats to repository
-sources. Register a new format in the [runtime DIPfile](../../DIPfile); a file
-that is merely present here is not loaded. An empty `time_coordinate` keeps
-automatic first-dimension coordinate discovery.
+sources. A file merely present here is not loaded; register project defaults in
+the [runtime DIPfile](../../DIPfile). Put a local format in
+`settings/user/dataset/formats/` and register it in `settings/user/DIPfile`
+instead. An empty `time_coordinate` keeps automatic first-dimension coordinate
+discovery.
 
 The registered classes cover these additional structures:
 

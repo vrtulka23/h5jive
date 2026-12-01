@@ -161,7 +161,7 @@ fn load_exact_volume_with_cancel(
         start[slow_axis] = full_start + offset;
         count[slow_axis] = chunk_size.min(full_count - offset);
         let region = file
-            .region(path, &start, &count)
+            .masked_region(path, &start, &count)
             .map_err(|err| err.to_string())?;
         for value in region.data {
             let special = SpecialValue::from_value(value, region.fill_value);
@@ -367,7 +367,7 @@ pub(crate) fn load_volume_data_with_cancel(
         match remaining_axes {
             [] => {
                 let region = file
-                    .region(path, &start, &count)
+                    .masked_region(path, &start, &count)
                     .map_err(|err| err.to_string())?;
                 push_region(&start, &count, &region);
             }
@@ -376,7 +376,7 @@ pub(crate) fn load_volume_data_with_cancel(
                     start[*axis_a] = remaining_bases[0].0 + offset_a;
                     count[*axis_a] = length_a;
                     let region = file
-                        .region(path, &start, &count)
+                        .masked_region(path, &start, &count)
                         .map_err(|err| err.to_string())?;
                     push_region(&start, &count, &region);
                 }
@@ -389,7 +389,7 @@ pub(crate) fn load_volume_data_with_cancel(
                         start[*axis_b] = remaining_bases[1].0 + offset_b;
                         count[*axis_b] = length_b;
                         let region = file
-                            .region(path, &start, &count)
+                            .masked_region(path, &start, &count)
                             .map_err(|err| err.to_string())?;
                         push_region(&start, &count, &region);
                     }

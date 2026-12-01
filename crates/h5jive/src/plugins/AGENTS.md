@@ -29,16 +29,24 @@ state. Share stateless data and drawing helpers when behavior overlaps.
    Use `app::BackgroundJob` for keyed worker tasks: start them outside the
    frame loop, poll results during frames, and cancel stale previews when
    selection or input changes. Keep write jobs alive until they finish.
+   Report start failures, completion messages (use Success), worker disconnects,
+   and all other transient operation status through `PluginContext.notices`. Implement
+   `active_task_labels()` for every long-running plugin job so the global
+   loading bubble includes it. Do not add a plugin status/message/error field or
+   render loading, progress, or completion text inline; keep only persistent
+   form validation and actionable empty/error states in the plugin panel.
    For map or globe previews, use `core::MapViewport`,
    `core::GlobeProjection`, and `core::coverage_cells` for geographic geometry.
    Use `h5jive-data` geolocation discovery and `select_geographic_axes` for
    coordinate matching; do not add another set of latitude/longitude name
    and shape rules in a plugin.
-   For file mutations, use `h5jive-data::WritableFile`,
-   `StagedOutput`, `dataset_path_parts`, and `copy_hdf5_object` for write
-   admission, temporary outputs, HDF5 object paths, and object copies. Keep
-   format-specific operations in
-   `h5jive-data`, then call them from a plugin worker.
+   For file mutations, use `h5jive-data` for write admission, temporary
+   outputs, HDF5 object paths, copies, and dataset operations. Prefer the
+   path-based `copy_plan`, `copy_missing_objects`, `replace_hdf5_object`, and
+   `execute_dataset_operation` APIs; use `WritableFile`, `StagedOutput`,
+   `dataset_path_parts`, and `copy_hdf5_object` only for lower-level needs.
+   Keep format-specific operations in `h5jive-data`, then call them from a
+   plugin worker.
 3. Add a central `<plugin>_enabled bool` switch in `settings/runtime/plugins.dip` and
    its declaration in `settings/runtime/schemas/viewer.dip`. Put plugin-specific
    options in `settings/runtime/plugins/<plugin>.dip` with a matching schema under
@@ -53,7 +61,9 @@ state. Share stateless data and drawing helpers when behavior overlaps.
 5. Update `plugins/README.md` so the catalog lists the new plugin and its
    switch. Add its help text to the plugin registry so the top Help menu can
    explain the active plugin in a popup. Keep general instructions out of the
-   plugin controls and viewer; retain loading, error, and empty-state feedback.
+   plugin controls and viewer. Use the shared notice stack for transient
+   loading, success, warning, and error messages, and keep persistent
+   validation and actionable empty/error states in place.
    Give new interactive plugin controls a short Tutorial tip and keep any
    existing normal tooltip visible when Tutorial tips are off. Follow the
    shared `app/tutorial_tips.rs` helpers for tutorial and plain tooltips.

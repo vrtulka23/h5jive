@@ -1,0 +1,79 @@
+# User settings and DIPL resources
+
+This directory contains all preserved user-owned H5Jive state. H5Jive creates
+the directory, `DIPfile`, and `overrides.dip` on first launch, then composes the
+user project with the bundled runtime project.
+
+- `overrides.dip` changes values in the bundled runtime defaults, such as
+  dataset roots, source visibility, and appearance choices.
+- `DIPfile` applies that override file and registers additional local DIPL
+  resources under `code[]`.
+- `.cache/` contains generated Dataset Browser indexes.
+- `dataset/sources/` contains new `dataset_sources[...]` entries.
+- `dataset/formats/` contains new `dataset_formats[...]` entries.
+
+Bundled dataset sources and formats stay in `settings/runtime/dataset/`. They
+are maintained defaults that receive fixes in new releases, and existing
+`overrides.dip` entries refer to them. Do not copy bundled definitions here:
+installers preserve this directory, so local copies do not follow future
+bundled updates.
+
+To point a bundled source at a local dataset directory, change that source in
+`overrides.dip` rather than copying its definition here. Installers preserve
+this directory as a whole, so the overridden path remains unchanged while the
+bundled format keeps receiving updates. Use `code[]` only when adding a new
+source or format that does not exist in the runtime project.
+
+## `DIPfile` examples
+
+The minimum `DIPfile` applies the local override file:
+
+```dipl
+overrides[]
+  file = "overrides.dip"
+```
+
+To load local formats and sources, register each file explicitly. Copy this
+version after creating the referenced files:
+
+```dipl
+overrides[]
+  file = "overrides.dip"
+
+code[]
+  file = "dataset/formats/my_format.dip"
+
+code[]
+  file = "dataset/sources/my_source.dip"
+```
+
+Paths in `code[]` resolve relative to `DIPfile`. Only files listed there are
+loaded; an unregistered file in this directory is ignored. Missing registered
+files are an error. See [local formats](dataset/formats/README.md) and
+[local sources](dataset/sources/README.md) for complete file examples.
+
+## `overrides.dip` examples
+
+Use this file to change bundled defaults without editing release-owned files.
+Copy the lines you need and remove the rest:
+
+```dipl
+# Point bundled sources at machine-local repositories.
+dataset_sources[gome].root = "/data/GOME"
+dataset_sources[gome2].root = "/data/GOME2"
+
+# Hide sources that are not used in this installation.
+dataset_sources[s5p].enabled = false
+
+# Change appearance and tooltip guidance.
+viewer.appearance.profile = "light"
+viewer.application.tutorial_tips = false
+```
+
+Use forward slashes in Windows paths, such as `D:/satellite/GOME`. Dataset
+source `root` values resolve from `settings/runtime/`, like bundled source
+roots, in both a source checkout and an installed release. Use an absolute root
+or a path relative to that directory.
+
+Installers and packaged-app startup preserve this directory across upgrades.
+The build-time DIPL formatter does not inspect this directory.

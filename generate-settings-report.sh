@@ -29,7 +29,6 @@ work_dir=$(mktemp -d "${TMPDIR:-/tmp}/h5jive-settings-report.XXXXXX")
 trap 'rm -rf "$work_dir"' EXIT HUP INT TERM
 cp -R "$repo_dir/settings/runtime" "$work_dir/runtime"
 cp -R "$repo_dir/settings/build" "$work_dir/build"
-: > "$work_dir/runtime/overrides.dip"
 cd "$work_dir"
 
 snt report --project runtime/DIPfile --format pdf \

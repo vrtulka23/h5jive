@@ -166,7 +166,43 @@ if [[ -n $backtrace_override ]]; then
 fi
 
 if [[ -n $view_override ]]; then
-  exec target/release/h5jive "$view_override" "${files[@]}"
+  launch_args=("$view_override" "${files[@]}")
+else
+  launch_args=("${files[@]}")
 fi
-exec target/release/h5jive "${files[@]}"
+
+if [[ $(uname -s) == Darwin && ${H5JIVE_LAUNCH_DIRECT:-0} != 1 ]]; then
+  app=target/release/H5Jive.app
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+  launcher="$app/Contents/MacOS/h5jive"
+  rm -f "$launcher"
+  cat > "$launcher" <<'EOF'
+#!/bin/sh
+exec "$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)/h5jive" "$@"
+EOF
+  chmod +x "$launcher"
+  rm -rf "$app/Contents/_CodeSignature"
+  cp assets/h5jive.icns "$app/Contents/Resources/H5Jive.icns"
+  workspace_version=$(awk -F '"' '/^version = "/ { print $2; exit }' Cargo.toml)
+  cat > "$app/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>org.h5jive.dev</string>
+<key>CFBundleName</key><string>H5Jive</string>
+<key>CFBundleDisplayName</key><string>H5Jive</string>
+<key>CFBundleExecutable</key><string>h5jive</string>
+<key>CFBundleIconFile</key><string>H5Jive</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>$workspace_version</string>
+<key>CFBundleVersion</key><string>$workspace_version</string>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+EOF
+  plutil -lint "$app/Contents/Info.plist" >/dev/null
+  open -n "$app" --args "${launch_args[@]}"
+  exit 0
+fi
+
+exec target/release/h5jive "${launch_args[@]}"
 

@@ -1,4 +1,4 @@
-# H5Jive
+<h1><img src="website/public/h5jive.png" alt="H5Jive layered data logo" width="44" height="44" align="absmiddle" /> H5Jive</h1>
 
 **Dig into your data.**
 
@@ -8,25 +8,24 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Guide](https://img.shields.io/badge/docs-project%20guide-orange.svg)](docs/README.md)
 
-<img src="website/public/h5jive.png" alt="H5Jive layered data logo" width="120" align="right" />
-
-H5Jive is a native desktop explorer for HDF5 and NetCDF data. Browse local
-products, inspect dataset metadata and statistics, and view tables, profiles,
+H5Jive is a native desktop explorer for HDF5 and NetCDF data. **Browse local
+products**, inspect dataset metadata and statistics, and view tables, profiles,
 2D slices, 3D projections, and geolocated satellite swaths on a map or globe.
-The Rust UI uses Dear ImGui. On Linux, H5Jive supports X11, including
+**Compare two products side by side** in any view. The Rust UI uses Dear ImGui. On
+Linux, H5Jive supports X11, including
 [SSH X11 forwarding](docs/src/getting-started.md#run-over-ssh-with-x11-forwarding)
 when the forwarded X server supports OpenGL.
 
 **Plugin Lab** is the third workspace mode. It hosts optional tools that reuse
 H5Jive's file access and visualizations. Try the bundled
-[path comparison and value comparison demos](examples/README.md), or use the
+[Plugin Lab demos](examples/README.md), or use the
 [contributor guide](docs/src/plugin-lab.md) to build and share a plugin through
 the [Plugin Lab catalog](plugins/README.md).
 
 <p align="center">
-  <a href="assets/view-globe.png"><img src="assets/readme-globe-teaser.jpg" width="620" alt="H5Jive globe view showing GOME-2 satellite radiance pixels over Earth, alongside the dataset tree and display controls" /></a>
+  <a href="assets/readme-dual-view.png"><img src="assets/readme-dual-view.png" width="900" alt="H5Jive dual layout comparing a data table in File A with a globe view in File B, alongside the dataset tree and independent display controls" /></a>
 </p>
-<p align="center"><small>H5Jive globe view · <a href="#screenshot-credit">data credit</a></small></p>
+<p align="center"><small>H5Jive dual layout · <a href="#screenshot-credit">data credit</a></small></p>
 
 ## Install
 
@@ -37,12 +36,16 @@ administrator rights and preserve local settings when you upgrade.
 
 ### macOS and Linux
 
+Install:
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/vrtulka23/h5jive/main/install.sh | sh
 ```
 
 This requires `curl` and `tar`. It places the launcher at
 `~/.local/bin/h5jive`; add `~/.local/bin` to your `PATH` if needed.
+On macOS it also creates `H5Jive.app` in the installation directory so the
+Dock and application switcher use the H5Jive icon.
 The installer prints the downloaded version, both SHA-256 values, and the
 temporary archive path; it removes the archive when installation finishes.
 The same Linux archive is intended for Ubuntu and openSUSE. A desktop session
@@ -50,7 +53,18 @@ still needs a usable Vulkan or OpenGL driver. See the
 [Linux graphics notes](docs/src/getting-started.md#linux-graphics-on-suse)
 if the window reports `AdapterUnavailable`.
 
+To uninstall later:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/vrtulka23/h5jive/main/install.sh | sh -s -- --uninstall
+```
+
+Uninstall removes the executable and bundled libraries while keeping
+`settings/user/`, so your dataset paths remain available if you reinstall.
+
 ### Windows PowerShell
+
+Install:
 
 ```powershell
 curl.exe -fsSL https://raw.githubusercontent.com/vrtulka23/h5jive/main/install.ps1 -o "$env:TEMP\h5jive-install.ps1"
@@ -59,6 +73,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\h5jive-install.ps
 
 This installs to `%LOCALAPPDATA%\Programs\H5Jive` and adds that directory to
 your user `PATH`. Open a new terminal after installing.
+
+To uninstall later:
+
+```powershell
+curl.exe -fsSL https://raw.githubusercontent.com/vrtulka23/h5jive/main/install.ps1 -o "$env:TEMP\h5jive-install.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\h5jive-install.ps1" -Uninstall
+```
+
+Uninstall removes the executable and bundled libraries while keeping
+`settings/user/`, so your dataset paths remain available if you reinstall.
 
 For version selection and other options, see the
 [getting started guide](docs/src/getting-started.md).
@@ -79,31 +103,11 @@ to check a manual download. On macOS, drag `H5Jive.app` from the DMG into
 `~/Applications`. On Linux, mark the AppImage executable before running it;
 if FUSE is unavailable, use `--appimage-extract-and-run`.
 
-### First launch and signing
-
-The Windows installer and executable and the Linux AppImage are currently
-unsigned. The macOS builds have ad hoc signatures but are not Developer ID
-signed or notarized. Windows may show SmartScreen or "Unknown publisher";
-macOS may require **Open Anyway** in Privacy & Security on first launch.
-Download only from the official release linked above.
-
-### Uninstall
-
-On macOS or Linux:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/vrtulka23/h5jive/main/install.sh | sh -s -- --uninstall
-```
-
-In Windows PowerShell:
-
-```powershell
-curl.exe -fsSL https://raw.githubusercontent.com/vrtulka23/h5jive/main/install.ps1 -o "$env:TEMP\h5jive-install.ps1"
-powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\h5jive-install.ps1" -Uninstall
-```
-
-Uninstall removes the executable and bundled libraries. It keeps `settings/`
-so your dataset paths are available if you reinstall.
+**First launch and signing:** The Windows installer and executable and the
+Linux AppImage are currently unsigned. The macOS builds have ad hoc signatures
+but are not Developer ID signed or notarized. Windows may show SmartScreen or
+"Unknown publisher"; macOS may require **Open Anyway** in Privacy & Security on
+first launch. Download only from the official release linked above.
 
 ## Run
 
@@ -116,19 +120,23 @@ h5jive path/to/product.nc:/group/radiance
 ```
 
 Append `:/dataset/path` to a file path to select that dataset when the viewer
-opens. With two files, the first specified dataset is selected initially.
+opens. With two files, the first specified dataset is selected initially. To
+compare both files, switch the layout toggle below the view buttons from
+**Single** to **Dual**. Each pane keeps independent controls and can display a
+different view; click either pane to make its File A or File B tree active.
 
 The top mode bar offers a dataset browser, a data inspector, and Plugin Lab.
-The first Plugin Lab tool compares two files by path, object kind, dataset
-shape and datatype, and group or dataset attributes. The
-[exploring data guide](docs/src/exploring-data.md) explains the available views
-and controls.
+The [Plugin Lab guide](docs/src/plugin-lab.md) covers A/B path comparison,
+dataset value comparison, dataset manipulation, and spatiotemporal subsetting.
+The [exploring data guide](docs/src/exploring-data.md) explains the available
+views and controls.
 
 ## Configure data sources
 
-DIPL reads the installed `settings/` directory at runtime. Edit
-`settings/overrides.dip` to point registered datasets at directories on your
-machine; the installer preserves this file during upgrades. For example:
+DIPL composes the release-owned `settings/runtime/` project with the preserved
+`settings/user/` project at startup. Edit `settings/user/overrides.dip` to point
+registered datasets at directories on your machine; the installer preserves
+this file during upgrades. For example:
 
 ```text
 dataset_sources[gome].root = "/data/GOME"
@@ -139,6 +147,16 @@ Use forward slashes in Windows paths, such as `D:/satellite/GOME`. Dataset
 sources with missing roots remain visible and are marked unavailable. See
 [settings and data formats](docs/src/settings-and-formats.md) for adding
 sources, formats, tags, and product discovery rules.
+
+To hide a bundled source without editing the release-owned defaults, add
+`dataset_sources[<id>].enabled = false` to `settings/user/overrides.dip`.
+
+To add a new source or format without changing the bundled defaults, place its
+`.dip` file under `settings/user/dataset/sources/` or
+`settings/user/dataset/formats/`, then register it with a `code[]` entry in
+`settings/user/DIPfile`. H5Jive creates the manifest and override file on first
+launch. The installer preserves the whole `settings/user/` directory during
+upgrades.
 
 ## Build from source
 

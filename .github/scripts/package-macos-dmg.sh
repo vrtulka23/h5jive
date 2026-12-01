@@ -14,7 +14,7 @@ ditto bundle/settings "$resources/settings"
 ditto README.md "$resources/README.md"
 ditto LICENSE "$resources/LICENSE"
 
-sips -s format icns website/public/h5jive.png --out "$resources/H5Jive.icns" >/dev/null
+ditto assets/h5jive.icns "$resources/H5Jive.icns"
 
 version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
 cat > "$app/Contents/Info.plist" <<EOF
@@ -47,4 +47,7 @@ hdiutil verify "$output"
 test_home="$stage/test-home"
 mkdir "$test_home"
 (cd "$stage" && HOME="$test_home" "$app/Contents/MacOS/h5jive" --inspect)
-test -f "$test_home/Library/Application Support/H5Jive/settings/DIPfile"
+test -f "$test_home/Library/Application Support/H5Jive/settings/runtime/DIPfile"
+test -d "$test_home/Library/Application Support/H5Jive/settings/user"
+test -f "$test_home/Library/Application Support/H5Jive/settings/user/DIPfile"
+test -f "$test_home/Library/Application Support/H5Jive/settings/user/overrides.dip"

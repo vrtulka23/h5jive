@@ -2,6 +2,113 @@ use h5jive_data::{File, NumericMatch};
 use std::sync::atomic::{AtomicBool, AtomicU64};
 
 #[test]
+fn approximate_integer_search_and_replacement_preserve_all_64_bits() {
+    let path =
+        std::env::temp_dir().join(format!("h5jive-find-precision-{}.h5", std::process::id()));
+    let wanted = 9_007_199_254_740_992_i64;
+    {
+        let file = hdf5_metno::File::create(&path).unwrap();
+        file.new_dataset_builder()
+            .with_data(&[wanted, wanted + 1, i64::MIN, i64::MAX])
+            .create("signed")
+            .unwrap();
+        file.new_dataset_builder()
+            .with_data(&[u64::MAX - 1, u64::MAX])
+            .create("unsigned")
+            .unwrap();
+    }
+    let file = File::open(&path).unwrap();
+    for rule in [
+        NumericMatch::Tolerance(0.0),
+        NumericMatch::Tolerance(0.9),
+        NumericMatch::Rounded(0),
+        NumericMatch::Rounded(12),
+    ] {
+        for (dataset, needle, coordinates) in [
+            ("/signed", wanted.to_string(), vec![0]),
+            ("/unsigned", u64::MAX.to_string(), vec![1]),
+        ] {
+            let result = file
+                .search_numeric(
+                    dataset,
+                    &needle,
+                    rule,
+                    0,
+                    10,
+                    &AtomicU64::new(0),
+                    &AtomicBool::new(false),
+                )
+                .unwrap();
+            assert_eq!(result.matches, 1, "{dataset}: {rule:?}");
+            assert_eq!(result.samples[0].coordinates, coordinates);
+        }
+    }
+    let adjacent = file
+        .search_numeric(
+            "/signed",
+            &wanted.to_string(),
+            NumericMatch::Tolerance(1.0),
+            0,
+            10,
+            &AtomicU64::new(0),
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+    assert_eq!(adjacent.matches, 2);
+    drop(file);
+    let outcome = File::replace_numeric_matches(
+        &path,
+        "/signed",
+        &wanted.to_string(),
+        "0",
+        NumericMatch::Tolerance(0.0),
+        1,
+        &AtomicU64::new(0),
+    );
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    assert_eq!(outcome.replaced, 1);
+    let file = hdf5_metno::File::open(&path).unwrap();
+    assert_eq!(
+        file.dataset("signed").unwrap().read_raw::<i64>().unwrap(),
+        [0, wanted + 1, i64::MIN, i64::MAX]
+    );
+    drop(file);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn rounded_float_matching_does_not_equate_overflow_with_infinity() {
+    let path = std::env::temp_dir().join(format!("h5jive-find-overflow-{}.h5", std::process::id()));
+    {
+        let file = hdf5_metno::File::create(&path).unwrap();
+        file.new_dataset_builder()
+            .with_data(&[1e308_f64, 1.5e308, f64::INFINITY, f64::NEG_INFINITY])
+            .create("values")
+            .unwrap();
+    }
+    let file = File::open(&path).unwrap();
+    for (needle, coordinate) in [("1e308", 0), ("inf", 2), ("-inf", 3)] {
+        for rule in [NumericMatch::Rounded(2), NumericMatch::Tolerance(0.0)] {
+            let result = file
+                .search_numeric(
+                    "/values",
+                    needle,
+                    rule,
+                    0,
+                    10,
+                    &AtomicU64::new(0),
+                    &AtomicBool::new(false),
+                )
+                .unwrap();
+            assert_eq!(result.matches, 1, "{needle}: {rule:?}");
+            assert_eq!(result.samples[0].coordinates, [coordinate]);
+        }
+    }
+    drop(file);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn searches_every_dimension_and_replaces_large_integers_exactly() {
     let path = std::env::temp_dir().join(format!("h5jive-find-replace-{}.h5", std::process::id()));
     let old = 9_007_199_254_740_993_i64;

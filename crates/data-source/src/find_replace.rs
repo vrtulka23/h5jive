@@ -30,23 +30,34 @@ pub struct NumericReplaceOutcome {
     pub error: Option<String>,
 }
 
-fn typed_matches<T: Copy + PartialEq>(
-    value: T,
-    wanted: T,
-    needle_is_nan: bool,
-    is_nan: impl Fn(T) -> bool,
-    to_f64: impl Fn(T) -> f64,
-    rule: NumericMatch,
-) -> bool {
-    if needle_is_nan {
-        return is_nan(value);
+fn integer_matches(value: i128, wanted: i128, rule: NumericMatch) -> bool {
+    match rule {
+        NumericMatch::Exact | NumericMatch::Rounded(_) => value == wanted,
+        NumericMatch::Tolerance(tolerance) => {
+            tolerance >= 0.0 && value.abs_diff(wanted) <= tolerance.floor() as u128
+        }
+    }
+}
+
+fn float_matches(value: f64, wanted: f64, rule: NumericMatch) -> bool {
+    if wanted.is_nan() {
+        return value.is_nan();
+    }
+    if value == wanted {
+        return true;
+    }
+    if !value.is_finite() || !wanted.is_finite() {
+        return false;
     }
     match rule {
-        NumericMatch::Exact => value == wanted,
-        NumericMatch::Tolerance(tolerance) => (to_f64(value) - to_f64(wanted)).abs() <= tolerance,
+        NumericMatch::Exact => false,
+        NumericMatch::Tolerance(tolerance) => (value - wanted).abs() <= tolerance,
         NumericMatch::Rounded(decimals) => {
-            let factor = 10_f64.powi(decimals as i32);
-            (to_f64(value) * factor).round() == (to_f64(wanted) * factor).round()
+            let factor = 10_f64.powf(f64::from(decimals));
+            let (left, right) = (value * factor, wanted * factor);
+            // Overflow must never make different finite numbers (or infinity)
+            // compare equal. At this magnitude, fractional rounding is exact.
+            left.is_finite() && right.is_finite() && left.round() == right.round()
         }
     }
 }
@@ -54,8 +65,7 @@ fn typed_matches<T: Copy + PartialEq>(
 fn scan_typed<T: H5Type + Copy + PartialEq + ToString>(
     dataset: &H5Dataset,
     wanted: T,
-    is_nan: impl Fn(T) -> bool,
-    to_f64: impl Fn(T) -> f64,
+    matches: impl Fn(T, T, NumericMatch) -> bool,
     rule: NumericMatch,
     replacement: Option<T>,
     first_result: u64,
@@ -73,7 +83,6 @@ fn scan_typed<T: H5Type + Copy + PartialEq + ToString>(
         .iter()
         .try_fold(1usize, |n, &size| n.checked_mul(size))
         .ok_or_else(|| error("Dataset is too large to index"))?;
-    let needle_is_nan = is_nan(wanted);
     let mut result = NumericSearchSummary {
         matches: 0,
         samples: Vec::new(),
@@ -111,7 +120,7 @@ fn scan_typed<T: H5Type + Copy + PartialEq + ToString>(
                 .0;
             let mut changed = false;
             for (column, value) in values.iter_mut().enumerate() {
-                if typed_matches(*value, wanted, needle_is_nan, &is_nan, &to_f64, rule) {
+                if matches(*value, wanted, rule) {
                     if result.matches >= first_result && result.samples.len() < result_limit {
                         let mut coordinates = position.clone();
                         coordinates.push(offset + column);
@@ -159,7 +168,7 @@ fn scan_hdf5(
         .map(|text| normalize_dataset_numeric_value(dataset, &descriptor, text))
         .transpose()?;
     macro_rules! scan {
-        ($ty:ty, $nan:expr, $to:expr) => {{
+        ($ty:ty, $matches:expr) => {{
             let wanted = needle.parse::<$ty>().map_err(error)?;
             let new_value = replacement
                 .as_ref()
@@ -168,8 +177,7 @@ fn scan_hdf5(
             scan_typed(
                 dataset,
                 wanted,
-                $nan,
-                $to,
+                $matches,
                 rule,
                 new_value,
                 first_result,
@@ -180,19 +188,35 @@ fn scan_hdf5(
         }};
     }
     match descriptor {
-        TypeDescriptor::Integer(IntSize::U1) => scan!(i8, |_: i8| false, |v: i8| v as f64),
-        TypeDescriptor::Integer(IntSize::U2) => scan!(i16, |_: i16| false, |v: i16| v as f64),
-        TypeDescriptor::Integer(IntSize::U4) => scan!(i32, |_: i32| false, |v: i32| v as f64),
-        TypeDescriptor::Integer(IntSize::U8) => scan!(i64, |_: i64| false, |v: i64| v as f64),
-        TypeDescriptor::Unsigned(IntSize::U1) => scan!(u8, |_: u8| false, |v: u8| v as f64),
-        TypeDescriptor::Unsigned(IntSize::U2) => scan!(u16, |_: u16| false, |v: u16| v as f64),
-        TypeDescriptor::Unsigned(IntSize::U4) => scan!(u32, |_: u32| false, |v: u32| v as f64),
-        TypeDescriptor::Unsigned(IntSize::U8) => scan!(u64, |_: u64| false, |v: u64| v as f64),
+        TypeDescriptor::Integer(IntSize::U1) => {
+            scan!(i8, |a, b, rule| integer_matches(a as i128, b as i128, rule))
+        }
+        TypeDescriptor::Integer(IntSize::U2) => scan!(i16, |a, b, rule| integer_matches(
+            a as i128, b as i128, rule
+        )),
+        TypeDescriptor::Integer(IntSize::U4) => scan!(i32, |a, b, rule| integer_matches(
+            a as i128, b as i128, rule
+        )),
+        TypeDescriptor::Integer(IntSize::U8) => scan!(i64, |a, b, rule| integer_matches(
+            a as i128, b as i128, rule
+        )),
+        TypeDescriptor::Unsigned(IntSize::U1) => {
+            scan!(u8, |a, b, rule| integer_matches(a as i128, b as i128, rule))
+        }
+        TypeDescriptor::Unsigned(IntSize::U2) => scan!(u16, |a, b, rule| integer_matches(
+            a as i128, b as i128, rule
+        )),
+        TypeDescriptor::Unsigned(IntSize::U4) => scan!(u32, |a, b, rule| integer_matches(
+            a as i128, b as i128, rule
+        )),
+        TypeDescriptor::Unsigned(IntSize::U8) => scan!(u64, |a, b, rule| integer_matches(
+            a as i128, b as i128, rule
+        )),
         TypeDescriptor::Float(FloatSize::U4) => {
-            scan!(f32, |v: f32| v.is_nan(), |v: f32| v as f64)
+            scan!(f32, |a, b, rule| float_matches(a as f64, b as f64, rule))
         }
         TypeDescriptor::Float(FloatSize::U8) => {
-            scan!(f64, |v: f64| v.is_nan(), |v: f64| v)
+            scan!(f64, float_matches)
         }
         _ => Err(error(format!(
             "Searching {descriptor} values is not supported"
@@ -258,20 +282,7 @@ impl File {
                         *count.last_mut().unwrap() = length;
                         let values = self.region(path, &start, &count)?.data;
                         for (column, value) in values.into_iter().enumerate() {
-                            let value_matches = if wanted.is_nan() {
-                                value.is_nan()
-                            } else {
-                                match match_rule {
-                                    NumericMatch::Exact => value == wanted,
-                                    NumericMatch::Tolerance(tolerance) => {
-                                        (value - wanted).abs() <= tolerance
-                                    }
-                                    NumericMatch::Rounded(decimals) => {
-                                        let factor = 10_f64.powi(decimals as i32);
-                                        (value * factor).round() == (wanted * factor).round()
-                                    }
-                                }
-                            };
+                            let value_matches = float_matches(value, wanted, match_rule);
                             if value_matches {
                                 if result.matches >= first_result
                                     && result.samples.len() < result_limit

@@ -41,6 +41,12 @@ fn enmap_cube_exposes_swath_geolocation() {
     let file = File::open(&zip_path).unwrap();
     let cube = "/cube/data";
     assert_eq!(file.dataset_info(cube).unwrap().shape, vec![1, 2, 3]);
+    assert_eq!(
+        file.masked_region(cube, &[0, 0, 0], &[1, 2, 3])
+            .unwrap()
+            .data,
+        vec![10.0, 20.0, 30.0, 40.0, 50.0, 60.0]
+    );
     let geo = file.geolocation(cube).unwrap().expect("swath geolocation");
     assert_eq!(geo.latitude, "/cube/latitude");
     assert_eq!(geo.longitude, "/cube/longitude");
@@ -148,4 +154,3 @@ fn arbitrary_map_info_falls_back_to_metadata_bounding_polygon() {
     assert_eq!(latitude.data.len(), 6);
     assert_eq!(longitude.data.len(), 6);
 }
-

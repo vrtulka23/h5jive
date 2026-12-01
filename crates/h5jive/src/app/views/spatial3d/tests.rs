@@ -329,6 +329,7 @@ fn s5p_large_radiance_uses_a_bounded_volume_preview_when_available() {
     assert!(volume.dimensions.iter().all(|&length| length > 1));
 }
 
+#[cfg(test)]
 #[test]
 fn sampled_volume_chunks_planes_larger_than_reader_limit() {
     let directory = std::env::temp_dir().join(format!(

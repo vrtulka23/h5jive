@@ -1,0 +1,36 @@
+?descr "Build-time notice bubble lifetimes and geometry."
+info_timeout_secs int = 5
+  ?descr "Seconds before an informational notice auto-dismisses"
+  !condition ({.} >= 1 && {.} <= 120)
+
+success_timeout_secs int = 4
+  ?descr "Seconds before a success notice auto-dismisses"
+  !condition ({.} >= 1 && {.} <= 120)
+
+warning_timeout_secs int = 10
+  ?descr "Seconds before a warning notice auto-dismisses"
+  !condition ({.} >= 1 && {.} <= 300)
+
+padding_x float = 12.0
+  !condition ({.} >= 4 && {.} <= 32)
+
+padding_y float = 7.0
+  !condition ({.} >= 2 && {.} <= 24)
+
+icon_width float = 18.0
+  !condition ({.} >= 8 && {.} <= 48)
+
+line_gap float = 2.0
+  !condition ({.} >= 0 && {.} <= 12)
+
+close_size float = 18.0
+  !condition ({.} >= 12 && {.} <= 36)
+
+close_gap float = 4.0
+  !condition ({.} >= 0 && {.} <= 16)
+
+rounding float = 10.0
+  !condition ({.} >= 0 && {.} <= 24)
+
+min_width float = 90.0
+  !condition ({.} >= 48 && {.} <= 240)

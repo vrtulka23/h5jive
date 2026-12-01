@@ -2,25 +2,20 @@ use super::super::*;
 
 impl App {
     pub(crate) fn draw_coordinates_tab(&mut self, ui: &Ui) {
-        let Some(selection) = self.selection.clone() else {
+        let Some(selection) = self.session.selection.clone() else {
             ui.text_wrapped("Select a dataset to see its coordinates.");
             return;
         };
-        let Some(entry) = find_entry(&self.files[selection.file].tree, &selection.path) else {
+        let Some(entry) = find_entry(&self.session.files[selection.file].tree, &selection.path)
+        else {
             return;
         };
         if !matches!(entry.kind, Kind::Dataset { .. }) {
             ui.text_wrapped("Select a dataset to see its coordinates.");
             return;
         }
-        if self.coordinates_cache.is_none() {
-            self.coordinates_cache = Some(
-                self.files[selection.file]
-                    .coordinate_axes(&selection.path)
-                    .map_err(|err| err.to_string()),
-            );
-        }
-        match self.coordinates_cache.as_ref().unwrap() {
+        self.ensure_coordinates_loaded(&selection);
+        match self.dataset.coordinates_cache.as_ref().unwrap() {
             Ok(axes) if axes.is_empty() => ui.text("Scalar dataset: no dimensions"),
             Ok(axes) => {
                 let (outer_size, scroll) = table_extent(
