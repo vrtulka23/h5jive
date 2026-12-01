@@ -9,8 +9,13 @@ fn gap(ui: &Ui) {
 
 /// Show plain content using the same inset as tutorial tips.
 pub(super) fn show_plain_tip(ui: &Ui, text: &str) {
+    show_plain_tip_with(ui, || ui.text(text));
+}
+
+/// Show custom tooltip content with the shared plain-tooltip inset.
+pub(super) fn show_plain_tip_with(ui: &Ui, content: impl FnOnce()) {
     let _padding = ui.push_style_var(StyleVar::WindowPadding(TOOLTIP_PADDING));
-    ui.tooltip(|| ui.text(text));
+    ui.tooltip(content);
 }
 
 pub(super) fn item_plain_tip(ui: &Ui, text: &str) {

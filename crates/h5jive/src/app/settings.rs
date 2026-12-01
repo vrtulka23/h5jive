@@ -33,13 +33,7 @@ pub(super) fn default_wgpu_backends(forwarded_x11: wgpu::Backends) -> wgpu::Back
     {
         // SSH forwards X11 windows. Allow the configured backends to try an
         // adapter that the remote host can actually use for that display.
-        let is_forwarded_x11 = env::var_os("WAYLAND_DISPLAY").is_none()
-            && env::var("DISPLAY").is_ok_and(|display| {
-                display.starts_with("localhost:")
-                    || display.starts_with("127.0.0.1:")
-                    || display.starts_with("[::1]:")
-            });
-        if is_forwarded_x11 {
+        if is_forwarded_x11() {
             return forwarded_x11;
         }
         return wgpu::Backends::VULKAN | wgpu::Backends::GL;
@@ -49,6 +43,16 @@ pub(super) fn default_wgpu_backends(forwarded_x11: wgpu::Backends) -> wgpu::Back
         let _ = forwarded_x11;
         wgpu::Backends::PRIMARY
     }
+}
+
+pub(super) fn is_forwarded_x11() -> bool {
+    cfg!(target_os = "linux")
+        && env::var_os("WAYLAND_DISPLAY").is_none()
+        && env::var("DISPLAY").is_ok_and(|display| {
+            display.starts_with("localhost:")
+                || display.starts_with("127.0.0.1:")
+                || display.starts_with("[::1]:")
+        })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

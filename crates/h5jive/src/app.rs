@@ -139,11 +139,19 @@ impl Application for App {
     fn initialized(
         &mut self,
         _context: &mut dear_app::InitializedContext<'_>,
-        _gpu: &mut dear_app::GpuContext<'_>,
+        gpu: &mut dear_app::GpuContext<'_>,
     ) -> Result<(), RunError> {
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         _context.window().set_window_icon(runtime_window_icon());
         self.gpu_initialized.store(true, Ordering::Relaxed);
+        self.resource_monitor
+            .set_graphics_adapter(gpu.gpu().device().adapter_info());
+        Ok(())
+    }
+
+    fn gpu_recreated(&mut self, context: &mut dear_app::GpuContext<'_>) -> Result<(), RunError> {
+        self.resource_monitor
+            .set_graphics_adapter(context.gpu().device().adapter_info());
         Ok(())
     }
 
@@ -424,6 +432,17 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             .backends
             .contains(wgpu::Backends::VULKAN | wgpu::Backends::GL);
     let gpu_initialized = Arc::new(AtomicBool::new(false));
+    let mut resource_monitor = ResourceMonitor::new();
+    resource_monitor.configure_graphics(
+        config.wgpu.backends,
+        graphics_settings_status(
+            settings.graphics_backend,
+            settings.forwarded_x11_backend,
+            is_forwarded_x11(),
+            wgpu::Backends::from_env().is_some(),
+            env::var_os("H5JIVE_GL_RETRY").is_some(),
+        ),
+    );
     let app = App {
         session: SessionState::new(files, &inputs, selection),
         workspace: WorkspaceState::new(&settings, view_override),
@@ -433,7 +452,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         profile: ProfileState::new(),
         volume: VolumeState::new(&settings),
         geo: GeoState::new(&settings),
-        resource_monitor: ResourceMonitor::new(),
+        resource_monitor,
         gpu_initialized: Arc::clone(&gpu_initialized),
         wayland_session,
         display_backend: None,

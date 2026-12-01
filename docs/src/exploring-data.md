@@ -1,5 +1,19 @@
 # Exploring data
 
+## Resource and graphics stats
+
+The upper-right stats strip uses icons for the selected dataset's uncompressed
+size, process RAM, UI build time, framerate, graphics backend, and window system.
+Hover over the strip for a separate explanation beside each icon. On narrow
+windows, some values move into the tooltip to leave room for the menus.
+
+Framerate counts UI frames over elapsed time, including rendering and idle
+waits; it is separate from the CPU time spent building a UI frame. Graphics
+reports the actual adapter backend, with a CPU marker for software rendering.
+The tooltip lists the adapter, unused requested backends, and whether the DIPL
+graphics settings are used or overridden by `WGPU_BACKEND`. An unused backend
+has not been selected; this does not establish whether it would work.
+
 ## Dataset tree and details
 
 Use the File A and File B tabs in the left tree, expand groups, and select a
