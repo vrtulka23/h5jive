@@ -29,6 +29,11 @@
   dataset cache. It is composed with the runtime project at startup and must be
   preserved in packaging and upgrade paths. Installed releases use the same
   `settings/runtime/` and `settings/user/` peer layout as the source checkout.
+  First-install initialization derives source visibility switches from the
+  runtime catalog and writes `enabled = true` entries plus a commented root
+  override example. Existing user files stay intact. The release packaging
+  smoke launch creates the same starter file; an untouched starter still
+  permits migration of a legacy override file.
 - `examples/arrays/`, `examples/metadata/`, `examples/satellite/`, and
   `examples/plugins/` keep the general, metadata-editor, geospatial, and
   Plugin Lab fixtures separate.

@@ -4,6 +4,11 @@ This directory contains all preserved user-owned H5Jive state. H5Jive creates
 the directory, `DIPfile`, and `overrides.dip` on first launch, then composes the
 user project with the bundled runtime project.
 
+On a fresh install, `overrides.dip` includes an `enabled = true` switch for
+every bundled dataset source. Change a source's switch to `false` to hide it.
+The file also includes a commented example for changing a source's root path.
+Existing override files and edited switches are preserved across upgrades.
+
 - `overrides.dip` changes values in the bundled runtime defaults, such as
   dataset roots, source visibility, and appearance choices.
 - `DIPfile` applies that override file and registers additional local DIPL
@@ -55,7 +60,7 @@ files are an error. See [local formats](dataset/formats/README.md) and
 ## `overrides.dip` examples
 
 Use this file to change bundled defaults without editing release-owned files.
-Copy the lines you need and remove the rest:
+Edit existing switches in place and add other overrides as needed. For example:
 
 ```dipl
 # Point bundled sources at machine-local repositories.

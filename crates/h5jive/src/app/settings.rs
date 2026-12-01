@@ -635,6 +635,17 @@ fn load_runtime_project() -> Result<(Project, PathBuf), Box<dyn std::error::Erro
 
 const USER_DIPFILE: &str = "DIPfile";
 const USER_OVERRIDE: &str = "overrides.dip";
+const USER_OVERRIDE_HEADER: &str = concat!(
+    "# Local settings overrides\n",
+    "# Set a source's enabled switch to false to hide it from the Dataset Browser.\n",
+    "# These switches are created on first install; later launches preserve your edits.\n",
+    "\n",
+    "# Example: point a bundled source at your dataset directory.\n",
+    "# Use an absolute path, or a path relative to settings/runtime/.\n",
+    "# dataset_sources[gome].root = \"/data/GOME\"\n",
+    "\n",
+    "# Bundled dataset sources\n",
+);
 const USER_DIPFILE_TEMPLATE: &str = concat!(
     "# Local H5Jive state for this installation.\n",
     "# Paths resolve relative to this file.\n",
@@ -658,6 +669,31 @@ fn user_settings_directory(project: &std::path::Path) -> PathBuf {
     } else {
         directory.join("user")
     }
+}
+
+fn initial_user_overrides(project_file: &std::path::Path) -> std::io::Result<String> {
+    // Read the runtime catalog rather than maintaining a second list of source IDs.
+    let mut defaults = Project::new().map_err(|error| std::io::Error::other(error.to_string()))?;
+    defaults
+        .add_project(project_file)
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
+    defaults
+        .parse()
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
+    let mut contents = USER_OVERRIDE_HEADER.to_owned();
+    if let Ok(sources) = defaults.node("dataset_sources") {
+        let mut ids: Vec<_> = sources
+            .entries()
+            .map_err(|error| std::io::Error::other(error.to_string()))?
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        ids.sort();
+        for id in ids {
+            contents.push_str(&format!("dataset_sources[{id}].enabled = true\n"));
+        }
+    }
+    Ok(contents)
 }
 
 fn ensure_user_project(
@@ -699,17 +735,20 @@ fn migrate_legacy_user_state(
         runtime_directory.join(USER_OVERRIDE),
         settings_directory.join(USER_OVERRIDE),
     ];
-    if override_is_blank(&user_override) {
-        for legacy in &legacy_overrides {
-            if legacy == &user_override || !legacy.is_file() || override_is_blank(legacy) {
-                continue;
-            }
-            std::fs::copy(&legacy, &user_override)?;
-            break;
+    if let Some(legacy) = legacy_overrides
+        .iter()
+        .find(|legacy| **legacy != user_override && legacy.is_file() && !override_is_blank(legacy))
+    {
+        // Release archives already contain the starter file. It must not block
+        // migration of an older installation's actual user choices.
+        let pristine = override_is_blank(&user_override)
+            || std::fs::read_to_string(&user_override)? == initial_user_overrides(project)?;
+        if pristine {
+            std::fs::copy(legacy, &user_override)?;
         }
     }
     if !user_override.exists() {
-        std::fs::write(&user_override, "# Local settings overrides\n")?;
+        std::fs::write(&user_override, initial_user_overrides(project)?)?;
     }
     for legacy in legacy_overrides {
         if !project_is_settings_root && legacy != user_override && legacy.is_file() {
@@ -1077,7 +1116,8 @@ fn copy_packaged_settings(
 #[cfg(test)]
 mod settings_tests {
     use super::{
-        ensure_user_project, load_project_with_user_resources, user_settings_directory, Settings,
+        ensure_user_project, initial_user_overrides, load_project_with_user_resources,
+        user_settings_directory, Settings,
     };
     use std::path::Path;
 
@@ -1127,7 +1167,61 @@ mod settings_tests {
     }
 
     #[test]
-    fn legacy_runtime_override_moves_to_the_user_project() {
+    fn first_install_seeds_all_bundled_source_switches_and_preserves_user_choices() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-source-switches-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile");
+        let user = root.join("user");
+        ensure_user_project(&runtime, &user).unwrap();
+        let override_path = user.join("overrides.dip");
+        let contents = std::fs::read_to_string(&override_path).unwrap();
+        assert!(contents.contains("# dataset_sources[gome].root = \"/data/GOME\""));
+        let project = load_project_with_user_resources(&runtime, &user).unwrap();
+        let sources_node = project.node("dataset_sources").unwrap();
+        let sources = sources_node.entries().unwrap();
+        assert!(!sources.is_empty());
+        assert_eq!(
+            contents
+                .lines()
+                .filter(|line| line.starts_with("dataset_sources["))
+                .count(),
+            sources.len()
+        );
+        for (id, _) in sources {
+            assert!(contents.contains(&format!("dataset_sources[{id}].enabled = true\n")));
+            assert!(project
+                .node(&format!("dataset_sources[{id}].enabled"))
+                .unwrap()
+                .as_bool()
+                .unwrap());
+        }
+        drop(sources_node);
+        drop(project);
+        let edited = contents.replace(
+            "dataset_sources[gome].enabled = true",
+            "dataset_sources[gome].enabled = false",
+        );
+        std::fs::write(&override_path, &edited).unwrap();
+        ensure_user_project(&runtime, &user).unwrap();
+        assert_eq!(std::fs::read_to_string(&override_path).unwrap(), edited);
+        let project = load_project_with_user_resources(&runtime, &user).unwrap();
+        assert!(!project
+            .node("dataset_sources[gome].enabled")
+            .unwrap()
+            .as_bool()
+            .unwrap());
+        drop(project);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn legacy_override_migrates_over_starter_but_preserves_user_edits() {
         let root = std::env::temp_dir().join(format!(
             "h5jive-user-override-migration-test-{}-{}",
             std::process::id(),
@@ -1146,6 +1240,14 @@ mod settings_tests {
         )
         .unwrap();
 
+        // Simulate the untouched starter file shipped in a release archive.
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::write(
+            user.join("overrides.dip"),
+            initial_user_overrides(&runtime.join("DIPfile")).unwrap(),
+        )
+        .unwrap();
+
         ensure_user_project(&runtime.join("DIPfile"), &user).unwrap();
 
         assert_eq!(
@@ -1153,6 +1255,19 @@ mod settings_tests {
             "viewer.data.pinned_default = \"end\"\n"
         );
         assert!(!runtime.join("overrides.dip").exists());
+
+        let edited = "dataset_sources[gome].enabled = false\n";
+        std::fs::write(user.join("overrides.dip"), edited).unwrap();
+        std::fs::write(
+            runtime.join("overrides.dip"),
+            "viewer.data.pinned_default = \"end\"\n",
+        )
+        .unwrap();
+        ensure_user_project(&runtime.join("DIPfile"), &user).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(user.join("overrides.dip")).unwrap(),
+            edited
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 

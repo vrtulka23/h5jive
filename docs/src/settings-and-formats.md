@@ -13,6 +13,20 @@ upgrades. Bundled dataset sources and formats remain in the runtime project:
 they receive fixes in new releases while local roots and other overrides remain
 in `settings/user/overrides.dip`.
 
+Fresh installs populate `overrides.dip` with one `enabled = true` switch per
+bundled dataset source and a commented root-path example:
+
+```dipl
+# Change this switch to false to hide the source.
+dataset_sources[gome].enabled = true
+
+# Uncomment and edit to use your own dataset directory.
+# dataset_sources[gome].root = "/data/GOME"
+```
+
+Edit the existing switch rather than adding a duplicate. Existing override
+files are preserved when upgrading or restarting the app.
+
 **Tutorial tips** are on by default for new installations. They add short
 instructions to tooltips on interactive controls. Use **Help → Tutorial tips**
 to turn them off or on; the choice is saved in `settings/user/overrides.dip`.

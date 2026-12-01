@@ -285,7 +285,6 @@ jobs:
           cp settings/user/README.md bundle/settings/user/
           cp settings/user/dataset/formats/README.md bundle/settings/user/dataset/formats/
           cp settings/user/dataset/sources/README.md bundle/settings/user/dataset/sources/
-          printf '# Local settings overrides\n' > bundle/settings/user/overrides.dip
           cp README.md LICENSE bundle/
           cp "$RUNNER_TEMP/hdf5-1.10.11/COPYING" bundle/lib/HDF5-LICENSE
           cp "$RUNNER_TEMP/netcdf-c-4.9.3/COPYRIGHT" bundle/lib/NetCDF-LICENSE
@@ -308,7 +307,9 @@ jobs:
             exit 1
           fi
           bundle_exe="$PWD/bundle/h5jive"
+          # The smoke launch also creates the first-install user DIPL starter.
           (cd "$(mktemp -d)" && "$bundle_exe" --inspect)
+          test -f bundle/settings/user/overrides.dip
           tar -C bundle -czf dist/${{ matrix.archive }} .
 
       - name: Package macOS executable and libraries
@@ -322,7 +323,6 @@ jobs:
           cp settings/user/README.md bundle/settings/user/
           cp settings/user/dataset/formats/README.md bundle/settings/user/dataset/formats/
           cp settings/user/dataset/sources/README.md bundle/settings/user/dataset/sources/
-          printf '# Local settings overrides\n' > bundle/settings/user/overrides.dip
           cp README.md LICENSE assets/h5jive.icns bundle/
           cp "$RUNNER_TEMP/hdf5-patched/install/lib/HDF5-LICENSE" bundle/lib/
           dylibbundler -b -x bundle/h5jive -d bundle/lib -p @executable_path/lib
@@ -331,7 +331,9 @@ jobs:
           find bundle/lib -type f -name '*.dylib' -exec codesign --force --sign - {} \;
           codesign --force --sign - bundle/h5jive
           bundle_exe="$PWD/bundle/h5jive"
+          # The smoke launch also creates the first-install user DIPL starter.
           (cd "$(mktemp -d)" && "$bundle_exe" --inspect)
+          test -f bundle/settings/user/overrides.dip
           tar -C bundle -czf dist/${{ matrix.archive }} .
 
       - name: Package Windows executable and libraries
@@ -346,14 +348,15 @@ jobs:
           cp settings/user/README.md bundle/settings/user/
           cp settings/user/dataset/formats/README.md bundle/settings/user/dataset/formats/
           cp settings/user/dataset/sources/README.md bundle/settings/user/dataset/sources/
-          printf '# Local settings overrides\n' > bundle/settings/user/overrides.dip
           cp README.md LICENSE bundle/
           # Ship the UCRT64 DLLs referenced by the executable, including HDF5.
           ldd bundle/h5jive.exe | awk '/\/ucrt64\/bin\// {print $3}' | while read -r dll; do
             cp "$dll" bundle/
           done
           bundle_exe="$PWD/bundle/h5jive.exe"
+          # The smoke launch also creates the first-install user DIPL starter.
           (cd "$(mktemp -d)" && "$bundle_exe" --inspect)
+          test -f bundle/settings/user/overrides.dip
           (cd bundle && zip -qr ../dist/${{ matrix.archive }} .)
 
       - name: Build Linux AppImage

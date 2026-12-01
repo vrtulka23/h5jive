@@ -1337,6 +1337,8 @@ impl App {
                 );
 
                 help_heading(ui, palette, "Hide a bundled source");
+                help_paragraph(ui, palette,
+                    "Fresh installs include an enabled = true switch for every bundled source. Change the existing switch to false to hide that source. The starter file also includes a commented root-path example.");
                 help_code_block(
                     ui,
                     palette,
