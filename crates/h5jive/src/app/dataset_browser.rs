@@ -3,6 +3,8 @@ use std::path::Path;
 
 struct SourceIndex {
     products: Vec<Product>,
+    fields: ProductFields,
+    display_paths: HashMap<usize, String>,
     error: Option<String>,
     visited: usize,
     scan_job: ProgressJob<(), Vec<Product>, usize>,
@@ -11,7 +13,7 @@ struct SourceIndex {
     available: Option<bool>,
     availability_job: BackgroundJob<(), bool>,
     last_availability_check: Option<std::time::Instant>,
-    metadata_job: BackgroundJob<String, [String; 4]>,
+    metadata_job: BackgroundJob<String, [String; 5]>,
 }
 
 fn normalized_identity(text: &str) -> String {
@@ -114,6 +116,25 @@ fn file_slot_summary(label: &str, path: Option<&Path>) -> String {
     }
 }
 
+fn product_columns(fields: ProductFields) -> Vec<ProductColumn> {
+    ProductColumn::ALL
+        .into_iter()
+        .filter(|column| column.available(fields))
+        .collect()
+}
+
+fn product_column_header(column: ProductColumn) -> (&'static str, f32) {
+    match column {
+        ProductColumn::Name => ("File name", 360.0),
+        ProductColumn::Path => ("Path", 250.0),
+        ProductColumn::Date => ("Date", 100.0),
+        ProductColumn::Time => ("Time", 90.0),
+        ProductColumn::Orbit => ("Orbit", 80.0),
+        ProductColumn::Index => ("Index", 80.0),
+        ProductColumn::Size => ("Size", 85.0),
+    }
+}
+
 pub(super) struct DatasetBrowser {
     sources: Vec<SourceIndex>,
     products_revision: u64,
@@ -121,15 +142,18 @@ pub(super) struct DatasetBrowser {
     selected_product: Option<String>,
     search: String,
     date_search: String,
+    time_search: String,
     orbit_search: String,
+    index_search: String,
     tag_search: String,
     tag_choice: usize,
     tags: Vec<String>,
     filtered: Vec<usize>,
-    sort_column: usize,
+    sort_column: ProductColumn,
     sort_descending: bool,
     dirty: bool,
     product_footer_height: f32,
+    source_panel_width: Option<f32>,
 }
 
 impl DatasetBrowser {
@@ -157,6 +181,8 @@ impl DatasetBrowser {
                 let cached = read_cache(source);
                 SourceIndex {
                     products: cached.unwrap_or_default(),
+                    fields: source.path_fields,
+                    display_paths: HashMap::new(),
                     error: None,
                     visited: 0,
                     scan_job: ProgressJob::default(),
@@ -176,15 +202,18 @@ impl DatasetBrowser {
             selected_product: None,
             search: String::new(),
             date_search: String::new(),
+            time_search: String::new(),
             orbit_search: String::new(),
+            index_search: String::new(),
             tag_search: String::new(),
             tag_choice: 0,
             tags,
             filtered: Vec::new(),
-            sort_column: 0,
+            sort_column: ProductColumn::Name,
             sort_descending: false,
             dirty: true,
             product_footer_height: 150.0,
+            source_panel_width: None,
         }
     }
 
@@ -225,6 +254,7 @@ impl DatasetBrowser {
                                 &mut product.month,
                                 &mut product.day,
                                 &mut product.orbit,
+                                &mut product.time,
                             ]
                             .into_iter()
                             .zip(fields)
@@ -272,6 +302,7 @@ impl DatasetBrowser {
                         match result {
                             Ok(products) => {
                                 index.products = products;
+                                index.display_paths.clear();
                                 self.products_revision = self.products_revision.wrapping_add(1);
                                 index.error = None;
                                 index.cache_dirty = true;
@@ -358,14 +389,84 @@ impl DatasetBrowser {
         let Some(source) = self.sources.get(self.selected_source) else {
             return;
         };
+        if !self.sort_column.available(source.fields) {
+            self.sort_column = ProductColumn::Name;
+            self.sort_descending = false;
+        }
         self.filtered = matching_products(
             &source.products,
-            &self.search,
-            &self.date_search,
-            &self.orbit_search,
+            source.fields,
+            ProductQuery {
+                name: &self.search,
+                date: &self.date_search,
+                time: &self.time_search,
+                orbit: &self.orbit_search,
+                index: &self.index_search,
+            },
             self.sort_column,
             self.sort_descending,
         );
+    }
+
+    fn draw_product_filters(&mut self, ui: &Ui, fields: ProductFields, tutorial_tips: bool) {
+        let filters: Vec<_> = [
+            ProductColumn::Date,
+            ProductColumn::Time,
+            ProductColumn::Orbit,
+            ProductColumn::Index,
+        ]
+        .into_iter()
+        .filter(|column| column.available(fields))
+        .collect();
+        if !filters.is_empty() {
+            if let Some(_filters) = ui.begin_table("##product_search_filters", filters.len()) {
+                ui.table_next_row();
+                for column in filters {
+                    ui.table_next_column();
+                    ui.set_next_item_width(-1.0);
+                    let (id, value, hint, tip) = match column {
+                        ProductColumn::Date => (
+                            "##product_date_search", &mut self.date_search,
+                            match fields.date {
+                                Some(DatePrecision::Year) => "Date (YYYY/**/**)",
+                                Some(DatePrecision::Month) => "Date (YYYY/MM/**)",
+                                _ => "Date (YYYY/MM/DD)",
+                            },
+                            "Use YYYY/MM/DD with * for any digit, or start - stop.\nExample: ****/07/** - ****/08/**.\nMore examples: Help > Help for current section.",
+                        ),
+                        ProductColumn::Orbit => ("##product_orbit_search", &mut self.orbit_search, "Orbit", "Search an orbit number/prefix or inclusive range, such as 100-200.\nMore examples: Help > Help for current section."),
+                        ProductColumn::Time => (
+                            "##product_time_search", &mut self.time_search,
+                            match fields.time {
+                                Some(TimePrecision::Hour) => "Time (HH:**:**)",
+                                Some(TimePrecision::Minute) => "Time (HH:MM:**)",
+                                _ => "Time (HH:MM:SS)",
+                            },
+                            "Use HH:MM:SS with * for any digit, or start - stop.\nExample: 08:**:** - 10:**:**.\nMore examples: Help > Help for current section.",
+                        ),
+                        ProductColumn::Index => ("##product_index_search", &mut self.index_search, "Index", "Search an index number/prefix or inclusive range, such as 100-200.\nMore examples: Help > Help for current section."),
+                        _ => unreachable!(),
+                    };
+                    if ui.input_text(id, value).hint(hint).build() {
+                        self.dirty = true;
+                        self.selected_product = None;
+                    }
+                    item_tip(ui, tutorial_tips, tip, "Clear this field to include all values.\nMetadata filters combine with the name/path search.");
+                }
+            }
+        }
+        for (column, input) in [
+            (ProductColumn::Date, self.date_search.as_str()),
+            (ProductColumn::Time, self.time_search.as_str()),
+            (ProductColumn::Orbit, self.orbit_search.as_str()),
+            (ProductColumn::Index, self.index_search.as_str()),
+        ] {
+            if column.available(fields) {
+                if let Err(error) = ProductFilter::parse(column, input) {
+                    ui.text_disabled(format!("{}: {error}", product_column_header(column).0));
+                }
+            }
+        }
     }
 
     pub fn draw(
@@ -374,23 +475,35 @@ impl DatasetBrowser {
         sources: &[DatasetSource],
         file_paths: [Option<&Path>; 2],
         pending_b: Option<&Path>,
-        palette: &Palette,
+        settings: &Settings,
         height: f32,
-        tutorial_tips: bool,
     ) -> Option<(usize, PathBuf)> {
         if sources.is_empty() {
             ui.text("No datasets are registered in DIPL.");
             return None;
         }
+        let palette = &settings.palette;
+        let tutorial_tips = settings.tutorial_tips;
+        let usable = (ui.content_region_avail()[0] - settings.splitter_width).max(2.0);
+        let minimum = settings.sidebar_min_width.min(usable * 0.5);
+        let product_minimum = settings.viewer_min_width.min(usable * 0.5);
+        let maximum = settings
+            .sidebar_max_width
+            .min(usable - product_minimum)
+            .max(minimum);
+        let source_width = self
+            .source_panel_width
+            .unwrap_or(settings.sidebar_width)
+            .clamp(minimum, maximum);
+        self.source_panel_width = Some(source_width);
         let mut open = None;
         let mut any_visible = false;
         let source_surface = palette.background;
         let product_surface = palette.background;
-        let source_top = ui.cursor_screen_pos();
         let _source_padding = ui.push_style_var(StyleVar::WindowPadding(BROWSER_PANEL_PADDING));
         let _source_spacing = ui.push_style_var(StyleVar::ItemSpacing([PANEL_GAP, PANEL_GAP]));
         ui.child_window("##dataset_sources")
-            .size([250.0, height])
+            .size([source_width, height])
             .child_flags(ChildFlags::ALWAYS_USE_WINDOW_PADDING)
             .build(ui, || {
                 ui.set_next_item_width(-1.0);
@@ -496,21 +609,31 @@ impl DatasetBrowser {
                         self.dirty = true;
                     }
                 }
-                ui.get_window_draw_list()
-                    .add_line(
-                        [source_top[0] + 249.0, source_top[1]],
-                        [source_top[0] + 249.0, source_top[1] + height],
-                        palette.border,
-                    )
-                    .build();
             });
         drop(_source_spacing);
         drop(_source_padding);
-        ui.same_line();
+        ui.same_line_with_spacing(0.0, 0.0);
+        let delta = draw_splitter(
+            ui,
+            "##dataset_products_splitter",
+            [settings.splitter_width, height],
+            true,
+            palette,
+        );
+        if delta != 0.0 {
+            self.source_panel_width = Some((source_width + delta).clamp(minimum, maximum));
+        }
+        item_tip(
+            ui,
+            tutorial_tips,
+            "Drag left or right to resize the dataset and product panels.",
+            "Widen the dataset list to read source names, or give more space to the products.",
+        );
+        ui.same_line_with_spacing(0.0, 0.0);
         let _product_padding = ui.push_style_var(StyleVar::WindowPadding(BROWSER_PANEL_PADDING));
         let _product_spacing = ui.push_style_var(StyleVar::ItemSpacing([PANEL_GAP, PANEL_GAP]));
         ui.child_window("##dataset_products")
-            .size([0.0, height])
+            .size([usable - source_width, height])
             .child_flags(ChildFlags::ALWAYS_USE_WINDOW_PADDING)
             .build(ui, || {
                 if !any_visible {
@@ -519,6 +642,8 @@ impl DatasetBrowser {
                 }
                 let source_number = self.selected_source;
                 let source = &sources[source_number];
+                let fields = source.path_fields;
+                let columns = product_columns(fields);
                 let index = &self.sources[source_number];
                 ui.text(&source.name);
                 item_plain_tip(
@@ -606,50 +731,12 @@ impl DatasetBrowser {
                     "",
                     "Filter products by filename or relative path.",
                 );
-                if let Some(_filters) = ui.begin_table("##product_search_filters", 2) {
-                    ui.table_next_row();
-                    ui.table_next_column();
-                    ui.set_next_item_width(-1.0);
-                    if ui
-                        .input_text("##product_date_search", &mut self.date_search)
-                        .hint("Date (YYYY-MM-DD)")
-                        .build()
-                    {
-                        self.dirty = true;
-                        self.selected_product = None;
-                    }
-                    item_tip(
-                        ui,
-                        tutorial_tips,
-                        "",
-                        "Filter by product date, such as 2026-01-30.",
-                    );
-                    ui.table_next_column();
-                    ui.set_next_item_width(-1.0);
-                    if ui
-                        .input_text("##product_orbit_search", &mut self.orbit_search)
-                        .hint("Orbit")
-                        .build()
-                    {
-                        self.dirty = true;
-                        self.selected_product = None;
-                    }
-                    item_tip(
-                        ui,
-                        tutorial_tips,
-                        "",
-                        "Filter by orbit number when available.",
-                    );
-                }
-                if date_query(&self.date_search).is_none() {
-                    ui.text_disabled("Date accepts digits, hyphens, or slashes.");
-                }
+                self.draw_product_filters(ui, fields, tutorial_tips);
                 self.rebuild_visible();
                 ui.separator();
                 ui.text(format!("PRODUCTS ({} matching)", self.filtered.len()));
-                let column_widths = [360.0, 250.0, 100.0, 80.0, 85.0];
-                let preferred_width = column_widths.iter().sum::<f32>()
-                    + column_widths.len() as f32 * TABLE_CELL_PADDING[0] * 2.0;
+                let preferred_width = columns.iter().map(|column| product_column_header(*column).1).sum::<f32>()
+                    + columns.len() as f32 * TABLE_CELL_PADDING[0] * 2.0;
                 let table_width = ui.content_region_avail()[0].min(preferred_width);
                 let header_height = ui.frame_height() + 2.0 * TABLE_CELL_PADDING[1];
                 let row_height = ui.text_line_height() + 2.0 * TABLE_CELL_PADDING[1];
@@ -663,8 +750,8 @@ impl DatasetBrowser {
                     .max(60.0)
                     .min(content_height);
                 if let Some(_table) = ui.begin_table_with_sizing(
-                    "products",
-                    5,
+                    format!("products##{}_{columns:?}", source.id),
+                    columns.len(),
                     TableOptions::new()
                         .flags(
                             TableFlags::ROW_BG
@@ -678,16 +765,17 @@ impl DatasetBrowser {
                     [table_width, table_height],
                     0.0,
                 ) {
-                    for (label, width) in ["File name", "Path", "Date", "Orbit", "Size"]
-                        .into_iter()
-                        .zip(column_widths)
-                    {
-                        ui.table_setup_column_fixed_width(label, TableColumnFlags::NONE, width);
+                    for column in &columns {
+                        let (label, width) = product_column_header(*column);
+                        let index_only = fields.index && fields.date.is_none() && fields.time.is_none() && !fields.orbit;
+                        let default_sort = if index_only { ProductColumn::Index } else { ProductColumn::Name };
+                        let flags = if *column == default_sort { TableColumnFlags::DEFAULT_SORT } else { TableColumnFlags::NONE };
+                        ui.table_setup_column_fixed_width(label, flags, width);
                     }
                     ui.table_headers_row();
                     if let Some(mut specs) = ui.table_get_sort_specs() {
                         if let Some(spec) = specs.iter().next() {
-                            let column = usize::from(spec.column_index);
+                            let column = columns[usize::from(spec.column_index)];
                             let descending =
                                 spec.sort_direction == dear_app::imgui::SortDirection::Descending;
                             if self.sort_column != column
@@ -705,14 +793,16 @@ impl DatasetBrowser {
                     let mut clipper = ListClipper::new(self.filtered.len()).begin(ui);
                     while clipper.step() {
                         for row in clipper.display_range() {
-                            let product = &self.sources[source_number].products[self.filtered[row]];
+                            let product_number = self.filtered[row];
+                            let index = &mut self.sources[source_number];
+                            let product = &index.products[product_number];
                             ui.table_next_row();
                             ui.table_next_column();
                             let selected =
                                 self.selected_product.as_ref() == Some(&product.relative_path);
                             if selected {
                                 let selected_bg = mix_color(product_surface, palette.accent, 0.24);
-                                for column in 0..5 {
+                                for column in 0..columns.len() {
                                     ui.table_set_cell_bg_color(selected_bg, column);
                                 }
                             }
@@ -729,17 +819,22 @@ impl DatasetBrowser {
                                 "",
                                 "Select a product, then open it as File A or B below.",
                             );
-                            ui.table_next_column();
-                            ui.text(&product.relative_path);
-                            ui.table_next_column();
-                            ui.text(format!(
-                                "{}-{}-{}",
-                                product.year, product.month, product.day
-                            ));
-                            ui.table_next_column();
-                            ui.text(&product.orbit);
-                            ui.table_next_column();
-                            ui.text(format!("{:.1} MB", product.size as f64 / 1_000_000.0));
+                            for column in columns.iter().skip(1) {
+                                ui.table_next_column();
+                                match column {
+                                    ProductColumn::Path => {
+                                        // Canonicalize visible paths once, not on every UI frame.
+                                        let label = index.display_paths.entry(product_number).or_insert_with(|| display_path(&source.root.join(&product.relative_path)));
+                                        ui.text(label.as_str());
+                                    }
+                                    ProductColumn::Date => ui.text(product.date_label()),
+                                    ProductColumn::Time => ui.text(if product.time.is_empty() { "—" } else { &product.time }),
+                                    ProductColumn::Orbit => ui.text(if product.orbit.is_empty() { "—" } else { &product.orbit }),
+                                    ProductColumn::Index => ui.text(if product.index.is_empty() { "—" } else { &product.index }),
+                                    ProductColumn::Size => ui.text(format!("{:.1} MB", product.size as f64 / 1_000_000.0)),
+                                    ProductColumn::Name => unreachable!(),
+                                }
+                            }
                         }
                     }
                 }
@@ -778,12 +873,7 @@ impl DatasetBrowser {
                         .products
                         .iter()
                         .find(|product| &product.relative_path == relative);
-                    if selected.is_some_and(|product| {
-                        product.year.is_empty()
-                            || product.month.is_empty()
-                            || product.day.is_empty()
-                            || product.orbit.is_empty()
-                    }) {
+                    if selected.is_some_and(|product| fields.missing_metadata(product)) {
                         let pending = self.sources[source_number].metadata_job.is_busy();
                         let _disabled = ui.begin_disabled_with_cond(pending);
                         if ui.button("Read product metadata") {
@@ -795,7 +885,7 @@ impl DatasetBrowser {
                                 ui,
                                 tutorial_tips,
                                 "",
-                                "Read missing date or orbit fields from the product file.",
+                                "Read missing enabled date, time, or orbit fields from the product file.",
                             );
                         }
                     }
@@ -812,6 +902,203 @@ impl DatasetBrowser {
 mod tests {
     use super::*;
     use std::fs;
+
+    fn fields_for_mask(mask: usize) -> ProductFields {
+        ProductFields {
+            date: (mask & 1 != 0).then_some(DatePrecision::Day),
+            time: (mask & 2 != 0).then_some(TimePrecision::Second),
+            orbit: mask & 4 != 0,
+            index: mask & 8 != 0,
+        }
+    }
+
+    #[test]
+    fn product_columns_follow_all_metadata_combinations() {
+        for mask in 0..16 {
+            let columns = product_columns(fields_for_mask(mask));
+            assert_eq!(columns[0], ProductColumn::Name);
+            assert_eq!(columns[1], ProductColumn::Path);
+            assert_eq!(*columns.last().unwrap(), ProductColumn::Size);
+            for (bit, field) in [
+                ProductColumn::Date,
+                ProductColumn::Time,
+                ProductColumn::Orbit,
+                ProductColumn::Index,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                assert_eq!(columns.contains(&field), mask & (1 << bit) != 0);
+            }
+        }
+    }
+
+    #[test]
+    fn source_switch_ignores_hidden_filters_and_resets_hidden_sort() {
+        let settings = Settings::load().unwrap();
+        let mut sources = vec![settings.dataset_sources[0].clone(); 2];
+        for (number, source) in sources.iter_mut().enumerate() {
+            source.id = format!("field_test_{number}");
+            source.cache_path = PathBuf::from(format!("/missing-h5jive-field-test-{number}.json"));
+        }
+        sources[0].path_fields = fields_for_mask(8);
+        sources[1].path_fields = fields_for_mask(2);
+        let mut browser = DatasetBrowser::new(&sources);
+        browser.sources[0].products = vec![Product {
+            index: "0002".into(),
+            ..Default::default()
+        }];
+        browser.sources[1].products = vec![Product {
+            index: "10".into(),
+            time: "08:30:15".into(),
+            ..Default::default()
+        }];
+        browser.date_search = "invalid hidden date".into();
+        browser.orbit_search = "hidden orbit".into();
+        browser.time_search = "invalid hidden time".into();
+        browser.index_search = "2".into();
+        browser.sort_column = ProductColumn::Time;
+        browser.rebuild_visible();
+        assert_eq!(browser.filtered, [0]);
+        assert_eq!(browser.sort_column, ProductColumn::Name);
+
+        browser.selected_source = 1;
+        browser.time_search = "08:30".into();
+        browser.sort_column = ProductColumn::Index;
+        browser.dirty = true;
+        browser.rebuild_visible();
+        assert_eq!(browser.filtered, [0]);
+        assert_eq!(browser.sort_column, ProductColumn::Name);
+    }
+
+    #[test]
+    fn browser_renders_every_metadata_layout_and_source_switch() {
+        use dear_app::imgui::{Condition, Context};
+        let settings = Settings::load().unwrap();
+        let sources: Vec<_> = (0..16)
+            .map(|mask| {
+                let mut source = settings.dataset_sources[0].clone();
+                source.id = format!("layout_{mask}");
+                source.cache_path = PathBuf::from(format!("/missing-h5jive-layout-{mask}.json"));
+                source.path_fields = fields_for_mask(mask);
+                source
+            })
+            .collect();
+        let mut browser = DatasetBrowser::new(&sources);
+        for source in &mut browser.sources {
+            source.products = vec![Product {
+                filename: "one.nc".into(),
+                relative_path: "one.nc".into(),
+                year: "2026".into(),
+                time: "08:30:15".into(),
+                orbit: "42".into(),
+                index: "9".into(),
+                ..Default::default()
+            }];
+        }
+        browser.sources[8].products = ["10", "2", "9"]
+            .into_iter()
+            .map(|value| Product {
+                filename: format!("frame_{value}.nc"),
+                relative_path: format!("frame_{value}.nc"),
+                index: value.into(),
+                ..Default::default()
+            })
+            .collect();
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([1440.0, 900.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        for source in 0..sources.len() {
+            browser.selected_source = source;
+            browser.dirty = true;
+            let ui = context.frame();
+            ui.window("Metadata layouts")
+                .size([1400.0, 850.0], Condition::Always)
+                .build(|| {
+                    browser.draw(ui, &sources, [None, None], None, &settings, 780.0);
+                });
+            if source == 8 {
+                assert_eq!(browser.sort_column, ProductColumn::Index);
+                let values: Vec<_> = browser
+                    .filtered
+                    .iter()
+                    .map(|&n| browser.sources[8].products[n].index.as_str())
+                    .collect();
+                assert_eq!(values, ["2", "9", "10"]);
+            } else {
+                assert_eq!(browser.filtered.len(), 1);
+            }
+            context.end_frame();
+        }
+    }
+
+    #[test]
+    fn browser_divider_drags_and_keeps_both_panels_visible_after_window_resize() {
+        use dear_app::imgui::{Condition, Context, MouseButton};
+        let settings = Settings::load().unwrap();
+        let mut source = settings.dataset_sources[0].clone();
+        source.cache_path = PathBuf::from("/missing-browser-divider-test.json");
+        let sources = vec![source];
+        let mut browser = DatasetBrowser::new(&sources);
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([1200.0, 800.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let draw = |context: &mut Context, browser: &mut DatasetBrowser, width: f32| {
+            let ui = context.frame();
+            let mut top = [0.0, 0.0];
+            let mut available = 0.0;
+            ui.window("Browser divider test")
+                .position([0.0, 0.0], Condition::Always)
+                .size([width, 700.0], Condition::Always)
+                .build(|| {
+                    top = ui.cursor_screen_pos();
+                    available = ui.content_region_avail()[0];
+                    browser.draw(ui, &sources, [None, None], None, &settings, 640.0);
+                });
+            context.end_frame();
+            (top, available)
+        };
+        draw(&mut context, &mut browser, 1000.0);
+        let (top, _) = draw(&mut context, &mut browser, 1000.0);
+        let initial = browser.source_panel_width.unwrap();
+        let cursor = [
+            top[0] + initial + settings.splitter_width * 0.5,
+            top[1] + 100.0,
+        ];
+        context.io_mut().add_mouse_pos_event(cursor);
+        draw(&mut context, &mut browser, 1000.0);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, true);
+        draw(&mut context, &mut browser, 1000.0);
+        context
+            .io_mut()
+            .add_mouse_pos_event([cursor[0] + 100.0, cursor[1]]);
+        draw(&mut context, &mut browser, 1000.0);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, false);
+        draw(&mut context, &mut browser, 1000.0);
+        assert!((browser.source_panel_width.unwrap() - initial - 100.0).abs() < 1.0);
+
+        let (_, available) = draw(&mut context, &mut browser, 400.0);
+        let width = browser.source_panel_width.unwrap();
+        let usable = available - settings.splitter_width;
+        assert!(width >= settings.sidebar_min_width.min(usable * 0.5));
+        assert!(usable - width >= settings.viewer_min_width.min(usable * 0.5));
+    }
 
     #[test]
     fn file_slot_summary_uses_path_or_assign_hint() {
@@ -839,6 +1126,7 @@ mod tests {
             version: "3.1".into(),
             tags: vec!["gome2".into(), "metop".into(), "uvn".into(), "l1b".into()],
             product_regex: "[.]nc$".into(),
+            path_fields: ProductFields::default(),
             cache_path: PathBuf::from("/tmp/gome2.json"),
             overpass: OverpassDiscovery::default(),
         };
@@ -927,6 +1215,13 @@ mod tests {
     fn large_index_filters_and_sorts_without_rendering_all_rows() {
         let mut browser = DatasetBrowser::new(&[]);
         browser.sources.push(SourceIndex {
+            display_paths: HashMap::new(),
+            fields: ProductFields {
+                date: Some(DatePrecision::Day),
+                time: None,
+                orbit: true,
+                index: false,
+            },
             products: (0..70_001)
                 .rev()
                 .map(|number| Product {
@@ -936,6 +1231,8 @@ mod tests {
                     month: "01".into(),
                     day: "12".into(),
                     orbit: format!("{number:05}"),
+                    index: String::new(),
+                    time: String::new(),
                     size: number,
                 })
                 .collect(),
@@ -962,6 +1259,12 @@ mod tests {
         browser.dirty = true;
         browser.rebuild_visible();
         assert_eq!(browser.filtered.len(), 1);
+        browser.date_search = "****/01/**-****/02/**".into();
+        browser.orbit_search = "69999-70000".into();
+        browser.dirty = true;
+        browser.rebuild_visible();
+        assert_eq!(browser.filtered.len(), 2);
+        browser.orbit_search = "69999".into();
         browser.date_search = "2013/01/13".into();
         browser.dirty = true;
         browser.rebuild_visible();
@@ -977,6 +1280,13 @@ mod tests {
     fn benchmark_seventy_thousand_product_filter() {
         let mut browser = DatasetBrowser::new(&[]);
         browser.sources.push(SourceIndex {
+            display_paths: HashMap::new(),
+            fields: ProductFields {
+                date: Some(DatePrecision::Day),
+                time: None,
+                orbit: true,
+                index: false,
+            },
             products: (0..70_000)
                 .map(|number| Product {
                     filename: format!("{number:05}_gome.nc"),
@@ -985,6 +1295,8 @@ mod tests {
                     month: "01".into(),
                     day: "12".into(),
                     orbit: format!("{number:05}"),
+                    index: String::new(),
+                    time: String::new(),
                     size: number,
                 })
                 .collect(),
@@ -1042,6 +1354,7 @@ mod tests {
             version: String::new(),
             tags: vec!["test".into()],
             product_regex: "[.]nc$".into(),
+            path_fields: ProductFields::default(),
             cache_path: PathBuf::from("/missing-cache-test.json"),
             overpass: OverpassDiscovery::default(),
         }];
@@ -1051,15 +1364,7 @@ mod tests {
         ui.window("Dataset browser smoke")
             .size([1100.0, 700.0], Condition::Always)
             .build(|| {
-                browser.draw(
-                    ui,
-                    &sources,
-                    [None, None],
-                    None,
-                    &settings.palette,
-                    640.0,
-                    settings.tutorial_tips,
-                );
+                browser.draw(ui, &sources, [None, None], None, &settings, 640.0);
             });
     }
 
@@ -1081,6 +1386,7 @@ mod tests {
             version: String::new(),
             tags: vec!["test".into()],
             product_regex: "^(?P<year>[0-9]{4})_(?P<orbit>[0-9]+)[.]nc$".into(),
+            path_fields: ProductFields::default(),
             cache_path: base.join("index.json"),
             overpass: OverpassDiscovery::default(),
         };
@@ -1113,6 +1419,7 @@ mod tests {
             version: String::new(),
             tags: vec!["test".into()],
             product_regex: "[.]nc$".into(),
+            path_fields: ProductFields::default(),
             cache_path: base.join("index.json"),
             overpass: OverpassDiscovery::default(),
         };
@@ -1154,6 +1461,7 @@ mod tests {
             version: String::new(),
             tags: vec![],
             product_regex: "[.]nc$".into(),
+            path_fields: ProductFields::default(),
             cache_path: base.join("blocked/index.json"),
             overpass: OverpassDiscovery::default(),
         };
@@ -1193,6 +1501,7 @@ mod tests {
             version: String::new(),
             tags: vec![],
             product_regex: "[.]nc$".into(),
+            path_fields: ProductFields::default(),
             cache_path: base.join("index.json"),
             overpass: OverpassDiscovery::default(),
         };
@@ -1206,6 +1515,8 @@ mod tests {
             month: "11".into(),
             day: "28".into(),
             orbit: "1".into(),
+            index: String::new(),
+            time: String::new(),
             size: 1,
         });
         browser.sources[0].cache_dirty = true;
@@ -1237,7 +1548,7 @@ mod tests {
             return;
         }
         assert_eq!(
-            read_product_metadata(&path).unwrap(),
+            read_product_metadata(&path).unwrap()[..4],
             ["2013", "01", "12", "32344"]
         );
     }

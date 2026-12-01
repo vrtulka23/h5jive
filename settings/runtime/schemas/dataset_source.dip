@@ -16,5 +16,11 @@ tags str
   ?descr "Comma-separated tags for dataset grouping and search."
 
 product_regex str
-  ?descr "Regex matched against the relative path; named captures year, month, day, orbit become index columns."
+  ?descr "Regex matched against the relative path; named captures year/month/day, hour/minute/second, orbit, and index supply product metadata."
   ?example "^(?P<year>[0-9]{4})/(?P<orbit>[0-9]+)[.]nc$"
+
+path_fields str = "auto"
+  ?descr "Product search fields and columns: auto infers named captures; date uses year with optional month/day, time uses hour with optional minute/second, orbit uses orbit, and index uses index. Explicit fields must have matching captures."
+  ?example "orbit,index"
+  !options ["auto", "none", "date", "time", "orbit", "index", "date,time", "date,orbit", "date,index", "time,orbit", "time,index", "orbit,index", "date,time,orbit", "date,time,index", "date,orbit,index", "time,orbit,index", "date,time,orbit,index"]
+  !condition ({.} == "auto" || {.} == "none" || {.} == "date" || {.} == "time" || {.} == "orbit" || {.} == "index" || {.} == "date,time" || {.} == "date,orbit" || {.} == "date,index" || {.} == "time,orbit" || {.} == "time,index" || {.} == "orbit,index" || {.} == "date,time,orbit" || {.} == "date,time,index" || {.} == "date,orbit,index" || {.} == "time,orbit,index" || {.} == "date,time,orbit,index")

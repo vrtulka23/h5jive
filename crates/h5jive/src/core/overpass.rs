@@ -515,6 +515,7 @@ mod tests {
             version: String::new(),
             tags: vec![],
             product_regex: "_gome[.]nc$".into(),
+            path_fields: ProductFields::default(),
             cache_path: temporary.join("index.json"),
             overpass: OverpassDiscovery {
                 coordinate_group: "GEODATA".into(),
@@ -535,6 +536,8 @@ mod tests {
             month: String::new(),
             day: String::new(),
             orbit: String::new(),
+            index: String::new(),
+            time: String::new(),
             size: fs::metadata(product).unwrap().len(),
         };
         for expected_cached in [0, 1] {

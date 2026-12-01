@@ -8,4 +8,25 @@ dataset_sources[obpg_ocean_l2] : dataset_source
 
   tags = "nasa, obdaac, ocean-color, modis, viirs, l2"
 
-  product_regex = "^(?:.*/)?[AVT](?P<year>[0-9]{4})[0-9]{9}[.]L2_[^/]+[.]nc$"
+  path_fields = "auto"
+
+  product_regex = (
+    "^"
+
+    "(?:.*/)?"
+
+    "[AVT]"
+
+    "(?P<year>[0-9]{4})[0-9]{3}"
+
+    "(?P<hour>[0-9]{2})(?P<minute>[0-9]{2})(?P<second>[0-9]{2})"
+
+    "[.]L2"
+
+    "_[^/]+"
+
+    "[.]nc"
+
+    "$"
+
+  )

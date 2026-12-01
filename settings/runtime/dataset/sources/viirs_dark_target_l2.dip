@@ -8,4 +8,21 @@ dataset_sources[viirs_dark_target_l2] : dataset_source
 
   tags = "nasa, viirs, aerosol, dark-target, l2"
 
-  product_regex = "^(?:.*/)?AERDT_L2_VIIRS_(?:SNPP|NOAA20|NOAA21)[.]A(?P<year>[0-9]{4})[0-9]{3}[.][0-9]{4}[.][0-9]{3}[.][0-9]{13}[.]nc$"
+  path_fields = "auto"
+
+  product_regex = (
+    "^"
+
+    "(?:.*/)?"
+
+    "AERDT_L2_VIIRS_(?:SNPP|NOAA20|NOAA21)[.]A"
+
+    "(?P<year>[0-9]{4})[0-9]{3}[.]"
+
+    "(?P<hour>[0-9]{2})(?P<minute>[0-9]{2})[.][0-9]{3}[.][0-9]{13}"
+
+    "[.]nc"
+
+    "$"
+
+  )

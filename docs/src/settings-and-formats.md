@@ -85,16 +85,111 @@ A `dataset_sources[...]` entry registers one local repository in its own DIP
 file. Its `root` is the directory to scan, `format` links to a
 `dataset_formats[...]` entry, and `product_regex` matches paths relative to
 the root. Several sources may use the same format or point to the same
-directory with different product rules. Named regex captures `year`, `month`,
-`day`, and `orbit` fill the product table. Captures can come from folder names,
-file names, or both. For example, a repository organized by date can use
+directory with different product rules. Named regex captures fill the product
+table. Captures can come from folder names, file names, or both. For example,
+a repository organized by date can use
 `^(?P<year>[0-9]{4})/(?P<month>[0-9]{2})/(?P<day>[0-9]{2})/` at the start of
 its regex. Product metadata can be read on demand when a field is missing.
 The `tags` setting is a comma-separated list used by the dataset tag picker
-and tag search. The product table has separate searches for name/path, date,
-and orbit. Date accepts compact or separated dates and partial prefixes;
-orbit accepts a full number or prefix. Set `version` on the source when its
+and tag search. Name/path search is always available. The metadata search
+fields and table columns follow each source's `path_fields` setting. Set
+`version` on the source when its
 products share a release version that should appear in the source summary.
+
+### Available path metadata
+
+`path_fields = "auto"` is the default and is used by the bundled sources.
+It infers available metadata from the named captures in `product_regex`:
+
+| Field | Named captures | Example display |
+| --- | --- | --- |
+| `date` | `year`, optionally `month` and `day` | `2026`, `2026/11`, `2026/11/30` |
+| `time` | `hour`, optionally `minute` and `second` | `08`, `08:30`, `08:30:15` |
+| `orbit` | `orbit` | `0042` |
+| `index` | `index` | `0009` |
+
+Any combination is supported, including time-only or index-only collections.
+To select fields explicitly, list them in `date,time,orbit,index` order, keeping
+only those you want: for example, `"date,time"`, `"orbit,index"`, or `"index"`.
+Use `"none"` for name/path and size alone. An explicitly requested field must
+have its corresponding capture (`year` for date, `hour` for time).
+
+The form shows only the enabled searches and columns, even before a scan.
+Hidden filters are ignored when switching sources. Partial dates and times
+display only the captured components. Search dates as `YYYY/MM/DD` and times
+as `HH:MM:SS`, replacing each unrestricted digit with `*`:
+
+| Field | Search | Meaning |
+| --- | --- | --- |
+| Date | `2026/07/15` | One date |
+| Date | `2026/**/**` | All of 2026 |
+| Date | `2026/07/**` | All of July 2026 |
+| Date | `****/07/**` | July in every year |
+| Date | `****/07/** - ****/08/**` | July and August in every year |
+| Date | `2026/07/15 - 2026/08/05` | July 15 through August 5, inclusive |
+| Time | `08:**:**` | The whole 08 hour |
+| Time | `**:30:**` | Minute 30 in every hour |
+| Time | `08:30:** - 10:15:**` | 08:30:00 through 10:15:59 |
+| Time | `**:30:** - **:40:**` | Minutes 30 through 40 in every hour |
+| Orbit / index | `100-200` | Inclusive numeric range |
+| Orbit / index | `100-100` | Exact numeric match |
+
+Wildcards at the same digit positions in both endpoints stay unrestricted,
+so recurring ranges do not turn into a single interval across years or hours.
+Wildcards at only one endpoint expand that boundary to its earliest (start)
+or latest (stop) value. Ranges also accept `..` instead of `-`.
+Use `..stop` or `start..` for open ranges, for example `..2026/07/**` or
+`100..`. Invalid patterns and reversed ranges show a validation message;
+time ranges do not wrap across midnight.
+
+Empty filters include all values. Date and time filters combine independently:
+July plus `08:**:**` selects that hour on every matching day. Products with
+partial metadata match when their known components permit a match; absent
+components are not interpreted as zeros. Times retain the path's clock/time
+zone; no conversion is applied. Existing compact and partial search inputs
+remain accepted for compatibility. The same examples are available in
+**Help → Help for current section** and the search tooltips.
+
+Single orbit/index numbers remain prefix searches, with leading zeros optional.
+Both columns sort numerically, preserving the original text; an index-only
+collection initially sorts by its index.
+
+Long regexes can use DIPL's parenthesized string concatenation: put each logical
+path component in a separate quoted fragment inside `(...)`. DIPL joins them
+without inserting spaces or line breaks. No `(?x)` flag is needed; literal
+spaces and `#` inside a fragment retain their normal regex meaning.
+
+For example, `settings/user/dataset/sources/my_data.dip` can describe products
+with a date, time, and sequence number:
+
+```dipl
+dataset_sources[my_data] : dataset_source
+  name = "My data"
+  root = "/data/my_data"
+  format link = {?dataset_formats[era5_single_levels]}
+  tags = "local, example"
+  path_fields = "date,time,index"
+  product_regex = (
+    "^"
+    "(?P<year>[0-9]{4})(?P<month>[0-9]{2})(?P<day>[0-9]{2})"
+    "T(?P<hour>[0-9]{2})(?P<minute>[0-9]{2})(?P<second>[0-9]{2})"
+    "_(?P<index>[0-9]+)"
+    "[.]nc$"
+  )
+```
+
+This matches `20261130T083015_0009.nc`. For an index-only collection, use
+`path_fields = "index"` and a pattern such as `"^frame_(?P<index>[0-9]+)[.]nc$"`.
+For date and orbit without time, keep the existing `year/month/day` and `orbit`
+captures and use `"auto"` or `"date,orbit"`. Existing dataset-format definitions
+remain unchanged.
+
+Refresh indexes after changing the regex or enabling new time/index captures.
+Existing date/orbit caches are reusable when the regex is unchanged and no
+new fields are needed. Scanning extracts metadata from paths without opening
+product files. **Read product metadata** can fill missing enabled date, time,
+or orbit values from file attributes; a partial date is not treated as missing
+simply because the path does not include a month or day.
 
 Each source declares its own format link, for example
 `format link = {?dataset_formats[gome_l1b]}`. The source schema requires the

@@ -122,6 +122,24 @@ settings. Formatting uses the nearest DIPfile's style options and requires no
 installed `snt` CLI. All files are formatted successfully before any changes
 are written. User overrides and resources are never formatted by the build.
 
+Dataset source `path_fields` selects the optional date, time, orbit, and numeric
+index metadata in the Browser. Core resolves `auto` from regex captures and
+validates explicit selections. UI filters and columns share that resolved
+model; sorting uses semantic columns rather than positions in a variable table.
+Core compiles metadata search expressions once per filter rebuild, using the
+same parser for inline UI validation. Date/time masks use fixed-width digits
+with `*` wildcards; inclusive ranges ignore positions wildcarded at both ends
+so recurring month/minute ranges work independently of year/hour. Numeric
+filters retain prefix matching and add inclusive ranges. Filtering uses the
+cached metadata without opening product files; partial metadata matches when
+its known components permit a match. Search syntax and examples live in the
+current-section Help popup and tooltips.
+Index cache version 3 adds time and index values. Version 2 remains readable
+for unchanged date/orbit-only sources; other sources require an explicit
+refresh. Source regexes use parenthesized string concatenation, split at logical
+path boundaries. DIPL joins the fragments without extra whitespace; no regex
+extended-mode flag is needed. Dataset-format/geolocation definitions are independent.
+
 macOS CI and release builds source `.github/scripts/build-hdf5-macos.sh`.
 It builds checksum-verified HDF5 2.2.0 with the small
 `hdf5-btree-modify.patch`: `H5B2_modify` must initialize the internal-node

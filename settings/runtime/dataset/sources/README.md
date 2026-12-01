@@ -1,7 +1,7 @@
 # Dataset sources
 
 Each `.dip` file defines one `dataset_sources[...]` entry with a local root,
-product regex, tags, an optional product `version`, and a link to a
+product regex, tags, available `path_fields`, an optional product `version`, and a link to a
 [dataset format](../formats/README.md).
 The schema is [`schemas/dataset_source.dip`](../../schemas/dataset_source.dip).
 
@@ -18,6 +18,24 @@ change an existing root in `settings/user/overrides.dip` without changing
 project defaults.
 Set `version` when products from the source share a release version that is
 not already clear from the source name or format.
+
+`path_fields = "auto"` derives the Browser's search fields and columns from
+named regex captures: `year/month/day` for date, `hour/minute/second` for time,
+`orbit` for orbit number, and `index` for a numeric sequence/order. Explicit
+choices include `"date,time"`, `"orbit,index"`, and `"index"`; use `"none"`
+for name/path and size only. List combinations in `date,time,orbit,index`
+order. Explicit fields need matching captures. Year-only dates and hour-only
+times are supported, and hidden fields never constrain a different source's
+search. Orbit and index sort numerically while preserving leading zeros.
+Date/time searches use `YYYY/MM/DD` / `HH:MM:SS` masks with `*` wildcards and
+inclusive ranges, such as `****/07/** - ****/08/**`. Orbit/index accept numeric
+ranges too. See Help -> Help for current section in the app for examples.
+
+The bundled patterns use parenthesized adjacent quoted strings, with separate
+fragments for directories, product prefixes, date, time, identifiers, and file
+suffixes. DIPL joins these fragments without adding whitespace, so `(?x)` is
+unnecessary and normal regex handling of literal spaces and `#` is preserved.
+Refresh an index after changing its pattern or adding time/index captures.
 
 The NASA Ocean Color, PACE OCI, VIIRS Dark Target, Sentinel-5P Level-2, GridMET, and Ocean Color Level-3 example
 sources start with `root = "./"`. Set each source's root to your local product

@@ -309,6 +309,12 @@ impl App {
                 .min(self.settings.sidebar_max_width)
                 .max(self.settings.sidebar_min_width),
         );
+        // The splitter supplies the shared edge; pane/window borders would
+        // draw additional parallel lines on either side of it.
+        let inspector_border = ui.push_style_var(StyleVar::WindowBorderSize(0.0));
+        // Tiled panes meet flush; rounded backgrounds leave corner notches
+        // at the top and bottom of the shared edge.
+        let inspector_rounding = ui.push_style_var(StyleVar::WindowRounding(0.0));
         ui.window("Input files and dataset tree")
             .position([0.0, menu_height], Condition::Always)
             .size([side, panel_height], Condition::Always)
@@ -514,6 +520,8 @@ impl App {
                         }
                     });
             });
+        drop(inspector_rounding);
+        drop(inspector_border);
         self.draw_help_dialogs(ui);
         self.draw_pending_selection_dialog(ui);
         self.draw_metadata_delete_dialog(ui);
@@ -1078,7 +1086,7 @@ impl App {
         match self.workspace.workspace_mode {
             WorkspaceMode::DatasetBrowser => (
                 "Dataset browser",
-                "Browse products indexed from the local dataset sources configured in DIPL. Open a product as file A or B, then inspect its datasets or use it in Plugin Lab.",
+                "Browse products indexed from the local dataset sources configured in DIPL. Drag the divider between the dataset and product panels to adjust their widths. Open a product as file A or B, then inspect its datasets or use it in Plugin Lab.",
             ),
             WorkspaceMode::PluginLab => self.workspace.plugins.help_topic(&self.settings),
             WorkspaceMode::DataInspector => match self.workspace.view {
@@ -1146,6 +1154,7 @@ impl App {
         const SECTION_HELP_POPUP: &str = "Help###section_help";
         let show_section_help = std::mem::take(&mut self.workspace.show_section_help);
         let (title, help) = self.current_help_topic();
+        let show_browser_details = self.workspace.workspace_mode == WorkspaceMode::DatasetBrowser;
         let show_inspector_details = self.workspace.workspace_mode == WorkspaceMode::DataInspector;
         self.draw_help_popup(
             ui,
@@ -1156,6 +1165,35 @@ impl App {
             |ui, palette| {
                 help_heading(ui, palette, "Overview");
                 help_paragraph(ui, palette, help);
+                if show_browser_details {
+                    help_heading(ui, palette, "Date searches");
+                    help_paragraph(
+                        ui, palette,
+                        "In the Date field, keep YYYY/MM/DD and replace any unknown or unrestricted digit with *. For example, 2026/**/** selects the whole year; ****/07/** selects July in every year. Each * stands for one digit.",
+                    );
+                    help_code_block(ui, palette, "browser_date_search_examples", "2026/07/15\n2026/**/**\n2026/07/**\n****/07/**\n****/07/** - ****/08/**");
+                    help_heading(ui, palette, "Time searches");
+                    help_paragraph(
+                        ui, palette,
+                        "In the Time field, use HH:MM:SS with the same wildcard rules. 08:**:** selects the whole 08 hour; **:30:** selects minute 30 in every hour. Times use the clock/time zone recorded in the path, without conversion.",
+                    );
+                    help_code_block(ui, palette, "browser_time_search_examples", "08:30:15\n08:**:**\n**:30:**\n08:30:** - 10:15:**\n**:30:** - **:40:**");
+                    help_heading(ui, palette, "Inclusive ranges");
+                    help_paragraph(
+                        ui, palette,
+                        "Separate start and stop with - (or ..). Both ends are included. Wildcards in the same positions at both ends stay unrestricted: ****/07/** - ****/08/** selects all of July and August in every year; **:30:** - **:40:** selects minutes 30 through 40 in every hour. Wildcards at only the start or stop expand that boundary to its earliest or latest value. Reversed ranges are invalid; time ranges do not wrap across midnight.",
+                    );
+                    help_paragraph(
+                        ui, palette,
+                        "Use ..stop or start.. for an open range. Date and time filters combine independently, so a month plus 08:**:** selects that hour on every matching day. Empty fields include everything. A product with partial metadata matches if its known components allow a match; missing components are not treated as zeros. Only the source's enabled fields affect the search.",
+                    );
+                    help_heading(ui, palette, "Orbit and index searches");
+                    help_paragraph(
+                        ui, palette,
+                        "In the Orbit or Index field, a single number is a prefix search. Leading zeros are optional. Use start-stop for an inclusive numeric range, or repeat the same number at both ends for an exact match.",
+                    );
+                    help_code_block(ui, palette, "browser_identifier_search_examples", "100-200\n100-100\n..200\n100..");
+                }
                 help_heading(ui, palette, "Tutorial tips");
                 help_paragraph(
                     ui,
@@ -1179,7 +1217,19 @@ impl App {
 
     fn draw_dataset_registration_help(&mut self, ui: &Ui) {
         const POPUP: &str = "Help###dataset_registration_help";
-        const SOURCE_EXAMPLE: &str = "dataset_sources[my_data] : dataset_source\n  name = \"My data\"\n  root = \"/data/my_data\"\n  format link = {?dataset_formats[era5_single_levels]}\n  product_regex = \"^(?P<year>[0-9]{4})_(?P<month>[0-9]{2})[.]nc$\"";
+        const SOURCE_EXAMPLE: &str = r#"dataset_sources[my_data] : dataset_source
+  name = "My data"
+  root = "/data/my_data"
+  format link = {?dataset_formats[era5_single_levels]}
+  tags = "local, example"
+  path_fields = "date,time,index"
+  product_regex = (
+    "^"
+    "(?P<year>[0-9]{4})(?P<month>[0-9]{2})(?P<day>[0-9]{2})"
+    "T(?P<hour>[0-9]{2})(?P<minute>[0-9]{2})(?P<second>[0-9]{2})"
+    "_(?P<index>[0-9]+)"
+    "[.]nc$"
+  )"#;
         const DIPFILE_EXAMPLE: &str = "overrides[]\n  file = \"overrides.dip\"\n\ncode[]\n  file = \"dataset/sources/my_data.dip\"";
         let show = std::mem::take(&mut self.workspace.show_dataset_registration_help);
         self.draw_help_popup(
@@ -1201,13 +1251,25 @@ impl App {
                 help_paragraph(
                     ui,
                     palette,
-                    "This file contains only the dataset_sources[...] definition. name sets the Browser label, root is the data directory, format link selects an existing format, and product_regex matches paths below root. Named year, month, day, and orbit captures become Browser columns. Use forward slashes on Windows.",
+                    "This file contains only the dataset_sources[...] definition. name sets the Browser label, root is the data directory, format link selects an existing format, and product_regex matches paths below root. Use forward slashes on Windows.",
                 );
                 help_code_block(
                     ui,
                     palette,
                     "dataset_registration_source_example",
                     SOURCE_EXAMPLE,
+                );
+
+                help_heading(ui, palette, "Choose available metadata");
+                help_paragraph(
+                    ui,
+                    palette,
+                    "path_fields selects date, time, orbit, and index search fields and columns. Use auto to infer named captures, or list a combination in date,time,orbit,index order. Use index for a sequence-only collection or none for filename/path search alone. Explicit fields need matching captures: year for date, hour for time, orbit, or index. Finer date/time components are optional. The example matches 20261130T083015_0009.nc.",
+                );
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Parenthesized adjacent quoted strings let you split the regex into logical directory, date, time, identifier, and suffix fragments. DIPL joins them without adding whitespace, so (?x) is unnecessary. Literal spaces and # keep their normal regex meaning. Single-line strings and existing file-format definitions still work.",
                 );
 
                 help_heading(ui, palette, "2. Register the source in the DIPfile");
@@ -1281,6 +1343,14 @@ impl App {
                     "dip_override_hide_source_example",
                     "dataset_sources[gridmet].enabled = false",
                 );
+
+                help_heading(ui, palette, "Choose source search fields");
+                help_code_block(
+                    ui, palette, "dip_override_source_fields_example",
+                    "dataset_sources[gome].path_fields = \"date,orbit\"",
+                );
+                help_paragraph(ui, palette,
+                    "This shows date and orbit searches and columns. Use auto to infer all available captures, or select any combination in date,time,orbit,index order. The source regex must capture each explicitly requested field.");
 
                 help_heading(ui, palette, "Change appearance and guidance");
                 help_code_block(
@@ -2716,9 +2786,8 @@ impl App {
                     &self.settings.dataset_sources,
                     file_paths,
                     self.session.pending_browser_b.as_deref(),
-                    &self.settings.palette,
+                    &self.settings,
                     browser_height,
-                    self.settings.tutorial_tips,
                 );
             });
         if let Some((slot, path)) = open {

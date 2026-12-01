@@ -7,4 +7,25 @@ dataset_sources[s5p] : dataset_source
 
   tags = "s5p, sentinel-5p, tropomi, radiance, l1b"
 
-  product_regex = "^S5P_[^/]+_L1B_RA_BD[0-9]_(?P<year>[0-9]{4})(?P<month>[0-9]{2})(?P<day>[0-9]{2})T[0-9]{6}_[0-9]{8}T[0-9]{6}_(?P<orbit>[0-9]+)_[^/]*[.]nc$"
+  path_fields = "auto"
+
+  product_regex = (
+    "^"
+
+    "S5P_[^/]+_L1B_RA_BD[0-9]_"
+
+    "(?P<year>[0-9]{4})(?P<month>[0-9]{2})(?P<day>[0-9]{2})"
+
+    "T(?P<hour>[0-9]{2})(?P<minute>[0-9]{2})(?P<second>[0-9]{2})"
+
+    "_[0-9]{8}T[0-9]{6}_"
+
+    "(?P<orbit>[0-9]+)"
+
+    "_[^/]*"
+
+    "[.]nc"
+
+    "$"
+
+  )
