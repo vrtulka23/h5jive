@@ -2589,6 +2589,28 @@ mod tests {
         assert!(b.dataset("/measurements/only_a").is_ok());
         assert!(b.dataset("/measurements/only_b").is_err());
         drop(b);
+        let many_attributes = "/measurements/many_attributes".to_owned();
+        let expected = inspect_metadata_batch(&paths[0], std::slice::from_ref(&many_attributes))
+            .into_iter()
+            .next()
+            .unwrap()
+            .1
+            .unwrap()
+            .attributes
+            .into_iter()
+            .map(|attribute| (attribute.name.clone(), attribute))
+            .collect::<BTreeMap<_, _>>();
+        let copied = inspect_metadata_batch(&paths[1], std::slice::from_ref(&many_attributes))
+            .into_iter()
+            .next()
+            .unwrap()
+            .1
+            .unwrap()
+            .attributes
+            .into_iter()
+            .map(|attribute| (attribute.name.clone(), attribute))
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(copied, expected);
 
         let changed_kind = CopyItem {
             path: "/structure_variant".into(),

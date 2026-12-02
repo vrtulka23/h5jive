@@ -1,7 +1,17 @@
 //! Shared admission and opening policy for mutations of HDF5 files.
 
 use crate::{display_path, error, DataError, Entry, File, Kind, Result};
-use hdf5_metno::{plist::ObjectCopy, File as H5File, Group};
+use hdf5_metno::{
+    plist::ObjectCopy, File as H5File, Group, IndexType, IterationOrder, LinkType, Location,
+    LocationType,
+};
+#[allow(deprecated)]
+use hdf5_metno_sys::h5d::H5Dvlen_reclaim;
+use hdf5_metno_sys::{
+    h5a::{H5Aread, H5Awrite},
+    h5o::{H5O_COPY_EXPAND_REFERENCE_FLAG, H5O_COPY_WITHOUT_ATTR_FLAG},
+    h5p::{H5Pset_copy_object, H5P_DEFAULT},
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::Deref,
@@ -115,7 +125,113 @@ pub fn copy_hdf5_object(
             dataset.copy_to_with_props(destination_parent, name, properties.map(|v| &**v), None)
         }),
     }
-    .map_err(error)
+    .map_err(error)?;
+    if properties.is_some_and(ObjectCopy::copy_without_attr) {
+        restore_copied_attributes(source, source_path, destination_parent, name, kind)?;
+    }
+    Ok(())
+}
+
+#[allow(deprecated)]
+fn copy_h5_attributes(source: &Location, destination: &Location) -> Result<()> {
+    for name in source.attr_names().map_err(error)? {
+        if destination.attr(&name).is_ok() {
+            destination.delete_attr(&name).map_err(error)?;
+        }
+        let source_attr = source.attr(&name).map_err(error)?;
+        let dtype = source_attr.dtype().map_err(error)?;
+        let space = source_attr.space().map_err(error)?;
+        let encoding = source_attr.create_plist().map_err(error)?.char_encoding();
+        let destination_attr = destination
+            .new_attr_builder()
+            .char_encoding(encoding)
+            .empty_as(dtype.clone())
+            .shape(space.extents().map_err(error)?)
+            .create(name.as_str())
+            .map_err(error)?;
+
+        let byte_len = dtype
+            .size()
+            .checked_mul(space.size())
+            .ok_or_else(|| error(format!("Attribute {name} is too large to copy")))?;
+        let mut buffer = vec![0_u128; byte_len.div_ceil(std::mem::size_of::<u128>())];
+        let source_id = source_attr.id();
+        let destination_id = destination_attr.id();
+        let dtype_id = dtype.id();
+        let read_result = hdf5_metno::sync::sync(|| unsafe {
+            H5Aread(source_id, dtype_id, buffer.as_mut_ptr().cast())
+        });
+        if read_result < 0 {
+            let _ = destination.delete_attr(&name);
+            return Err(error(format!("Could not read attribute {name}")));
+        }
+        let write_result = hdf5_metno::sync::sync(|| unsafe {
+            H5Awrite(destination_id, dtype_id, buffer.as_ptr().cast())
+        });
+        let reclaim_result = hdf5_metno::sync::sync(|| unsafe {
+            H5Dvlen_reclaim(
+                dtype_id,
+                space.id(),
+                H5P_DEFAULT,
+                buffer.as_mut_ptr().cast(),
+            )
+        });
+        if write_result < 0 {
+            let _ = destination.delete_attr(&name);
+            return Err(error(format!("Could not write attribute {name}")));
+        }
+        if reclaim_result < 0 {
+            return Err(error(format!("Could not release attribute {name} data")));
+        }
+    }
+    Ok(())
+}
+
+fn copy_h5_attribute_tree(source: &Group, destination: &Group) -> Result<()> {
+    copy_h5_attributes(source, destination)?;
+    for (name, link) in source
+        .links(IndexType::Name, IterationOrder::Increasing)
+        .map_err(error)?
+    {
+        if link.link_type != LinkType::Hard {
+            continue;
+        }
+        let source_info = source.loc_info_by_name(&name).map_err(error)?;
+        if source_info.loc_type == LocationType::Group {
+            let source_group = source.group(&name).map_err(error)?;
+            let destination_group = destination.group(&name).map_err(error)?;
+            copy_h5_attribute_tree(&source_group, &destination_group)?;
+        } else {
+            let destination_info = destination.loc_info_by_name(&name).map_err(error)?;
+            let source_object = source.open_by_token(source_info.token).map_err(error)?;
+            let destination_object = destination
+                .open_by_token(destination_info.token)
+                .map_err(error)?;
+            copy_h5_attributes(&source_object, &destination_object)?;
+        }
+    }
+    Ok(())
+}
+
+fn restore_copied_attributes(
+    source: &H5File,
+    source_path: &str,
+    destination_parent: &Group,
+    name: &str,
+    kind: Hdf5ObjectKind,
+) -> Result<()> {
+    match kind {
+        Hdf5ObjectKind::Group => {
+            let source_group = source.group(source_path).map_err(error)?;
+            let destination_group = destination_parent.group(name).map_err(error)?;
+            copy_h5_attribute_tree(&source_group, &destination_group)
+        }
+        Hdf5ObjectKind::Dataset => {
+            let source_dataset = source.dataset(source_path).map_err(error)?;
+            let destination_dataset = destination_parent.dataset(name).map_err(error)?;
+            copy_h5_attributes(&source_dataset, &destination_dataset)
+        }
+    }
 }
 
 fn collect_copy_items(entry: &Entry, items: &mut BTreeMap<String, Hdf5ObjectKind>) {
@@ -177,15 +293,16 @@ fn open_copy_files(
     }
     let source = H5File::open(source_path).map_err(|e| e.to_string())?;
     let copy_properties = ObjectCopy::try_new().map_err(|e| format!("Copy properties: {e}"))?;
-    // Keep object references valid when H5Ocopy crosses file boundaries.
+    // Expand references so copied datasets keep resolving. Attributes are restored
+    // afterwards because HDF5 1.10 crashes while copying dense vlen attributes.
     let property_result = hdf5_metno::sync::sync(|| unsafe {
-        hdf5_metno_sys::h5p::H5Pset_copy_object(
+        H5Pset_copy_object(
             copy_properties.id(),
-            hdf5_metno_sys::h5o::H5O_COPY_EXPAND_REFERENCE_FLAG,
+            H5O_COPY_EXPAND_REFERENCE_FLAG | H5O_COPY_WITHOUT_ATTR_FLAG,
         )
     });
     if property_result < 0 {
-        return Err("Could not enable HDF5 reference copying".into());
+        return Err("Could not configure HDF5 object copying".into());
     }
     let destination = WritableFile::open(destination_path).map_err(|error| error.to_string())?;
     Ok((source, destination, copy_properties))
