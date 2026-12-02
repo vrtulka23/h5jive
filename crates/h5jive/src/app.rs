@@ -15,6 +15,7 @@ mod monitor;
 #[path = "plugins/mod.rs"]
 mod plugins;
 mod settings;
+mod startup_error;
 mod state;
 mod tutorial_tips;
 mod ui;
@@ -35,6 +36,7 @@ use geo_texture::*;
 use model::*;
 use monitor::*;
 use settings::*;
+pub(crate) use startup_error::report_startup_error;
 use state::*;
 use tutorial_tips::*;
 use ui::*;

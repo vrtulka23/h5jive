@@ -1,5 +1,7 @@
 use super::*;
 
+const DUAL_PANE_ICON_WIDTH: f32 = 26.0;
+
 fn volume_key_cells(key: &VolumeKey) -> usize {
     key.slice
         .axes
@@ -681,7 +683,31 @@ impl App {
         } else {
             self.settings.palette.muted
         };
-        ui.text_colored(header_color, format!("File {file_label}  ·  {file_name}"));
+        let dataset_path = dual_pane_dataset_path(selection.as_ref(), pane);
+        let _header_padding = ui.push_style_var(StyleVar::CellPadding([0.0, 0.0]));
+        if let Some(_table) = ui.begin_table("dual_pane_header", 2) {
+            ui.table_setup_column_fixed_width(
+                "",
+                TableColumnFlags::NONE,
+                DUAL_PANE_ICON_WIDTH + PANEL_GAP,
+            );
+            ui.table_setup_column_stretch_weight("", TableColumnFlags::NONE, 1.0);
+            ui.table_next_row();
+            ui.table_next_column();
+            draw_dual_pane_file_icon(
+                ui,
+                file_label,
+                header_color,
+                if dataset_path.is_some() { 2 } else { 1 },
+            );
+            item_plain_tip(ui, &format!("File {file_label}"));
+            ui.table_next_column();
+            let _header_color = ui.push_style_color(StyleColor::Text, header_color);
+            ui.text_wrapped(&file_name);
+            if let Some(dataset_path) = dataset_path {
+                ui.text_wrapped(dataset_path);
+            }
+        }
         ui.separator();
 
         if self.session.files.get(pane).is_none() {
@@ -1887,6 +1913,69 @@ fn create_file_picker_folder(directory: &std::path::Path, name: &str) -> Result<
     Ok(path)
 }
 
+fn dual_pane_dataset_path(selection: Option<&Selection>, pane: usize) -> Option<&str> {
+    selection
+        .filter(|selection| selection.file == pane)
+        .map(|selection| selection.path.as_str())
+}
+
+fn draw_dual_pane_file_icon(ui: &Ui, label: &str, color: [f32; 4], lines: usize) {
+    let line_height = ui.text_line_height();
+    let line_gap = ui.clone_style().item_spacing()[1];
+    let lines = lines.max(1);
+    let row_height = line_height * lines as f32 + line_gap * (lines - 1) as f32;
+    ui.dummy([DUAL_PANE_ICON_WIDTH, row_height]);
+    let min = ui.item_rect_min();
+    let max = ui.item_rect_max();
+    let icon_height = (row_height - 2.0).max(line_height);
+    let icon_width = (icon_height * 0.68).clamp(16.0, DUAL_PANE_ICON_WIDTH - 4.0);
+    let center = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5];
+    let origin = [center[0] - icon_width * 0.5, center[1] - icon_height * 0.5];
+    let p = |x: f32, y: f32| [origin[0] + x, origin[1] + y];
+    let draw = ui.get_window_draw_list();
+    let fold = (icon_width * 0.3).min(6.0);
+    let page = vec![
+        p(0.0, 0.0),
+        p(icon_width - fold, 0.0),
+        p(icon_width, fold),
+        p(icon_width, icon_height),
+        p(0.0, icon_height),
+    ];
+    draw.add_polyline(
+        page.clone(),
+        [color[0], color[1], color[2], color[3] * 0.14],
+    )
+    .filled(true)
+    .build();
+    draw.add_triangle(
+        p(icon_width - fold, 0.0),
+        p(icon_width - fold, fold),
+        p(icon_width, fold),
+        [color[0], color[1], color[2], color[3] * 0.24],
+    )
+    .filled(true)
+    .build();
+    draw.add_polyline(page, color)
+        .closed(true)
+        .thickness(1.5)
+        .build();
+    draw.add_line(p(icon_width - fold, 0.0), p(icon_width - fold, fold), color)
+        .thickness(1.0)
+        .build();
+    draw.add_line(p(icon_width - fold, fold), p(icon_width, fold), color)
+        .thickness(1.0)
+        .build();
+    let label_size = ui.calc_text_size(label);
+    draw.add_text(
+        [
+            center[0] - label_size[0] * 0.5,
+            center[1] - label_size[1] * 0.5,
+        ],
+        color,
+        label,
+    );
+}
+
 fn delete_file_picker_selection(
     picker: &FilePickerState,
     path: &std::path::Path,
@@ -2274,6 +2363,20 @@ mod dual_view_tests {
             display_backend: None,
             settings,
         }
+    }
+
+    #[test]
+    fn dual_pane_dataset_path_only_matches_the_selected_pane() {
+        let selection = Selection {
+            file: 1,
+            path: "/observations/swath_2d".into(),
+        };
+        assert_eq!(
+            dual_pane_dataset_path(Some(&selection), 1),
+            Some("/observations/swath_2d")
+        );
+        assert_eq!(dual_pane_dataset_path(Some(&selection), 0), None);
+        assert_eq!(dual_pane_dataset_path(None, 1), None);
     }
 
     fn test_find_dialog(selection: Selection) -> FindReplaceDialog {

@@ -1,5 +1,12 @@
 # Troubleshooting
 
+## Startup errors
+
+If H5Jive cannot load its DIPL settings or start the main window, it shows a
+native error dialog with the full error chain. The same text is written to
+standard error when H5Jive is launched from a terminal. For DIPL errors, check
+`settings/runtime/DIPfile` and the machine-local `settings/user/` project.
+
 ## Build cannot find HDF5
 
 Install the HDF5 development library and make it visible to `pkg-config`. If
