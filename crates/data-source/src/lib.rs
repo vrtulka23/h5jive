@@ -1,5 +1,7 @@
 //! HDF5/NetCDF access and bounded NetCDF export for H5Jive.
 use hdf5_metno::{
+    dataset::Layout as H5Layout,
+    filters::Filter as H5Filter,
     types::{
         FixedAscii, FixedUnicode, FloatSize, IntSize, TypeDescriptor, VarLenArray, VarLenAscii,
         VarLenUnicode,
@@ -268,15 +270,29 @@ impl File {
         statistics::distribution(self, path, statistics, bin_count)
     }
     pub fn dataset_info(&self, path: &str) -> Result<DatasetInfo> {
-        let (shape, element_size, datatype, numeric) = match &self.inner {
+        let (
+            shape,
+            element_size,
+            datatype,
+            numeric,
+            storage_layout,
+            chunk_shape,
+            compression,
+            stored_byte_size,
+        ) = match &self.inner {
             Backend::Hdf5(file) => {
                 let dataset = file.dataset(path).map_err(error)?;
                 let datatype = dataset.dtype().map_err(error)?;
+                let stored = dataset.storage_size();
                 (
                     dataset.shape(),
                     datatype.size(),
                     datatype.to_descriptor().map_err(error)?.to_string(),
                     datatype.conv_to::<f64>().is_some(),
+                    hdf5_layout_label(dataset.layout()),
+                    dataset.chunk(),
+                    hdf5_filter_summary(&dataset.filters()),
+                    (stored > 0).then_some(stored as u128),
                 )
             }
             Backend::ClassicNetcdf(file) => {
@@ -291,6 +307,10 @@ impl File {
                     datatype.size().map_err(error)?,
                     format!("{datatype:?}"),
                     netcdf_type_is_numeric(datatype),
+                    "Contiguous".to_owned(),
+                    None,
+                    "None".to_owned(),
+                    None,
                 )
             }
             Backend::Unavailable => return Err(error("file is being updated")),
@@ -308,6 +328,10 @@ impl File {
             byte_size,
             datatype,
             numeric,
+            storage_layout,
+            chunk_shape,
+            compression,
+            stored_byte_size,
         })
     }
 
@@ -750,6 +774,41 @@ impl File {
     }
 }
 
+fn hdf5_layout_label(layout: H5Layout) -> String {
+    if layout == H5Layout::Compact {
+        "Compact".to_owned()
+    } else if layout == H5Layout::Contiguous {
+        "Contiguous".to_owned()
+    } else if layout == H5Layout::Chunked {
+        "Chunked".to_owned()
+    } else {
+        format!("{layout:?}")
+    }
+}
+
+fn hdf5_filter_summary(filters: &[H5Filter]) -> String {
+    if filters.is_empty() {
+        return "None".to_owned();
+    }
+    filters
+        .iter()
+        .map(hdf5_filter_label)
+        .collect::<Vec<_>>()
+        .join(" + ")
+}
+
+fn hdf5_filter_label(filter: &H5Filter) -> String {
+    match filter {
+        H5Filter::Deflate(level) => format!("GZIP (level {level})"),
+        H5Filter::Shuffle => "Shuffle".to_owned(),
+        H5Filter::Fletcher32 => "Fletcher32 checksum".to_owned(),
+        H5Filter::SZip(coding, pixels) => format!("SZIP ({coding:?}, {pixels} px/block)"),
+        H5Filter::NBit => "N-bit".to_owned(),
+        H5Filter::ScaleOffset(mode) => format!("Scale-offset ({mode:?})"),
+        other => format!("{other:?}"),
+    }
+}
+
 #[cfg(test)]
 mod path_tests {
     use super::*;
@@ -812,5 +871,58 @@ mod path_tests {
 
         std::fs::remove_file(file).unwrap();
         std::fs::remove_dir(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod dataset_info_tests {
+    use super::*;
+
+    fn temporary_file() -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "h5jive-dataset-info-{}-{}.h5",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    #[test]
+    fn hdf5_dataset_info_reports_storage_and_filter_pipeline() {
+        let path = temporary_file();
+        let writer = H5File::create(&path).unwrap();
+        writer
+            .new_dataset_builder()
+            .with_data(&[7.5_f64; 4096])
+            .chunk([64])
+            .shuffle()
+            .deflate(6)
+            .create("compressed")
+            .unwrap();
+        writer
+            .new_dataset_builder()
+            .with_data(&[1.0_f64, 2.0, 3.0, 4.0])
+            .create("plain")
+            .unwrap();
+        drop(writer);
+
+        let file = File::open(&path).unwrap();
+        let compressed = file.dataset_info("/compressed").unwrap();
+        assert_eq!(compressed.storage_layout, "Chunked");
+        assert_eq!(compressed.chunk_shape.as_deref(), Some(&[64_usize][..]));
+        assert!(compressed.compression.contains("Shuffle"));
+        assert!(compressed.compression.contains("GZIP (level 6)"));
+        assert!(compressed.stored_byte_size.unwrap() < compressed.byte_size);
+
+        let plain = file.dataset_info("/plain").unwrap();
+        assert_eq!(plain.storage_layout, "Contiguous");
+        assert_eq!(plain.chunk_shape, None);
+        assert_eq!(plain.compression, "None");
+        assert_eq!(plain.stored_byte_size, Some(32));
+
+        drop(file);
+        std::fs::remove_file(path).unwrap();
     }
 }

@@ -42,6 +42,10 @@ pub struct DatasetInfo {
     pub byte_size: u128,
     pub datatype: String,
     pub numeric: bool,
+    pub storage_layout: String,
+    pub chunk_shape: Option<Vec<usize>>,
+    pub compression: String,
+    pub stored_byte_size: Option<u128>,
 }
 #[derive(Debug, Clone)]
 pub struct AttributeValue {

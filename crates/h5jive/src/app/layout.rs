@@ -2071,7 +2071,7 @@ fn draw_inspector_help_details(view: ViewMode, ui: &Ui, palette: &Palette) {
             help_paragraph(
                 ui,
                 palette,
-                "Numeric datasets can open in the 2D slice, 1D profiles, 3D projection, or geospatial views when the required dimensions or coordinates are available. Statistics exclude fill and nonfinite values; large-dataset quartiles may use a bounded sample and are marked approximate.",
+                "Numeric datasets can open in the 2D slice, 1D profiles, 3D projection, or geospatial views when the required dimensions or coordinates are available. Statistics exclude fill and nonfinite values; large-dataset quartiles may use a bounded sample and are marked approximate. The Statistics tab also reports HDF5 storage layouts and filter pipelines. HDF5 compression and checksums are configured per dataset, usually per chunk, rather than for the whole file.",
             );
         }
         ViewMode::Slice2d => {

@@ -60,6 +60,30 @@ impl App {
                     human_bytes(statistics.info.byte_size, self.settings.display_decimals)
                 ),
             );
+            detail_row(ui, "Storage layout", &statistics.info.storage_layout);
+            if let Some(chunk_shape) = &statistics.info.chunk_shape {
+                detail_row(ui, "Chunk shape", format!("{chunk_shape:?}"));
+            }
+            detail_row(ui, "Compression / filters", &statistics.info.compression);
+            if let Some(stored) = statistics.info.stored_byte_size {
+                let ratio = if statistics.info.byte_size == 0 {
+                    String::new()
+                } else {
+                    format!(
+                        " · {:.1}% of logical",
+                        100.0 * stored as f64 / statistics.info.byte_size as f64
+                    )
+                };
+                detail_row(
+                    ui,
+                    "Stored size",
+                    format!(
+                        "{} B ({}){ratio}",
+                        stored,
+                        human_bytes(stored, self.settings.display_decimals)
+                    ),
+                );
+            }
             detail_row(ui, "Datatype", &statistics.info.datatype);
             if let Some(attribute) = self
                 .dataset

@@ -1,4 +1,5 @@
 use super::*;
+use dear_app::imgui::MouseButton;
 use std::path::Path;
 
 struct SourceIndex {
@@ -802,19 +803,33 @@ impl DatasetBrowser {
                             let index = &mut self.sources[source_number];
                             let product = &index.products[product_number];
                             ui.table_next_row();
+                            let hovered =
+                                ui.table_get_hovered_row().row() == ui.table_get_row_index();
                             ui.table_next_column();
                             let selected =
                                 self.selected_product.as_ref() == Some(&product.relative_path);
-                            if selected {
-                                let selected_bg = mix_color(product_surface, palette.accent, 0.24);
-                                for column in 0..columns.len() {
-                                    ui.table_set_cell_bg_color(selected_bg, column);
-                                }
+                            let row_bg = if selected {
+                                mix_color(product_surface, palette.accent, 0.42)
+                            } else if hovered {
+                                mix_color(product_surface, palette.accent, 0.14)
+                            } else {
+                                [0.0, 0.0, 0.0, 0.0]
+                            };
+                            if selected || hovered {
+                                ui.table_set_row_bg0_color(row_bg);
                             }
-                            if ui
+                            let _header = ui.push_style_color(StyleColor::Header, row_bg);
+                            let _header_hovered =
+                                ui.push_style_color(StyleColor::HeaderHovered, row_bg);
+                            let _header_active =
+                                ui.push_style_color(StyleColor::HeaderActive, row_bg);
+                            let selectable_clicked = ui
                                 .selectable_config(format!("{}##product_{row}", product.filename))
                                 .selected(selected)
-                                .build()
+                                .span_all_columns(true)
+                                .build();
+                            if selectable_clicked
+                                || (hovered && ui.is_mouse_clicked(MouseButton::Left))
                             {
                                 self.selected_product = Some(product.relative_path.clone());
                             }
