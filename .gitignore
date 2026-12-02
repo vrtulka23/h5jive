@@ -12,7 +12,8 @@ settings/user/overrides.dip
 settings/user/.cache/
 settings/user/**/*.dip
 settings/user/**/*.dipl
-PROPOSALS/*
+# Local-only proposals and agent handoffs, including PROPOSALS/AGENTS.md.
+/PROPOSALS/
 .spacegit/
 *.diph5
 .DS_Store

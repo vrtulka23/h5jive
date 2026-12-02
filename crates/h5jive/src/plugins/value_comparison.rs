@@ -388,6 +388,21 @@ pub(super) fn draw_icon(draw: &DrawListMut<'_>, min: [f32; 2], max: [f32; 2], co
         .build();
 }
 
+pub(super) fn draw_help_details(ui: &Ui, palette: &Palette) {
+    help_heading(ui, palette, "Inputs and calculation");
+    help_paragraph(
+        ui,
+        palette,
+        "Choose a numeric dataset on the left, then a same-shaped dataset on the right from file A or B. Choose a difference or ratio; invalid values, fill values, nonfinite values, and ratios with a zero denominator are excluded from the calculated result.",
+    );
+    help_heading(ui, palette, "View and visibility");
+    help_paragraph(
+        ui,
+        palette,
+        "Select two dimensions for the 2D view and pin an index for every remaining dimension. The buttons beside the heatmap show or hide positive, zero, and negative results and special classes; their counts describe cells in the sampled preview.",
+    );
+}
+
 fn draw_preview(
     ui: &Ui,
     plot_ui: &PlotUi<'_>,

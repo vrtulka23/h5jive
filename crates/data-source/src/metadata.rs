@@ -1,6 +1,6 @@
 //! Typed attribute inspection and edits, with NetCDF conventions kept in the backend.
 
-use crate::{geographic_coordinate_role, File, Kind, WritableFile};
+use crate::{geographic_coordinate_role, same_file, File, Kind, WritableFile};
 use hdf5_metno::{
     types::{FloatSize, IntSize, TypeDescriptor, VarLenArray, VarLenAscii, VarLenUnicode},
     Attribute as H5Attribute, Dataset as H5Dataset, File as H5File, H5Type, Hyperslab, Location,
@@ -77,7 +77,7 @@ impl MetadataKind {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MetadataAttribute {
     pub name: String,
     pub value: String,
@@ -623,23 +623,24 @@ fn valid_netcdf_coordinate_pair(
             .any(|dims| dims == lat_dims))
 }
 
-pub fn inspect_metadata(file_path: &Path, object_path: &str) -> Result<MetadataSnapshot, String> {
-    let (format, attributes, dataset_kind) = if let Ok(h5) = H5File::open(file_path) {
-        if h5.attr("_NCProperties").is_ok() {
-            drop(h5);
-            let (mut attributes, kind) = {
-                let nc = netcdf::open(file_path).map_err(|e| e.to_string())?;
-                netcdf_attributes(&nc, object_path)?
-            };
-            let hidden = {
-                let h5 = H5File::open(file_path).map_err(|e| e.to_string())?;
-                hidden_netcdf4_attributes(&h5, object_path, &attributes)?
-            };
-            attributes.extend(hidden);
+fn inspect_metadata_parts(
+    h5: Option<&H5File>,
+    nc: Option<&netcdf::File>,
+    format: MetadataFormat,
+    object_path: &str,
+) -> Result<(Vec<MetadataAttribute>, Option<MetadataKind>), String> {
+    match format {
+        MetadataFormat::Netcdf4 => {
+            let nc = nc.ok_or_else(|| "NetCDF file could not be opened".to_owned())?;
+            let h5 = h5.ok_or_else(|| "NetCDF-4 HDF5 layer could not be opened".to_owned())?;
+            let (mut attributes, kind) = netcdf_attributes(nc, object_path)?;
+            attributes.extend(hidden_netcdf4_attributes(h5, object_path, &attributes)?);
             attributes.sort_by(|a, b| a.name.cmp(&b.name));
-            (MetadataFormat::Netcdf4, attributes, kind)
-        } else {
-            let attributes = h5_location(&h5, object_path, |location| {
+            Ok((attributes, kind))
+        }
+        MetadataFormat::Hdf5 => {
+            let h5 = h5.ok_or_else(|| "HDF5 file could not be opened".to_owned())?;
+            let attributes = h5_location(h5, object_path, |location| {
                 let mut attributes = location
                     .attr_names()
                     .map_err(|e| e.to_string())?
@@ -658,13 +659,38 @@ pub fn inspect_metadata(file_path: &Path, object_path: &str) -> Result<MetadataS
                 .and_then(|d| d.dtype().ok())
                 .and_then(|d| d.to_descriptor().ok())
                 .map(|d| h5_kind(&d));
-            (MetadataFormat::Hdf5, attributes, kind)
+            Ok((attributes, kind))
         }
+        MetadataFormat::NetcdfClassic => {
+            let nc = nc.ok_or_else(|| "NetCDF file could not be opened".to_owned())?;
+            netcdf_attributes(nc, object_path)
+        }
+    }
+}
+
+fn open_metadata_files(
+    file_path: &Path,
+) -> Result<(Option<H5File>, Option<netcdf::File>, MetadataFormat), String> {
+    let h5 = H5File::open(file_path).ok();
+    let format = h5.as_ref().map_or(MetadataFormat::NetcdfClassic, |file| {
+        if file.attr("_NCProperties").is_ok() {
+            MetadataFormat::Netcdf4
+        } else {
+            MetadataFormat::Hdf5
+        }
+    });
+    let nc = if format == MetadataFormat::Hdf5 {
+        None
     } else {
-        let nc = netcdf::open(file_path).map_err(|e| e.to_string())?;
-        let (attributes, kind) = netcdf_attributes(&nc, object_path)?;
-        (MetadataFormat::NetcdfClassic, attributes, kind)
+        Some(netcdf::open(file_path).map_err(|e| e.to_string())?)
     };
+    Ok((h5, nc, format))
+}
+
+pub fn inspect_metadata(file_path: &Path, object_path: &str) -> Result<MetadataSnapshot, String> {
+    let (h5, nc, format) = open_metadata_files(file_path)?;
+    let (attributes, dataset_kind) =
+        inspect_metadata_parts(h5.as_ref(), nc.as_ref(), format, object_path)?;
     let (latitude_candidates, longitude_candidates) = if dataset_kind.is_some() {
         candidate_names(file_path, object_path)
     } else {
@@ -677,6 +703,36 @@ pub fn inspect_metadata(file_path: &Path, object_path: &str) -> Result<MetadataS
         latitude_candidates,
         longitude_candidates,
     })
+}
+
+/// Inspect many objects while opening each file only once. Convention-specific
+/// latitude/longitude candidates are omitted because callers use this compact
+/// snapshot for path comparison rather than metadata editing.
+pub fn inspect_metadata_batch(
+    file_path: &Path,
+    object_paths: &[String],
+) -> Vec<(String, Result<MetadataSnapshot, String>)> {
+    let files = open_metadata_files(file_path);
+    object_paths
+        .iter()
+        .map(|object_path| {
+            let result = files
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|(h5, nc, format)| {
+                    let (attributes, dataset_kind) =
+                        inspect_metadata_parts(h5.as_ref(), nc.as_ref(), *format, object_path)?;
+                    Ok(MetadataSnapshot {
+                        format: *format,
+                        attributes,
+                        dataset_kind,
+                        latitude_candidates: Vec::new(),
+                        longitude_candidates: Vec::new(),
+                    })
+                });
+            (object_path.clone(), result)
+        })
+        .collect()
 }
 
 fn parsed_value(kind: MetadataKind, text: &str) -> Result<NcValue, String> {
@@ -1628,6 +1684,394 @@ pub fn apply_metadata_edit(
     Ok(())
 }
 
+fn attribute_snapshot_matches(current: &MetadataAttribute, expected: &MetadataAttribute) -> bool {
+    current.value == expected.value
+        && current.kind == expected.kind
+        && current.shape == expected.shape
+        && current.editable == expected.editable
+}
+
+fn netcdf_managed_attribute(name: &str) -> bool {
+    matches!(
+        name,
+        "DIMENSION_LIST"
+            | "REFERENCE_LIST"
+            | "CLASS"
+            | "NAME"
+            | "_NCProperties"
+            | "coordinates"
+            | "bounds"
+            | "grid_mapping"
+            | "axis"
+    ) || name.starts_with("_Netcdf4")
+}
+
+pub fn attribute_copy_restriction(
+    format: MetadataFormat,
+    attribute: &MetadataAttribute,
+) -> Option<String> {
+    if !attribute.editable {
+        return Some(
+            attribute
+                .read_only_reason
+                .clone()
+                .unwrap_or_else(|| "This attribute type cannot be copied safely.".into()),
+        );
+    }
+    if matches!(attribute.name.as_str(), "_FillValue" | "missing_value") {
+        return Some(format!(
+            "{} is not copied individually because changing it can rewrite dataset values. Use whole-object replacement instead.",
+            attribute.name
+        ));
+    }
+    if format != MetadataFormat::Hdf5 {
+        if netcdf_managed_attribute(&attribute.name) {
+            return Some(
+                "NetCDF manages this attribute or it references other variables; use the metadata editor instead."
+                    .into(),
+            );
+        }
+        if netcdf_protected_attribute(&attribute.name) {
+            return Some(
+                "This NetCDF convention attribute needs a dedicated editor and is not copied individually."
+                    .into(),
+            );
+        }
+        if matches!(attribute.name.as_str(), "units" | "standard_name")
+            && (attribute.kind != MetadataKind::Text || attribute.value.trim().is_empty())
+        {
+            return Some(format!(
+                "{} requires nonempty text in NetCDF files.",
+                attribute.name
+            ));
+        }
+    }
+    None
+}
+
+struct H5AttributeValues<T> {
+    scalar: bool,
+    values: Vec<T>,
+    shape: Vec<usize>,
+}
+
+enum H5AttributeData {
+    I8(H5AttributeValues<i8>),
+    U8(H5AttributeValues<u8>),
+    I16(H5AttributeValues<i16>),
+    U16(H5AttributeValues<u16>),
+    I32(H5AttributeValues<i32>),
+    U32(H5AttributeValues<u32>),
+    I64(H5AttributeValues<i64>),
+    U64(H5AttributeValues<u64>),
+    F32(H5AttributeValues<f32>),
+    F64(H5AttributeValues<f64>),
+    Ascii(H5AttributeValues<VarLenAscii>),
+    Unicode(H5AttributeValues<VarLenUnicode>),
+}
+
+fn read_h5_attribute_data(
+    attr: &H5Attribute,
+    kind: MetadataKind,
+) -> Result<H5AttributeData, String> {
+    let shape = attr.shape();
+    let scalar = shape.is_empty();
+    macro_rules! read {
+        ($variant:ident, $ty:ty) => {{
+            let values = if scalar {
+                vec![attr.read_scalar::<$ty>().map_err(|e| e.to_string())?]
+            } else {
+                attr.read_raw::<$ty>().map_err(|e| e.to_string())?
+            };
+            H5AttributeData::$variant(H5AttributeValues {
+                scalar,
+                values,
+                shape,
+            })
+        }};
+    }
+    Ok(match kind {
+        MetadataKind::I8 => read!(I8, i8),
+        MetadataKind::U8 => read!(U8, u8),
+        MetadataKind::I16 => read!(I16, i16),
+        MetadataKind::U16 => read!(U16, u16),
+        MetadataKind::I32 => read!(I32, i32),
+        MetadataKind::U32 => read!(U32, u32),
+        MetadataKind::I64 => read!(I64, i64),
+        MetadataKind::U64 => read!(U64, u64),
+        MetadataKind::F32 => read!(F32, f32),
+        MetadataKind::F64 => read!(F64, f64),
+        MetadataKind::Text => {
+            let descriptor = attr
+                .dtype()
+                .and_then(|dtype| dtype.to_descriptor())
+                .map_err(|e| e.to_string())?;
+            match descriptor {
+                TypeDescriptor::VarLenAscii => read!(Ascii, VarLenAscii),
+                TypeDescriptor::VarLenUnicode => read!(Unicode, VarLenUnicode),
+                _ => return Err("This text attribute type cannot be copied safely".into()),
+            }
+        }
+        MetadataKind::Other => return Err("This attribute has an unsupported HDF5 type".into()),
+    })
+}
+
+fn write_h5_attribute_data(
+    location: &Location,
+    name: &str,
+    data: &H5AttributeData,
+) -> Result<(), String> {
+    macro_rules! write {
+        ($values:expr, $ty:ty) => {{
+            let values = $values;
+            let created = if values.scalar {
+                location
+                    .new_attr::<$ty>()
+                    .create(name)
+                    .map_err(|e| e.to_string())?
+            } else {
+                location
+                    .new_attr::<$ty>()
+                    .shape(values.shape.clone())
+                    .create(name)
+                    .map_err(|e| e.to_string())?
+            };
+            let result = if values.scalar {
+                created
+                    .write_scalar(
+                        values
+                            .values
+                            .first()
+                            .ok_or_else(|| "Scalar attribute has no value".to_owned())?,
+                    )
+                    .map_err(|e| e.to_string())
+            } else {
+                created.write_raw(&values.values).map_err(|e| e.to_string())
+            };
+            if result.is_err() {
+                let _ = location.delete_attr(name);
+            }
+            result
+        }};
+    }
+    match data {
+        H5AttributeData::I8(values) => write!(values, i8),
+        H5AttributeData::U8(values) => write!(values, u8),
+        H5AttributeData::I16(values) => write!(values, i16),
+        H5AttributeData::U16(values) => write!(values, u16),
+        H5AttributeData::I32(values) => write!(values, i32),
+        H5AttributeData::U32(values) => write!(values, u32),
+        H5AttributeData::I64(values) => write!(values, i64),
+        H5AttributeData::U64(values) => write!(values, u64),
+        H5AttributeData::F32(values) => write!(values, f32),
+        H5AttributeData::F64(values) => write!(values, f64),
+        H5AttributeData::Ascii(values) => write!(values, VarLenAscii),
+        H5AttributeData::Unicode(values) => write!(values, VarLenUnicode),
+    }
+}
+
+fn copy_h5_attribute(
+    source_path: &Path,
+    destination_path: &Path,
+    object_path: &str,
+    name: &str,
+    kind: MetadataKind,
+    destination_exists: bool,
+) -> Result<(), String> {
+    let source = H5File::open(source_path).map_err(|e| e.to_string())?;
+    let destination = WritableFile::open(destination_path).map_err(|e| e.to_string())?;
+    h5_location(&source, object_path, |source_location| {
+        h5_location(&destination, object_path, |destination_location| {
+            let current_exists = destination_location.attr(name).is_ok();
+            if current_exists != destination_exists {
+                return Err(
+                    "Destination attribute changed on disk; reload metadata before copying".into(),
+                );
+            }
+            let source_attribute = source_location.attr(name).map_err(|e| e.to_string())?;
+            let source_data = read_h5_attribute_data(&source_attribute, kind)?;
+            let old_data = if destination_exists {
+                let old = destination_location.attr(name).map_err(|e| e.to_string())?;
+                let old_kind = old
+                    .dtype()
+                    .and_then(|dtype| dtype.to_descriptor())
+                    .map_err(|e| e.to_string())
+                    .map(|descriptor| h5_kind(&descriptor))?;
+                Some(read_h5_attribute_data(&old, old_kind)?)
+            } else {
+                None
+            };
+            if let Some(old) = &old_data {
+                let _ = old;
+                destination_location
+                    .delete_attr(name)
+                    .map_err(|e| e.to_string())?;
+            }
+            if let Err(error) = write_h5_attribute_data(destination_location, name, &source_data) {
+                let _ = destination_location.delete_attr(name);
+                if let Some(old) = old_data {
+                    let _ = write_h5_attribute_data(destination_location, name, &old);
+                }
+                return Err(error);
+            }
+            Ok(())
+        })
+    })?;
+    destination.flush().map_err(|e| e.to_string())
+}
+
+fn netcdf_attribute_value(file: &netcdf::File, object_path: &str, name: &str) -> Option<NcValue> {
+    if object_path == "/" {
+        file.attribute(name)
+            .and_then(|attribute| attribute.value().ok())
+    } else if let Some(variable) = file.variable(object_path.trim_start_matches('/')) {
+        variable
+            .attribute(name)
+            .and_then(|attribute| attribute.value().ok())
+    } else {
+        let group = file.group(object_path.trim_start_matches('/')).ok()??;
+        group
+            .attribute(name)
+            .and_then(|attribute| attribute.value().ok())
+    }
+}
+
+fn put_netcdf_attribute_value(
+    file: &mut netcdf::FileMut,
+    object_path: &str,
+    name: &str,
+    value: NcValue,
+) -> Result<(), String> {
+    if object_path == "/" {
+        file.add_attribute(name, value).map_err(|e| e.to_string())?;
+    } else if let Some(mut variable) = file.variable_mut(object_path.trim_start_matches('/')) {
+        variable
+            .put_attribute(name, value)
+            .map_err(|e| e.to_string())?;
+    } else {
+        let mut group = file
+            .group_mut(object_path.trim_start_matches('/'))
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "Metadata group is no longer available".to_owned())?;
+        group
+            .add_attribute(name, value)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn copy_netcdf_attribute(
+    source_path: &Path,
+    destination_path: &Path,
+    object_path: &str,
+    name: &str,
+    format: MetadataFormat,
+    destination_exists: bool,
+) -> Result<(), String> {
+    let source = netcdf::open(source_path).map_err(|e| e.to_string())?;
+    let value = netcdf_attribute_value(&source, object_path, name)
+        .ok_or_else(|| format!("Source attribute {name} is no longer available"))?;
+    drop(source);
+    let mut destination = netcdf::append(destination_path).map_err(|e| e.to_string())?;
+    let current_exists = netcdf_attribute_value(&destination, object_path, name).is_some();
+    if current_exists != destination_exists {
+        return Err("Destination attribute changed on disk; reload metadata before copying".into());
+    }
+    let old = if destination_exists {
+        netcdf_attribute_value(&destination, object_path, name)
+    } else {
+        None
+    };
+    if format == MetadataFormat::NetcdfClassic {
+        destination.redef().map_err(|e| e.to_string())?;
+    }
+    if let Err(error) =
+        put_netcdf_attribute_value(&mut destination, object_path, name, value.clone())
+    {
+        if let Some(old) = old {
+            let _ = put_netcdf_attribute_value(&mut destination, object_path, name, old);
+        }
+        if format == MetadataFormat::NetcdfClassic {
+            let _ = destination.enddef();
+        }
+        return Err(error);
+    }
+    if format == MetadataFormat::NetcdfClassic {
+        destination.enddef().map_err(|e| e.to_string())?;
+    }
+    destination.sync().map_err(|e| e.to_string())
+}
+
+/// Copy one attribute between existing objects without changing the destination object.
+pub fn copy_metadata_attribute(
+    source_path: &Path,
+    destination_path: &Path,
+    object_path: &str,
+    name: &str,
+    expected_source: &MetadataAttribute,
+    expected_destination: Option<&MetadataAttribute>,
+) -> Result<(), String> {
+    validate_attribute_name(name)?;
+    if expected_source.name != name
+        || expected_destination.is_some_and(|attribute| attribute.name != name)
+    {
+        return Err("Attribute snapshot does not match the requested name".into());
+    }
+    if same_file(source_path, destination_path) {
+        return Err("Source and destination must be different files".into());
+    }
+    let source = inspect_metadata(source_path, object_path)?;
+    let destination = inspect_metadata(destination_path, object_path)?;
+    let source_attribute = source
+        .attributes
+        .iter()
+        .find(|attribute| attribute.name == name)
+        .ok_or_else(|| format!("Source attribute {name} is no longer available"))?;
+    if !attribute_snapshot_matches(source_attribute, expected_source) {
+        return Err("Source attribute changed on disk; reload metadata before copying".into());
+    }
+    let destination_attribute = destination
+        .attributes
+        .iter()
+        .find(|attribute| attribute.name == name);
+    let destination_matches = match (destination_attribute, expected_destination) {
+        (None, None) => true,
+        (Some(current), Some(expected)) => attribute_snapshot_matches(current, expected),
+        _ => false,
+    };
+    if !destination_matches {
+        return Err("Destination attribute changed on disk; reload metadata before copying".into());
+    }
+    if let Some(reason) =
+        attribute_copy_restriction(source.format, source_attribute).or_else(|| {
+            destination_attribute
+                .and_then(|attribute| attribute_copy_restriction(destination.format, attribute))
+        })
+    {
+        return Err(reason);
+    }
+    match (source.format, destination.format) {
+        (MetadataFormat::Hdf5, MetadataFormat::Hdf5) => copy_h5_attribute(
+            source_path,
+            destination_path,
+            object_path,
+            name,
+            source_attribute.kind,
+            destination_attribute.is_some(),
+        ),
+        (MetadataFormat::Netcdf4, MetadataFormat::Netcdf4)
+        | (MetadataFormat::NetcdfClassic, MetadataFormat::NetcdfClassic) => copy_netcdf_attribute(
+            source_path,
+            destination_path,
+            object_path,
+            name,
+            source.format,
+            destination_attribute.is_some(),
+        ),
+        _ => Err("Attribute copying requires matching file formats".into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1685,6 +2129,345 @@ mod tests {
             .unwrap_err()
             .contains("changed on disk"));
         std::fs::remove_file(file_path).unwrap();
+    }
+
+    #[test]
+    fn hdf5_attribute_copy_preserves_type_shape_and_unrelated_data() {
+        let source_path = path("hdf5_attr_copy_source");
+        let destination_path = path("hdf5_attr_copy_destination");
+        let source = H5File::create(&source_path).unwrap();
+        let destination = H5File::create(&destination_path).unwrap();
+        for file in [&source, &destination] {
+            file.new_dataset_builder()
+                .with_data(&[1.0_f64, 2.0, 3.0])
+                .create("values")
+                .unwrap();
+        }
+        let source_dataset = source.dataset("values").unwrap();
+        source_dataset
+            .new_attr::<i16>()
+            .shape([2, 2])
+            .create("quality")
+            .unwrap()
+            .write_raw(&[1_i16, 2, 3, 4])
+            .unwrap();
+        source_dataset
+            .new_attr::<VarLenUnicode>()
+            .create("keep")
+            .unwrap()
+            .write_scalar(&VarLenUnicode::from_str("source").unwrap())
+            .unwrap();
+        let destination_dataset = destination.dataset("values").unwrap();
+        destination_dataset
+            .new_attr::<f32>()
+            .create("quality")
+            .unwrap()
+            .write_scalar(&9.0_f32)
+            .unwrap();
+        destination_dataset
+            .new_attr::<VarLenUnicode>()
+            .create("keep")
+            .unwrap()
+            .write_scalar(&VarLenUnicode::from_str("destination").unwrap())
+            .unwrap();
+        drop((source_dataset, destination_dataset));
+        drop((source, destination));
+
+        let source_snapshot = inspect_metadata(&source_path, "/values").unwrap();
+        let destination_snapshot = inspect_metadata(&destination_path, "/values").unwrap();
+        let expected_source = source_snapshot
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == "quality")
+            .unwrap();
+        let expected_destination = destination_snapshot
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == "quality")
+            .unwrap();
+        copy_metadata_attribute(
+            &source_path,
+            &destination_path,
+            "/values",
+            "quality",
+            expected_source,
+            Some(expected_destination),
+        )
+        .unwrap();
+
+        let file = H5File::open(&destination_path).unwrap();
+        let dataset = file.dataset("values").unwrap();
+        let quality = dataset.attr("quality").unwrap();
+        assert_eq!(quality.shape(), [2, 2]);
+        assert_eq!(quality.read_raw::<i16>().unwrap(), [1, 2, 3, 4]);
+        assert_eq!(dataset.read_raw::<f64>().unwrap(), [1.0, 2.0, 3.0]);
+        assert_eq!(
+            dataset
+                .attr("keep")
+                .unwrap()
+                .read_scalar::<VarLenUnicode>()
+                .unwrap()
+                .as_str(),
+            "destination"
+        );
+        drop(quality);
+        drop((dataset, file));
+
+        let destination_snapshot = inspect_metadata(&destination_path, "/values").unwrap();
+        let expected_destination = destination_snapshot
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == "quality")
+            .unwrap();
+        let stale = H5File::open_rw(&destination_path).unwrap();
+        stale
+            .dataset("values")
+            .unwrap()
+            .attr("quality")
+            .unwrap()
+            .write_raw(&[8_i16, 9, 10, 11])
+            .unwrap();
+        stale.flush().unwrap();
+        drop(stale);
+        let error = copy_metadata_attribute(
+            &source_path,
+            &destination_path,
+            "/values",
+            "quality",
+            expected_source,
+            Some(expected_destination),
+        )
+        .unwrap_err();
+        assert!(error.contains("changed on disk"));
+        let file = H5File::open(&destination_path).unwrap();
+        assert_eq!(
+            file.dataset("values")
+                .unwrap()
+                .attr("quality")
+                .unwrap()
+                .read_raw::<i16>()
+                .unwrap(),
+            [8, 9, 10, 11]
+        );
+        drop(file);
+        std::fs::remove_file(source_path).unwrap();
+        std::fs::remove_file(destination_path).unwrap();
+    }
+
+    #[test]
+    fn hdf5_attribute_copy_creates_missing_attributes_and_rejects_same_file() {
+        let source_path = path("hdf5_attr_create_source");
+        let destination_path = path("hdf5_attr_create_destination");
+        let source = H5File::create(&source_path).unwrap();
+        let destination = H5File::create(&destination_path).unwrap();
+        for file in [&source, &destination] {
+            file.new_dataset_builder()
+                .with_data(&[1_u8, 2])
+                .create("values")
+                .unwrap();
+        }
+        source
+            .dataset("values")
+            .unwrap()
+            .new_attr::<u16>()
+            .shape([2])
+            .create("flags")
+            .unwrap()
+            .write_raw(&[4_u16, 5])
+            .unwrap();
+        destination
+            .dataset("values")
+            .unwrap()
+            .new_attr::<i8>()
+            .create("destination_only")
+            .unwrap()
+            .write_scalar(&-3)
+            .unwrap();
+        drop((source, destination));
+
+        let expected = inspect_metadata(&source_path, "/values")
+            .unwrap()
+            .attributes
+            .into_iter()
+            .find(|attribute| attribute.name == "flags")
+            .unwrap();
+        copy_metadata_attribute(
+            &source_path,
+            &destination_path,
+            "/values",
+            "flags",
+            &expected,
+            None,
+        )
+        .unwrap();
+        let copied = inspect_metadata(&destination_path, "/values").unwrap();
+        let flags = copied
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == "flags")
+            .unwrap();
+        assert_eq!(flags.kind, MetadataKind::U16);
+        assert_eq!(flags.shape, [2]);
+        assert_eq!(flags.value, "[4, 5]");
+        let reverse_expected = inspect_metadata(&destination_path, "/values")
+            .unwrap()
+            .attributes
+            .into_iter()
+            .find(|attribute| attribute.name == "destination_only")
+            .unwrap();
+        copy_metadata_attribute(
+            &destination_path,
+            &source_path,
+            "/values",
+            "destination_only",
+            &reverse_expected,
+            None,
+        )
+        .unwrap();
+        let reverse = inspect_metadata(&source_path, "/values").unwrap();
+        let destination_only = reverse
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == "destination_only")
+            .unwrap();
+        assert_eq!(destination_only.kind, MetadataKind::I8);
+        assert_eq!(destination_only.value, "-3");
+        assert!(copy_metadata_attribute(
+            &source_path,
+            &source_path,
+            "/values",
+            "flags",
+            &expected,
+            None,
+        )
+        .unwrap_err()
+        .contains("different files"));
+
+        let source = H5File::open_rw(&source_path).unwrap();
+        source
+            .dataset("values")
+            .unwrap()
+            .new_attr::<u8>()
+            .create("read_only_probe")
+            .unwrap()
+            .write_scalar(&1)
+            .unwrap();
+        source.flush().unwrap();
+        drop(source);
+        let probe = inspect_metadata(&source_path, "/values")
+            .unwrap()
+            .attributes
+            .into_iter()
+            .find(|attribute| attribute.name == "read_only_probe")
+            .unwrap();
+        let mut permissions = std::fs::metadata(&destination_path).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&destination_path, permissions.clone()).unwrap();
+        assert!(copy_metadata_attribute(
+            &source_path,
+            &destination_path,
+            "/values",
+            "read_only_probe",
+            &probe,
+            None,
+        )
+        .unwrap_err()
+        .contains("read-only"));
+        permissions.set_readonly(false);
+        std::fs::set_permissions(&destination_path, permissions).unwrap();
+        assert!(inspect_metadata(&destination_path, "/values")
+            .unwrap()
+            .attributes
+            .iter()
+            .all(|attribute| attribute.name != "read_only_probe"));
+        std::fs::remove_file(source_path).unwrap();
+        std::fs::remove_file(destination_path).unwrap();
+    }
+
+    #[test]
+    fn netcdf_attribute_copy_respects_protected_attributes() {
+        fn check(classic: bool) {
+            let source_path = path(if classic {
+                "netcdf_attr_copy_classic_source"
+            } else {
+                "netcdf_attr_copy4_source"
+            });
+            let destination_path = path(if classic {
+                "netcdf_attr_copy_classic_destination"
+            } else {
+                "netcdf_attr_copy4_destination"
+            });
+            for (path, description) in [
+                (&source_path, Some("source description")),
+                (&destination_path, None),
+            ] {
+                let options = if classic {
+                    netcdf::Options::empty()
+                } else {
+                    netcdf::Options::NETCDF4
+                };
+                let mut file = netcdf::create_with(path, options).unwrap();
+                file.add_dimension("sample", 2).unwrap();
+                let mut variable = file.add_variable::<f32>("values", &["sample"]).unwrap();
+                if let Some(description) = description {
+                    variable.put_attribute("description", description).unwrap();
+                }
+                variable.put_attribute("scale_factor", 0.5_f32).unwrap();
+                drop(variable);
+                file.enddef().unwrap();
+                let mut variable = file.variable_mut("values").unwrap();
+                variable.put_values(&[1.0_f32, 2.0], ..).unwrap();
+                drop(variable);
+                drop(file);
+            }
+            let source_snapshot = inspect_metadata(&source_path, "/values").unwrap();
+            let expected = source_snapshot
+                .attributes
+                .iter()
+                .find(|attribute| attribute.name == "description")
+                .unwrap();
+            copy_metadata_attribute(
+                &source_path,
+                &destination_path,
+                "/values",
+                "description",
+                expected,
+                None,
+            )
+            .unwrap();
+            let file = netcdf::open(&destination_path).unwrap();
+            let variable = file.variable("values").unwrap();
+            assert_eq!(
+                variable.attribute_value("description").unwrap().unwrap(),
+                NcValue::Str("source description".into())
+            );
+            assert_eq!(variable.get_values::<f32, _>(..).unwrap(), [1.0, 2.0]);
+            drop(variable);
+            drop(file);
+
+            let protected = source_snapshot
+                .attributes
+                .iter()
+                .find(|attribute| attribute.name == "scale_factor")
+                .unwrap();
+            assert!(copy_metadata_attribute(
+                &source_path,
+                &destination_path,
+                "/values",
+                "scale_factor",
+                protected,
+                source_snapshot
+                    .attributes
+                    .iter()
+                    .find(|attribute| attribute.name == "scale_factor"),
+            )
+            .unwrap_err()
+            .contains("dedicated editor"));
+            std::fs::remove_file(source_path).unwrap();
+            std::fs::remove_file(destination_path).unwrap();
+        }
+        check(true);
+        check(false);
     }
 
     #[test]

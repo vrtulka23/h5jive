@@ -34,9 +34,20 @@ struct PluginDefinition {
     title: &'static str,
     description: &'static str,
     help: &'static str,
+    help_details: Option<fn(&Ui, &Palette)>,
     enabled: fn(&Settings) -> bool,
     icon: fn(&DrawListMut<'_>, [f32; 2], [f32; 2], [f32; 4]),
     draw: fn(&mut PluginLab, &Ui, &PlotUi<'_>, PluginContext<'_>) -> Option<Selection>,
+}
+
+pub(super) fn draw_help_details(key: &str, ui: &Ui, palette: &Palette) {
+    if let Some(details) = PLUGINS
+        .iter()
+        .find(|plugin| plugin.key == key)
+        .and_then(|plugin| plugin.help_details)
+    {
+        details(ui, palette);
+    }
 }
 
 fn draw_path_comparison(
@@ -70,8 +81,9 @@ const PLUGINS: &[PluginDefinition] = &[
     PluginDefinition {
         key: "path_comparison",
         title: "A/B path comparison",
-        description: "Compare paths, shapes, datatypes, and attributes in files A and B.",
-        help: "Compare the loaded files A and B by path, object kind, shape, datatype, and displayed attributes. Use the status buttons to filter paths; click a path to expand its details on both sides. Click a missing-path arrow to copy one object, or use Copy missing A -> B / B -> A for all missing objects. Click a Different icon to choose which side should replace the other at that path. Replacing a dataset also copies its values; replacing a group also replaces its children. Dataset values are not compared here.",
+        description: "Compare metadata paths in A and B, with optional on-demand dataset value checks.",
+        help: "Compare matching paths and metadata in files A and B, then check or resolve selected differences on demand.",
+        help_details: Some(path_comparison::draw_help_details),
         enabled: |settings| settings.path_comparison_enabled,
         icon: path_comparison::draw_icon,
         draw: draw_path_comparison,
@@ -80,7 +92,8 @@ const PLUGINS: &[PluginDefinition] = &[
         key: "value_comparison",
         title: "Dataset value comparison",
         description: "Compare matching numeric arrays from A or B as a 2D difference or ratio.",
-        help: "Choose a numeric dataset on the left, then pick a same-shaped dataset on the right from either file. Compare their difference or ratio in a 2D view. Select two dimensions to display and pin the others. Invalid values, fill values, and division by zero are excluded from the calculation. The buttons beside the plot show or hide positive, zero, and negative results and special classes; their counts refer to cells in the sampled 2D preview.",
+        help: "Compare two same-shaped numeric datasets as a 2D difference or ratio.",
+        help_details: Some(value_comparison::draw_help_details),
         enabled: |settings| settings.value_comparison_enabled,
         icon: value_comparison::draw_icon,
         draw: value_comparison::draw,
@@ -89,7 +102,8 @@ const PLUGINS: &[PluginDefinition] = &[
         key: "dataset_manipulation",
         title: "Dataset manipulation",
         description: "Create a new dataset from a slice or arithmetic on two datasets.",
-        help: "Choose a numeric dataset and slice it with independent start, stop, and step controls, or combine two matching datasets by addition, subtraction, multiplication, or division. Give the result a new dataset path in file A or B, or save it in a new HDF5 file. Existing datasets and files are protected. Slices keep their numeric datatype; integer addition, subtraction, and multiplication write i64 when the result fits, while division writes floating point values. Metadata attributes are not copied.",
+        help: "Create a dataset from a slice or arithmetic and write it to a new path or file.",
+        help_details: Some(dataset_manipulation::draw_help_details),
         enabled: |settings| settings.dataset_manipulation_enabled,
         icon: dataset_manipulation::draw_icon,
         draw: draw_dataset_manipulation,
@@ -98,7 +112,8 @@ const PLUGINS: &[PluginDefinition] = &[
         key: "spatiotemporal_subset",
         title: "Spatiotemporal subset",
         description: "Preview product coverage and export geographic and time subsets to NetCDF-4.",
-        help: "Choose a Dataset Browser source, a date or orbit range, and fields from a representative NetCDF product. Open Preview selected coverage for a static world map and two globe hemispheres. Enter latitude and longitude bounds in the spatial fields. The Native products view keeps each selected product in its own NetCDF group, with cropped spatial dimensions, coordinates, attributes, and an optional time subset. Combined time series joins grids or swaths along one leading dimension. Swaths keep per-sample coordinates, bounds, and scan direction; unequal scan lengths are padded with missing values. It reuses a CF time coordinate and orders products chronologically; without time, name the leading index dimension. The output group name is optional. Incompatible regular grids, variable units, calendars, and overlapping timestamps are rejected. Gridded mosaic combines valid samples in each grid cell using Mean, Newest, Oldest, Minimum, or Maximum. Newest and Oldest follow Dataset Browser product date/orbit order and CF time within each product. The companion count records all valid samples. Mosaic outputs include grid cell bounds. These methods do not apply quality flags or uncertainty weights, so combine scientifically comparable observations. Exports create a new .nc file and never replace an existing file.",
+        help: "Select indexed products and export a geographic and time subset as NetCDF-4.",
+        help_details: Some(spatiotemporal_subset::draw_help_details),
         enabled: |settings| settings.spatiotemporal_subset_enabled,
         icon: spatiotemporal_subset::draw_icon,
         draw: draw_spatiotemporal_subset,
@@ -123,12 +138,7 @@ impl PluginLab {
         }
     }
     pub fn help_topic(&self, settings: &Settings) -> (&'static str, &'static str) {
-        let available: Vec<_> = PLUGINS
-            .iter()
-            .filter(|plugin| (plugin.enabled)(settings))
-            .collect();
-        available
-            .get(self.selected.min(available.len().saturating_sub(1)))
+        self.help_plugin(settings)
             .map_or(
                 (
                     "Plugin Lab",
@@ -136,6 +146,18 @@ impl PluginLab {
                 ),
                 |plugin| (plugin.title, plugin.help),
             )
+    }
+    pub fn help_plugin_key(&self, settings: &Settings) -> Option<&'static str> {
+        self.help_plugin(settings).map(|plugin| plugin.key)
+    }
+    fn help_plugin(&self, settings: &Settings) -> Option<&PluginDefinition> {
+        let available: Vec<_> = PLUGINS
+            .iter()
+            .filter(|plugin| (plugin.enabled)(settings))
+            .collect();
+        available
+            .get(self.selected.min(available.len().saturating_sub(1)))
+            .copied()
     }
     pub fn has_sync_request(&self) -> bool {
         self.comparison.has_sync_request()
@@ -291,5 +313,22 @@ impl PluginLab {
                 );
             });
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn help_topic_follows_the_selected_plugin() {
+        let settings = Settings::load().unwrap();
+        let mut lab = PluginLab::default();
+        assert_eq!(lab.help_topic(&settings).0, "A/B path comparison");
+        assert_eq!(lab.help_plugin_key(&settings), Some("path_comparison"));
+
+        lab.selected = 1;
+        assert_eq!(lab.help_topic(&settings).0, "Dataset value comparison");
+        assert_eq!(lab.help_plugin_key(&settings), Some("value_comparison"));
     }
 }

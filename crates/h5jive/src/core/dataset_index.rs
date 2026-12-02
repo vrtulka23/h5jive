@@ -464,11 +464,18 @@ pub(crate) fn write_cache(source: &DatasetSource, products: &[Product]) -> Resul
     fs::rename(&temporary, path).map_err(|error| error.to_string())
 }
 
+/// Progress reported while walking a repository.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ScanProgress {
+    pub(crate) visited: usize,
+    pub(crate) found: usize,
+}
+
 /// Walk a repository in the background, reporting progress and honoring cancellation.
 pub(crate) fn scan_source(
     source: &DatasetSource,
     cancelled: &(dyn Fn() -> bool + Sync),
-    progress: &(dyn Fn(usize) + Sync),
+    progress: &(dyn Fn(ScanProgress) + Sync),
 ) -> Result<Vec<Product>, String> {
     let regex = Regex::new(&source.product_regex).map_err(|error| error.to_string())?;
     if !source.root.is_dir() {
@@ -505,7 +512,10 @@ pub(crate) fn scan_source(
             }
             visited += 1;
             if visited % 1024 == 0 {
-                progress(visited);
+                progress(ScanProgress {
+                    visited,
+                    found: products.len(),
+                });
             }
             let relative = path
                 .strip_prefix(&source.root)
@@ -540,7 +550,10 @@ pub(crate) fn scan_source(
         }
     }
     products.sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
-    progress(visited);
+    progress(ScanProgress {
+        visited,
+        found: products.len(),
+    });
     Ok(products)
 }
 
@@ -732,6 +745,27 @@ dataset_sources[gome].path_fields = "index"
             assert_eq!(cached[0].time, time);
             fs::remove_file(root.join(name)).unwrap();
         }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn scan_progress_reports_visited_files_and_found_products() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let root = temporary_root("scan-progress");
+        fs::write(root.join("2026.nc"), b"product").unwrap();
+        fs::write(root.join("notes.txt"), b"not a product").unwrap();
+        let source = fixture_source(&root, "^(?P<year>[0-9]{4})[.]nc$", "auto");
+        let latest_found = AtomicUsize::new(0);
+        let latest_visited = AtomicUsize::new(0);
+        let products = scan_source(&source, &|| false, &|progress| {
+            latest_found.store(progress.found, Ordering::Relaxed);
+            latest_visited.store(progress.visited, Ordering::Relaxed);
+        })
+        .unwrap();
+        assert_eq!(products.len(), 1);
+        assert_eq!(latest_found.load(Ordering::Relaxed), 1);
+        assert_eq!(latest_visited.load(Ordering::Relaxed), 2);
         fs::remove_dir_all(root).unwrap();
     }
 

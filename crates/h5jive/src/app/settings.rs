@@ -520,6 +520,7 @@ pub(super) struct Settings {
     pub(super) tutorial_tips: bool,
     pub(super) show_hidden_files: bool,
     tutorial_override_path: PathBuf,
+    user_directory: PathBuf,
     pub(super) path_comparison_enabled: bool,
     pub(super) path_comparison_show_groups: bool,
     pub(super) value_comparison_enabled: bool,
@@ -914,6 +915,7 @@ impl Settings {
             tutorial_tips: values.boolean("application.tutorial_tips")?,
             show_hidden_files: values.boolean("application.show_hidden_files")?,
             tutorial_override_path: user_directory.join(USER_OVERRIDE),
+            user_directory: canonical_path(&user_directory),
             path_comparison_enabled: values.boolean("plugins.path_comparison_enabled")?,
             path_comparison_show_groups: values.boolean("plugins.path_comparison.show_groups")?,
             value_comparison_enabled: values.boolean("plugins.value_comparison_enabled")?,
@@ -1030,6 +1032,10 @@ impl Settings {
         self.tutorial_tips = enabled;
         Ok(())
     }
+
+    pub(super) fn user_settings_directory(&self) -> PathBuf {
+        self.user_directory.clone()
+    }
 }
 
 fn write_tutorial_tip_override(path: &std::path::Path, enabled: bool) -> std::io::Result<()> {
@@ -1135,6 +1141,19 @@ mod settings_tests {
         assert_eq!(
             user_settings_directory(Path::new("/repo/settings/runtime/DIPfile")),
             Path::new("/repo/settings/user")
+        );
+    }
+
+    #[test]
+    fn active_user_settings_directory_is_canonical_and_exists() {
+        let settings = Settings::load().unwrap();
+        let directory = settings.user_settings_directory();
+        assert!(directory.is_absolute());
+        assert!(directory.is_dir());
+        assert_eq!(directory.file_name(), Some(std::ffi::OsStr::new("user")));
+        assert_eq!(
+            super::canonical_path(settings.tutorial_override_path.parent().unwrap()),
+            directory
         );
     }
 

@@ -2,12 +2,22 @@
 
 Plugin Lab is H5Jive's collection of optional, source-level extensions. The
 path comparison plugin compares paths in the loaded files A and B. It labels a
-path **Same** when object kind, dataset shape and datatype, and displayed
-attribute values match, **Different** when they do not, and **Only A/B** when
-the path is absent from one file. Dataset values are not compared. Attribute comparison uses
-the values exposed by H5Jive's metadata reader; large or unsupported attribute
-values may be summarized. Double-click a dataset in either column to open it in
-the Data inspector; compatible datasets can then use the other core views.
+path **Same metadata** when object kind, dataset shape and datatype, and
+displayed attribute values match, **Different metadata** when they do not, and
+**Only A/B** when the path is absent from one file. The path status never reads
+dataset payloads. Attribute comparison uses the values exposed by H5Jive's
+metadata reader; large or unsupported attribute values may be summarized.
+A metadata-identical dataset path shows a grey tick until its values are checked.
+Click that tick to compare values in bounded chunks. The check reads bounded
+chunks from both files, compares a 128-bit hash per chunk, and stops at the first
+differing chunk, so it does not load either dataset in full. The tick turns green
+when the values match and red when they differ. Double-click a dataset in either
+column to open it in the Data inspector; compatible datasets can then use the
+other core views. Expanding a dataset shows one **Dataset** row with separate
+inline **Shape**, **Datatype**, and **Values** status icons. The center icon
+shows the combined state: use it to compare unchecked values or to resolve a
+difference by replacing the whole object. An equal value check adds a compact
+content hash beside Values; hover it for the full hash.
 
 ## Try the demo
 
@@ -22,12 +32,21 @@ Open **Plugin Lab** in the top mode bar. Both files are loaded through H5Jive's
 normal file slots, so plugins use the same file trees and dataset access as the
 inspector. Choose a plugin using its icon in the vertical tab rail on the left.
 Use **Help → Help for current section** for the active plugin's instructions.
+The help is grouped into a few broad task-focused sections, and the path
+comparison help includes an icon and color legend for every path kind and
+comparison status.
 The A and B panels share one scrollable row grid, keeping matching paths aligned
 as you scroll. Status icons indicate a match, a metadata difference, a path
 present on only one side, or metadata that could not be read. Hover an icon for
 the fields that differ. Use the count buttons to filter paths by status. Path
 details start collapsed; click a path or chevron on either side to reveal
-metadata on both sides. The metadata scan runs in the background.
+compact property rows on both sides. Path icons distinguish groups from
+datasets. Path filters remain metadata-only: a grey tick means matching metadata
+with values still unchecked; green means the values were checked and match, while
+red means they differ. The combined Dataset row gives Shape, Datatype, and Values
+their own inline status icons, while each attribute keeps its own aligned row.
+Attribute rows show compact values inline and their fuller values in tooltips.
+The metadata scan runs in the background.
 
 The path comparison plugin can copy missing groups and datasets in either
 direction. Choose **Copy missing A → B** or **Copy missing B → A**, then review
@@ -41,14 +60,29 @@ standalone copy. When copying one nested dataset, any missing parent groups
 are created without their source attributes; copy the parent group to preserve
 those attributes.
 
-Click a **Different** status icon to resolve that path by replacing the whole
-object in either direction. The prompt shows the path and differing metadata.
+Click an individual attribute status icon to review that attribute and copy it
+in either direction. Attribute copying preserves the source type and shape. It
+leaves dataset values, dataset shape and datatype, unrelated attributes, and
+sibling/group contents unchanged. Missing destination attributes are created.
+The confirmation step checks both snapshots so a change made after the scan is
+rejected instead of silently overwritten. Attribute copies require two
+different writable files. Unsupported fixed-width/reference types,
+NetCDF-managed or convention-protected attributes, and `_FillValue` or
+`missing_value` are not copied individually; the prompt explains why. Use the
+metadata editor for convention-specific edits, or whole-object replacement when
+the broader change is intended.
+
+Click a path-level **Different** status icon to resolve that path by replacing
+the whole object in either direction. The prompt shows the path and differing
+metadata.
 For datasets, replacement also changes values, even though this plugin does
-not compare values. Replacing a group removes destination-only children. The
+not compare values during the metadata scan. Click the path tick when a content
+check is needed. Replacing a group removes destination-only children. The
 new object is staged before the destination link is changed; the app attempts
 to restore the old link if the swap fails. This replaces the whole object
-rather than merging individual attributes. References elsewhere in the
-destination file to the old object may need review.
+rather than merging individual attributes. Use the per-attribute status icons
+for attribute-only resolution. References elsewhere in the destination file to
+the old object may need review.
 
 ## Compare dataset values
 

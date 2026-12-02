@@ -15,6 +15,7 @@ use std::{
     fmt,
     path::{Component, Path, PathBuf},
 };
+mod dataset_content;
 mod dataset_operations;
 mod file_operations;
 mod find_replace;
@@ -24,6 +25,7 @@ mod metadata;
 mod model;
 mod statistics;
 mod subset;
+pub use dataset_content::{compare_dataset_contents, DatasetContentComparison};
 pub use dataset_operations::{
     execute_dataset_operation, AxisRange, DatasetOperation, DatasetOperationRequest,
     DatasetOutputTarget,
@@ -42,7 +44,8 @@ pub use geolocation::{
     ScanDirectionRule, ScanFilter,
 };
 pub use metadata::{
-    apply_metadata_delete, apply_metadata_edit, inspect_metadata, validate_metadata_delete,
+    apply_metadata_delete, apply_metadata_edit, attribute_copy_restriction,
+    copy_metadata_attribute, inspect_metadata, inspect_metadata_batch, validate_metadata_delete,
     validate_metadata_edit, MetadataAttribute, MetadataDelete, MetadataEdit, MetadataFormat,
     MetadataKind, MetadataSnapshot,
 };

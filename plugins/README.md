@@ -6,7 +6,7 @@ H5Jive that contains its source.
 
 | Plugin | Purpose | Setting |
 | --- | --- | --- |
-| [A/B path comparison](../crates/h5jive/src/plugins/path_comparison.rs) | Compare paths and metadata, then copy missing groups or datasets in either direction without replacing existing paths | `settings/runtime/plugins.dip`: `path_comparison_enabled` |
+| [A/B path comparison](../crates/h5jive/src/plugins/path_comparison.rs) | Compare aligned metadata, run optional chunked dataset value checks, and copy individual attributes, missing groups, or datasets in either direction | `settings/runtime/plugins.dip`: `path_comparison_enabled` |
 | [Dataset value comparison](../crates/h5jive/src/plugins/value_comparison.rs) | Pick matching numeric datasets from A or B and view their difference or ratio in 2D | `settings/runtime/plugins.dip`: `value_comparison_enabled` |
 | [Dataset manipulation](../crates/h5jive/src/plugins/dataset_manipulation.rs) | Create a new dataset by slicing one numeric dataset or adding, subtracting, multiplying, or dividing two matching datasets | `settings/runtime/plugins.dip`: `dataset_manipulation_enabled` |
 | [Spatiotemporal subset](../crates/h5jive/src/plugins/spatiotemporal_subset.rs) | Preview combined geographic coverage and export selected products, variables, and dates as native groups, a combined time series, or a gridded NetCDF-4 mosaic | `settings/runtime/plugins.dip`: `spatiotemporal_subset_enabled` |

@@ -140,6 +140,21 @@ pub(super) fn draw_icon(draw: &DrawListMut<'_>, min: [f32; 2], max: [f32; 2], co
         .build();
 }
 
+pub(super) fn draw_help_details(ui: &Ui, palette: &Palette) {
+    help_heading(ui, palette, "Inputs and operations");
+    help_paragraph(
+        ui,
+        palette,
+        "Choose a numeric dataset and a destination, then slice it or combine it with a same-shaped dataset using Add, Subtract, Multiply, or Divide. Slice ranges use an inclusive start, exclusive stop, and step. A slice preserves the source datatype; integer results use i64 when they fit, integer division writes floating-point values, two f32 inputs produce f32, and f64 inputs produce f64.",
+    );
+    help_heading(ui, palette, "Output and limitations");
+    help_paragraph(
+        ui,
+        palette,
+        "The new dataset is written under the requested path in file A, file B, or a new HDF5 file. Existing datasets and files are never overwritten. Source metadata attributes are not copied. Inputs can be HDF5 or NetCDF-4; classic NetCDF inputs need conversion to HDF5 first.",
+    );
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum SegmentIcon {
     Slice,

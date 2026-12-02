@@ -6,8 +6,8 @@ struct SourceIndex {
     fields: ProductFields,
     display_paths: HashMap<usize, String>,
     error: Option<String>,
-    visited: usize,
-    scan_job: ProgressJob<(), Vec<Product>, usize>,
+    scan_progress: ScanProgress,
+    scan_job: ProgressJob<(), Vec<Product>, ScanProgress>,
     cache_write_job: BackgroundJob<(), ()>,
     cache_dirty: bool,
     available: Option<bool>,
@@ -109,6 +109,11 @@ fn source_facts(source: &DatasetSource) -> Vec<String> {
 
 const EMPTY_FILE_SLOT_HINT: &str = "Select a product to assign it to file A or B.";
 
+fn scan_task_label(found: usize) -> String {
+    let noun = if found == 1 { "product" } else { "products" };
+    format!("index ({found} {noun} found)")
+}
+
 fn file_slot_summary(label: &str, path: Option<&Path>) -> String {
     match path {
         Some(path) => format!("File {label}: {}", display_path(path)),
@@ -184,7 +189,7 @@ impl DatasetBrowser {
                     fields: source.path_fields,
                     display_paths: HashMap::new(),
                     error: None,
-                    visited: 0,
+                    scan_progress: ScanProgress::default(),
                     scan_job: ProgressJob::default(),
                     cache_write_job: BackgroundJob::default(),
                     cache_dirty: false,
@@ -217,18 +222,18 @@ impl DatasetBrowser {
         }
     }
 
-    pub fn active_task_labels(&self) -> Vec<&'static str> {
+    pub fn active_task_labels(&self) -> Vec<String> {
         self.sources
             .iter()
             .filter_map(|source| {
                 if source.scan_job.is_busy() {
-                    Some("index")
+                    Some(scan_task_label(source.scan_progress.found))
                 } else if source.metadata_job.is_busy() {
-                    Some("metadata")
+                    Some("metadata".to_owned())
                 } else if source.cache_write_job.is_busy() {
-                    Some("index cache")
+                    Some("index cache".to_owned())
                 } else if source.availability_job.is_busy() {
-                    Some("source check")
+                    Some("source check".to_owned())
                 } else {
                     None
                 }
@@ -297,7 +302,7 @@ impl DatasetBrowser {
                     .scan_job
                     .poll("Dataset index scan stopped unexpectedly.")
                 {
-                    Some((_, JobEvent::Progress(visited))) => index.visited = visited,
+                    Some((_, JobEvent::Progress(progress))) => index.scan_progress = progress,
                     Some((_, JobEvent::Finished(result))) => {
                         match result {
                             Ok(products) => {
@@ -356,12 +361,12 @@ impl DatasetBrowser {
         }
         let source = source.clone();
         index.scan_job.start((), move |cancelled, progress| {
-            let report = |visited| {
-                let _ = progress(visited);
+            let report = |progress_update| {
+                let _ = progress(progress_update);
             };
             scan_source(&source, cancelled, &report)
         });
-        index.visited = 0;
+        index.scan_progress = ScanProgress::default();
         index.error = None;
     }
 
@@ -913,6 +918,13 @@ mod tests {
     }
 
     #[test]
+    fn scan_task_label_reports_the_running_product_count() {
+        assert_eq!(scan_task_label(0), "index (0 products found)");
+        assert_eq!(scan_task_label(1), "index (1 product found)");
+        assert_eq!(scan_task_label(42), "index (42 products found)");
+    }
+
+    #[test]
     fn product_columns_follow_all_metadata_combinations() {
         for mask in 0..16 {
             let columns = product_columns(fields_for_mask(mask));
@@ -1237,7 +1249,7 @@ mod tests {
                 })
                 .collect(),
             error: None,
-            visited: 0,
+            scan_progress: ScanProgress::default(),
             scan_job: ProgressJob::default(),
             cache_write_job: BackgroundJob::default(),
             cache_dirty: false,
@@ -1301,7 +1313,7 @@ mod tests {
                 })
                 .collect(),
             error: None,
-            visited: 0,
+            scan_progress: ScanProgress::default(),
             scan_job: ProgressJob::default(),
             cache_write_job: BackgroundJob::default(),
             cache_dirty: false,

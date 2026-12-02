@@ -153,10 +153,16 @@ impl App {
                     }
                 }
                 if let Some(_menu) = ui.begin_menu("Help") {
-                    if ui.menu_item("Help for current section...") {
-                        self.workspace.show_section_help = true;
+                    let (section_title, _) = self.current_help_topic();
+                    if ui.menu_item(format!("Help for current section: {section_title}...")) {
+                        self.open_section_help();
                     }
-                    item_tip(ui, tutorial_tips, "", "Open guidance for the active view.");
+                    item_tip(
+                        ui,
+                        tutorial_tips,
+                        "",
+                        "Open guidance for the active view or plugin.",
+                    );
                     if ui.menu_item("Register datasets in DIPL...") {
                         self.workspace.show_dataset_registration_help = true;
                     }
@@ -165,6 +171,24 @@ impl App {
                         self.workspace.show_dip_override_help = true;
                     }
                     item_tip(ui, tutorial_tips, "", "See how to point registered datasets at local directories without editing bundled settings.");
+                    let user_directory = self.settings.user_settings_directory();
+                    if ui.menu_item("Go to settings directory") {
+                        if let Err(error) = open_directory_in_file_browser(&user_directory) {
+                            self.show_notice(
+                                NoticeKind::Error,
+                                format!(
+                                    "Could not open {}: {error}",
+                                    display_path(&user_directory)
+                                ),
+                            );
+                        }
+                    }
+                    item_tip(
+                        ui,
+                        tutorial_tips,
+                        &display_path(&user_directory),
+                        "Open the local DIPL overrides and resources directory in the system file browser.",
+                    );
                     ui.separator();
                     if ui.menu_item_enabled_selected_no_shortcut(
                         "Tutorial tips",
@@ -817,13 +841,7 @@ impl App {
         {
             tasks.push("find matches".to_owned());
         }
-        tasks.extend(
-            self.workspace
-                .dataset_browser
-                .active_task_labels()
-                .into_iter()
-                .map(str::to_owned),
-        );
+        tasks.extend(self.workspace.dataset_browser.active_task_labels());
         tasks.extend(
             self.workspace
                 .plugins
@@ -1086,40 +1104,58 @@ impl App {
         match self.workspace.workspace_mode {
             WorkspaceMode::DatasetBrowser => (
                 "Dataset browser",
-                "Browse products indexed from the local dataset sources configured in DIPL. Drag the divider between the dataset and product panels to adjust their widths. Open a product as file A or B, then inspect its datasets or use it in Plugin Lab.",
+                "Browse products indexed from the dataset sources configured in DIPL. Drag the divider to resize both panels and double-click a product to open it in the selected file slot.",
             ),
             WorkspaceMode::PluginLab => self.workspace.plugins.help_topic(&self.settings),
             WorkspaceMode::DataInspector => match self.workspace.view {
                 ViewMode::Spatial3d => (
                     "3D projection",
-                    "Preview a numeric dataset in 3D. Choose displayed dimensions and pin any remaining dimensions in the controls. Use the projection and range controls to focus the volume.",
+                    "Preview a numeric dataset as a 3D volume.",
                 ),
                 ViewMode::Slice2d => (
                     "2D slice",
-                    "Choose two dataset dimensions for the heatmap and pin the others. Pan and zoom the plot to inspect cells; the view loads bounded regions of large datasets.",
+                    "Inspect a numeric dataset as a 2D heatmap.",
                 ),
                 ViewMode::Profiles1d => (
                     "1D profiles",
-                    "Choose a profile dimension and pin the remaining dimensions. The plot shows values along the selected axis; adjust the controls to compare other slices. Long profiles can first show a sampled overview while the full line loads. The badge reports sampled positions per line and changes to Settled when the full read finishes.",
+                    "Plot numeric values along one selected dataset dimension.",
                 ),
                 ViewMode::WorldMap => (
                     "World map",
-                    "Display geolocated observations on a flat map. Select a dataset with usable coordinates, then use the map controls to navigate and adjust the display.",
+                    "Display geolocated observations on a flat world map.",
                 ),
                 ViewMode::Globe => (
                     "Globe",
-                    "Display geolocated observations on a rotatable globe. Select a dataset with usable coordinates, then rotate and zoom the globe to inspect its coverage.",
+                    "Display geolocated observations on a rotatable globe.",
                 ),
                 ViewMode::Data => (
                     "Data",
-                    "Select a group or dataset in the file tree to inspect its values and metadata. Click a numeric HDF5 or NetCDF-4 table cell, type a new value, and press Enter to stage it. Type Fill (or fill) to use the dataset's _FillValue, or NaN, +Inf, or -Inf for floating-point datasets; these words are case-insensitive. Changed cells have an orange highlight. The bar between the table and slice controls lets you Apply or Discard pending edits. Staged edits remain attached to their dataset coordinates while you change slices; apply them before closing H5Jive. Numeric datasets can also be viewed as a 2D slice, 1D profile, 3D projection, or geospatial view when coordinates are available.",
+                    "Inspect and edit the selected file entry.",
                 ),
                 ViewMode::Metadata => (
                     "Metadata",
-                    "Inspect attributes for the selected file, group, or dataset. A pencil icon marks editable attributes; a lock marks read-only attributes. Hover over an icon for the reason. NetCDF's internal HDF5 attributes, including DIMENSION_LIST, are visible but read-only. Select an editable attribute or create a new one, enter its value, and click Apply attribute. Numeric arrays use [value, value, ...] syntax; text arrays use [\"text\", \"text\"] with backslash escapes. Existing arrays keep their shape and new attributes can be created as one-dimensional arrays. Applying _FillValue or missing_value also updates the marker and replaces stored cells equal to the previous marker; missing_value replacements map positionally and need the same number of markers. NetCDF coordinates, bounds, grid_mapping, and axis are validated when applied. scale_factor, add_offset, and calendar remain read-only until dedicated editors are defined. Delete attribute asks for confirmation and removes only the attribute, not dataset values. The file is reopened and dependent views are refreshed.",
+                    "Inspect and edit attributes for the selected file, group, or dataset.",
                 ),
             },
         }
+    }
+
+    fn open_section_help(&mut self) {
+        let topic = self.current_help_topic();
+        let details = match self.workspace.workspace_mode {
+            WorkspaceMode::DatasetBrowser => Some(SectionHelpDetails::Browser),
+            WorkspaceMode::DataInspector => {
+                Some(SectionHelpDetails::Inspector(self.workspace.view))
+            }
+            WorkspaceMode::PluginLab => self
+                .workspace
+                .plugins
+                .help_plugin_key(&self.settings)
+                .map(SectionHelpDetails::Plugin),
+        };
+        self.workspace.section_help_topic = Some(topic);
+        self.workspace.section_help_details = details;
+        self.workspace.show_section_help = true;
     }
 
     fn draw_help_popup<F>(
@@ -1153,9 +1189,11 @@ impl App {
     fn draw_help_dialogs(&mut self, ui: &Ui) {
         const SECTION_HELP_POPUP: &str = "Help###section_help";
         let show_section_help = std::mem::take(&mut self.workspace.show_section_help);
-        let (title, help) = self.current_help_topic();
-        let show_browser_details = self.workspace.workspace_mode == WorkspaceMode::DatasetBrowser;
-        let show_inspector_details = self.workspace.workspace_mode == WorkspaceMode::DataInspector;
+        let (title, help) = self
+            .workspace
+            .section_help_topic
+            .unwrap_or_else(|| self.current_help_topic());
+        let details = self.workspace.section_help_details;
         self.draw_help_popup(
             ui,
             SECTION_HELP_POPUP,
@@ -1165,48 +1203,17 @@ impl App {
             |ui, palette| {
                 help_heading(ui, palette, "Overview");
                 help_paragraph(ui, palette, help);
-                if show_browser_details {
-                    help_heading(ui, palette, "Date searches");
-                    help_paragraph(
-                        ui, palette,
-                        "In the Date field, keep YYYY/MM/DD and replace any unknown or unrestricted digit with *. For example, 2026/**/** selects the whole year; ****/07/** selects July in every year. Each * stands for one digit.",
-                    );
-                    help_code_block(ui, palette, "browser_date_search_examples", "2026/07/15\n2026/**/**\n2026/07/**\n****/07/**\n****/07/** - ****/08/**");
-                    help_heading(ui, palette, "Time searches");
-                    help_paragraph(
-                        ui, palette,
-                        "In the Time field, use HH:MM:SS with the same wildcard rules. 08:**:** selects the whole 08 hour; **:30:** selects minute 30 in every hour. Times use the clock/time zone recorded in the path, without conversion.",
-                    );
-                    help_code_block(ui, palette, "browser_time_search_examples", "08:30:15\n08:**:**\n**:30:**\n08:30:** - 10:15:**\n**:30:** - **:40:**");
-                    help_heading(ui, palette, "Inclusive ranges");
-                    help_paragraph(
-                        ui, palette,
-                        "Separate start and stop with - (or ..). Both ends are included. Wildcards in the same positions at both ends stay unrestricted: ****/07/** - ****/08/** selects all of July and August in every year; **:30:** - **:40:** selects minutes 30 through 40 in every hour. Wildcards at only the start or stop expand that boundary to its earliest or latest value. Reversed ranges are invalid; time ranges do not wrap across midnight.",
-                    );
-                    help_paragraph(
-                        ui, palette,
-                        "Use ..stop or start.. for an open range. Date and time filters combine independently, so a month plus 08:**:** selects that hour on every matching day. Empty fields include everything. A product with partial metadata matches if its known components allow a match; missing components are not treated as zeros. Only the source's enabled fields affect the search.",
-                    );
-                    help_heading(ui, palette, "Orbit and index searches");
-                    help_paragraph(
-                        ui, palette,
-                        "In the Orbit or Index field, a single number is a prefix search. Leading zeros are optional. Use start-stop for an inclusive numeric range, or repeat the same number at both ends for an exact match.",
-                    );
-                    help_code_block(ui, palette, "browser_identifier_search_examples", "100-200\n100-100\n..200\n100..");
-                }
-                help_heading(ui, palette, "Tutorial tips");
-                help_paragraph(
-                    ui,
-                    palette,
-                    "Tutorial tips add extra guidance when you hover controls. Turn them on or off in Help -> Tutorial tips; the choice is saved for future launches.",
-                );
-                if show_inspector_details {
-                    help_heading(ui, palette, "Inspector details");
-                    help_paragraph(
-                        ui,
-                        palette,
-                        "Statistics exclude fill and nonfinite values. Large-dataset quartiles may use a bounded sample and are marked approximate in the table.",
-                    );
+                match details {
+                    Some(SectionHelpDetails::Browser) => {
+                        draw_browser_help_details(ui, palette);
+                    }
+                    Some(SectionHelpDetails::Inspector(view)) => {
+                        draw_inspector_help_details(view, ui, palette);
+                    }
+                    Some(SectionHelpDetails::Plugin(plugin)) => {
+                        plugins::draw_help_details(plugin, ui, palette);
+                    }
+                    None => {}
                 }
             },
         );
@@ -1919,6 +1926,118 @@ pub(super) fn is_supported_input_file(path: &std::path::Path) -> bool {
     )
 }
 
+fn draw_browser_help_details(ui: &Ui, palette: &Palette) {
+    help_heading(ui, palette, "Date and time searches");
+    help_paragraph(
+        ui, palette,
+        "In the Date field, keep YYYY/MM/DD and replace any unknown or unrestricted digit with *. For example, 2026/**/** selects the whole year; ****/07/** selects July in every year. Each * stands for one digit.",
+    );
+    help_code_block(
+        ui,
+        palette,
+        "browser_date_search_examples",
+        "2026/07/15\n2026/**/**\n2026/07/**\n****/07/**\n****/07/** - ****/08/**",
+    );
+    help_paragraph(
+        ui, palette,
+        "In the Time field, use HH:MM:SS with the same wildcard rules. 08:**:** selects the whole 08 hour; **:30:** selects minute 30 in every hour. Times use the clock/time zone recorded in the path, without conversion.",
+    );
+    help_code_block(
+        ui,
+        palette,
+        "browser_time_search_examples",
+        "08:30:15\n08:**:**\n**:30:**\n08:30:** - 10:15:**\n**:30:** - **:40:**",
+    );
+    help_heading(ui, palette, "Ranges, orbit, and index searches");
+    help_paragraph(
+        ui, palette,
+        "Separate start and stop with - (or ..). Both ends are included. Wildcards in the same positions at both ends stay unrestricted: ****/07/** - ****/08/** selects all of July and August in every year; **:30:** - **:40:** selects minutes 30 through 40 in every hour. Wildcards at only the start or stop expand that boundary to its earliest or latest value. Reversed ranges are invalid; time ranges do not wrap across midnight.",
+    );
+    help_paragraph(
+        ui, palette,
+        "Use ..stop or start.. for an open range. Date and time filters combine independently, so a month plus 08:**:** selects that hour on every matching day. Empty fields include everything. A product with partial metadata matches if its known components allow a match; missing components are not treated as zeros. Only the source's enabled fields affect the search.",
+    );
+    help_paragraph(
+        ui, palette,
+        "In the Orbit or Index field, a single number is a prefix search. Leading zeros are optional. Use start-stop for an inclusive numeric range, or repeat the same number at both ends for an exact match.",
+    );
+    help_code_block(
+        ui,
+        palette,
+        "browser_identifier_search_examples",
+        "100-200\n100-100\n..200\n100..",
+    );
+}
+
+fn draw_inspector_help_details(view: ViewMode, ui: &Ui, palette: &Palette) {
+    match view {
+        ViewMode::Data => {
+            help_heading(ui, palette, "Editing");
+            help_paragraph(
+                ui,
+                palette,
+                "Select a group or dataset in the file tree. Numeric HDF5 and NetCDF-4 cells can be edited directly: click a cell, type a value, and press Enter to stage it. Type Fill (or fill) to use the dataset's _FillValue, or NaN, +Inf, or -Inf for floating-point datasets. Use Apply or Discard in the bar between the table and slice controls; staged edits stay attached to their dataset coordinates while you change slices.",
+            );
+            help_heading(ui, palette, "Views and statistics");
+            help_paragraph(
+                ui,
+                palette,
+                "Numeric datasets can open in the 2D slice, 1D profiles, 3D projection, or geospatial views when the required dimensions or coordinates are available. Statistics exclude fill and nonfinite values; large-dataset quartiles may use a bounded sample and are marked approximate.",
+            );
+        }
+        ViewMode::Slice2d => {
+            help_heading(ui, palette, "Dimensions and navigation");
+            help_paragraph(
+                ui,
+                palette,
+                "Choose two dimensions for the heatmap and pin an index for each remaining dimension. Pan and zoom to inspect cells; large datasets are loaded in bounded regions. Use the range, colormap, and value-visibility controls to focus the numeric range and special values.",
+            );
+        }
+        ViewMode::Profiles1d => {
+            help_heading(ui, palette, "Dimensions and loading");
+            help_paragraph(
+                ui,
+                palette,
+                "Choose the profile dimension and pin the remaining dimensions to select one line through the dataset. Long profiles can first show a sampled overview while the full line loads; the badge changes to Settled when the full read finishes.",
+            );
+        }
+        ViewMode::Spatial3d => {
+            help_heading(ui, palette, "Volume and navigation");
+            help_paragraph(
+                ui,
+                palette,
+                "Choose the displayed dimensions and pin any remaining dimensions to select a volume. Use the projection, rotation, zoom, and range controls to focus it; large volumes use a bounded preview before higher detail is available.",
+            );
+        }
+        ViewMode::WorldMap | ViewMode::Globe => {
+            help_heading(ui, palette, "Coordinates and navigation");
+            help_paragraph(
+                ui,
+                palette,
+                if view == ViewMode::Globe {
+                    "Select a dataset with usable latitude and longitude coordinates. Drag to rotate the globe and use the zoom controls to inspect coverage; the center control turns the globe toward the selected dataset."
+                } else {
+                    "Select a dataset with usable latitude and longitude coordinates. Use the map controls to pan, zoom, choose a time or spectral selection, and adjust value visibility."
+                },
+            );
+        }
+        ViewMode::Metadata => {
+            help_heading(ui, palette, "Editing attributes");
+            help_paragraph(
+                ui,
+                palette,
+                "A pencil marks an editable attribute and a lock marks a read-only attribute; hover over the icon for the reason. NetCDF internal HDF5 attributes, including DIMENSION_LIST, are visible but read-only. Select or create an attribute, enter its value, and click Apply attribute. Numeric arrays use [value, value, ...] syntax; text arrays use [\"text\", \"text\"] with backslash escapes. Applying _FillValue or missing_value also updates the marker and replaces stored cells equal to the previous marker; missing_value replacements map positionally and need the same number of markers.",
+            );
+            help_heading(ui, palette, "Validation and deletion");
+            help_paragraph(
+                ui,
+                palette,
+                "NetCDF coordinates, bounds, grid_mapping, and axis are validated when applied. scale_factor, add_offset, and calendar remain read-only until dedicated editors exist. Deleting an attribute requires confirmation and removes only that attribute, not dataset values. The file is reopened and dependent views are refreshed.",
+            );
+        }
+    }
+}
+
 #[cfg(test)]
 mod file_picker_tests {
     use super::{
@@ -2430,6 +2549,31 @@ mod dual_view_tests {
         assert_eq!(app.workspace.dual_view.as_ref().unwrap().active, 1);
         assert_eq!(app.session.selection, Some(file_b));
         assert_eq!(app.session.tree_tab_request, Some(1));
+    }
+
+    #[test]
+    fn section_help_keeps_the_plugin_topic_captured_when_opened() {
+        let mut app = test_app(None);
+        app.workspace.workspace_mode = WorkspaceMode::PluginLab;
+        let plugin_topic = app.current_help_topic();
+        assert_eq!(plugin_topic.0, "A/B path comparison");
+
+        app.open_section_help();
+        assert!(app.workspace.show_section_help);
+        assert_eq!(app.workspace.section_help_topic, Some(plugin_topic));
+        assert_eq!(
+            app.workspace.section_help_details,
+            Some(SectionHelpDetails::Plugin("path_comparison"))
+        );
+
+        app.workspace.workspace_mode = WorkspaceMode::DataInspector;
+        app.workspace.view = ViewMode::Data;
+        assert_ne!(app.current_help_topic(), plugin_topic);
+        assert_eq!(app.workspace.section_help_topic, Some(plugin_topic));
+        assert_eq!(
+            app.workspace.section_help_details,
+            Some(SectionHelpDetails::Plugin("path_comparison"))
+        );
     }
 
     #[test]

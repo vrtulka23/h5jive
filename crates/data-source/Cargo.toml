@@ -13,4 +13,5 @@ netcdf-reader = "0.9"
 netcdf = "0.12.1"
 netcdf-sys = "0.9"
 ndarray = "0.17"
+twox-hash = { version = "2.1", default-features = false, features = ["std", "xxhash3_128"] }
 

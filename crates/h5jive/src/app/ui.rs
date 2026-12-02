@@ -76,6 +76,57 @@ pub(super) fn help_link(ui: &Ui, palette: &Palette, label: &str, url: &str) {
     ui.text_link_open_url(label, url);
 }
 
+fn file_browser_program() -> Option<&'static str> {
+    #[cfg(target_os = "macos")]
+    {
+        Some("open")
+    }
+    #[cfg(target_os = "windows")]
+    {
+        Some("explorer")
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        Some("xdg-open")
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", unix)))]
+    {
+        None
+    }
+}
+
+fn file_browser_command(directory: &std::path::Path) -> std::io::Result<std::process::Command> {
+    let program = file_browser_program().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "no system file browser is available for this platform",
+        )
+    })?;
+    let mut command = std::process::Command::new(program);
+    command.arg(directory);
+    Ok(command)
+}
+
+pub(super) fn open_directory_in_file_browser(directory: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(target_os = "windows")]
+    {
+        file_browser_command(directory)?.spawn()?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let status = file_browser_command(directory)?.status()?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(std::io::Error::other(format!(
+                "{} exited with {status}",
+                file_browser_program().unwrap_or("file browser")
+            )))
+        }
+    }
+}
+
 /// Draw a sampled or native heatmap with the same ImPlot settings in core views and plugins.
 pub(super) fn plot_heatmap_grid(
     plot_ui: &PlotScope<'_>,
@@ -1719,5 +1770,30 @@ pub(super) fn table_extent_with_row_height(
         )
     } else {
         ([0.0, 0.0], false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::file_browser_command;
+    use std::ffi::OsStr;
+    use std::path::Path;
+
+    #[test]
+    fn file_browser_command_uses_the_platform_launcher_and_directory() {
+        let directory = Path::new("/tmp/settings/user");
+        let command = file_browser_command(directory).unwrap();
+        let expected = if cfg!(target_os = "macos") {
+            "open"
+        } else if cfg!(target_os = "windows") {
+            "explorer"
+        } else {
+            "xdg-open"
+        };
+        assert_eq!(command.get_program(), OsStr::new(expected));
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            [OsStr::new("/tmp/settings/user")]
+        );
     }
 }

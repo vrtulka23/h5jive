@@ -1,6 +1,13 @@
 //! State groups owned by the application shell.
 use super::*;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SectionHelpDetails {
+    Browser,
+    Inspector(ViewMode),
+    Plugin(&'static str),
+}
+
 /// Loaded files, selection, file dialogs, and session-scoped notices.
 pub(super) struct SessionState {
     pub(super) files: Vec<File>,
@@ -76,6 +83,8 @@ pub(super) struct WorkspaceState {
     pub(super) details_panel_fraction: f32,
     pub(super) show_about: bool,
     pub(super) show_section_help: bool,
+    pub(super) section_help_topic: Option<(&'static str, &'static str)>,
+    pub(super) section_help_details: Option<SectionHelpDetails>,
     pub(super) show_dataset_registration_help: bool,
     pub(super) show_dip_override_help: bool,
 }
@@ -102,6 +111,8 @@ impl WorkspaceState {
             details_panel_fraction: settings.details_panel_fraction,
             show_about: false,
             show_section_help: false,
+            section_help_topic: None,
+            section_help_details: None,
             show_dataset_registration_help: false,
             show_dip_override_help: false,
         }

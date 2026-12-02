@@ -503,6 +503,28 @@ pub(super) fn draw_icon(draw: &DrawListMut<'_>, min: [f32; 2], max: [f32; 2], co
         .filled(true)
         .build();
 }
+
+pub(super) fn draw_help_details(ui: &Ui, palette: &Palette) {
+    help_heading(ui, palette, "Selecting and previewing");
+    help_paragraph(
+        ui,
+        palette,
+        "Choose a Dataset Browser source, a date or orbit range, and fields from a representative NetCDF product. Enter spatial bounds and open Preview selected coverage for a static world map and two globe hemispheres.",
+    );
+    help_heading(ui, palette, "Output modes");
+    help_paragraph(
+        ui,
+        palette,
+        "Native products keeps each product in its own NetCDF group with cropped dimensions, coordinates, attributes, and an optional time subset. Combined time series joins grids or swaths along one leading dimension; swaths keep coordinates, bounds, and scan direction, and unequal lengths are padded with missing values. Gridded mosaic combines valid samples per cell using Mean, Newest, Oldest, Minimum, or Maximum, with a companion valid-sample count.",
+    );
+    help_heading(ui, palette, "Validation and export");
+    help_paragraph(
+        ui,
+        palette,
+        "Incompatible regular grids, variable units, calendars, and overlapping timestamps are rejected. The methods do not apply quality flags or uncertainty weights, so combine scientifically comparable observations. Exports create a new .nc file and never replace an existing file.",
+    );
+}
+
 pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> Option<Selection> {
     const COVERAGE_POPUP: &str = "Coverage preview###subset_coverage_preview";
     let state = &mut lab.spatiotemporal_subset;
