@@ -41,6 +41,11 @@ directions. Preserve them when adding code.
    default to the user's home directory when the current path is empty,
    relative, invalid, or the filesystem root; never default to the process
    working directory or the system root.
+8. Whenever a new feature is implemented, expose its genuinely useful user
+   tuning choices through the runtime DIP settings and schemas. Do not
+   hard-code behavior, limits, or presentation choices that users may
+   reasonably need to adjust. Keep only internal invariants and deliberate
+   compiled safety ceilings out of user settings.
 
 `dear-app` and `dear-implot` temporarily use upstream Git `main` for the WGPU
 native-display-handle fix. Keep both on the same Git source and preserve the

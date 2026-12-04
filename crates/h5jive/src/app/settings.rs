@@ -28,31 +28,57 @@ pub(super) fn parse_graphics_backend(key: &str) -> Option<wgpu::Backends> {
     }
 }
 
-pub(super) fn default_wgpu_backends(forwarded_x11: wgpu::Backends) -> wgpu::Backends {
+pub(super) fn default_wgpu_backends(
+    forwarded_x11: bool,
+    forwarded_backend: wgpu::Backends,
+) -> wgpu::Backends {
     #[cfg(target_os = "linux")]
     {
         // SSH forwards X11 windows. Allow the configured backends to try an
         // adapter that the remote host can actually use for that display.
-        if is_forwarded_x11() {
-            return forwarded_x11;
+        if forwarded_x11 {
+            return forwarded_backend;
         }
         return wgpu::Backends::VULKAN | wgpu::Backends::GL;
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = forwarded_x11;
+        let _ = (forwarded_x11, forwarded_backend);
         wgpu::Backends::PRIMARY
     }
 }
 
 pub(super) fn is_forwarded_x11() -> bool {
-    cfg!(target_os = "linux")
-        && env::var_os("WAYLAND_DISPLAY").is_none()
-        && env::var("DISPLAY").is_ok_and(|display| {
-            display.starts_with("localhost:")
-                || display.starts_with("127.0.0.1:")
-                || display.starts_with("[::1]:")
-        })
+    let wayland = ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
+        .iter()
+        .any(|name| env::var_os(name).is_some_and(|value| !value.is_empty()));
+    let ssh_session = ["SSH_CONNECTION", "SSH_CLIENT"]
+        .iter()
+        .any(|name| env::var_os(name).is_some_and(|value| !value.is_empty()));
+    forwarded_x11_from_env(
+        cfg!(target_os = "linux"),
+        env::var("DISPLAY").ok().as_deref(),
+        wayland,
+        ssh_session,
+    )
+}
+
+fn forwarded_x11_from_env(
+    linux: bool,
+    display: Option<&str>,
+    wayland: bool,
+    ssh_session: bool,
+) -> bool {
+    if !linux || wayland {
+        return false;
+    }
+    let Some(display) = display.filter(|display| !display.is_empty()) else {
+        return false;
+    };
+    let loopback_display = display.starts_with("localhost:")
+        || display.starts_with("127.0.0.1:")
+        || display.starts_with("[::1]:");
+    loopback_display || ssh_session
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -543,6 +569,7 @@ pub(super) struct Settings {
     pub(super) default_view: ViewMode,
     pub(super) graphics_backend: Option<wgpu::Backends>,
     pub(super) forwarded_x11_backend: wgpu::Backends,
+    pub(super) forwarded_x11_redraw_interval: Duration,
     pub(super) sidebar_width: f32,
     pub(super) sidebar_min_width: f32,
     pub(super) sidebar_max_width: f32,
@@ -887,6 +914,9 @@ impl Settings {
         let forwarded_x11_backend =
             parse_graphics_backend(&values.string("graphics.forwarded_x11_backend")?)
                 .expect("DIPL validates viewer.graphics.forwarded_x11_backend");
+        let forwarded_x11_redraw_hz = values.count("graphics.forwarded_x11_redraw_hz")?;
+        let forwarded_x11_redraw_interval =
+            Duration::from_millis((1000 / forwarded_x11_redraw_hz as u64).max(1));
         let pinned_default = values.string("data.pinned_default")?;
         let pinned_default = PinnedDefault::from_key(&pinned_default)
             .expect("DIPL validates viewer.data.pinned_default");
@@ -959,6 +989,7 @@ impl Settings {
             default_view,
             graphics_backend,
             forwarded_x11_backend,
+            forwarded_x11_redraw_interval,
             sidebar_width,
             sidebar_min_width,
             sidebar_max_width,
@@ -1142,10 +1173,51 @@ fn copy_packaged_settings(
 #[cfg(test)]
 mod settings_tests {
     use super::{
-        ensure_user_project, initial_user_overrides, load_project_with_user_resources,
-        user_settings_directory, Settings,
+        default_wgpu_backends, ensure_user_project, forwarded_x11_from_env, initial_user_overrides,
+        load_project_with_user_resources, user_settings_directory, Settings,
     };
+    use dear_app::wgpu;
     use std::path::Path;
+
+    #[test]
+    fn forwarded_x11_detection_uses_loopback_displays_and_ssh_sessions() {
+        for display in ["localhost:10.0", "127.0.0.1:10.0", "[::1]:10.0"] {
+            assert!(forwarded_x11_from_env(true, Some(display), false, false));
+        }
+        assert!(forwarded_x11_from_env(true, Some(":0"), false, true));
+        assert!(!forwarded_x11_from_env(true, Some(":0"), false, false));
+        assert!(!forwarded_x11_from_env(
+            true,
+            Some("localhost:10.0"),
+            true,
+            true
+        ));
+        assert!(!forwarded_x11_from_env(
+            false,
+            Some("localhost:10.0"),
+            false,
+            true
+        ));
+        assert!(!forwarded_x11_from_env(true, None, false, true));
+        assert!(!forwarded_x11_from_env(true, Some(""), false, true));
+    }
+
+    #[test]
+    fn forwarded_x11_uses_the_configured_backend_only_on_linux() {
+        let forwarded = wgpu::Backends::GL;
+        if cfg!(target_os = "linux") {
+            assert_eq!(default_wgpu_backends(true, forwarded), wgpu::Backends::GL);
+            assert_eq!(
+                default_wgpu_backends(false, forwarded),
+                wgpu::Backends::VULKAN | wgpu::Backends::GL
+            );
+        } else {
+            assert_eq!(
+                default_wgpu_backends(true, forwarded),
+                wgpu::Backends::PRIMARY
+            );
+        }
+    }
 
     #[test]
     fn file_picker_hides_dot_prefixed_entries_by_default() {

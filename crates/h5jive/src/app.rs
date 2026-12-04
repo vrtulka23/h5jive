@@ -52,7 +52,7 @@ use dear_app::{
         WindowFlags,
     },
     run as run_app, wgpu, AppConfig, Application, EventContext, FrameContext, InitContext,
-    PrepareFrameContext, RunError, Theme,
+    PrepareFrameContext, RedrawMode, RunError, Theme,
 };
 use dear_implot::{
     AxisFlags, Colormap, HeatmapPlot, ImPlotExt, ImPlotPoint, ItemFlags, Plot, PlotCond,
@@ -88,6 +88,34 @@ const CONTROL_INNER_SPACING: [f32; 2] = [6.0, 4.0];
 const VALUE_GRID_HEIGHT: f32 = 4.0 * 26.0 + 3.0 * PANEL_GAP;
 const PLOT_NAV_HEIGHT: f32 = VALUE_GRID_HEIGHT + PANEL_GAP + 58.0;
 const REFINEMENT_IDLE: Duration = Duration::from_millis(150);
+
+fn redraw_mode_for_display(forwarded_x11: bool) -> RedrawMode {
+    if forwarded_x11 {
+        RedrawMode::Wait
+    } else {
+        RedrawMode::Poll
+    }
+}
+
+fn redraw_interval_for_display(
+    forwarded_x11: bool,
+    interval: Duration,
+    forwarded_interval: Duration,
+) -> Duration {
+    if forwarded_x11 {
+        interval.max(forwarded_interval)
+    } else {
+        interval
+    }
+}
+
+fn present_mode_for_display(forwarded_x11: bool) -> wgpu::PresentMode {
+    if forwarded_x11 {
+        wgpu::PresentMode::AutoNoVsync
+    } else {
+        wgpu::PresentMode::Fifo
+    }
+}
 
 fn volume_camera_distance(scale: [f32; 3]) -> f32 {
     (scale.iter().sum::<f32>() * 2.0).max(1.0)
@@ -134,7 +162,21 @@ struct App {
     resource_monitor: ResourceMonitor,
     gpu_initialized: Arc<AtomicBool>,
     wayland_session: bool,
+    forwarded_x11: bool,
     display_backend: Option<&'static str>,
+}
+
+impl App {
+    fn request_periodic_redraw(&self, frame: &mut FrameContext<'_>, interval: Duration) {
+        let interval = redraw_interval_for_display(
+            self.forwarded_x11,
+            interval,
+            self.settings.forwarded_x11_redraw_interval,
+        );
+        let _ = frame
+            .wake_handle()
+            .request_redraw_at(Instant::now() + interval);
+    }
 }
 
 impl Application for App {
@@ -197,9 +239,7 @@ impl Application for App {
 
     fn frame(&mut self, frame: &mut FrameContext<'_>) -> Result<(), RunError> {
         if self.session.file_drop.hovering {
-            let _ = frame
-                .wake_handle()
-                .request_redraw_at(Instant::now() + Duration::from_millis(33));
+            self.request_periodic_redraw(frame, Duration::from_millis(33));
         }
         self.advance_export();
         self.expire_notices(Instant::now());
@@ -234,17 +274,13 @@ impl Application for App {
         if (self.workspace.view == ViewMode::Globe && self.geo.globe_rotation.is_some())
             || inactive_globe_rotating
         {
-            let _ = frame
-                .wake_handle()
-                .request_redraw_at(Instant::now() + Duration::from_millis(16));
+            self.request_periodic_redraw(frame, Duration::from_millis(16));
         }
         let _ = frame
             .wake_handle()
             .request_redraw_at(self.resource_monitor.next_sample_at());
         if self.session.pending_export.is_some() {
-            let _ = frame.wake_handle().request_redraw_at(
-                std::time::Instant::now() + std::time::Duration::from_millis(80),
-            );
+            self.request_periodic_redraw(frame, Duration::from_millis(80));
         }
         if let Some(deadline) = self.next_notice_deadline() {
             let _ = frame.wake_handle().request_redraw_at(deadline);
@@ -275,9 +311,7 @@ impl Application for App {
             || self.geo.map_job.is_busy()
             || inactive_busy
         {
-            let _ = frame.wake_handle().request_redraw_at(
-                std::time::Instant::now() + std::time::Duration::from_millis(80),
-            );
+            self.request_periodic_redraw(frame, Duration::from_millis(80));
         }
         let inactive_navigation = self
             .workspace
@@ -395,6 +429,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     if !inspect {
         prefer_xwayland_for_file_drops();
     }
+    let forwarded_x11 = is_forwarded_x11();
     let settings = Settings::load()?;
     let files: Vec<File> = inputs
         .iter()
@@ -423,12 +458,14 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         window_title: format!("{} v{}", settings.title, env!("CARGO_PKG_VERSION")),
         theme: Some(settings.profiles[settings.active_profile].base),
         clear_color: settings.palette.background,
+        present_mode: present_mode_for_display(forwarded_x11),
+        redraw: redraw_mode_for_display(forwarded_x11),
         ..Default::default()
     };
     config.addons.with_implot = true;
     config.wgpu.backends = settings
         .graphics_backend
-        .unwrap_or_else(|| default_wgpu_backends(settings.forwarded_x11_backend))
+        .unwrap_or_else(|| default_wgpu_backends(forwarded_x11, settings.forwarded_x11_backend))
         .with_env();
     let retry_with_gl = cfg!(target_os = "linux")
         && settings.graphics_backend.is_none()
@@ -445,7 +482,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         graphics_settings_status(
             settings.graphics_backend,
             settings.forwarded_x11_backend,
-            is_forwarded_x11(),
+            forwarded_x11,
             wgpu::Backends::from_env().is_some(),
             env::var_os("H5JIVE_GL_RETRY").is_some(),
         ),
@@ -462,6 +499,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         resource_monitor,
         gpu_initialized: Arc::clone(&gpu_initialized),
         wayland_session,
+        forwarded_x11,
         display_backend: None,
         settings,
     };

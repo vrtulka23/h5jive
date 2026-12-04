@@ -150,6 +150,17 @@ support. You can also run
 `./h5jive.sh --run` from a source checkout after building it. Building alone
 does not require an X11 session.
 
+H5Jive also recognizes forwarded X11 from a loopback `DISPLAY` or an SSH
+session. In that mode it redraws on events instead of continuously, caps
+animation and job updates at 10 Hz by default, and avoids waiting for display
+synchronization when presenting frames. Set
+`viewer.graphics.forwarded_x11_redraw_hz` in `settings/user/overrides.dip` to
+tune that cap between 1 and 60 Hz; lower values reduce traffic further on slow
+links. This keeps an idle forwarded window from generating traffic and reduces
+latency during interaction. Raw X11 forwarding is still sensitive to network
+latency; over a VPN or other high-latency link, prefer `ssh -C -Y` and a
+compressed remote display such as Xpra, NX, or VNC.
+
 If the remote host provides Mesa software rendering, you can try:
 
 ```sh

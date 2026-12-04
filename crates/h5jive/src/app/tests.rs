@@ -4,12 +4,14 @@ use super::{
     heatmap_visible_bounds, heatmap_zoom_limits, human_bytes, load_heatmap_overview,
     load_heatmap_overview_with_cancel, load_heatmap_tile, load_map_data, load_profile,
     load_profile_preview_with_cancel, overview_sample_index, parse_input_spec,
-    parse_profile_indexes, parse_startup_args, profile_needs_preview, resolve_startup_selection,
+    parse_profile_indexes, parse_startup_args, present_mode_for_display, profile_needs_preview,
+    redraw_interval_for_display, redraw_mode_for_display, resolve_startup_selection,
     scan_heatmap_range, settings_help, AppNotice, AttributeValue, ColormapPreset, File,
     GeoViewControls, MapViewport, NoticeCenter, NoticeKind, PinnedDefault, ProfileBin, ProfileData,
     ProfileLine, ProfileSlice, ScanFilter, Selection, Settings, SpecialValue, TableSlice,
     ThemeColors, ValueVisibility, ViewMode, WorkspaceMode, NOTICE_DISPLAY,
 };
+use dear_app::{wgpu, RedrawMode};
 use h5jive_data::ScanDirectionClass;
 use scinumtools3::Project;
 use std::{
@@ -38,6 +40,29 @@ fn copy_settings_for_schema_test(from: &Path, to: &Path) {
 fn test_settings() -> &'static Settings {
     static SETTINGS: OnceLock<Settings> = OnceLock::new();
     SETTINGS.get_or_init(|| Settings::load().unwrap())
+}
+
+#[test]
+fn forwarded_x11_uses_event_driven_paced_redraws_without_vsync() {
+    assert!(matches!(redraw_mode_for_display(true), RedrawMode::Wait));
+    assert!(matches!(redraw_mode_for_display(false), RedrawMode::Poll));
+    let forwarded_interval = Duration::from_millis(100);
+    for interval in [16, 33, 80] {
+        let interval = Duration::from_millis(interval);
+        assert_eq!(
+            redraw_interval_for_display(true, interval, forwarded_interval),
+            Duration::from_millis(100)
+        );
+        assert_eq!(
+            redraw_interval_for_display(false, interval, forwarded_interval),
+            interval
+        );
+    }
+    assert_eq!(
+        present_mode_for_display(true),
+        wgpu::PresentMode::AutoNoVsync
+    );
+    assert_eq!(present_mode_for_display(false), wgpu::PresentMode::Fifo);
 }
 
 #[cfg(test)]
@@ -1119,6 +1144,10 @@ fn dipl_theme_collection_provides_distinct_profiles() {
     assert_eq!(
         settings.forwarded_x11_backend,
         dear_app::wgpu::Backends::VULKAN | dear_app::wgpu::Backends::GL
+    );
+    assert_eq!(
+        settings.forwarded_x11_redraw_interval,
+        Duration::from_millis(100)
     );
     let profile = |name| {
         settings

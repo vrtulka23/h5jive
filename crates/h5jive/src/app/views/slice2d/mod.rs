@@ -910,6 +910,7 @@ mod tests {
             resource_monitor: ResourceMonitor::new(),
             gpu_initialized: Arc::new(AtomicBool::new(false)),
             wayland_session: false,
+            forwarded_x11: false,
             display_backend: None,
             settings,
         };
