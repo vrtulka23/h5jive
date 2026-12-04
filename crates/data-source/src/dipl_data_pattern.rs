@@ -1032,21 +1032,22 @@ mod tests {
     #[test]
     fn hdf5_extraction_records_primitive_values_attributes_and_shapes() {
         let path = hdf5_path("hdf5");
-        let file = H5File::create(&path).unwrap();
-        let group = file.create_group("entry").unwrap();
-        let dataset = group
-            .new_dataset::<f32>()
-            .shape([2, 2])
-            .create("temperature")
-            .unwrap();
-        dataset.write_raw(&[1.0_f32, 2.0, 3.0, 4.0]).unwrap();
-        dataset
-            .new_attr::<i16>()
-            .create("quality")
-            .unwrap()
-            .write_scalar(&7)
-            .unwrap();
-        drop(file);
+        {
+            let file = H5File::create(&path).unwrap();
+            let group = file.create_group("entry").unwrap();
+            let dataset = group
+                .new_dataset::<f32>()
+                .shape([2, 2])
+                .create("temperature")
+                .unwrap();
+            dataset.write_raw(&[1.0_f32, 2.0, 3.0, 4.0]).unwrap();
+            dataset
+                .new_attr::<i16>()
+                .create("quality")
+                .unwrap()
+                .write_scalar(&7)
+                .unwrap();
+        }
 
         let pattern = extract_dipl_data_pattern(
             &path,
@@ -1097,33 +1098,34 @@ mod tests {
     #[test]
     fn fixed_width_strings_are_exported_as_values() {
         let path = hdf5_path("fixed-strings");
-        let file = H5File::create(&path).unwrap();
-        let labels = file
-            .new_dataset::<FixedAscii<8>>()
-            .shape([2])
-            .create("labels")
-            .unwrap();
-        labels
-            .write_raw(&[
-                FixedAscii::<8>::from_ascii("north").unwrap(),
-                FixedAscii::<8>::from_ascii("south").unwrap(),
-            ])
-            .unwrap();
-        let names = file
-            .new_dataset::<FixedUnicode<8>>()
-            .shape([1])
-            .create("names")
-            .unwrap();
-        names
-            .write_raw(&[FixedUnicode::<8>::from_str("café").unwrap()])
-            .unwrap();
-        labels
-            .new_attr::<FixedAscii<8>>()
-            .create("units")
-            .unwrap()
-            .write_scalar(&FixedAscii::<8>::from_ascii("label").unwrap())
-            .unwrap();
-        drop(file);
+        {
+            let file = H5File::create(&path).unwrap();
+            let labels = file
+                .new_dataset::<FixedAscii<8>>()
+                .shape([2])
+                .create("labels")
+                .unwrap();
+            labels
+                .write_raw(&[
+                    FixedAscii::<8>::from_ascii("north").unwrap(),
+                    FixedAscii::<8>::from_ascii("south").unwrap(),
+                ])
+                .unwrap();
+            let names = file
+                .new_dataset::<FixedUnicode<8>>()
+                .shape([1])
+                .create("names")
+                .unwrap();
+            names
+                .write_raw(&[FixedUnicode::<8>::from_str("café").unwrap()])
+                .unwrap();
+            labels
+                .new_attr::<FixedAscii<8>>()
+                .create("units")
+                .unwrap()
+                .write_scalar(&FixedAscii::<8>::from_ascii("label").unwrap())
+                .unwrap();
+        }
 
         let pattern = extract_dipl_data_pattern(
             &path,
