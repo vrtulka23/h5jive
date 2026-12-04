@@ -33,3 +33,6 @@ viewer : h5jive_settings
 
     spatiotemporal_subset
       {plugin_spatiotemporal_subset?}
+
+    dipl_data_pattern
+      {plugin_dipl_data_pattern?}

@@ -164,3 +164,8 @@ plugins
     ?descr "Show the spatiotemporal subset plugin in Plugin Lab."
 
   spatiotemporal_subset : spatiotemporal_subset_plugin_settings
+
+  dipl_data_pattern_enabled bool = true
+    ?descr "Show the DIPL data pattern plugin in Plugin Lab."
+
+  dipl_data_pattern : dipl_data_pattern_plugin_settings

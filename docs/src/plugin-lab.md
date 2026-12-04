@@ -107,6 +107,30 @@ cargo run -p h5jive --example generate_value_comparison_demo
 cargo run -p h5jive -- examples/plugins/value_comparison/value_demo_a.hdf5 examples/plugins/value_comparison/value_demo_b.hdf5
 ```
 
+## Export a DIPL data pattern
+
+The DIPL data pattern plugin exports a strict Level 1 view of an HDF5 or NetCDF
+file: groups, primitive datatypes, exact shapes, attributes, NetCDF dimensions,
+and optional dataset and attribute values. Native DIPL source metadata records
+the title, authors, H5Jive version, creation and modification times, and
+canonical source path through `?url`. A typed `__data_pattern` header group
+stores the data pattern schema version, format, and enabled export switches.
+Comparison ignores provenance and rejects extra paths unless the data pattern
+opts in with matching flags.
+
+Use `!tags` on a dataset or attribute to make one node optional or to ignore
+its value or attributes. Use a `__flags` group for group-scoped controls such
+as allowing extra child groups and datasets. The parser rejects flags on the
+wrong node type and conflicting `optional`/`required` pairs.
+
+The [data pattern demo](../../examples/plugins/dipl_data_pattern/README.md)
+generates two HDF5 files with changed values and an extra dataset:
+
+```sh
+cargo run -p h5jive --example generate_dipl_data_pattern_demo
+cargo run -p h5jive -- examples/plugins/dipl_data_pattern/data_pattern_demo_a.hdf5 examples/plugins/dipl_data_pattern/data_pattern_demo_b.hdf5
+```
+
 ## Create a dataset
 
 The Dataset manipulation plugin has its own dataset selection and slice controls.

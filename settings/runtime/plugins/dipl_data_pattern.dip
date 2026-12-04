@@ -1,0 +1,11 @@
+include_dataset_values bool = false
+
+include_attributes bool = true
+
+include_attribute_values bool = true
+
+include_dimensions bool = true
+
+max_dataset_values int = 100000
+
+max_attribute_values int = 100000

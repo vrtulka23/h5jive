@@ -19,6 +19,7 @@ use std::{
 };
 mod dataset_content;
 mod dataset_operations;
+mod dipl_data_pattern;
 mod file_operations;
 mod find_replace;
 mod formats;
@@ -31,6 +32,11 @@ pub use dataset_content::{compare_dataset_contents, DatasetContentComparison};
 pub use dataset_operations::{
     execute_dataset_operation, AxisRange, DatasetOperation, DatasetOperationRequest,
     DatasetOutputTarget,
+};
+pub use dipl_data_pattern::{
+    extract_dipl_data_pattern, DataPatternAttribute, DataPatternDataset, DataPatternDimension,
+    DataPatternFlags, DataPatternFormat, DataPatternGroup, DataPatternGroupNode,
+    DataPatternOptions, DataPatternType, DataPatternValue, DiplDataPattern,
 };
 pub use file_operations::{
     copy_hdf5_object, copy_missing_objects, copy_plan, dataset_path_parts, replace_hdf5_object,

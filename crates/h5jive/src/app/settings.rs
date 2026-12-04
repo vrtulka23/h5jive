@@ -529,6 +529,13 @@ pub(super) struct Settings {
     pub(super) dataset_manipulation_chunk_elements: usize,
     pub(super) spatiotemporal_subset_enabled: bool,
     pub(super) spatiotemporal_subset_preview_max_points: usize,
+    pub(super) dipl_data_pattern_enabled: bool,
+    pub(super) dipl_data_pattern_include_dataset_values: bool,
+    pub(super) dipl_data_pattern_include_attributes: bool,
+    pub(super) dipl_data_pattern_include_attribute_values: bool,
+    pub(super) dipl_data_pattern_include_dimensions: bool,
+    pub(super) dipl_data_pattern_max_dataset_values: usize,
+    pub(super) dipl_data_pattern_max_attribute_values: usize,
     pub(super) dataset_rules: Vec<GeolocationRule>,
     pub(super) dataset_sources: Vec<DatasetSource>,
     pub(super) profiles: Vec<ThemeProfile>,
@@ -928,6 +935,19 @@ impl Settings {
                 .boolean("plugins.spatiotemporal_subset_enabled")?,
             spatiotemporal_subset_preview_max_points: values
                 .count("plugins.spatiotemporal_subset.preview_max_points")?,
+            dipl_data_pattern_enabled: values.boolean("plugins.dipl_data_pattern_enabled")?,
+            dipl_data_pattern_include_dataset_values: values
+                .boolean("plugins.dipl_data_pattern.include_dataset_values")?,
+            dipl_data_pattern_include_attributes: values
+                .boolean("plugins.dipl_data_pattern.include_attributes")?,
+            dipl_data_pattern_include_attribute_values: values
+                .boolean("plugins.dipl_data_pattern.include_attribute_values")?,
+            dipl_data_pattern_include_dimensions: values
+                .boolean("plugins.dipl_data_pattern.include_dimensions")?,
+            dipl_data_pattern_max_dataset_values: values
+                .count("plugins.dipl_data_pattern.max_dataset_values")?,
+            dipl_data_pattern_max_attribute_values: values
+                .count("plugins.dipl_data_pattern.max_attribute_values")?,
             dataset_rules: read_dataset_rules(&dip)?,
             dataset_sources: read_dataset_sources(
                 &dip,

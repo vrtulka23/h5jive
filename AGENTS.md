@@ -37,7 +37,10 @@ directions. Preserve them when adding code.
    object paths such as `/observations/swath_2d` are not filesystem paths and
    remain unchanged. Keep path formatting platform-native: preserve Windows
    drive and UNC syntax and separators, and use `dunce` through these helpers
-   so verbatim `\\?\` prefixes never reach the UI.
+   so verbatim `\\?\` prefixes never reach the UI. All file pickers must
+   default to the user's home directory when the current path is empty,
+   relative, invalid, or the filesystem root; never default to the process
+   working directory or the system root.
 
 `dear-app` and `dear-implot` temporarily use upstream Git `main` for the WGPU
 native-display-handle fix. Keep both on the same Git source and preserve the

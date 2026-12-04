@@ -1,0 +1,20 @@
+?descr "Export and compare Level 1 DIPL data patterns of HDF5 and NetCDF files."
+include_dataset_values bool = false
+  ?descr "Read dataset payloads into the data pattern. Leave off for structural metadata-only data patterns."
+
+include_attributes bool = true
+  ?descr "Include native group, dataset, and file attributes as __attrs."
+
+include_attribute_values bool = true
+  ?descr "Include attribute values. When off, attribute names, datatypes, and shapes are still recorded."
+
+include_dimensions bool = true
+  ?descr "Include NetCDF named dimensions, sizes, unlimited flags, and variable dimension links as __dims."
+
+max_dataset_values int = 100000
+  ?descr "Abort dataset-value export when one dataset contains more values than this."
+  !condition ({.} >= 1 && {.} <= 10000000)
+
+max_attribute_values int = 100000
+  ?descr "Abort attribute-value export when one attribute contains more values than this."
+  !condition ({.} >= 1 && {.} <= 10000000)

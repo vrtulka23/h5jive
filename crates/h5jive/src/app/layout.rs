@@ -1870,32 +1870,17 @@ fn make_file_picker_state(
     state
 }
 
-fn user_home_directory() -> Option<PathBuf> {
-    let home = if cfg!(windows) {
-        std::env::var_os("USERPROFILE")
-            .or_else(|| std::env::var_os("HOME"))
-            .or_else(|| {
-                let drive = std::env::var_os("HOMEDRIVE")?;
-                let path = std::env::var_os("HOMEPATH")?;
-                let mut home = PathBuf::from(drive);
-                home.push(path);
-                Some(home.into_os_string())
-            })
-    } else {
-        std::env::var_os("HOME")
-    };
-    home.map(PathBuf::from).filter(|path| path.is_dir())
-}
-
 fn file_picker_directory(
     current: &std::path::Path,
     home: Option<PathBuf>,
     cwd: Option<PathBuf>,
 ) -> PathBuf {
-    if current.is_dir() {
+    let usable_directory =
+        |path: &std::path::Path| path.is_absolute() && path.parent().is_some() && path.is_dir();
+    if usable_directory(current) {
         return current.to_path_buf();
     }
-    if let Some(parent) = current.parent().filter(|parent| parent.is_dir()) {
+    if let Some(parent) = current.parent().filter(|parent| usable_directory(parent)) {
         return parent.to_path_buf();
     }
     home.filter(|path| path.is_dir())
@@ -2274,6 +2259,44 @@ mod file_picker_tests {
 
         assert_eq!(directory, home);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn relative_picker_paths_fall_back_to_home_instead_of_the_working_directory() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-picker-relative-home-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let home = root.join("home");
+        let cwd = root.join("cwd");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(cwd.join("relative")).unwrap();
+
+        for current in [Path::new(""), Path::new("."), Path::new("relative/new.nc")] {
+            assert_eq!(
+                file_picker_directory(current, Some(home.clone()), Some(cwd.clone())),
+                home,
+                "current picker path: {current:?}"
+            );
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn filesystem_root_is_not_used_as_a_picker_default() {
+        let home = std::env::temp_dir();
+        for current in [Path::new("/"), Path::new("/missing.nc")] {
+            assert_eq!(
+                file_picker_directory(current, Some(home.clone()), None),
+                home,
+                "current picker path: {current:?}"
+            );
+        }
     }
 
     #[test]
@@ -3352,6 +3375,10 @@ impl App {
                     .plugins
                     .set_picker_path(target, display_path(&path)),
                 FilePickerTarget::SubsetOutput => self
+                    .workspace
+                    .plugins
+                    .set_picker_path(target, display_path(&path)),
+                FilePickerTarget::DataPatternInput | FilePickerTarget::DataPatternOutput => self
                     .workspace
                     .plugins
                     .set_picker_path(target, display_path(&path)),

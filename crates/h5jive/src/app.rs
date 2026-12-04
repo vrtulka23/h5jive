@@ -322,11 +322,13 @@ enum FilePickerTarget {
     ViewExport,
     ManipulationOutput,
     SubsetOutput,
+    DataPatternInput,
+    DataPatternOutput,
 }
 
 impl FilePickerTarget {
     fn is_save(self) -> bool {
-        !matches!(self, Self::Input(_))
+        !matches!(self, Self::Input(_) | Self::DataPatternInput)
     }
     fn title(self) -> &'static str {
         match self {
@@ -335,6 +337,8 @@ impl FilePickerTarget {
             Self::ViewExport => "Choose image path",
             Self::ManipulationOutput => "Choose HDF5 path",
             Self::SubsetOutput => "Choose NetCDF path",
+            Self::DataPatternInput => "Open DIPL data pattern",
+            Self::DataPatternOutput => "Choose DIPL data pattern path",
         }
     }
     fn accepts(self, path: &std::path::Path) -> bool {
@@ -350,6 +354,7 @@ impl FilePickerTarget {
             Some("png" | "jpg" | "jpeg") if self == Self::ViewExport => true,
             Some("h5" | "hdf5") if self == Self::ManipulationOutput => true,
             Some("nc") if self == Self::SubsetOutput => true,
+            Some("dip") if matches!(self, Self::DataPatternInput | Self::DataPatternOutput) => true,
             _ => false,
         }
     }
@@ -598,6 +603,23 @@ fn parse_input_spec(arg: &str) -> Result<(PathBuf, Option<String>), String> {
     } else {
         Ok((PathBuf::from(arg), None))
     }
+}
+
+fn user_home_directory() -> Option<PathBuf> {
+    let home = if cfg!(windows) {
+        env::var_os("USERPROFILE")
+            .or_else(|| env::var_os("HOME"))
+            .or_else(|| {
+                let drive = env::var_os("HOMEDRIVE")?;
+                let path = env::var_os("HOMEPATH")?;
+                let mut home = PathBuf::from(drive);
+                home.push(path);
+                Some(home.into_os_string())
+            })
+    } else {
+        env::var_os("HOME")
+    };
+    home.map(PathBuf::from).filter(|path| path.is_dir())
 }
 
 fn resolve_startup_selection(

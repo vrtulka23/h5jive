@@ -3,6 +3,7 @@
 //! render it through `PluginContext`. A plugin can return a core Selection to
 //! open any of the existing inspector views for that dataset.
 mod dataset_manipulation;
+mod dipl_data_pattern;
 mod path_comparison;
 mod spatiotemporal_subset;
 mod value_comparison;
@@ -77,6 +78,15 @@ fn draw_spatiotemporal_subset(
     spatiotemporal_subset::draw(lab, ui, context)
 }
 
+fn draw_dipl_data_pattern(
+    lab: &mut PluginLab,
+    ui: &Ui,
+    _plot_ui: &PlotUi<'_>,
+    context: PluginContext<'_>,
+) -> Option<Selection> {
+    dipl_data_pattern::draw(lab, ui, context)
+}
+
 const PLUGINS: &[PluginDefinition] = &[
     PluginDefinition {
         key: "path_comparison",
@@ -118,6 +128,16 @@ const PLUGINS: &[PluginDefinition] = &[
         icon: spatiotemporal_subset::draw_icon,
         draw: draw_spatiotemporal_subset,
     },
+    PluginDefinition {
+        key: "dipl_data_pattern",
+        title: "DIPL data pattern",
+        description: "Export a strict DIPL data pattern or compare a selected file with one.",
+        help: "Export HDF5 or NetCDF structure and selected metadata as a DIPL data pattern, then strictly compare another file with it.",
+        help_details: Some(dipl_data_pattern::draw_help_details),
+        enabled: |settings| settings.dipl_data_pattern_enabled,
+        icon: dipl_data_pattern::draw_icon,
+        draw: draw_dipl_data_pattern,
+    },
 ];
 
 #[derive(Default)]
@@ -127,6 +147,7 @@ pub(super) struct PluginLab {
     value_comparison: value_comparison::State,
     dataset_manipulation: dataset_manipulation::State,
     spatiotemporal_subset: spatiotemporal_subset::State,
+    dipl_data_pattern: dipl_data_pattern::State,
 }
 
 impl PluginLab {
@@ -134,6 +155,8 @@ impl PluginLab {
         match target {
             FilePickerTarget::ManipulationOutput => self.dataset_manipulation.new_file = path,
             FilePickerTarget::SubsetOutput => self.spatiotemporal_subset.output = path,
+            FilePickerTarget::DataPatternOutput => self.dipl_data_pattern.output = path,
+            FilePickerTarget::DataPatternInput => self.dipl_data_pattern.pattern = path,
             _ => {}
         }
     }
@@ -182,6 +205,7 @@ impl PluginLab {
         self.value_comparison.invalidate();
         self.dataset_manipulation.invalidate();
         self.spatiotemporal_subset.invalidate();
+        self.dipl_data_pattern.invalidate();
     }
 
     pub fn poll(&mut self, notices: &mut NoticeCenter) -> bool {
@@ -189,10 +213,12 @@ impl PluginLab {
         self.value_comparison.poll(notices);
         let manipulation_busy = self.dataset_manipulation.poll(notices);
         let subset_busy = self.spatiotemporal_subset.poll(notices);
+        let pattern_busy = self.dipl_data_pattern.poll(notices);
         self.comparison.is_busy()
             || self.value_comparison.is_busy()
             || manipulation_busy
             || subset_busy
+            || pattern_busy
             || self.comparison.take_redraw()
             || self.value_comparison.take_redraw()
     }
@@ -202,6 +228,7 @@ impl PluginLab {
             || self.value_comparison.is_busy()
             || self.dataset_manipulation.is_busy()
             || self.spatiotemporal_subset.is_busy()
+            || self.dipl_data_pattern.is_busy()
     }
 
     pub fn active_task_labels(&self) -> Vec<&'static str> {
@@ -210,6 +237,7 @@ impl PluginLab {
         labels.extend(self.value_comparison.active_task_labels());
         labels.extend(self.dataset_manipulation.active_task_labels());
         labels.extend(self.spatiotemporal_subset.active_task_labels());
+        labels.extend(self.dipl_data_pattern.active_task_labels());
         labels
     }
 

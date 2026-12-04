@@ -6,6 +6,7 @@ H5Jive that contains its source.
 
 | Plugin | Purpose | Setting |
 | --- | --- | --- |
+| [DIPL data pattern](../crates/h5jive/src/plugins/dipl_data_pattern.rs) | Export a strict HDF5 or NetCDF Level 1 DIPL data pattern with selected values and metadata, or compare one loaded file against an existing data pattern | `settings/runtime/plugins.dip`: `dipl_data_pattern_enabled` |
 | [A/B path comparison](../crates/h5jive/src/plugins/path_comparison.rs) | Compare aligned metadata, run optional chunked dataset value checks, and copy individual attributes, missing groups, or datasets in either direction | `settings/runtime/plugins.dip`: `path_comparison_enabled` |
 | [Dataset value comparison](../crates/h5jive/src/plugins/value_comparison.rs) | Pick matching numeric datasets from A or B and view their difference or ratio in 2D | `settings/runtime/plugins.dip`: `value_comparison_enabled` |
 | [Dataset manipulation](../crates/h5jive/src/plugins/dataset_manipulation.rs) | Create a new dataset by slicing one numeric dataset or adding, subtracting, multiplying, or dividing two matching datasets | `settings/runtime/plugins.dip`: `dataset_manipulation_enabled` |

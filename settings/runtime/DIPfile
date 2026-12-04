@@ -88,6 +88,11 @@ schemas[]
 
   file = "schemas/plugins/spatiotemporal_subset.dip"
 
+schemas[]
+  name = "dipl_data_pattern_plugin_settings"
+
+  file = "schemas/plugins/dipl_data_pattern.dip"
+
 sources[]
   name = "viewer_data"
 
@@ -142,6 +147,11 @@ sources[]
   name = "plugin_spatiotemporal_subset"
 
   filepath = "plugins/spatiotemporal_subset.dip"
+
+sources[]
+  name = "plugin_dipl_data_pattern"
+
+  filepath = "plugins/dipl_data_pattern.dip"
 
 code[]
   file = "viewer.dip"
