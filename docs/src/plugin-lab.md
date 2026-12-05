@@ -111,12 +111,46 @@ cargo run -p h5jive -- examples/plugins/value_comparison/value_demo_a.hdf5 examp
 
 The DIPL data pattern plugin exports a strict Level 1 view of an HDF5 or NetCDF
 file: groups, primitive datatypes, exact shapes, attributes, NetCDF dimensions,
-and optional dataset and attribute values. Native DIPL source metadata records
-the title, authors, H5Jive version, creation and modification times, and
-canonical source path through `?url`. A typed `__data_pattern` header group
-stores the data pattern schema version, format, and enabled export switches.
-Comparison ignores provenance and rejects extra paths unless the data pattern
-opts in with matching flags.
+and optional dataset and attribute values. Groups and datasets use their full
+dotted object path at the top level, while their `__attrs`, `__dims`, and
+`__flags` children remain nested. For example:
+
+```dipl
+entry
+entry.temperature float32[2,2] = [[1, 2], [3, 4]]
+  __dims
+    0 link = {?__dims.time}
+  __attrs
+    units str = "K"
+```
+
+Native DIPL source metadata records the title, authors, H5Jive version, creation
+and modification times, and canonical source path through `?url`. A typed
+`__data_pattern` header group stores the data pattern schema version, format,
+and enabled export switches. Comparison ignores provenance and rejects extra
+paths unless the data pattern opts in with matching flags.
+
+The plugin uses a two-panel split layout. The left panel is a scrollable,
+path-style content table for the selected file. Groups and datasets appear with
+normal HDF5 object paths such as `/group/dataset`. Expand an object row to show
+its attributes, NetCDF dimensions, dataset dimension links, and group flags.
+The right panel selects the source file and contains all export and comparison
+controls. After a comparison, matching object and detail rows are marked
+`Same`, changed rows are marked `Different`, and comparison paths absent from
+the preview are appended as `Difference` rows in the same table. There is no
+separate bottom result panel.
+
+Arrays with exported values use their exact extents, for example
+`temperature float32[2,2] = [[1, 2], [3, 4]]`. Arrays whose payload is omitted
+also keep their exact extents and use `= none`, for example
+`temperature float32[2,2] = none`.
+
+Zero-length datasets and attributes keep their exact shape in the declaration,
+for example `empty float32[0,3] = none`.
+
+NetCDF unlimited flags are optional and off by default. Enable **Unlimited
+dimension flags** when a data pattern must compare which dimensions are
+growable; only growable dimensions then emit `unlimited bool = true`.
 
 Use `!tags` on a dataset or attribute to make one node optional or to ignore
 its value or attributes. Use a `__flags` group for group-scoped controls such

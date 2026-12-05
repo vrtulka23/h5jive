@@ -38,6 +38,25 @@ No administrator permission is needed for either installer. A specific release
 can be selected with `sh install.sh --version vX.Y.Z` or
 `install.ps1 -Version vX.Y.Z` after downloading the installer script.
 
+## Update a native installation
+
+An installation created by either release installer can update itself:
+
+```sh
+h5jive update
+h5jive update --version vX.Y.Z
+```
+
+The command downloads the official installer and lets it verify the release
+checksum before replacing the program files. The complete `settings/user/`
+directory is preserved. On Windows, the running executable starts a deferred
+update that completes after H5Jive exits.
+
+The self-updater supports native installations only. To update an AppImage,
+download the latest AppImage from the
+[releases page](https://github.com/vrtulka23/h5jive/releases/latest). Source
+checkouts should be updated with Git and rebuilt with Cargo instead.
+
 Uninstall on macOS or Linux with:
 
 ```sh
@@ -63,7 +82,7 @@ values such as local dataset roots. Add new sources and formats under
 ## Requirements
 
 Builds need Rust and Cargo, CMake, a C++ compiler, and the HDF5 C library. The
-SNT3 0.11.1 Rust binding builds its matching native source by default. On macOS,
+SNT3 0.12.0 Rust binding builds its matching native source by default. On macOS,
 the launch script uses the system graphics backend; Linux also needs a working
 graphics backend to run the app. On Ubuntu 22.04, install build dependencies with:
 

@@ -9,7 +9,10 @@ include_attribute_values bool = true
   ?descr "Include attribute values. When off, attribute names, datatypes, and shapes are still recorded."
 
 include_dimensions bool = true
-  ?descr "Include NetCDF named dimensions, sizes, unlimited flags, and variable dimension links as __dims."
+  ?descr "Include NetCDF named dimensions, sizes, and variable dimension links as __dims."
+
+include_unlimited_dimensions bool = false
+  ?descr "Record and compare unlimited flags for NetCDF dimensions. Off by default."
 
 max_dataset_values int = 100000
   ?descr "Abort dataset-value export when one dataset contains more values than this."

@@ -47,6 +47,7 @@ pub struct DataPatternOptions {
     pub include_attributes: bool,
     pub include_attribute_values: bool,
     pub include_dimensions: bool,
+    pub include_unlimited_dimensions: bool,
     pub max_dataset_values: usize,
     pub max_attribute_values: usize,
 }
@@ -58,6 +59,7 @@ impl Default for DataPatternOptions {
             include_attributes: true,
             include_attribute_values: true,
             include_dimensions: true,
+            include_unlimited_dimensions: false,
             max_dataset_values: 100_000,
             max_attribute_values: 100_000,
         }
@@ -264,15 +266,6 @@ fn element_count(shape: &[u64]) -> Result<usize, String> {
     })
 }
 
-fn check_shape(shape: &[u64], path: &str) -> Result<(), String> {
-    if shape.iter().any(|&size| size == 0) {
-        return Err(format!(
-            "{path}: zero-length dimensions are outside the initial DIPL data pattern profile"
-        ));
-    }
-    Ok(())
-}
-
 fn hdf5_type(descriptor: &TypeDescriptor) -> Result<DataPatternType, String> {
     use hdf5_metno::types::{FloatSize, IntSize};
     Ok(match descriptor {
@@ -325,22 +318,24 @@ fn hdf5_attribute(
         .into_iter()
         .map(|size| size as u64)
         .collect::<Vec<_>>();
-    check_shape(&shape, &format!("{path}: attribute {name}"))?;
-    let value =
-        if options.include_attribute_values {
-            let count = element_count(&shape)?;
-            if count > options.max_attribute_values {
-                return Err(format!(
-                    "{path}: attribute {name} has {count} values, above the configured limit of {}",
-                    options.max_attribute_values
-                ));
-            }
+    let value = if options.include_attribute_values {
+        let count = element_count(&shape)?;
+        if count > options.max_attribute_values {
+            return Err(format!(
+                "{path}: attribute {name} has {count} values, above the configured limit of {}",
+                options.max_attribute_values
+            ));
+        }
+        if count == 0 {
+            None
+        } else {
             Some(hdf5_attribute_values(&attribute, dtype).map_err(|error| {
                 format!("{path}: attribute {name}: could not read values: {error}")
             })?)
-        } else {
-            None
-        };
+        }
+    } else {
+        None
+    };
     Ok(DataPatternAttribute {
         name,
         dtype,
@@ -628,7 +623,6 @@ fn hdf5_group(
                 .into_iter()
                 .map(|size| size as u64)
                 .collect::<Vec<_>>();
-            check_shape(&shape, &object_path)?;
             let descriptor = dataset
                 .dtype()
                 .and_then(|dtype| dtype.to_descriptor())
@@ -643,9 +637,13 @@ fn hdf5_group(
                         options.max_dataset_values
                     ));
                 }
-                Some(hdf5_values(&dataset, dtype).map_err(|error| {
-                    format!("{object_path}: could not read dataset values: {error}")
-                })?)
+                if count == 0 {
+                    None
+                } else {
+                    Some(hdf5_values(&dataset, dtype).map_err(|error| {
+                        format!("{object_path}: could not read dataset values: {error}")
+                    })?)
+                }
             } else {
                 None
             };
@@ -718,7 +716,7 @@ fn netcdf_group(
         .map(|dimension| DataPatternDimension {
             name: dimension.name.clone(),
             size: dimension.size,
-            unlimited: dimension.is_unlimited,
+            unlimited: options.include_unlimited_dimensions && dimension.is_unlimited,
         })
         .collect::<Vec<_>>();
     dimensions.sort_by(|left, right| left.name.cmp(&right.name));
@@ -799,7 +797,6 @@ fn netcdf_variable(
 ) -> Result<DataPatternDataset, String> {
     let path = joined_path(group_path, &variable.name);
     let shape = variable.shape();
-    check_shape(&shape, &path)?;
     let dtype = netcdf_type(&variable.dtype).map_err(|error| format!("{path}: {error}"))?;
     let dimensions = if options.include_dimensions {
         variable
@@ -839,14 +836,18 @@ fn netcdf_variable(
                 options.max_dataset_values
             ));
         }
-        let values = read_netcdf_variable_values(file, &path, dtype)?;
-        if values.len() != count {
-            return Err(format!(
-                "{path}: read {} values but the dataset shape requires {count}",
-                values.len()
-            ));
+        if count == 0 {
+            None
+        } else {
+            let values = read_netcdf_variable_values(file, &path, dtype)?;
+            if values.len() != count {
+                return Err(format!(
+                    "{path}: read {} values but the dataset shape requires {count}",
+                    values.len()
+                ));
+            }
+            Some(values)
         }
-        Some(values)
     } else {
         None
     };
@@ -906,7 +907,6 @@ fn netcdf_attribute(
 ) -> Result<DataPatternAttribute, String> {
     let (dtype, shape, values) = netcdf_attribute_value(&attribute.value)
         .map_err(|error| format!("{path}: attribute {}: {error}", attribute.name))?;
-    check_shape(&shape, &format!("{path}: attribute {}", attribute.name))?;
     let value = if options.include_attribute_values {
         let count = element_count(&shape)?;
         if count > options.max_attribute_values {
@@ -915,7 +915,11 @@ fn netcdf_attribute(
                 attribute.name, options.max_attribute_values
             ));
         }
-        Some(values)
+        if count == 0 {
+            None
+        } else {
+            Some(values)
+        }
     } else {
         None
     };
@@ -982,6 +986,11 @@ fn netcdf_attribute_value(
             DataPatternType::Str,
             Vec::new(),
             vec![DataPatternValue::Str(value.clone())],
+        ),
+        NcAttrValue::Strings(values) if values.is_empty() => (
+            DataPatternType::Str,
+            Vec::new(),
+            vec![DataPatternValue::Str(String::new())],
         ),
         NcAttrValue::Strings(values) => {
             scalar_or_array(values.clone(), DataPatternType::Str, DataPatternValue::Str)
@@ -1072,6 +1081,50 @@ mod tests {
             Some(vec![DataPatternValue::I16(7)])
         );
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn zero_length_hdf5_datasets_and_attributes_are_exported_without_payload() {
+        let path = hdf5_path("zero-length");
+        {
+            let file = H5File::create(&path).unwrap();
+            let dataset = file
+                .new_dataset::<f32>()
+                .shape([0, 3])
+                .create("empty")
+                .unwrap();
+            dataset
+                .new_attr::<i16>()
+                .shape([0])
+                .create("empty_attr")
+                .unwrap();
+        }
+
+        let pattern = extract_dipl_data_pattern(
+            &path,
+            DataPatternOptions {
+                include_dataset_values: true,
+                include_attribute_values: true,
+                ..DataPatternOptions::default()
+            },
+        )
+        .unwrap();
+        let dataset = &pattern.root.datasets[0];
+        assert_eq!(dataset.name, "empty");
+        assert_eq!(dataset.shape, vec![0, 3]);
+        assert_eq!(dataset.value, None);
+        assert_eq!(dataset.attributes[0].shape, vec![0]);
+        assert_eq!(dataset.attributes[0].value, None);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn empty_netcdf_string_attribute_is_an_empty_scalar() {
+        let (dtype, shape, values) =
+            netcdf_attribute_value(&NcAttrValue::Strings(Vec::new())).unwrap();
+        assert_eq!(dtype, DataPatternType::Str);
+        assert!(shape.is_empty());
+        assert_eq!(values, vec![DataPatternValue::Str(String::new())]);
     }
 
     #[test]

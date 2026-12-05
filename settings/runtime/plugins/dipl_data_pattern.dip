@@ -6,6 +6,8 @@ include_attribute_values bool = true
 
 include_dimensions bool = true
 
+include_unlimited_dimensions bool = false
+
 max_dataset_values int = 100000
 
 max_attribute_values int = 100000

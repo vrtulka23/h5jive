@@ -66,7 +66,7 @@ jobs:
               for package in lock.get("package", [])
               if package["name"] == "scinumtools3-sys"
           ]
-          minimum = (0, 11, 1)
+          minimum = (0, 12, 0)
           for version in versions:
               match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", version)
               if not match or tuple(map(int, match.groups())) < minimum:
@@ -84,10 +84,11 @@ jobs:
           found = ", ".join(versions) or "missing"
           print(
               f"::error::Release tag {tag} points to {sha[:7]} with scinumtools3-sys "
-              f"{found}. This workflow requires 0.11.1 or newer for the Windows "
-              "MinGW TLS and C++ runtime linking fixes. Select a release tag at a "
-              "commit containing those fixes. 'Use workflow from: main' selects "
-              "the workflow definition; the release tag still selects the source."
+              f"{found}. This workflow requires 0.12.0 or newer for fixed-shape "
+              "`= none` support and the Windows MinGW TLS and C++ runtime linking "
+              "fixes. Select a release tag at a commit containing those changes. "
+              "'Use workflow from: main' selects the workflow definition; the "
+              "release tag still selects the source."
           )
           sys.exit(1)
           PY

@@ -1,0 +1,365 @@
+use h5jive_data::{canonical_path, display_path};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+const DEFAULT_INSTALLER_BASE: &str = "https://raw.githubusercontent.com/vrtulka23/h5jive/main";
+
+enum UpdateCommand {
+    Help,
+    Run(String),
+}
+
+pub(super) fn run(args: &[String]) -> Result<(), String> {
+    let command = parse_update_args(args)?;
+    let version = match command {
+        UpdateCommand::Help => {
+            print_update_help();
+            return Ok(());
+        }
+        UpdateCommand::Run(version) => version,
+    };
+
+    if let Some(appimage) = env::var_os("APPIMAGE") {
+        return Err(format!(
+            "AppImage self-update is not supported yet. Replace {} with the latest AppImage from https://github.com/vrtulka23/h5jive/releases/latest.",
+            display_path(Path::new(&appimage))
+        ));
+    }
+
+    let executable = env::current_exe()
+        .map_err(|error| format!("Could not locate the running H5Jive executable: {error}"))?;
+    let executable = canonical_path(&executable);
+    let install_root = installation_root(&executable).ok_or_else(|| {
+        format!(
+            "{} is not a native H5Jive installation managed by the release installers. Update a source checkout with git and cargo, or reinstall from https://github.com/vrtulka23/h5jive/releases/latest.",
+            display_path(&executable)
+        )
+    })?;
+    #[cfg(not(target_os = "windows"))]
+    let bin_dir = invoked_bin_dir(&install_root);
+    let target = if version == "latest" {
+        "the latest release".to_owned()
+    } else {
+        version.clone()
+    };
+    println!(
+        "Updating H5Jive at {} to {target}.",
+        display_path(&install_root)
+    );
+
+    #[cfg(target_os = "windows")]
+    {
+        launch_windows_update(&install_root, &version)?;
+        println!("The updater will replace H5Jive after this process exits.");
+        return Ok(());
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        run_unix_update(&install_root, bin_dir.as_deref(), &version)?;
+        println!("H5Jive update complete. Start h5jive again to use the new version.");
+        Ok(())
+    }
+}
+
+fn parse_update_args(args: &[String]) -> Result<UpdateCommand, String> {
+    let mut version = "latest".to_owned();
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => return Ok(UpdateCommand::Help),
+            "--version" => {
+                let Some(value) = args.get(index + 1) else {
+                    return Err("h5jive update --version requires a release tag".into());
+                };
+                if !valid_release_tag(value) {
+                    return Err(format!("Invalid release tag: {value}"));
+                }
+                version = value.clone();
+                index += 2;
+            }
+            argument => return Err(format!("unknown update option: {argument}")),
+        }
+    }
+    Ok(UpdateCommand::Run(version))
+}
+
+fn valid_release_tag(value: &str) -> bool {
+    value == "latest"
+        || (!value.is_empty()
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')))
+}
+
+fn print_update_help() {
+    println!(
+        "H5Jive update [--version TAG]\n\
+         Updates a native H5Jive installation from the official release assets.\n\
+         --version TAG  Install a specific release tag instead of the latest release."
+    );
+}
+
+fn installation_root(executable: &Path) -> Option<PathBuf> {
+    let root = executable.parent()?;
+    if is_install_root(root) && executable_name_is_h5jive(executable) {
+        return Some(canonical_path(root));
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let contents = root.parent()?;
+        let app = contents.parent()?;
+        if root
+            .file_name()
+            .is_some_and(|name| name == std::ffi::OsStr::new("MacOS"))
+            && contents
+                .file_name()
+                .is_some_and(|name| name == std::ffi::OsStr::new("Contents"))
+            && app
+                .file_name()
+                .is_some_and(|name| name == std::ffi::OsStr::new("H5Jive.app"))
+        {
+            let install_root = app.parent()?;
+            if is_install_root(install_root) {
+                return Some(canonical_path(install_root));
+            }
+        }
+    }
+    None
+}
+
+fn executable_name_is_h5jive(executable: &Path) -> bool {
+    executable
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            name.eq_ignore_ascii_case("h5jive") || name.eq_ignore_ascii_case("h5jive.exe")
+        })
+}
+
+fn is_install_root(path: &Path) -> bool {
+    path.join("settings/runtime/DIPfile").is_file() || path.join("settings/DIPfile").is_file()
+}
+
+fn invoked_bin_dir(install_root: &Path) -> Option<PathBuf> {
+    let invoked = env::args_os().next()?;
+    invoked_bin_dir_for(Path::new(&invoked), install_root)
+}
+
+fn invoked_bin_dir_for(invoked: &Path, install_root: &Path) -> Option<PathBuf> {
+    let path = invoked;
+    let parent = path.parent()?;
+    if parent.as_os_str().is_empty() {
+        return None;
+    }
+    let parent = canonical_path(parent);
+    if parent.starts_with(canonical_path(install_root)) {
+        return None;
+    }
+    Some(parent)
+}
+
+fn installer_url(name: &str) -> String {
+    let base = env::var("H5JIVE_INSTALLER_BASE").unwrap_or_else(|_| DEFAULT_INSTALLER_BASE.into());
+    format!("{}/{name}", base.trim_end_matches('/'))
+}
+
+fn create_update_dir() -> Result<PathBuf, String> {
+    let mut path = env::temp_dir();
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    path.push(format!("h5jive-update-{}-{nonce}", std::process::id()));
+    fs::create_dir(&path)
+        .map_err(|error| format!("Could not create {}: {error}", display_path(&path)))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o700));
+    }
+    Ok(path)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn run_unix_update(
+    install_root: &Path,
+    bin_dir: Option<&Path>,
+    version: &str,
+) -> Result<(), String> {
+    let work = create_update_dir()?;
+    let result = (|| {
+        let script = work.join("install.sh");
+        download_installer("install.sh", &script)?;
+        let mut command = Command::new("sh");
+        command.arg(&script).env("H5JIVE_INSTALL_DIR", install_root);
+        if let Some(bin_dir) = bin_dir {
+            command.env("H5JIVE_BIN_DIR", bin_dir);
+        }
+        if version != "latest" {
+            command.arg("--version").arg(version);
+        }
+        let status = command
+            .status()
+            .map_err(|error| format!("Could not start the H5Jive installer: {error}"))?;
+        if !status.success() {
+            return Err(format!("H5Jive installer exited with {status}"));
+        }
+        Ok(())
+    })();
+    let _ = fs::remove_dir_all(&work);
+    result
+}
+
+#[cfg(not(target_os = "windows"))]
+fn download_installer(name: &str, destination: &Path) -> Result<(), String> {
+    let status = Command::new("curl")
+        .args(["-fsSL", &installer_url(name)])
+        .arg("-o")
+        .arg(destination)
+        .status()
+        .map_err(|error| format!("curl is required to update H5Jive: {error}"))?;
+    if !status.success() {
+        return Err(format!("Could not download the H5Jive installer: {status}"));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn launch_windows_update(install_root: &Path, version: &str) -> Result<(), String> {
+    let work = create_update_dir()?;
+    let wrapper = work.join("update.ps1");
+    let installer = work.join("install.ps1");
+    let version_argument = if version == "latest" {
+        String::new()
+    } else {
+        format!("-Version {} ", powershell_literal(version))
+    };
+    let script = format!(
+        "$ErrorActionPreference = 'Stop'\n\
+         $work = Split-Path -Parent $PSCommandPath\n\
+         $installer = Join-Path $work 'install.ps1'\n\
+         try {{\n\
+           $null = Wait-Process -Id {pid} -Timeout 300 -ErrorAction SilentlyContinue\n\
+           & curl.exe -fsSL {url} -o $installer\n\
+           if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}\n\
+           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer {version_argument}-InstallDir {install}\n\
+           exit $LASTEXITCODE\n\
+         }} finally {{\n\
+           Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue\n\
+           Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue\n\
+         }}\n",
+        pid = std::process::id(),
+        url = powershell_literal(&installer_url("install.ps1")),
+        version_argument = version_argument,
+        install = powershell_literal(&install_root.to_string_lossy()),
+    );
+    fs::write(&wrapper, script)
+        .map_err(|error| format!("Could not create {}: {error}", display_path(&wrapper)))?;
+    let child = Command::new("powershell.exe")
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(&wrapper)
+        .spawn()
+        .or_else(|_| {
+            Command::new("pwsh.exe")
+                .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+                .arg(&wrapper)
+                .spawn()
+        });
+    if child.is_err() {
+        let _ = fs::remove_dir_all(&work);
+    }
+    child
+        .map(|_| ())
+        .map_err(|error| format!("Could not start the Windows updater: {error}"))
+}
+
+#[cfg(target_os = "windows")]
+fn powershell_literal(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_root(name: &str) -> PathBuf {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        env::temp_dir().join(format!(
+            "h5jive_update_{name}_{}_{unique}",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn update_args_accept_latest_and_explicit_tags() {
+        assert!(matches!(
+            parse_update_args(&[]).unwrap(),
+            UpdateCommand::Run(version) if version == "latest"
+        ));
+        assert!(matches!(
+            parse_update_args(&["--version".into(), "v0.3.0".into()]).unwrap(),
+            UpdateCommand::Run(version) if version == "v0.3.0"
+        ));
+        assert!(matches!(
+            parse_update_args(&["--help".into()]).unwrap(),
+            UpdateCommand::Help
+        ));
+        assert!(parse_update_args(&["--version".into()]).is_err());
+        assert!(parse_update_args(&["--version".into(), "bad tag".into()]).is_err());
+        assert!(parse_update_args(&["--unknown".into()]).is_err());
+    }
+
+    #[test]
+    fn installation_root_requires_a_native_install_layout() {
+        let root = temp_root("root");
+        let runtime = root.join("settings/runtime");
+        fs::create_dir_all(&runtime).unwrap();
+        fs::write(runtime.join("DIPfile"), "").unwrap();
+        let executable = root.join(if cfg!(windows) {
+            "h5jive.exe"
+        } else {
+            "h5jive"
+        });
+        assert_eq!(installation_root(&executable), Some(canonical_path(&root)));
+
+        let source_executable = root.join("target/debug/h5jive");
+        assert_eq!(installation_root(&source_executable), None);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn installer_bin_dir_is_not_taken_from_inside_the_installation() {
+        let root = temp_root("bin-root");
+        assert_eq!(invoked_bin_dir_for(&root.join("h5jive"), &root), None);
+        assert_eq!(
+            invoked_bin_dir_for(&root.join("H5Jive.app/Contents/MacOS/h5jive"), &root),
+            None
+        );
+        assert_eq!(
+            invoked_bin_dir_for(&root.join("../bin/h5jive"), &root),
+            Some(canonical_path(&root.join("../bin")))
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn installation_root_detects_the_macos_installer_bundle() {
+        let root = temp_root("macos");
+        let runtime = root.join("settings/runtime");
+        fs::create_dir_all(&runtime).unwrap();
+        fs::write(runtime.join("DIPfile"), "").unwrap();
+        let executable = root.join("H5Jive.app/Contents/MacOS/h5jive");
+        assert_eq!(installation_root(&executable), Some(canonical_path(&root)));
+        let _ = fs::remove_dir_all(root);
+    }
+}

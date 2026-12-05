@@ -11,7 +11,7 @@ dear-implot = { version = "0.23", git = "https://github.com/Latias94/dear-imgui-
 font8x8 = "0.3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 h5jive-data = { path = "../data-source" }
-scinumtools3 = "=0.11.1"
+scinumtools3 = "=0.12.0"
 dunce = "1.0"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
@@ -32,6 +32,6 @@ libc = "0.2"
 xcap = "=0.9.8"
 
 [build-dependencies]
-scinumtools3 = "=0.11.1"
-scinumtools3-build = "=0.11.1"
+scinumtools3 = "=0.12.0"
+scinumtools3-build = "=0.12.0"
 

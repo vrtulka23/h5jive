@@ -86,6 +86,10 @@ pub fn render_data_pattern(pattern: &DiplDataPattern, source: &Path) -> String {
         pattern.options.include_dimensions
     ));
     output.push_str(&format!(
+        "  include_unlimited_dimensions bool = {}\n",
+        pattern.options.include_unlimited_dimensions
+    ));
+    output.push_str(&format!(
         "  max_dataset_values uint64 = {}\n",
         pattern.options.max_dataset_values
     ));
@@ -94,7 +98,13 @@ pub fn render_data_pattern(pattern: &DiplDataPattern, source: &Path) -> String {
         pattern.options.max_attribute_values
     ));
     output.push('\n');
-    render_group_body(&pattern.root, &mut output, "");
+    render_flat_group_body(
+        &pattern.root,
+        &mut output,
+        "",
+        &[],
+        pattern.options.include_unlimited_dimensions,
+    );
     output
 }
 
@@ -107,6 +117,7 @@ struct HeaderState {
     include_attributes: Option<bool>,
     include_attribute_values: Option<bool>,
     include_dimensions: Option<bool>,
+    include_unlimited_dimensions: Option<bool>,
     max_dataset_values: Option<usize>,
     max_attribute_values: Option<usize>,
 }
@@ -130,6 +141,9 @@ impl HeaderState {
                 self.include_attribute_values = Some(parse_bool(&value, key)?)
             }
             "include-dimensions" => self.include_dimensions = Some(parse_bool(&value, key)?),
+            "include-unlimited-dimensions" => {
+                self.include_unlimited_dimensions = Some(parse_bool(&value, key)?)
+            }
             "max-dataset-values" => self.max_dataset_values = Some(parse_usize(&value, key)?),
             "max-attribute-values" => self.max_attribute_values = Some(parse_usize(&value, key)?),
             _ => {}
@@ -258,6 +272,15 @@ fn take_data_pattern_header(
                 };
                 header.include_dimensions = Some(*value);
             }
+            "include_unlimited_dimensions" => {
+                let DataPatternValue::Bool(value) = value else {
+                    return Err(format!(
+                        "Line {}: __data_pattern.include_unlimited_dimensions must be bool",
+                        child.line_number
+                    ));
+                };
+                header.include_unlimited_dimensions = Some(*value);
+            }
             "max_dataset_values" => {
                 let DataPatternValue::U64(value) = value else {
                     return Err(format!(
@@ -356,6 +379,7 @@ pub fn parse_data_pattern(source: &str) -> Result<ParsedDataPattern, String> {
         include_attributes,
         include_attribute_values,
         include_dimensions,
+        include_unlimited_dimensions,
         max_dataset_values,
         max_attribute_values,
     } = header;
@@ -377,6 +401,7 @@ pub fn parse_data_pattern(source: &str) -> Result<ParsedDataPattern, String> {
             .ok_or_else(|| "Data pattern header is missing include-attribute-values".to_owned())?,
         include_dimensions: include_dimensions
             .ok_or_else(|| "Data pattern header is missing include-dimensions".to_owned())?,
+        include_unlimited_dimensions: include_unlimited_dimensions.unwrap_or(false),
         max_dataset_values: max_dataset_values
             .ok_or_else(|| "Data pattern header is missing max-dataset-values".to_owned())?,
         max_attribute_values: max_attribute_values
@@ -430,6 +455,7 @@ struct RawLine {
 struct ParsedNode {
     line_number: usize,
     name: String,
+    path: Vec<String>,
     kind: ParsedNodeKind,
     children: Vec<ParsedNode>,
 }
@@ -463,7 +489,6 @@ enum ParsedValueType {
 enum DeclaredShape {
     Scalar,
     Exact(Vec<u64>),
-    Wildcard(usize),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -513,6 +538,52 @@ fn parse_block(
     Ok(nodes)
 }
 
+fn expand_parsed_paths(nodes: &[ParsedNode]) -> Result<Vec<ParsedNode>, String> {
+    let mut expanded = Vec::new();
+    for node in nodes {
+        insert_parsed_node(&mut expanded, wrap_parsed_path(node.clone()))?;
+    }
+    Ok(expanded)
+}
+
+fn wrap_parsed_path(mut node: ParsedNode) -> ParsedNode {
+    if node.path.len() <= 1 {
+        return node;
+    }
+    let path = std::mem::take(&mut node.path);
+    let leaf_name = path.last().cloned().unwrap_or_default();
+    node.name = leaf_name.clone();
+    node.path = vec![leaf_name];
+    let mut current = node;
+    for segment in path[..path.len() - 1].iter().rev() {
+        current = ParsedNode {
+            line_number: current.line_number,
+            name: segment.clone(),
+            path: vec![segment.clone()],
+            kind: ParsedNodeKind::Group,
+            children: vec![current],
+        };
+    }
+    current
+}
+
+fn insert_parsed_node(nodes: &mut Vec<ParsedNode>, node: ParsedNode) -> Result<(), String> {
+    let Some(existing) = nodes.iter_mut().find(|existing| existing.name == node.name) else {
+        nodes.push(node);
+        return Ok(());
+    };
+    match (&mut existing.kind, node.kind) {
+        (ParsedNodeKind::Group, ParsedNodeKind::Group) => {
+            existing.children.extend(node.children);
+            Ok(())
+        }
+        _ => Err(format!(
+            "Line {}: node `{}` conflicts with its declaration on line {}",
+            node.line_number, node.name, existing.line_number
+        )),
+    }
+}
+
 fn parse_node_line(line: &RawLine) -> Result<ParsedNode, String> {
     let (name, remainder) = line
         .text
@@ -527,6 +598,7 @@ fn parse_node_line(line: &RawLine) -> Result<ParsedNode, String> {
         return Ok(ParsedNode {
             line_number: line.line_number,
             name: name.to_owned(),
+            path: vec![name.to_owned()],
             kind: ParsedNodeKind::Tags(
                 parse_tags(remainder)
                     .map_err(|error| format!("Line {}: {error}", line.line_number))?,
@@ -534,11 +606,27 @@ fn parse_node_line(line: &RawLine) -> Result<ParsedNode, String> {
             children: Vec::new(),
         });
     }
-    let name = decode_name(name).map_err(|error| format!("Line {}: {error}", line.line_number))?;
+    let path = name
+        .split('.')
+        .map(|part| {
+            if part.is_empty() {
+                return Err(format!(
+                    "Line {}: invalid empty node path segment",
+                    line.line_number
+                ));
+            }
+            decode_name(part).map_err(|error| format!("Line {}: {error}", line.line_number))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let name = path
+        .last()
+        .cloned()
+        .ok_or_else(|| format!("Line {}: missing node name", line.line_number))?;
     if remainder.is_empty() {
         return Ok(ParsedNode {
             line_number: line.line_number,
             name,
+            path,
             kind: ParsedNodeKind::Group,
             children: Vec::new(),
         });
@@ -556,6 +644,7 @@ fn parse_node_line(line: &RawLine) -> Result<ParsedNode, String> {
     Ok(ParsedNode {
         line_number: line.line_number,
         name,
+        path,
         kind: ParsedNodeKind::Value {
             dtype,
             shape,
@@ -603,19 +692,15 @@ fn parse_type(text: &str) -> Result<(ParsedValueType, DeclaredShape), String> {
             if dimensions.is_empty() || dimensions.iter().any(|dimension| dimension.is_empty()) {
                 return Err(format!("Invalid DIPL shape `[{shape}]`"));
             }
-            if dimensions.iter().all(|dimension| *dimension == ":") {
-                DeclaredShape::Wildcard(dimensions.len())
-            } else {
-                let values = dimensions
-                    .into_iter()
-                    .map(|dimension| {
-                        dimension
-                            .parse::<u64>()
-                            .map_err(|_| format!("Invalid DIPL extent `{dimension}`"))
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
-                DeclaredShape::Exact(values)
-            }
+            let values = dimensions
+                .into_iter()
+                .map(|dimension| {
+                    dimension
+                        .parse::<u64>()
+                        .map_err(|_| format!("Invalid DIPL extent `{dimension}`"))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            DeclaredShape::Exact(values)
         }
     };
     Ok((dtype, shape))
@@ -655,7 +740,6 @@ fn parse_value(
                 return Err("A scalar declaration cannot contain an array value".into())
             }
             DeclaredShape::Exact(ref shape) => shape.len(),
-            DeclaredShape::Wildcard(rank) => rank,
         };
         let mut values = Vec::new();
         parse_nested_array(dtype, text, rank, &mut values)?;
@@ -1055,12 +1139,13 @@ fn parsed_group(
     path: &str,
     target: FlagTarget,
 ) -> Result<DataPatternGroup, String> {
+    let expanded = expand_parsed_paths(nodes)?;
     let mut group = DataPatternGroup {
-        flags: parsed_group_flags(nodes, target, options, format)?,
+        flags: parsed_group_flags(&expanded, target, options, format)?,
         ..DataPatternGroup::default()
     };
     let mut seen = BTreeSet::new();
-    for node in nodes {
+    for node in &expanded {
         if matches!(&node.kind, ParsedNodeKind::Tags(_)) || node.name == "__flags" {
             continue;
         }
@@ -1082,7 +1167,8 @@ fn parsed_group(
             }
             "__dims" => {
                 if options.include_dimensions {
-                    group.dimensions = parsed_dimensions(node)?;
+                    group.dimensions =
+                        parsed_dimensions(node, options.include_unlimited_dimensions)?;
                 }
             }
             _ if node.name.starts_with("__") => {
@@ -1140,7 +1226,7 @@ fn parsed_dataset(
     };
     for child in &node.children {
         match child.name.as_str() {
-            "__shape" | "!tags" => {}
+            "!tags" => {}
             "__attrs" => {
                 if !options.include_attributes {
                     return Err(format!(
@@ -1194,7 +1280,7 @@ fn parsed_attributes(
         };
         let (shape, value) = parsed_value_parts(child, options.include_attribute_values)?;
         for grandchild in &child.children {
-            if !matches!(grandchild.name.as_str(), "__shape" | "!tags") {
+            if grandchild.name != "!tags" {
                 return Err(format!(
                     "Line {}: unsupported child `{}` under attribute `{}`",
                     grandchild.line_number, grandchild.name, child.name
@@ -1212,7 +1298,10 @@ fn parsed_attributes(
     Ok(attributes)
 }
 
-fn parsed_dimensions(node: &ParsedNode) -> Result<Vec<DataPatternDimension>, String> {
+fn parsed_dimensions(
+    node: &ParsedNode,
+    include_unlimited_dimensions: bool,
+) -> Result<Vec<DataPatternDimension>, String> {
     let mut dimensions = Vec::new();
     let mut names = BTreeSet::new();
     for child in &node.children {
@@ -1249,6 +1338,12 @@ fn parsed_dimensions(node: &ParsedNode) -> Result<Vec<DataPatternDimension>, Str
         for grandchild in &child.children {
             match grandchild.name.as_str() {
                 "unlimited" => {
+                    if !include_unlimited_dimensions {
+                        return Err(format!(
+                            "Line {}: dimension `{}`.unlimited is disabled in the data pattern header",
+                            grandchild.line_number, child.name
+                        ));
+                    }
                     let ParsedNodeKind::Value {
                         dtype: ParsedValueType::Primitive(DataPatternType::Bool),
                         shape: DeclaredShape::Scalar,
@@ -1311,59 +1406,10 @@ fn parsed_value_parts(
     let ParsedNodeKind::Value { shape, value, .. } = &node.kind else {
         unreachable!()
     };
-    let shape_node = node.children.iter().find(|child| child.name == "__shape");
     let shape = match shape {
-        DeclaredShape::Scalar => {
-            if shape_node.is_some() {
-                return Err(format!(
-                    "Line {}: scalar `{}` cannot have __shape",
-                    node.line_number, node.name
-                ));
-            }
-            Vec::new()
-        }
+        DeclaredShape::Scalar => Vec::new(),
         DeclaredShape::Exact(shape) => shape.clone(),
-        DeclaredShape::Wildcard(rank) => {
-            let shape_node = shape_node.ok_or_else(|| {
-                format!(
-                    "Line {}: wildcard shape on `{}` requires a __shape child",
-                    node.line_number, node.name
-                )
-            })?;
-            let ParsedNodeKind::Value {
-                dtype: ParsedValueType::Primitive(DataPatternType::U64),
-                value: ParsedValue::Array(values),
-                ..
-            } = &shape_node.kind
-            else {
-                return Err(format!(
-                    "Line {}: __shape must be a uint64 array",
-                    shape_node.line_number
-                ));
-            };
-            if values.len() != *rank {
-                return Err(format!(
-                    "Line {}: __shape has {} entries but the declaration has rank {}",
-                    shape_node.line_number,
-                    values.len(),
-                    rank
-                ));
-            }
-            values
-                .iter()
-                .map(|value| match value {
-                    DataPatternValue::U64(value) => Ok(*value),
-                    _ => unreachable!(),
-                })
-                .collect::<Result<Vec<_>, String>>()?
-        }
     };
-    if shape.iter().any(|&extent| extent == 0) {
-        return Err(format!(
-            "Line {}: zero-length extents are outside the initial data pattern profile",
-            node.line_number
-        ));
-    }
     let count = shape.iter().try_fold(1usize, |total, &extent| {
         let extent = usize::try_from(extent).map_err(|_| "shape extent is too large")?;
         total
@@ -1373,7 +1419,7 @@ fn parsed_value_parts(
     let value = match value {
         ParsedValue::None => None,
         ParsedValue::Scalar(value) if shape.is_empty() => Some(vec![value.clone()]),
-        ParsedValue::Array(values) if values.len() == count => Some(values.clone()),
+        ParsedValue::Array(values) if values.len() == count => (count != 0).then(|| values.clone()),
         ParsedValue::Scalar(_) => {
             return Err(format!(
                 "Line {}: scalar value does not match the declared array shape",
@@ -1423,6 +1469,7 @@ fn compare_groups(
         compare_dimensions(
             &expected.dimensions,
             &actual.dimensions,
+            options.include_unlimited_dimensions,
             &join_path(path, "__dims"),
             comparison,
         );
@@ -1610,6 +1657,7 @@ fn compare_attributes(
 fn compare_dimensions(
     expected: &[DataPatternDimension],
     actual: &[DataPatternDimension],
+    include_unlimited_dimensions: bool,
     path: &str,
     comparison: &mut DataPatternComparison,
 ) {
@@ -1637,7 +1685,9 @@ fn compare_dimensions(
                 ),
             );
         }
-        if expected_dimension.unlimited != actual_dimension.unlimited {
+        if include_unlimited_dimensions
+            && expected_dimension.unlimited != actual_dimension.unlimited
+        {
             comparison.push(
                 &dimension_path,
                 format!(
@@ -1731,20 +1781,41 @@ impl DataPatternComparison {
     }
 }
 
-fn render_group_body(group: &DataPatternGroup, output: &mut String, indent: &str) {
+fn render_flat_group_body(
+    group: &DataPatternGroup,
+    output: &mut String,
+    indent: &str,
+    path: &[String],
+    include_unlimited_dimensions: bool,
+) {
     render_group_flags(&group.flags, output, indent);
     if !group.attributes.is_empty() {
         render_attributes(&group.attributes, output, indent);
     }
     if !group.dimensions.is_empty() {
-        render_dimensions(&group.dimensions, output, indent);
+        render_dimensions(
+            &group.dimensions,
+            output,
+            indent,
+            include_unlimited_dimensions,
+        );
     }
     for child in &group.groups {
-        output.push_str(&format!("{indent}{}\n", encode_name(&child.name)));
-        render_group_body(&child.group, output, &format!("{indent}  "));
+        let mut child_path = path.to_vec();
+        child_path.push(child.name.clone());
+        output.push_str(&format!("{}\n", encode_path(&child_path)));
+        render_flat_group_body(
+            &child.group,
+            output,
+            "  ",
+            &child_path,
+            include_unlimited_dimensions,
+        );
     }
     for dataset in &group.datasets {
-        render_dataset(dataset, output, indent);
+        let mut dataset_path = path.to_vec();
+        dataset_path.push(dataset.name.clone());
+        render_dataset_named(&encode_path(&dataset_path), dataset, output, "");
     }
 }
 
@@ -1776,7 +1847,12 @@ fn render_group_flags(flags: &DataPatternFlags, output: &mut String, indent: &st
     }
 }
 
-fn render_dimensions(dimensions: &[DataPatternDimension], output: &mut String, indent: &str) {
+fn render_dimensions(
+    dimensions: &[DataPatternDimension],
+    output: &mut String,
+    indent: &str,
+    include_unlimited_dimensions: bool,
+) {
     output.push_str(&format!("{indent}__dims\n"));
     let child_indent = format!("{indent}  ");
     for dimension in dimensions {
@@ -1785,16 +1861,20 @@ fn render_dimensions(dimensions: &[DataPatternDimension], output: &mut String, i
             encode_name(&dimension.name),
             dimension.size
         ));
-        output.push_str(&format!(
-            "{child_indent}  unlimited bool = {}\n",
-            dimension.unlimited
-        ));
+        if include_unlimited_dimensions && dimension.unlimited {
+            output.push_str(&format!("{child_indent}  unlimited bool = true\n"));
+        }
     }
 }
 
-fn render_dataset(dataset: &DataPatternDataset, output: &mut String, indent: &str) {
-    render_value_node(
-        &dataset.name,
+fn render_dataset_named(
+    name: &str,
+    dataset: &DataPatternDataset,
+    output: &mut String,
+    indent: &str,
+) {
+    render_value_node_named(
+        name,
         dataset.dtype,
         &dataset.shape,
         dataset.value.as_deref(),
@@ -1828,13 +1908,35 @@ fn render_value_node(
     indent: &str,
     flags: DataPatternFlags,
 ) {
+    render_value_node_named(
+        &encode_name(name),
+        dtype,
+        shape,
+        value,
+        output,
+        indent,
+        flags,
+    );
+}
+
+fn render_value_node_named(
+    name: &str,
+    dtype: DataPatternType,
+    shape: &[u64],
+    value: Option<&[DataPatternValue]>,
+    output: &mut String,
+    indent: &str,
+    flags: DataPatternFlags,
+) {
     let declared_shape = if shape.is_empty() {
         dtype.dipl_name().to_owned()
     } else {
         format!(
             "{}[{}]",
             dtype.dipl_name(),
-            std::iter::repeat_n(":", shape.len())
+            shape
+                .iter()
+                .map(ToString::to_string)
                 .collect::<Vec<_>>()
                 .join(",")
         )
@@ -1847,10 +1949,7 @@ fn render_value_node(
         Some(values) => format_array(values, shape),
         None => "none".to_owned(),
     };
-    output.push_str(&format!(
-        "{indent}{} {declared_shape} = {value}\n",
-        encode_name(name)
-    ));
+    output.push_str(&format!("{indent}{name} {declared_shape} = {value}\n"));
     let tags = flag_names(&flags);
     if !tags.is_empty() {
         let child_indent = format!("{indent}  ");
@@ -1860,18 +1959,6 @@ fn render_value_node(
             .collect::<Vec<_>>()
             .join(", ");
         output.push_str(&format!("{child_indent}!tags [{tags}]\n"));
-    }
-    if !shape.is_empty() {
-        let child_indent = format!("{indent}  ");
-        let values = shape
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join(", ");
-        output.push_str(&format!(
-            "{child_indent}__shape uint64[{}] = [{values}]\n",
-            shape.len()
-        ));
     }
 }
 
@@ -1890,6 +1977,9 @@ fn flag_names(flags: &DataPatternFlags) -> Vec<&'static str> {
 }
 
 fn format_array(values: &[DataPatternValue], shape: &[u64]) -> String {
+    if shape.contains(&0) {
+        return "none".to_owned();
+    }
     if shape.is_empty() {
         return values
             .first()
@@ -1968,11 +2058,7 @@ fn format_string(value: &str) -> String {
 }
 
 fn encode_name(name: &str) -> String {
-    if matches!(
-        name,
-        "__attrs" | "__dims" | "__flags" | "__shape" | "__data_pattern"
-    ) || legal_name(name)
-    {
+    if matches!(name, "__attrs" | "__dims" | "__flags" | "__data_pattern") || legal_name(name) {
         name.to_owned()
     } else {
         let mut encoded = String::from("__enc_");
@@ -1983,11 +2069,16 @@ fn encode_name(name: &str) -> String {
     }
 }
 
-fn decode_name(name: &str) -> Result<String, String> {
-    if matches!(
-        name,
-        "__attrs" | "__dims" | "__flags" | "__shape" | "__data_pattern"
-    ) || !name.starts_with("__")
+fn encode_path(path: &[String]) -> String {
+    path.iter()
+        .map(|part| encode_name(part))
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
+pub(crate) fn decode_name(name: &str) -> Result<String, String> {
+    if matches!(name, "__attrs" | "__dims" | "__flags" | "__data_pattern")
+        || !name.starts_with("__")
     {
         return Ok(name.to_owned());
     }
@@ -2018,7 +2109,7 @@ fn legal_name(name: &str) -> bool {
     bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 
-fn join_path(parent: &str, name: &str) -> String {
+pub(crate) fn join_path(parent: &str, name: &str) -> String {
     if parent.is_empty() {
         format!("/{}", encode_name(name))
     } else if parent == "/" {
@@ -2084,6 +2175,7 @@ mod tests {
                 include_attributes: true,
                 include_attribute_values: true,
                 include_dimensions: true,
+                include_unlimited_dimensions: true,
                 max_dataset_values: 100,
                 max_attribute_values: 100,
             },
@@ -2149,6 +2241,7 @@ mod tests {
             include_attributes,
             include_attribute_values,
             include_dimensions,
+            include_unlimited_dimensions: false,
             max_dataset_values: 100,
             max_attribute_values: 100,
         }
@@ -2156,12 +2249,13 @@ mod tests {
 
     fn test_source(format: DataPatternFormat, options: DataPatternOptions, body: &str) -> String {
         format!(
-            "?title \"H5Jive DIPL data pattern\"\n?authors \"H5Jive\"\n?created \"2026-12-03T00:00:00Z\"\n?modified \"2026-12-03T00:00:00Z\"\n?version \"0.2.3\"\n?url \"sample.nc\"\n\n__data_pattern\n  schema_version uint64 = 1\n  format str = \"{}\"\n  include_dataset_values bool = {}\n  include_attributes bool = {}\n  include_attribute_values bool = {}\n  include_dimensions bool = {}\n  max_dataset_values uint64 = {}\n  max_attribute_values uint64 = {}\n\n{body}",
+            "?title \"H5Jive DIPL data pattern\"\n?authors \"H5Jive\"\n?created \"2026-12-03T00:00:00Z\"\n?modified \"2026-12-03T00:00:00Z\"\n?version \"0.2.3\"\n?url \"sample.nc\"\n\n__data_pattern\n  schema_version uint64 = 1\n  format str = \"{}\"\n  include_dataset_values bool = {}\n  include_attributes bool = {}\n  include_attribute_values bool = {}\n  include_dimensions bool = {}\n  include_unlimited_dimensions bool = {}\n  max_dataset_values uint64 = {}\n  max_attribute_values uint64 = {}\n\n{body}",
             format.label(),
             options.include_dataset_values,
             options.include_attributes,
             options.include_attribute_values,
             options.include_dimensions,
+            options.include_unlimited_dimensions,
             options.max_dataset_values,
             options.max_attribute_values,
         )
@@ -2191,12 +2285,33 @@ mod tests {
         assert!(source.contains("format str = \"netcdf4\""));
         assert!(!source.contains("?native"));
         assert!(!source.contains("# h5jive-dipl-data-pattern"));
-        assert!(source.contains("temperature float32[:,:] = [[1, NaN], [inf, -0]]"));
+        assert!(source.contains("temperature float32[2,2] = [[1, NaN], [inf, -0]]"));
+        assert!(!source.contains("__shape"));
         let parsed = parse_data_pattern(&source).unwrap();
         assert_eq!(parsed.pattern, pattern);
         assert_eq!(parsed.provenance.fields.get("authors").unwrap(), "H5Jive");
         assert!(parsed.provenance.fields.contains_key("created"));
         assert!(parsed.provenance.fields.contains_key("url"));
+    }
+
+    #[test]
+    fn nested_objects_use_full_dotted_paths_while_special_children_stay_nested() {
+        let options = test_options(true, true, true, false);
+        let pattern = parse_test(
+            DataPatternFormat::Hdf5,
+            options,
+            "root\n  child\n    leaf uint8 = 1\n      __attrs\n        units str = \"K\"\n  one uint8 = 1\n  two uint8 = 2\n",
+        );
+        let source = render_data_pattern(&pattern, Path::new("sample.h5"));
+
+        assert!(source.contains(
+            "root\nroot.child\nroot.child.leaf uint8 = 1\n  __attrs\n    units str = \"K\"\nroot.one uint8 = 1\nroot.two uint8 = 2\n"
+        ));
+        assert!(!source.contains("\n  leaf uint8"));
+        assert!(!source.contains("\n    one uint8"));
+
+        let parsed = parse_data_pattern(&source).unwrap().pattern;
+        assert!(compare_data_pattern(&pattern, &parsed).matches());
     }
 
     #[test]
@@ -2206,12 +2321,109 @@ mod tests {
             scinumtools3::format_dip_source(&source, scinumtools3::FormatOptions::default())
                 .unwrap();
         assert!(
-            formatted.contains("temperature float32[:,:] = none")
-                || formatted.contains("temperature float32[:,:] = [[1, NaN], [inf, -0]]")
+            formatted.contains("temperature float32[2,2] = none")
+                || formatted.contains("temperature float32[2,2] = [[1, NaN], [inf, -0]]")
         );
         let mut project = scinumtools3::Project::new().unwrap();
         project.add_source(&source).unwrap();
         project.parse().unwrap();
+
+        let omitted = parse_test(
+            DataPatternFormat::Netcdf4,
+            test_options(false, false, false, false),
+            "fixed float32[2,3] = none\n",
+        );
+        let rendered = render_data_pattern(&omitted, Path::new("sample.nc"));
+        assert!(rendered.contains("fixed float32[2,3] = none"));
+        assert!(!rendered.contains("__shape"));
+        let mut project = scinumtools3::Project::new().unwrap();
+        project.add_source(&rendered).unwrap();
+        project.parse().unwrap();
+        assert_eq!(
+            parse_data_pattern(&rendered).unwrap().pattern.root.datasets[0].shape,
+            vec![2, 3]
+        );
+    }
+
+    #[test]
+    fn zero_length_extents_round_trip_without_payload() {
+        let options = test_options(false, true, true, false);
+        let source = test_source(
+            DataPatternFormat::Hdf5,
+            options,
+            "empty float32[0,3] = none\n  __attrs\n    description str[0] = none\n",
+        );
+        let pattern = parse_data_pattern(&source).unwrap().pattern;
+        assert_eq!(pattern.root.datasets[0].shape, vec![0, 3]);
+        assert_eq!(pattern.root.datasets[0].value, None);
+        assert_eq!(pattern.root.datasets[0].attributes[0].shape, vec![0]);
+        assert_eq!(pattern.root.datasets[0].attributes[0].value, None);
+
+        let rendered = render_data_pattern(&pattern, Path::new("sample.h5"));
+        assert!(rendered.contains("empty float32[0,3] = none"));
+        assert!(rendered.contains("description str[0] = none"));
+        assert!(!rendered.contains("__shape"));
+        scinumtools3::format_dip_source(&rendered, scinumtools3::FormatOptions::default()).unwrap();
+        let mut project = scinumtools3::Project::new().unwrap();
+        project.add_source(&rendered).unwrap();
+        project.parse().unwrap();
+    }
+
+    #[test]
+    fn fixed_dimensions_omit_the_implicit_unlimited_flag() {
+        let options = DataPatternOptions {
+            include_unlimited_dimensions: true,
+            ..test_options(false, false, false, true)
+        };
+        let expected = parse_test(
+            DataPatternFormat::Netcdf4,
+            options,
+            "__dims\n  time uint64 = 2\n    unlimited bool = false\n",
+        );
+        let rendered = render_data_pattern(&expected, Path::new("sample.nc"));
+        assert!(rendered.contains("time uint64 = 2"));
+        assert!(!rendered.contains("unlimited bool"));
+        let parsed = parse_data_pattern(&rendered).unwrap().pattern;
+        assert!(compare_data_pattern(&expected, &parsed).matches());
+    }
+
+    #[test]
+    fn unlimited_dimension_flags_are_optional_and_default_off() {
+        let disabled = test_options(false, false, false, true);
+        let expected = parse_test(
+            DataPatternFormat::Netcdf4,
+            disabled,
+            "__dims\n  time uint64 = 2\ndata uint8 = none\n",
+        );
+        let mut actual = expected.clone();
+        actual.root.dimensions[0].unlimited = true;
+        assert!(compare_data_pattern(&expected, &actual).matches());
+        let rendered = render_data_pattern(&expected, Path::new("sample.nc"));
+        assert!(!rendered.contains("unlimited bool"));
+
+        let disabled_flag = parse_data_pattern(&test_source(
+            DataPatternFormat::Netcdf4,
+            disabled,
+            "__dims\n  time uint64 = 2\n    unlimited bool = true\ndata uint8 = none\n",
+        ))
+        .unwrap_err();
+        assert!(disabled_flag.contains("disabled in the data pattern header"));
+
+        let enabled = DataPatternOptions {
+            include_unlimited_dimensions: true,
+            ..disabled
+        };
+        let expected = parse_test(
+            DataPatternFormat::Netcdf4,
+            enabled,
+            "__dims\n  time uint64 = 2\n    unlimited bool = true\ndata uint8 = none\n",
+        );
+        assert!(expected.root.dimensions[0].unlimited);
+        let rendered = render_data_pattern(&expected, Path::new("sample.nc"));
+        assert!(rendered.contains("unlimited bool = true"));
+        let mut changed = expected.clone();
+        changed.root.dimensions[0].unlimited = false;
+        assert!(!compare_data_pattern(&expected, &changed).matches());
     }
 
     #[test]
@@ -2328,7 +2540,7 @@ mod tests {
         let changed_shape = parse_test(
             DataPatternFormat::Hdf5,
             options,
-            "data uint8[2] = [9, 10]\n  __shape uint64[1] = [2]\n  __attrs\n    units str = \"C\"\n",
+            "data uint8[2] = [9, 10]\n  __attrs\n    units str = \"C\"\n",
         );
         assert!(!compare_data_pattern(&expected, &changed_shape).matches());
     }
@@ -2363,7 +2575,10 @@ mod tests {
 
     #[test]
     fn ignore_dimensions_skips_netcdf_dimension_checks() {
-        let options = test_options(false, false, false, true);
+        let options = DataPatternOptions {
+            include_unlimited_dimensions: true,
+            ..test_options(false, false, false, true)
+        };
         let expected = parse_test(
             DataPatternFormat::Netcdf4,
             options,

@@ -242,7 +242,7 @@ if [ "$platform_os" = Darwin ]; then
 #!/bin/sh
 # H5Jive launcher
 case "\${1:-}" in
-    -v|--version|-h|--help|--inspect|--settings-help)
+    -v|--version|-h|--help|--inspect|--settings-help|update)
         exec '$quoted_target' "\$@"
         ;;
 esac

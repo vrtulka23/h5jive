@@ -84,6 +84,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\h5jive-install.ps
 Uninstall removes the executable and bundled libraries while keeping
 `settings/user/`, so your dataset paths remain available if you reinstall.
 
+### Update a native installation
+
+Native installs can update in place with the same checksum-verifying installer:
+
+```sh
+h5jive update
+```
+
+Use `h5jive update --version vX.Y.Z` to select a specific release. The update
+keeps `settings/user/` and replaces the program files. On Windows the current
+executable starts a deferred update that finishes after it exits. AppImage users
+should download the latest AppImage, and source checkouts should be updated with
+Git and Cargo rather than the self-updater.
+
 For version selection and other options, see the
 [getting started guide](docs/src/getting-started.md).
 

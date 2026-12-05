@@ -560,6 +560,7 @@ pub(super) struct Settings {
     pub(super) dipl_data_pattern_include_attributes: bool,
     pub(super) dipl_data_pattern_include_attribute_values: bool,
     pub(super) dipl_data_pattern_include_dimensions: bool,
+    pub(super) dipl_data_pattern_include_unlimited_dimensions: bool,
     pub(super) dipl_data_pattern_max_dataset_values: usize,
     pub(super) dipl_data_pattern_max_attribute_values: usize,
     pub(super) dataset_rules: Vec<GeolocationRule>,
@@ -974,6 +975,8 @@ impl Settings {
                 .boolean("plugins.dipl_data_pattern.include_attribute_values")?,
             dipl_data_pattern_include_dimensions: values
                 .boolean("plugins.dipl_data_pattern.include_dimensions")?,
+            dipl_data_pattern_include_unlimited_dimensions: values
+                .boolean("plugins.dipl_data_pattern.include_unlimited_dimensions")?,
             dipl_data_pattern_max_dataset_values: values
                 .count("plugins.dipl_data_pattern.max_dataset_values")?,
             dipl_data_pattern_max_attribute_values: values
