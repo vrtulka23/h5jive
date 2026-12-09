@@ -264,6 +264,9 @@ jobs:
           export CC="$(cygpath -m /ucrt64/bin/gcc.exe)"
           export CXX="$(cygpath -m /ucrt64/bin/g++.exe)"
           export SNT3_HDF5_LIB_DIR="$(cygpath -m /ucrt64/lib)"
+          # HDF5 2.3 uses zlib-ng, SZ and AEC. scinumtools3-sys 0.12 links
+          # only -lhdf5, so provide the transitive static archives explicitly.
+          export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C link-arg=-l:libz-ng.a -C link-arg=-l:libsz.a -C link-arg=-l:libaec.a"
           test -f /ucrt64/include/netcdf_meta.h
           test -f /ucrt64/lib/libnetcdf.dll.a
           # hdf5-metno-sys checks a fixed list of DLL names; MSYS2 uses a versioned name.
