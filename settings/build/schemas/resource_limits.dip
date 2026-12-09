@@ -13,3 +13,6 @@ slice_max_cells int = 1000000
 
 volume_preview_max_voxels int = 2000000
   !condition ({.} >= 500000 && {.} <= 8000000)
+
+map_render_max_points int = 1000000
+  !condition ({.} >= 100000 && {.} <= 4000000)

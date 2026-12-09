@@ -127,9 +127,12 @@ pub(super) fn geospatial_point_budget(
     zoom_factor: f32,
     zoom: f32,
     total: usize,
+    limit: usize,
 ) -> usize {
     let level = zoom.log2().floor().max(0.0) as i32;
-    ((base as f64 * (zoom_factor as f64).powi(level)) as usize).min(total)
+    ((base as f64 * (zoom_factor as f64).powi(level)) as usize)
+        .min(total)
+        .min(limit)
 }
 
 impl App {
@@ -415,9 +418,12 @@ impl App {
                 self.settings.map_zoom_detail_factor,
                 self.geo.map_viewport.zoom,
                 source.shape.iter().take(3).product(),
+                self.settings.map_render_max_points,
             )
         } else {
-            self.settings.map_max_points
+            self.settings
+                .map_max_points
+                .min(self.settings.map_render_max_points)
         };
         let key = self.ensure_geo_data(source.as_ref(), options, max_points);
         let available = ui.content_region_avail();
@@ -553,8 +559,10 @@ impl App {
                     log_scale,
                 )
             };
+            let stride = geo_point_stride(data.points.len(), max_points);
+            let dense = data.points.len().div_ceil(stride) > DENSE_GEO_POINT_THRESHOLD;
             for special_pass in [false, true] {
-                for point in &data.points {
+                for point in data.points.iter().step_by(stride) {
                     if !options.scan_filter.allows(point.scan_direction) {
                         continue;
                     }
@@ -639,14 +647,7 @@ impl App {
                                 )
                             }
                         }
-                        1 | 2 => draw
-                            .add_circle(p, self.settings.map_point_radius, color)
-                            .filled(true)
-                            .build(),
-                        _ => draw
-                            .add_circle(p, self.settings.map_point_radius, color)
-                            .filled(true)
-                            .build(),
+                        _ => draw_geo_point(&draw, p, self.settings.map_point_radius, color, dense),
                     }
                     if hovered {
                         if let Some(distance) =

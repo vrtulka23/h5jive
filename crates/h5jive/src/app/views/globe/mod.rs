@@ -190,9 +190,12 @@ impl App {
                 self.settings.map_zoom_detail_factor,
                 self.geo.globe_zoom,
                 source.shape.iter().take(3).product(),
+                self.settings.map_render_max_points,
             )
         } else {
-            self.settings.map_max_points
+            self.settings
+                .map_max_points
+                .min(self.settings.map_render_max_points)
         };
         let key = self.ensure_geo_data(source.as_ref(), options, max_points);
         let available = ui.content_region_avail();
@@ -411,7 +414,9 @@ impl App {
             !self.settings.heatmap_auto_range && log_scale && range.is_none();
         let mut nearest: Option<(&MapPoint, f32)> = None;
         if let Some(Ok(data)) = map_data {
-            for point in &data.points {
+            let stride = geo_point_stride(data.points.len(), max_points);
+            let dense = data.points.len().div_ceil(stride) > DENSE_GEO_POINT_THRESHOLD;
+            for point in data.points.iter().step_by(stride) {
                 if !options.scan_filter.allows(point.scan_direction) {
                     continue;
                 }
@@ -474,9 +479,7 @@ impl App {
                     })
                 };
                 if options.pixel_style == 0 || point.footprint.is_none() {
-                    draw.add_circle(p.point, self.settings.map_point_radius, col)
-                        .filled(true)
-                        .build();
+                    draw_geo_point(&draw, p.point, self.settings.map_point_radius, col, dense);
                 } else if let Some(corners) = polygon {
                     if options.pixel_style == 2 {
                         draw.add_quad_filled(corners[0], corners[1], corners[2], corners[3], col);

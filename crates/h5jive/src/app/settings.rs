@@ -756,6 +756,7 @@ pub(super) struct ResourceLimits {
     pub(super) statistics_sample_values: usize,
     pub(super) slice_max_cells: usize,
     pub(super) volume_preview_max_voxels: usize,
+    pub(super) map_render_max_points: usize,
 }
 
 fn check_compiled_limit(path: &str, value: usize, max: usize) -> Result<usize, String> {
@@ -884,6 +885,7 @@ pub(super) struct Settings {
     pub(super) volume_back_brightness: f32,
     pub(super) volume_preview_max_voxels: usize,
     pub(super) map_max_points: usize,
+    pub(super) map_render_max_points: usize,
     pub(super) map_default_log_scale: bool,
     pub(super) map_zoom_detail_factor: f32,
     pub(super) map_point_radius: f32,
@@ -1345,6 +1347,7 @@ impl Settings {
                 compiled_limits::RESOURCE_LIMITS.volume_preview_max_voxels,
             )?,
             map_max_points: values.count("views.world_map.max_points")?,
+            map_render_max_points: compiled_limits::RESOURCE_LIMITS.map_render_max_points,
             map_default_log_scale: values.boolean("views.world_map.default_log_scale")?,
             map_zoom_detail_factor: values.fraction("views.world_map.zoom_detail_factor")?,
             map_point_radius: values.fraction("views.world_map.point_radius")?,
@@ -1913,6 +1916,7 @@ mod limit_tests {
         assert!(settings.statistics_sample_values <= limits.statistics_sample_values);
         assert!(settings.heatmap_max_cells <= limits.slice_max_cells);
         assert!(settings.volume_preview_max_voxels <= limits.volume_preview_max_voxels);
+        assert_eq!(settings.map_render_max_points, limits.map_render_max_points);
         assert_eq!(
             check_compiled_limit(
                 "tree.max_depth",

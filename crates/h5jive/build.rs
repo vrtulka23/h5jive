@@ -170,6 +170,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "resource_limits.volume_preview_max_voxels",
             RustType::Usize,
         )
+        .field(
+            "map_render_max_points",
+            "resource_limits.map_render_max_points",
+            RustType::Usize,
+        )
         .generate("compiled_limits.rs")?;
     Config::new("../../settings/build/DIPfile")
         .rust_struct("crate::app::model::NoticeDisplay")

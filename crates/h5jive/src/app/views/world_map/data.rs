@@ -207,19 +207,33 @@ mod tests {
 
     #[test]
     fn zoom_raises_detail_until_every_pixel_is_available() {
-        assert_eq!(geospatial_point_budget(30_000, 4.0, 1.0, 1_681_200), 30_000);
         assert_eq!(
-            geospatial_point_budget(30_000, 4.0, 2.0, 1_681_200),
+            geospatial_point_budget(30_000, 4.0, 1.0, 1_681_200, usize::MAX),
+            30_000
+        );
+        assert_eq!(
+            geospatial_point_budget(30_000, 4.0, 2.0, 1_681_200, usize::MAX),
             120_000
         );
         assert_eq!(
-            geospatial_point_budget(30_000, 4.0, 4.0, 1_681_200),
+            geospatial_point_budget(30_000, 4.0, 4.0, 1_681_200, usize::MAX),
             480_000
         );
         assert_eq!(
-            geospatial_point_budget(30_000, 4.0, 8.0, 1_681_200),
+            geospatial_point_budget(30_000, 4.0, 8.0, 1_681_200, usize::MAX),
             1_681_200
         );
+        assert_eq!(
+            geospatial_point_budget(30_000, 4.0, 8.0, 100_000_000, 1_000_000),
+            1_000_000
+        );
+    }
+
+    #[test]
+    fn stale_zoom_detail_is_subsampled_to_the_current_budget() {
+        assert_eq!(geo_point_stride(30_000, 30_000), 1);
+        assert_eq!(geo_point_stride(1_920_000, 30_000), 64);
+        assert_eq!(geo_point_stride(1_000_000, 1_000_000), 1);
     }
 
     #[test]

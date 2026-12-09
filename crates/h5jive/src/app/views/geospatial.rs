@@ -5,6 +5,37 @@ pub(crate) fn geo_action_width(ui: &Ui, settings: &Settings) -> f32 {
     settings.update_button_width.min(width * 0.23)
 }
 
+/// Above this many samples, filled circles cost too many vertices for a
+/// single ImGui frame. Draw one four-vertex cell per sample instead.
+pub(crate) const DENSE_GEO_POINT_THRESHOLD: usize = 100_000;
+
+/// Stride that keeps a point cloud within the current sample budget. Drawing
+/// stale higher-detail data while a lower-detail request loads then remains
+/// bounded during zoom-out transitions.
+pub(crate) fn geo_point_stride(point_count: usize, budget: usize) -> usize {
+    point_count.div_ceil(budget.max(1)).max(1)
+}
+
+pub(crate) fn draw_geo_point(
+    draw: &DrawListMut<'_>,
+    center: [f32; 2],
+    radius: f32,
+    color: [f32; 4],
+    dense: bool,
+) {
+    if dense {
+        draw.add_rect(
+            [center[0] - radius, center[1] - radius],
+            [center[0] + radius, center[1] + radius],
+            color,
+        )
+        .filled(true)
+        .build();
+    } else {
+        draw.add_circle(center, radius, color).filled(true).build();
+    }
+}
+
 const GEO_SPECIAL_BUTTON_HEIGHT: f32 = 24.0;
 const GEO_SPECIAL_BUTTON_WIDTH: f32 = 40.0;
 
