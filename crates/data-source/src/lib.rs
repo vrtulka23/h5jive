@@ -10,7 +10,9 @@ use hdf5_metno::{
     ObjectReference1, ReferencedObject, SliceOrIndex,
 };
 use ndarray::{ArrayD, IxDyn};
-use netcdf_reader::{NcAttrValue, NcAttribute, NcFile, NcSliceInfo, NcSliceInfoElem, NcType};
+use netcdf_reader::{
+    NcAttrValue, NcAttribute, NcFile, NcFormat, NcSliceInfo, NcSliceInfoElem, NcType,
+};
 use std::{
     cell::RefCell,
     error::Error,
@@ -128,10 +130,22 @@ enum Backend {
     ClassicNetcdf(NcFile),
     Unavailable,
 }
+
+fn file_format_from_netcdf(format: NcFormat) -> FileFormat {
+    match format {
+        NcFormat::Nc4 => FileFormat::Netcdf4,
+        NcFormat::Nc4Classic => FileFormat::Netcdf4Classic,
+        NcFormat::Classic => FileFormat::NetcdfClassic,
+        NcFormat::Offset64 => FileFormat::Netcdf64BitOffset,
+        NcFormat::Cdf5 => FileFormat::Cdf5,
+    }
+}
+
 pub struct File {
     inner: Backend,
     region_datasets: RefCell<Vec<(String, H5Dataset)>>,
     netcdf_metadata: Option<NcFile>,
+    pub format: FileFormat,
     pub name: String,
     pub tree: Entry,
 }
@@ -684,18 +698,22 @@ impl File {
         // Keep enough decoded chunks for repeated slices through multi-time products.
         let mut hdf5_builder = H5File::with_options();
         hdf5_builder.with_fapl(|fapl| fapl.chunk_cache(521, 16 * 1024 * 1024, 0.75));
-        let (inner, netcdf_metadata, children) = if let Ok(hdf5) = hdf5_builder.open(path) {
+        let (inner, netcdf_metadata, format, children) = if let Ok(hdf5) = hdf5_builder.open(path) {
             let root = hdf5.group("/").map_err(error)?;
             let netcdf_metadata = if root.attr("_NCProperties").is_ok() {
                 NcFile::open(path).ok()
             } else {
                 None
             };
+            let format = netcdf_metadata.as_ref().map_or(FileFormat::Hdf5, |file| {
+                file_format_from_netcdf(file.format())
+            });
             let mut count = 0;
             let children = children(&root, "/", 0, &mut count, options)?;
-            (Backend::Hdf5(hdf5), netcdf_metadata, children)
+            (Backend::Hdf5(hdf5), netcdf_metadata, format, children)
         } else {
             let nc = NcFile::open(path).map_err(error)?;
+            let format = file_format_from_netcdf(nc.format());
             let mut entries: Vec<Entry> = nc
                 .variables()
                 .map_err(error)?
@@ -722,12 +740,13 @@ impl File {
                     .cmp(&group_rank(b))
                     .then_with(|| a.name.cmp(&b.name))
             });
-            (Backend::ClassicNetcdf(nc), None, entries)
+            (Backend::ClassicNetcdf(nc), None, format, entries)
         };
         Ok(Self {
             inner,
             region_datasets: RefCell::new(Vec::new()),
             netcdf_metadata,
+            format,
             name,
             tree: Entry {
                 name: "/".into(),
@@ -901,6 +920,31 @@ mod path_tests {
 
         std::fs::remove_file(file).unwrap();
         std::fs::remove_dir(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod file_format_tests {
+    use super::*;
+
+    #[test]
+    fn netcdf_container_formats_map_to_user_facing_labels() {
+        assert_eq!(file_format_from_netcdf(NcFormat::Nc4), FileFormat::Netcdf4);
+        assert_eq!(
+            file_format_from_netcdf(NcFormat::Nc4Classic),
+            FileFormat::Netcdf4Classic
+        );
+        assert_eq!(
+            file_format_from_netcdf(NcFormat::Classic),
+            FileFormat::NetcdfClassic
+        );
+        assert_eq!(
+            file_format_from_netcdf(NcFormat::Offset64),
+            FileFormat::Netcdf64BitOffset
+        );
+        assert_eq!(file_format_from_netcdf(NcFormat::Cdf5), FileFormat::Cdf5);
+        assert_eq!(FileFormat::Hdf5.label(), "HDF5");
+        assert_eq!(FileFormat::Netcdf4.label(), "NetCDF-4 (HDF5)");
     }
 }
 

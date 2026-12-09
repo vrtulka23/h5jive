@@ -14,6 +14,36 @@ pub(super) enum DualViewMode {
     Mirror,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum DetailsTab {
+    #[default]
+    File,
+    Attributes,
+    Statistics,
+    Distribution,
+    Coordinates,
+}
+
+impl DetailsTab {
+    pub(super) const ALL: [Self; 5] = [
+        Self::File,
+        Self::Attributes,
+        Self::Statistics,
+        Self::Distribution,
+        Self::Coordinates,
+    ];
+
+    pub(super) fn title(self) -> &'static str {
+        match self {
+            Self::File => "File",
+            Self::Attributes => "Attributes",
+            Self::Statistics => "Statistics",
+            Self::Distribution => "Distribution",
+            Self::Coordinates => "Coordinates",
+        }
+    }
+}
+
 /// Loaded files, selection, file dialogs, and session-scoped notices.
 pub(super) struct SessionState {
     pub(super) files: Vec<File>,
@@ -136,6 +166,7 @@ impl WorkspaceState {
 pub(super) struct DatasetState {
     pub(super) details_key: Option<Selection>,
     pub(super) details_default_pending: bool,
+    pub(super) details_tab: DetailsTab,
     pub(super) statistics_cache: Option<Result<DatasetStatistics, String>>,
     pub(super) statistics_job: BackgroundJob<Selection, DatasetStatistics>,
     pub(super) distribution_cache: Option<Result<DatasetDistribution, String>>,

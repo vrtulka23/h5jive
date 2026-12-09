@@ -13,6 +13,30 @@ pub struct Entry {
     pub kind: Kind,
     pub children: Vec<Entry>,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileFormat {
+    Hdf5,
+    Netcdf4,
+    Netcdf4Classic,
+    NetcdfClassic,
+    Netcdf64BitOffset,
+    Cdf5,
+}
+
+impl FileFormat {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Hdf5 => "HDF5",
+            Self::Netcdf4 => "NetCDF-4 (HDF5)",
+            Self::Netcdf4Classic => "NetCDF-4 classic model (HDF5)",
+            Self::NetcdfClassic => "NetCDF-3 classic",
+            Self::Netcdf64BitOffset => "NetCDF-3 64-bit offset",
+            Self::Cdf5 => "CDF-5",
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Values {
     pub data: Vec<f64>,

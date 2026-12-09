@@ -2133,7 +2133,7 @@ fn parse_usize(value: &str, key: &str) -> Result<usize, String> {
         .map_err(|_| format!("Header field {key} must be a positive integer"))
 }
 
-fn format_utc(time: SystemTime) -> String {
+pub(crate) fn format_utc(time: SystemTime) -> String {
     let seconds = match time.duration_since(UNIX_EPOCH) {
         Ok(duration) => duration.as_secs() as i64,
         Err(error) => -(error.duration().as_secs() as i64),

@@ -1791,22 +1791,6 @@ pub(super) fn draw_splitter(
         0.0
     }
 }
-pub(super) fn table_extent(
-    ui: &Ui,
-    content_width: f32,
-    rows: usize,
-    padding: f32,
-) -> ([f32; 2], bool) {
-    let vertical_padding = ui.clone_style().cell_padding()[1];
-    table_extent_with_row_height(
-        ui,
-        content_width,
-        rows,
-        padding,
-        ui.text_line_height() + 2.0 * vertical_padding,
-    )
-}
-
 pub(super) fn table_extent_with_row_height(
     ui: &Ui,
     content_width: f32,
