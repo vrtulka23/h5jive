@@ -574,19 +574,14 @@ pub(crate) fn observation_color(
     plot_ctx: &PlotContext,
     settings: &Settings,
     palette: &Palette,
+    logarithmic: bool,
 ) -> [f32; 4] {
     point.special.map_or_else(
         || {
             if dummy_color {
                 return [dummy_rgb[0], dummy_rgb[1], dummy_rgb[2], 1.0];
             }
-            let fraction = range.map_or(0.5, |(lo, hi)| {
-                if hi > lo {
-                    ((point.value - lo) / (hi - lo)) as f32
-                } else {
-                    0.5
-                }
-            });
+            let fraction = color_fraction(point.value, range, logarithmic);
             continuous_color(
                 plot_ctx,
                 fraction,

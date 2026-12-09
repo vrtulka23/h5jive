@@ -1,4 +1,8 @@
 ?descr "Flat geospatial map rendering and navigation."
+default_log_scale bool = false
+  ?descr "Start the map color scale in logarithmic mode using positive finite values."
+  !setup
+
 max_zoom float = 1024.0
   ?descr "Maximum flat map magnification relative to the world view."
   !condition ({.} >= 2 && {.} <= 4096)

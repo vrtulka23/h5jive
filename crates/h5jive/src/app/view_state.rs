@@ -239,20 +239,22 @@ pub(super) struct HeatmapState {
     pub(super) overview_job: BackgroundJob<HeatmapOverviewKey, HeatmapImage>,
     pub(super) view_overview_cache: Option<(HeatmapOverviewKey, Result<HeatmapImage, String>)>,
     pub(super) view_overview_job: BackgroundJob<HeatmapOverviewKey, HeatmapImage>,
-    pub(super) range_cache: Option<(HeatmapRangeKey, Result<Option<(f64, f64)>, String>)>,
+    pub(super) range_cache: Option<(HeatmapRangeKey, Result<ColorRanges, String>)>,
     pub(super) tick_view: Option<(HeatmapRangeKey, [f64; 4])>,
-    pub(super) range_job: BackgroundJob<HeatmapRangeKey, Option<(f64, f64)>>,
+    pub(super) range_job: BackgroundJob<HeatmapRangeKey, ColorRanges>,
     pub(super) colormap: Option<([[f32; 4]; 3], String)>,
     pub(super) nav_override: Option<(HeatmapRangeKey, [f64; 4])>,
     pub(super) draft_slice: Option<TableSlice>,
     pub(super) applied_slice: Option<TableSlice>,
     pub(super) slice_footer_height: f32,
+    pub(super) log_scale: bool,
 }
 
 impl HeatmapState {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(settings: &Settings) -> Self {
         Self {
             slice_footer_height: 150.0,
+            log_scale: settings.heatmap_default_log_scale,
             ..Self::default()
         }
     }
@@ -268,13 +270,15 @@ pub(super) struct ProfileState {
     pub(super) applied_slice: Option<ProfileSlice>,
     pub(super) footer_height: f32,
     pub(super) zoom: f32,
+    pub(super) log_scale: bool,
 }
 
 impl ProfileState {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(settings: &Settings) -> Self {
         Self {
             footer_height: 170.0,
             zoom: 1.0,
+            log_scale: settings.profile_default_log_scale,
             ..Self::default()
         }
     }
@@ -297,7 +301,6 @@ pub(super) struct VolumeState {
     pub(super) applied_slice: Option<VolumeSlice>,
     pub(super) draft_opacity: f32,
     pub(super) opacity: f32,
-    pub(super) draft_log_scale: bool,
     pub(super) log_scale: bool,
     pub(super) projection: Option<VolumeProjection>,
     pub(super) axis_corner: [f32; 3],
@@ -327,7 +330,6 @@ impl VolumeState {
             applied_slice: None,
             draft_opacity: settings.volume_default_opacity,
             opacity: settings.volume_default_opacity,
-            draft_log_scale: settings.volume_default_log_scale,
             log_scale: settings.volume_default_log_scale,
             projection: Some(VolumeProjection::Isometric),
             axis_corner: [0.5; 3],
@@ -365,6 +367,8 @@ pub(super) struct GeoState {
     pub(super) globe_auto_center_source: Option<(usize, String)>,
     pub(super) globe_auto_center_pending: bool,
     pub(super) globe_rotation: Option<GlobeRotation>,
+    pub(super) map_log_scale: bool,
+    pub(super) globe_log_scale: bool,
 }
 
 impl GeoState {
@@ -390,6 +394,8 @@ impl GeoState {
             globe_auto_center_source: None,
             globe_auto_center_pending: false,
             globe_rotation: None,
+            map_log_scale: settings.map_default_log_scale,
+            globe_log_scale: settings.globe_default_log_scale,
         }
     }
 }
@@ -446,8 +452,8 @@ impl PaneViewState {
                 encoding: settings.value_encoding,
                 ..ValueVisibility::default()
             },
-            heatmap: HeatmapState::new(),
-            profile: ProfileState::new(),
+            heatmap: HeatmapState::new(settings),
+            profile: ProfileState::new(settings),
             volume: VolumeState::new(settings),
             geo: GeoState::new(settings),
         }

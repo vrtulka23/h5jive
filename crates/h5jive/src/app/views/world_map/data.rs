@@ -240,7 +240,7 @@ mod tests {
             .points
             .iter()
             .all(|point| (-90.0..=90.0).contains(&point.latitude)));
-        assert!(data.range.is_some_and(|(min, max)| min < max));
+        assert!(data.ranges.linear.is_some_and(|(min, max)| min < max));
         assert!(data
             .points
             .iter()
@@ -288,7 +288,7 @@ mod tests {
                 .count()
                 > map.points.len() / 2
         );
-        assert!(map.range.is_some_and(|(min, max)| min < max));
+        assert!(map.ranges.linear.is_some_and(|(min, max)| min < max));
     }
 
     #[test]
@@ -335,7 +335,7 @@ mod tests {
                             .fold(f32::INFINITY, f32::min);
                     latitude_span > 1.0
                 }));
-            assert!(map.range.is_some_and(|(min, max)| min < max));
+            assert!(map.ranges.linear.is_some_and(|(min, max)| min < max));
         }
     }
 
@@ -453,8 +453,8 @@ mod tests {
         let cached =
             load_map_data_with_radiance(&file, dataset, &shape, &geo, Some(0), 32, 30_000, &plane)
                 .unwrap();
-        assert_eq!(batched.range, rows.range);
-        assert_eq!(batched.range, cached.range);
+        assert_eq!(batched.ranges, rows.ranges);
+        assert_eq!(batched.ranges, cached.ranges);
         assert_eq!(batched.points.len(), rows.points.len());
         for (left, right) in batched.points.iter().zip(&rows.points) {
             assert_eq!(left.latitude, right.latitude);
@@ -567,7 +567,7 @@ mod tests {
                 start.elapsed().as_secs_f64() * 1_000.0,
                 map.points.len()
             );
-            std::hint::black_box(map.range);
+            std::hint::black_box(map.ranges);
         }
     }
 }

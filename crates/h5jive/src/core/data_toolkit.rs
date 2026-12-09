@@ -190,6 +190,116 @@ pub(crate) fn extend_finite_range(
     }
 }
 
+/// Finite and positive ranges collected together while a dataset is scanned.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct ColorRanges {
+    pub(crate) linear: Option<(f64, f64)>,
+    pub(crate) logarithmic: Option<(f64, f64)>,
+}
+
+impl ColorRanges {
+    pub(crate) fn add(&mut self, value: f64, fill: Option<f64>) {
+        let Some(value) = finite_value(value, fill) else {
+            return;
+        };
+        self.add_finite(value);
+    }
+
+    pub(crate) fn add_finite(&mut self, value: f64) {
+        if !value.is_finite() {
+            return;
+        }
+        self.linear = Some(match self.linear {
+            Some((min, max)) => (min.min(value), max.max(value)),
+            None => (value, value),
+        });
+        if value > 0.0 {
+            self.logarithmic = Some(match self.logarithmic {
+                Some((min, max)) => (min.min(value), max.max(value)),
+                None => (value, value),
+            });
+        }
+    }
+
+    pub(crate) fn select(self, logarithmic: bool) -> Option<(f64, f64)> {
+        sanitize_color_range(
+            if logarithmic {
+                self.logarithmic
+            } else {
+                self.linear
+            },
+            logarithmic,
+        )
+    }
+}
+
+/// Reject nonfinite endpoints and, for logarithmic scales, nonpositive endpoints.
+///
+/// Colorbars must never print `NaN` or `Inf` as limits. Reversed finite ranges are
+/// normalized so every renderer receives an ordered pair.
+pub(crate) fn sanitize_color_range(
+    range: Option<(f64, f64)>,
+    logarithmic: bool,
+) -> Option<(f64, f64)> {
+    let (first, second) = range?;
+    if !first.is_finite() || !second.is_finite() {
+        return None;
+    }
+    let (min, max) = if first <= second {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    if logarithmic && min <= 0.0 {
+        None
+    } else {
+        Some((min, max))
+    }
+}
+
+/// Map a data value to the 0..1 colorbar fraction used by every continuous view.
+pub(crate) fn color_fraction(value: f64, range: Option<(f64, f64)>, logarithmic: bool) -> f32 {
+    let Some((min, max)) = sanitize_color_range(range, logarithmic) else {
+        return 0.5;
+    };
+    if logarithmic {
+        if value <= 0.0 || !value.is_finite() {
+            return 0.0;
+        }
+        let min = min.max(f64::MIN_POSITIVE);
+        if max <= min {
+            return 0.5;
+        }
+        let floor = min.ln();
+        let span = max.ln() - floor;
+        ((value.ln() - floor) / span).clamp(0.0, 1.0) as f32
+    } else {
+        if !value.is_finite() {
+            return 0.5;
+        }
+        if max <= min {
+            return 0.5;
+        }
+        ((value - min) / (max - min)).clamp(0.0, 1.0) as f32
+    }
+}
+
+/// Interpolate a value at a colorbar fraction, using geometric spacing for logs.
+pub(crate) fn color_value_at_fraction(
+    fraction: f64,
+    range: Option<(f64, f64)>,
+    logarithmic: bool,
+) -> Option<f64> {
+    let (min, max) = sanitize_color_range(range, logarithmic)?;
+    let fraction = fraction.clamp(0.0, 1.0);
+    if logarithmic {
+        let min = min.max(f64::MIN_POSITIVE);
+        Some((min.ln() + (max.ln() - min.ln()) * fraction).exp())
+    } else {
+        Some(min + (max - min) * fraction)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,5 +342,60 @@ mod tests {
         assert!(!coordinate_is_descending(Some(&ascending)));
         assert!(!coordinate_is_descending(Some(&dimensionless)));
         assert!(!coordinate_is_descending(None));
+    }
+
+    #[test]
+    fn color_ranges_keep_finite_and_positive_limits_separate() {
+        let mut ranges = ColorRanges::default();
+        for value in [-4.0, 0.0, 0.25, f64::NAN, f64::INFINITY, 8.0] {
+            ranges.add(value, None);
+        }
+        assert_eq!(ranges.linear, Some((-4.0, 8.0)));
+        assert_eq!(ranges.logarithmic, Some((0.25, 8.0)));
+        assert_eq!(ranges.select(false), Some((-4.0, 8.0)));
+        assert_eq!(ranges.select(true), Some((0.25, 8.0)));
+    }
+
+    #[test]
+    fn color_ranges_ignore_fill_values_and_nonpositive_log_data() {
+        let mut ranges = ColorRanges::default();
+        for value in [-2.0, 0.0, 4.0, 4.0] {
+            ranges.add(value, Some(4.0));
+        }
+        assert_eq!(ranges.linear, Some((-2.0, 0.0)));
+        assert_eq!(ranges.logarithmic, None);
+    }
+
+    #[test]
+    fn color_range_sanitizing_rejects_nonfinite_and_nonpositive_log_endpoints() {
+        assert_eq!(sanitize_color_range(Some((f64::NAN, 1.0)), false), None);
+        assert_eq!(
+            sanitize_color_range(Some((1.0, f64::INFINITY)), false),
+            None
+        );
+        assert_eq!(
+            sanitize_color_range(Some((f64::NEG_INFINITY, f64::INFINITY)), false),
+            None
+        );
+        assert_eq!(
+            sanitize_color_range(Some((-10.0, 20.0)), false),
+            Some((-10.0, 20.0))
+        );
+        assert_eq!(sanitize_color_range(Some((-10.0, 20.0)), true), None);
+        assert_eq!(
+            sanitize_color_range(Some((20.0, 1.0)), true),
+            Some((1.0, 20.0))
+        );
+    }
+
+    #[test]
+    fn color_fraction_maps_linear_and_logarithmic_ranges() {
+        assert!((color_fraction(0.0, Some((-1.0, 1.0)), false) - 0.5).abs() < 1e-6);
+        assert!((color_fraction(10.0, Some((1.0, 100.0)), true) - 0.5).abs() < 1e-6);
+        assert_eq!(color_fraction(0.0, Some((1.0, 100.0)), true), 0.0);
+        assert_eq!(color_fraction(10.0, None, true), 0.5);
+        assert!(
+            (color_value_at_fraction(0.5, Some((1.0, 100.0)), true).unwrap() - 10.0).abs() < 1e-6
+        );
     }
 }

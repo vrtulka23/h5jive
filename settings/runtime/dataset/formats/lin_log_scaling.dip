@@ -1,0 +1,30 @@
+dataset_formats[lin_log_scaling] : dataset_format
+  ?descr "Bundled CF NetCDF-4 fixture for exercising shared linear and logarithmic color scales across all visual views."
+  name = "Lin/log scaling example"
+
+  identification
+    file_glob = "lin_log_scaling.nc"
+
+    platform = ""
+
+    sensor = ""
+
+    product_type = ""
+
+  observation_group = ""
+
+  coordinate_group = ""
+
+  latitude = "lat"
+
+  longitude = "lon"
+
+  latitude_bounds = ""
+
+  longitude_bounds = ""
+
+  time_coordinate = ""
+
+  deduce_bounds = true
+
+  default_time = 0

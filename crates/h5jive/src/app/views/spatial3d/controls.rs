@@ -76,8 +76,7 @@ impl App {
             ui.table_next_column();
             let pending = DraftPair::new(&self.volume.draft_slice, &mut self.volume.applied_slice)
                 .pending()
-                || self.volume.draft_opacity != self.volume.opacity
-                || self.volume.draft_log_scale != self.volume.log_scale;
+                || self.volume.draft_opacity != self.volume.opacity;
             let special_height = 2.0 * 26.0 + 24.0 + 2.0 * ui.clone_style().item_spacing()[1];
             let update_height = self.settings.update_button_height.max(special_height + 4.0);
             if draw_update_button_with_height(ui, &self.settings, pending, update_height) {
@@ -85,7 +84,6 @@ impl App {
                     DraftPair::new(&self.volume.draft_slice, &mut self.volume.applied_slice)
                         .apply();
                 self.volume.opacity = self.volume.draft_opacity;
-                self.volume.log_scale = self.volume.draft_log_scale;
                 if slice_changed {
                     self.volume.cache = None;
                     self.volume.overview_cache = None;
@@ -186,8 +184,7 @@ impl App {
         let mut opacity_position = self.volume.draft_opacity.sqrt();
         let available = ui.content_region_avail()[0];
         let label_width = ui.calc_text_size("Normal opacity 0.000")[0];
-        let log_width = ui.calc_text_size("Log scale")[0] + 24.0;
-        ui.set_next_item_width((available - label_width - log_width - 24.0).max(80.0));
+        ui.set_next_item_width((available - label_width - 24.0).max(80.0));
         ui.slider_config("##volume_opacity", 0.0, 1.0)
             .try_display_format(" ")
             .expect("valid opacity format")
@@ -201,14 +198,6 @@ impl App {
         self.volume.draft_opacity = opacity_from_slider(opacity_position);
         ui.same_line();
         ui.text(format!("Normal opacity {:.3}", self.volume.draft_opacity));
-        ui.same_line();
-        ui.checkbox("Log scale", &mut self.volume.draft_log_scale);
-        item_tip(
-            ui,
-            self.settings.tutorial_tips,
-            "Signed logarithmic scaling keeps zero and negative values visible.",
-            "Use this when small values are hard to see beside large ones.",
-        );
     }
 
     fn draw_volume_projection_buttons(&mut self, ui: &Ui, width: f32) {

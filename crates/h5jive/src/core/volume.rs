@@ -162,6 +162,8 @@ fn load_exact_volume_with_cancel(
     let mut specials = Vec::with_capacity(total);
     let mut minimum = f64::INFINITY;
     let mut maximum = f64::NEG_INFINITY;
+    let mut positive_minimum = f64::INFINITY;
+    let mut positive_maximum = f64::NEG_INFINITY;
     for offset in (0..full_count).step_by(chunk_size) {
         if cancelled() {
             return Err("3D loading cancelled".into());
@@ -183,6 +185,10 @@ fn load_exact_volume_with_cancel(
             if special.is_none() {
                 minimum = minimum.min(value);
                 maximum = maximum.max(value);
+                if value > 0.0 {
+                    positive_minimum = positive_minimum.min(value);
+                    positive_maximum = positive_maximum.max(value);
+                }
             }
             values.push(value as f32);
         }
@@ -199,6 +205,8 @@ fn load_exact_volume_with_cancel(
     let bounds = volume_visible_bounds(slice, shape);
     let range = (minimum <= maximum).then_some((minimum, maximum));
     let color_range = volume_auto_color_range(&values, &specials, range);
+    let log_color_range =
+        (positive_minimum <= positive_maximum).then_some((positive_minimum, positive_maximum));
     Ok(ExactVolumeData {
         values,
         specials,
@@ -206,6 +214,7 @@ fn load_exact_volume_with_cancel(
         strides,
         bounds,
         color_range,
+        log_color_range,
         sampled: false,
     })
 }
@@ -304,6 +313,8 @@ pub(crate) fn load_volume_data_with_cancel(
     let mut specials = Vec::with_capacity(values.capacity());
     let mut minimum = f64::INFINITY;
     let mut maximum = f64::NEG_INFINITY;
+    let mut positive_minimum = f64::INFINITY;
+    let mut positive_maximum = f64::NEG_INFINITY;
     for &slow in &samples[slow_axis] {
         if cancelled() {
             return Err("3D loading cancelled".into());
@@ -325,6 +336,10 @@ pub(crate) fn load_volume_data_with_cancel(
             if special.is_none() {
                 minimum = minimum.min(value);
                 maximum = maximum.max(value);
+                if value > 0.0 {
+                    positive_minimum = positive_minimum.min(value);
+                    positive_maximum = positive_maximum.max(value);
+                }
             }
             values.push(value as f32);
         };
@@ -360,6 +375,8 @@ pub(crate) fn load_volume_data_with_cancel(
         std::array::from_fn(|slot| slice.axes[slot].map_or(0, |axis| sampled_strides[axis]));
     let range = (minimum <= maximum).then_some((minimum, maximum));
     let color_range = volume_auto_color_range(&values, &specials, range);
+    let log_color_range =
+        (positive_minimum <= positive_maximum).then_some((positive_minimum, positive_maximum));
     Ok(ExactVolumeData {
         values,
         specials,
@@ -367,6 +384,7 @@ pub(crate) fn load_volume_data_with_cancel(
         strides,
         bounds: volume_visible_bounds(slice, shape),
         color_range,
+        log_color_range,
         sampled: true,
     })
 }

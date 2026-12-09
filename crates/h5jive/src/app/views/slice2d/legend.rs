@@ -6,25 +6,42 @@ pub(crate) fn draw_heatmap_legend(
     origin: [f32; 2],
     size: [f32; 2],
     range: Option<(f64, f64)>,
+    logarithmic: &mut bool,
     pending: bool,
+    fixed_log_range_invalid: bool,
     preset: ColormapPreset,
     palette: &Palette,
     decimals: usize,
+    tutorial_tips: bool,
 ) {
+    draw_color_scale_toggle(
+        ui,
+        "heatmap_color_scale",
+        [origin[0], origin[1] + 4.0],
+        size[0],
+        logarithmic,
+        palette,
+        tutorial_tips,
+    );
+    let logarithmic = *logarithmic;
+    let range = sanitize_color_range(range, logarithmic);
     let draw = ui.get_window_draw_list();
     let text_color = palette.text;
+    let title_y = origin[1] + COLOR_SCALE_TOGGLE_HEIGHT + COLOR_SCALE_TOGGLE_GAP;
     draw.add_text(
-        [origin[0], origin[1] + 4.0],
+        [origin[0], title_y],
         text_color,
         if pending {
             "Visible range"
+        } else if logarithmic {
+            "Data values (log)"
         } else {
             "Data values"
         },
     );
-    let bar_top = origin[1] + 24.0;
-    let bar_height = (size[1] - 48.0).max(1.0);
-    if let Some((min, max)) = range {
+    let bar_top = title_y + 24.0;
+    let bar_height = (size[1] - (bar_top - origin[1])).max(1.0);
+    if let Some((min, _max)) = range {
         let bar_x = origin[0] + 2.0;
         let bar_width = 22.0;
         let steps = (bar_height.ceil() as usize).clamp(1, 256);
@@ -47,20 +64,26 @@ pub(crate) fn draw_heatmap_legend(
         )
         .build();
         let label_x = bar_x + bar_width + 8.0;
-        let midpoint = min * 0.5 + max * 0.5;
-        for (y, value) in [
-            (bar_top, max),
-            (bar_top + bar_height * 0.5, midpoint),
-            (bar_top + bar_height, min),
+        for (y, fraction) in [
+            (bar_top, 1.0),
+            (bar_top + bar_height * 0.5, 0.5),
+            (bar_top + bar_height, 0.0),
         ] {
+            let value = color_value_at_fraction(fraction, range, logarithmic).unwrap_or(min);
             let label = format_value(value, decimals);
-            draw.add_text(
-                [label_x, y - ui.calc_text_size(&label)[1] * 0.5],
-                text_color,
-                label,
-            );
+            let label_height = ui.calc_text_size(&label)[1];
+            let label_y = (y - label_height * 0.5)
+                .clamp(bar_top, bar_top + (bar_height - label_height).max(0.0));
+            draw.add_text([label_x, label_y], text_color, label);
         }
     } else if !pending {
-        draw.add_text([origin[0], bar_top], text_color, "No finite values");
+        let message = if fixed_log_range_invalid {
+            "Choose positive fixed limits for log scale"
+        } else if logarithmic {
+            "No positive finite values"
+        } else {
+            "No finite values"
+        };
+        draw.add_text([origin[0], bar_top], text_color, message);
     }
 }

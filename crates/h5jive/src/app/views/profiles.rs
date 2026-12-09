@@ -220,6 +220,7 @@ impl App {
             })
             .collect::<Vec<_>>();
         let data = self.profile.cache.as_ref().unwrap().1.as_ref().unwrap();
+        let mut log_scale = self.profile.log_scale;
         let (nav, visibility_changed) = draw_profile_plot(
             ui,
             data,
@@ -231,9 +232,11 @@ impl App {
             self.settings.display_decimals,
             self.profile.zoom,
             &mut self.workspace.value_visibility,
+            &mut log_scale,
             self.settings.tutorial_tips,
             self.dataset.numeric_packing.is_some(),
         );
+        self.profile.log_scale = log_scale;
         if visibility_changed.encoding_changed {
             self.invalidate_value_encoding_caches();
         }
@@ -260,6 +263,7 @@ pub(crate) fn draw_profile_plot(
     decimals: usize,
     zoom: f32,
     visibility: &mut ValueVisibility,
+    logarithmic: &mut bool,
     tutorial_tips: bool,
     encoding_supported: bool,
 ) -> (PlotNavAction, ValueVisibilityChange) {
@@ -271,13 +275,22 @@ pub(crate) fn draw_profile_plot(
     let legend_width = (available[0] * 0.27).clamp(90.0, 150.0);
     let plot_width = (available[0] - legend_width - PANEL_GAP).max(1.0);
     let panel_origin = ui.cursor_screen_pos();
+    let logarithmic_now = *logarithmic;
     ui.child_window("profile_canvas")
         .size([plot_width, available[1]])
         .flags(WindowFlags::NO_SCROLLBAR)
         .build(ui, || {
             if data.min.is_finite() && data.max.is_finite() {
                 draw_profile_canvas(
-                    ui, data, slice, axis_names, palette, x_labels, decimals, zoom,
+                    ui,
+                    data,
+                    slice,
+                    axis_names,
+                    palette,
+                    x_labels,
+                    decimals,
+                    zoom,
+                    logarithmic_now,
                 );
             } else if data.sample_positions.is_some() {
                 ui.text("No finite values in the overview; refining...");
@@ -307,7 +320,20 @@ pub(crate) fn draw_profile_plot(
                 None,
                 encoding_supported,
             );
-            ui.set_cursor_screen_pos([origin[0], origin[1] + plot_nav_height(encoding_supported)]);
+            let toggle_top = origin[1] + plot_nav_height(encoding_supported);
+            draw_color_scale_toggle(
+                ui,
+                "profile_color_scale",
+                [origin[0], toggle_top],
+                ui.content_region_avail()[0],
+                logarithmic,
+                palette,
+                tutorial_tips,
+            );
+            ui.set_cursor_screen_pos([
+                origin[0],
+                toggle_top + COLOR_SCALE_TOGGLE_HEIGHT + COLOR_SCALE_TOGGLE_GAP,
+            ]);
             if !data.min.is_finite() || !data.max.is_finite() {
                 return;
             }
@@ -357,6 +383,7 @@ pub(crate) fn draw_profile_canvas(
     x_labels: &HashMap<usize, String>,
     decimals: usize,
     zoom: f32,
+    logarithmic: bool,
 ) {
     let available = ui.content_region_avail();
     let size = [available[0] - 2.0, available[1] - 2.0];
@@ -377,16 +404,32 @@ pub(crate) fn draw_profile_canvas(
         ui.text_wrapped("Enlarge this panel to see the profile plot.");
         return;
     }
+    if logarithmic && data.log_range.is_none() {
+        ui.text_wrapped("No positive finite values to plot logarithmically.");
+        return;
+    }
     ui.dummy(size);
     let origin = ui.item_rect_min();
     let x0 = origin[0] + left;
     let x1 = origin[0] + right;
     let y0 = origin[1] + top;
     let y1 = origin[1] + bottom;
-    let mut minimum = data.min;
-    let mut maximum = data.max;
+    let (mut minimum, mut maximum) = if logarithmic {
+        let (low, high) = data.log_range.expect("log range checked before layout");
+        (low.ln(), high.ln())
+    } else {
+        (data.min, data.max)
+    };
+    if !minimum.is_finite() || !maximum.is_finite() {
+        ui.text_wrapped("No finite values to plot.");
+        return;
+    }
     if minimum == maximum {
-        let margin = (minimum.abs() * 0.05).max(1.0);
+        let margin = if logarithmic {
+            (minimum.abs() * 0.05).max(0.1)
+        } else {
+            (minimum.abs() * 0.05).max(1.0)
+        };
         minimum -= margin;
         maximum += margin;
     }
@@ -403,22 +446,40 @@ pub(crate) fn draw_profile_canvas(
     let half_span = (maximum * 0.5 - minimum * 0.5) / zoom as f64;
     minimum = midpoint - half_span;
     maximum = midpoint + half_span;
-    let y_position = |value: f64| {
+    let y_position = |value: f64| -> Option<f32> {
+        let value = if logarithmic {
+            if value > 0.0 && value.is_finite() {
+                value.ln()
+            } else {
+                return None;
+            }
+        } else {
+            value
+        };
         let fraction = if (maximum - minimum).is_finite() {
             (value - minimum) / (maximum - minimum)
         } else {
             (value * 0.5 - minimum * 0.5) / (maximum * 0.5 - minimum * 0.5)
         };
-        y1 - fraction as f32 * (y1 - y0)
+        Some(y1 - fraction as f32 * (y1 - y0))
     };
     let draw = ui.get_window_draw_list();
-    draw.add_text([x0, origin[1] + 1.0], palette.text, "Value");
+    draw.add_text(
+        [x0, origin[1] + 1.0],
+        palette.text,
+        if logarithmic { "Value (log)" } else { "Value" },
+    );
     draw.add_line([x0, y0], [x0, y1], palette.text).build();
     draw.add_line([x0, y1], [x1, y1], palette.text).build();
     for step in 0..=4 {
         let fraction = step as f32 / 4.0;
         let y = y1 - fraction * (y1 - y0);
-        let value = minimum * (1.0 - fraction as f64) + maximum * fraction as f64;
+        let transformed = minimum * (1.0 - fraction as f64) + maximum * fraction as f64;
+        let value = if logarithmic {
+            transformed.exp()
+        } else {
+            transformed
+        };
         draw.add_line([x0 - 4.0, y], [x1, y], palette.border)
             .build();
         let label = format_value(value, decimals);
@@ -472,26 +533,25 @@ pub(crate) fn draw_profile_canvas(
                 continue;
             }
             let x = x_position(bin_index, line.bins.len());
-            if previous.is_none() || line.bins.len() <= 256 {
-                draw.add_circle([x, y_position(bin.first)], 2.0, color)
-                    .filled(true)
-                    .build();
+            let first_y = y_position(bin.first);
+            if let Some(y) = first_y.filter(|_| previous.is_none() || line.bins.len() <= 256) {
+                draw.add_circle([x, y], 2.0, color).filled(true).build();
             }
             if bin.count > 1 {
-                draw.add_line([x, y_position(bin.min)], [x, y_position(bin.max)], color)
-                    .thickness(1.5)
-                    .build();
+                if let (Some(min_y), Some(max_y)) = (y_position(bin.min), y_position(bin.max)) {
+                    draw.add_line([x, min_y], [x, max_y], color)
+                        .thickness(1.5)
+                        .build();
+                }
             }
-            if let Some((old_x, old_value)) = previous {
-                draw.add_line(
-                    [old_x, y_position(old_value)],
-                    [x, y_position(bin.first)],
-                    color,
-                )
-                .thickness(1.8)
-                .build();
+            if let (Some((old_x, old_value)), Some(y)) = (previous, first_y) {
+                if let Some(old_y) = y_position(old_value) {
+                    draw.add_line([old_x, old_y], [x, y], color)
+                        .thickness(1.8)
+                        .build();
+                }
             }
-            previous = Some((x, bin.last));
+            previous = first_y.and_then(|_| y_position(bin.last).map(|_| (x, bin.last)));
         }
     }
     drop(clip);

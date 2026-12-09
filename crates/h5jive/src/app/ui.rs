@@ -135,10 +135,34 @@ pub(super) fn plot_heatmap_grid(
     grid: [usize; 2],
     range: (f64, f64),
     bounds: [f64; 4],
+    logarithmic: bool,
 ) {
-    HeatmapPlot::new(label, values, grid[0], grid[1])
+    let scale = sanitize_color_range(Some(range), logarithmic).unwrap_or(if logarithmic {
+        (1.0, 10.0)
+    } else {
+        (0.0, 1.0)
+    });
+    let scale = if logarithmic {
+        (scale.0.ln(), scale.1.ln())
+    } else {
+        scale
+    };
+    let transformed = logarithmic.then(|| {
+        values
+            .iter()
+            .map(|&value| {
+                if value.is_finite() && value > 0.0 {
+                    value.ln()
+                } else {
+                    scale.0
+                }
+            })
+            .collect::<Vec<_>>()
+    });
+    let plotted = transformed.as_deref().unwrap_or(values);
+    HeatmapPlot::new(label, plotted, grid[0], grid[1])
         .with_item_flags(ItemFlags::NO_LEGEND)
-        .with_scale(range.0, range.1)
+        .with_scale(scale.0, scale.1)
         .with_bounds(bounds[0], bounds[1], bounds[2], bounds[3])
         .without_value_labels()
         .plot(plot_ui);
@@ -368,6 +392,101 @@ pub(super) fn draw_visibility_navigation(
         center_available,
     );
     (nav, changed)
+}
+
+/// Height reserved by [`draw_color_scale_toggle`] including its trailing gap.
+pub(super) const COLOR_SCALE_TOGGLE_HEIGHT: f32 = 22.0;
+pub(super) const COLOR_SCALE_TOGGLE_GAP: f32 = 6.0;
+
+/// A conjoined `Lin | Log` switch used above every colorbar.
+pub(super) fn draw_color_scale_toggle(
+    ui: &Ui,
+    id: &str,
+    origin: [f32; 2],
+    width: f32,
+    logarithmic: &mut bool,
+    palette: &Palette,
+    tutorial_tips: bool,
+) -> bool {
+    let height = COLOR_SCALE_TOGGLE_HEIGHT;
+    ui.set_cursor_screen_pos(origin);
+    let clicked = ui.invisible_button(format!("##{id}"), [width.max(1.0), height]);
+    let hovered = ui.is_item_hovered();
+    let min = ui.item_rect_min();
+    let max = ui.item_rect_max();
+    let half = width * 0.5;
+    let pointer = ui.io().mouse_pos();
+    let hovered_segment = hovered.then(|| usize::from(pointer[0] - min[0] >= half).min(1));
+    let changed =
+        clicked && hovered_segment.is_some_and(|index| index != usize::from(*logarithmic));
+    if changed {
+        *logarithmic = hovered_segment == Some(1);
+    }
+    let current = usize::from(*logarithmic);
+    let segment_min = |index: usize| [min[0] + half * index as f32, min[1]];
+    let segment_max = |index: usize| [min[0] + half * (index + 1) as f32, max[1]];
+    let rounding = ui.clone_style().frame_rounding();
+    let inner_rounding = (rounding - 1.0).max(0.0);
+    let draw = ui.get_window_draw_list();
+    draw.add_rect(min, max, palette.view_idle)
+        .filled(true)
+        .rounding(rounding)
+        .build();
+    draw.add_rect(
+        segment_min(current),
+        segment_max(current),
+        palette.view_selected,
+    )
+    .filled(true)
+    .rounding(inner_rounding)
+    .build();
+    if let Some(index) = hovered_segment.filter(|index| *index != current) {
+        draw.add_rect(segment_min(index), segment_max(index), palette.view_hover)
+            .filled(true)
+            .rounding(inner_rounding)
+            .build();
+    }
+    draw.add_rect(min, max, palette.view_border_idle)
+        .rounding(rounding)
+        .thickness(1.0)
+        .build();
+    let divider_x = min[0] + half;
+    draw.add_line(
+        [divider_x, min[1] + 3.0],
+        [divider_x, max[1] - 3.0],
+        palette.border,
+    )
+    .thickness(1.0)
+    .build();
+    let text_height = ui.text_line_height();
+    let center_y = (min[1] + max[1]) * 0.5;
+    for (index, label) in ["Lin", "Log"].into_iter().enumerate() {
+        let size = ui.calc_text_size(label);
+        let center_x = segment_min(index)[0] + half * 0.5;
+        let color = if index == current {
+            palette.text
+        } else if hovered_segment == Some(index) {
+            palette.text
+        } else {
+            palette.muted
+        };
+        draw.add_text(
+            [center_x - size[0] * 0.5, center_y - text_height * 0.5],
+            color,
+            label,
+        );
+    }
+    item_tip(
+        ui,
+        tutorial_tips,
+        "",
+        match hovered_segment {
+            Some(0) => "Linear color/value scaling",
+            Some(1) => "Logarithmic scaling from positive finite values",
+            _ => "Switch the color scale between linear and logarithmic.",
+        },
+    );
+    changed
 }
 
 #[cfg(test)]

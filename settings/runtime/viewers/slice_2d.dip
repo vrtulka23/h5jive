@@ -1,6 +1,8 @@
 # 2D slice rendering and color-scale settings.
 colormap str = "viridis"
 
+default_log_scale bool = false
+
 range_mode str = "auto"
 
 cell_size int = 2

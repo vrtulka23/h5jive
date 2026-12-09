@@ -464,6 +464,7 @@ fn draw_preview(
                         key.grid,
                         (min, max),
                         [0.0, 0.0, columns as f64, rows as f64],
+                        false,
                     );
                 }
                 if visibility.any_enabled()

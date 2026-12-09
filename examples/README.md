@@ -5,6 +5,7 @@ Examples are grouped by their purpose:
 | Directory | Contents |
 | --- | --- |
 | [`arrays/`](arrays/) | General HDF5 arrays for inspector and visualization demos |
+| [`scaling/`](scaling/README.md) | CF NetCDF-4 fields for testing linear and logarithmic color scales in every view |
 | [`metadata/`](metadata/README.md) | HDF5 and NetCDF-4 fixtures covering ordinary and convention metadata |
 | [`satellite/`](satellite/README.md) | GOME-2 NetCDF sample with a [data licence](satellite/LICENSE.md) |
 | [`climate/`](climate/README.md) | GridMET two-day temperature extract with [CC0 provenance](climate/LICENSE.md) |

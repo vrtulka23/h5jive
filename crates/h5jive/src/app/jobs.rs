@@ -349,7 +349,7 @@ impl App {
                 return Err("2D range work was cancelled".into());
             }
             open_dataset_reader(&file_path).and_then(|file| {
-                scan_heatmap_range_with_cancel(&file, &path, &shape, &slice, encoding, &|| {
+                scan_heatmap_ranges_with_cancel(&file, &path, &shape, &slice, encoding, &|| {
                     cancelled()
                 })
             })
@@ -614,7 +614,6 @@ impl App {
                 .map(|shape| VolumeSlice::new(shape, first_is_time, self.settings.pinned_default));
             self.volume.applied_slice = self.volume.draft_slice.clone();
             self.volume.draft_opacity = self.volume.opacity;
-            self.volume.draft_log_scale = self.volume.log_scale;
             self.dataset.table_column_page = 0;
         }
     }

@@ -113,15 +113,17 @@ pub(crate) fn load_heatmap_tile_with_cancel(
         }
     }
     flip_heatmap_plot_rows(&mut plotted, c1 - c0);
-    let mut range = None;
-    extend_finite_range(&mut range, &values, region.fill_value);
+    let mut ranges = ColorRanges::default();
+    for &value in &values {
+        ranges.add(value, region.fill_value);
+    }
     Ok(HeatmapImage {
         bounds,
         grid: [r1 - r0, c1 - c0],
         values,
         plotted,
         fill_value: region.fill_value,
-        range,
+        ranges,
     })
 }
 
@@ -233,15 +235,17 @@ pub(crate) fn load_heatmap_overview_with_cancel(
         first_row = last_row;
     }
     flip_heatmap_plot_rows(&mut plotted, grid[1]);
-    let mut range = None;
-    extend_finite_range(&mut range, &values, fill_value);
+    let mut ranges = ColorRanges::default();
+    for &value in &values {
+        ranges.add(value, fill_value);
+    }
     Ok(HeatmapImage {
         bounds,
         grid,
         values,
         plotted,
         fill_value,
-        range,
+        ranges,
     })
 }
 
@@ -262,6 +266,24 @@ pub(crate) fn scan_heatmap_range(
     )
 }
 
+#[cfg(test)]
+pub(crate) fn scan_heatmap_ranges(
+    file: &File,
+    path: &str,
+    shape: &[usize],
+    slice: &TableSlice,
+) -> Result<ColorRanges, String> {
+    scan_heatmap_ranges_with_cancel(
+        file,
+        path,
+        shape,
+        slice,
+        h5jive_data::ValueEncoding::Stored,
+        &|| false,
+    )
+}
+
+#[cfg(test)]
 pub(crate) fn scan_heatmap_range_with_cancel(
     file: &File,
     path: &str,
@@ -270,14 +292,25 @@ pub(crate) fn scan_heatmap_range_with_cancel(
     encoding: h5jive_data::ValueEncoding,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Option<(f64, f64)>, String> {
+    Ok(scan_heatmap_ranges_with_cancel(file, path, shape, slice, encoding, cancelled)?.linear)
+}
+
+pub(crate) fn scan_heatmap_ranges_with_cancel(
+    file: &File,
+    path: &str,
+    shape: &[usize],
+    slice: &TableSlice,
+    encoding: h5jive_data::ValueEncoding,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<ColorRanges, String> {
     let rows = slice.rows(shape);
     let columns = slice.columns(shape);
     if rows == 0 || columns == 0 {
-        return Ok(None);
+        return Ok(ColorRanges::default());
     }
     let tile_columns = columns.min(256);
     let tile_rows = rows.min((65_536 / tile_columns).max(1));
-    let mut range = None;
+    let mut ranges = ColorRanges::default();
     for row in (0..rows).step_by(tile_rows) {
         if cancelled() {
             return Err("2D loading cancelled".into());
@@ -296,8 +329,10 @@ pub(crate) fn scan_heatmap_range_with_cancel(
             let region = file
                 .masked_region_with_encoding(path, &start, &count, encoding)
                 .map_err(|err| err.to_string())?;
-            extend_finite_range(&mut range, &region.data, region.fill_value);
+            for &value in &region.data {
+                ranges.add(value, region.fill_value);
+            }
         }
     }
-    Ok(range)
+    Ok(ranges)
 }

@@ -34,9 +34,10 @@
   override example. Existing user files stay intact. The release packaging
   smoke launch creates the same starter file; an untouched starter still
   permits migration of a legacy override file.
-- `examples/arrays/`, `examples/metadata/`, `examples/satellite/`,
-  `examples/climate/`, and `examples/plugins/` keep the general,
-  metadata-editor, geospatial, climate, and Plugin Lab fixtures separate.
+- `examples/arrays/`, `examples/metadata/`, `examples/scaling/`,
+  `examples/satellite/`, `examples/climate/`, and `examples/plugins/` keep the
+  general, metadata-editor, scaling, geospatial, climate, and Plugin Lab
+  fixtures separate.
   Release packaging copies this directory beside the executable and settings
   tree; **Files → Example files** resolves that copy so installed builds can
   open samples without embedding data in the executable.
@@ -202,6 +203,13 @@ The two-day GridMET sample is regenerated from an annual product with:
 cargo run -p h5jive-data --example generate_gridmet_example -- \
   ../mock_datasets/issue6_scale_offset/tmmn_2025.nc \
   examples/climate/gridmet_tmmn_2025-01-01_02.nc
+```
+
+The linear/logarithmic scaling fixture is regenerated with:
+
+```sh
+cargo run -p h5jive-data --example generate_lin_log_example -- \
+  examples/scaling/lin_log_scaling.nc
 ```
 
 ## Performance checks

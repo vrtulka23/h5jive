@@ -1,4 +1,8 @@
 ?descr "One-dimensional profile and distribution plot layout."
+default_log_scale bool = false
+  ?descr "Start the profile value axis in logarithmic mode using positive finite values."
+  !setup
+
 min_width int = 150
   ?descr "Minimum plot width in pixels."
   !condition ({.} >= 80)

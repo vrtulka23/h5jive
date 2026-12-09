@@ -83,6 +83,7 @@ fn draw_native_heatmap_tile(
     visible: [usize; 4],
     limits: [f64; 4],
     range: (f64, f64),
+    logarithmic: bool,
     visibility: ValueVisibility,
     palette: &Palette,
 ) {
@@ -104,6 +105,7 @@ fn draw_native_heatmap_tile(
         [r1 - r0, c1 - c0],
         (min, scale_max),
         [c0 as f64, r0 as f64, c1 as f64, r1 as f64],
+        logarithmic,
     );
     let draw = ui.get_window_draw_list();
     let (clip_min, clip_max) = plot_rect_corners(plot_ui, limits);
@@ -152,6 +154,7 @@ impl App {
         visible: [usize; 4],
         limits: [f64; 4],
         range: (f64, f64),
+        logarithmic: bool,
     ) {
         for (key, image) in &self.heatmap.tiles {
             let [r0, r1, c0, c1] = key.bounds;
@@ -170,6 +173,7 @@ impl App {
                     visible,
                     limits,
                     range,
+                    logarithmic,
                     self.workspace.value_visibility,
                     &self.settings.palette,
                 );
@@ -237,6 +241,7 @@ impl App {
         } else {
             self.heatmap.range_job.cancel();
         }
+        let log_scale = self.heatmap.log_scale;
         let mut display_range = if self.settings.heatmap_auto_range {
             if large_plane {
                 self.heatmap
@@ -249,19 +254,26 @@ impl App {
                         {
                             return None;
                         }
-                        result.as_ref().ok().and_then(|image| image.range)
+                        result
+                            .as_ref()
+                            .ok()
+                            .and_then(|image| image.ranges.select(log_scale))
                     })
             } else {
                 self.heatmap
                     .range_cache
                     .as_ref()
-                    .and_then(|(_, result)| result.as_ref().ok().copied().flatten())
+                    .and_then(|(_, result)| result.as_ref().ok())
+                    .and_then(|ranges| ranges.select(log_scale))
             }
         } else {
-            Some((
-                self.settings.heatmap_value_min,
-                self.settings.heatmap_value_max,
-            ))
+            sanitize_color_range(
+                Some((
+                    self.settings.heatmap_value_min,
+                    self.settings.heatmap_value_max,
+                )),
+                log_scale,
+            )
         };
         let idle_plot_bg = self.settings.palette.background;
         let axis_hover = self.settings.palette.view_selected;
@@ -378,6 +390,7 @@ impl App {
             .as_ref()
             .filter(|(key, _)| key == &tick_key)
             .map(|(_, limits)| *limits);
+        let mut plot_frame_bottom = None;
         let draw_plot = || {
             plot_ui.with_plot_setup(
                 &title,
@@ -473,7 +486,7 @@ impl App {
                                     && visible[0] < r1
                                     && c0 < visible[3]
                                     && visible[2] < c1)
-                                    .then_some(image.range)
+                                    .then(|| image.ranges.select(log_scale))
                                     .flatten()
                             });
                     }
@@ -500,7 +513,7 @@ impl App {
                         if let Some(Ok(image)) = tile {
                             let [r0, r1, c0, c1] = image.bounds;
                             if display_range.is_none() && range_provisional {
-                                display_range = image.range;
+                                display_range = image.ranges.select(log_scale);
                             }
                             draw_native_heatmap_tile(
                                 ui,
@@ -509,6 +522,7 @@ impl App {
                                 visible,
                                 [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
                                 display_range.unwrap_or((0.0, 1.0)),
+                                log_scale,
                                 self.workspace.value_visibility,
                                 &self.settings.palette,
                             );
@@ -577,6 +591,7 @@ impl App {
                                         image.grid,
                                         (min, scale_max),
                                         overview_plot_bounds(image),
+                                        log_scale,
                                     );
                                 }
                             }
@@ -589,6 +604,7 @@ impl App {
                                 visible,
                                 [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
                                 display_range.unwrap_or((0.0, 1.0)),
+                                log_scale,
                             );
                             if let Some(Err(error)) = tile {
                                 let (text_pos, _) = plot_rect_corners(
@@ -619,7 +635,7 @@ impl App {
                         }) {
                             Some(Ok(image)) => {
                                 if display_range.is_none() && range_provisional {
-                                    display_range = image.range;
+                                    display_range = image.ranges.select(log_scale);
                                 }
                                 let (min, max) = display_range.unwrap_or((0.0, 1.0));
                                 if self.workspace.value_visibility.any_enabled() {
@@ -630,6 +646,7 @@ impl App {
                                         image.grid,
                                         (min, max),
                                         overview_plot_bounds(image),
+                                        log_scale,
                                     );
                                 }
                                 let [r0, r1, c0, c1] = image.bounds;
@@ -771,6 +788,7 @@ impl App {
                             visible,
                             [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
                             display_range.unwrap_or((0.0, 1.0)),
+                            log_scale,
                         );
                     }
                     if visible_count > 0 {
@@ -831,6 +849,7 @@ impl App {
                         );
                     }
 
+                    plot_frame_bottom = Some(plot_ui.plot_pos()[1] + plot_ui.plot_size()[1]);
                     limits
                 },
             )
@@ -845,19 +864,24 @@ impl App {
             panel_origin[1],
         ]);
         let origin = ui.cursor_screen_pos();
+        let fixed_log_range_invalid =
+            !self.settings.heatmap_auto_range && log_scale && display_range.is_none();
+        let legend_top = origin[1] + plot_nav_height(encoding_supported);
+        let legend_height =
+            (plot_frame_bottom.unwrap_or(panel_origin[1] + available[1]) - legend_top).max(1.0);
         draw_heatmap_legend(
             ui,
             plot_ctx,
-            [origin[0], origin[1] + plot_nav_height(encoding_supported)],
-            [
-                legend_width,
-                (available[1] - plot_nav_height(encoding_supported)).max(1.0),
-            ],
+            [origin[0], legend_top],
+            [legend_width, legend_height],
             display_range,
+            &mut self.heatmap.log_scale,
             range_provisional,
+            fixed_log_range_invalid,
             self.settings.heatmap_colormap_preset,
             &self.settings.palette,
             self.settings.display_decimals,
+            self.settings.tutorial_tips,
         );
         ui.dummy([legend_width, available[1] - 2.0]);
         let x_span = (limits.X.Max - limits.X.Min).max(1.0);
@@ -917,7 +941,10 @@ mod tests {
             values: vec![1.0, 2.0, 32767.0, 3.0],
             plotted: vec![1.0, 2.0, 0.0, 3.0],
             fill_value: Some(32767.0),
-            range: Some((1.0, 3.0)),
+            ranges: ColorRanges {
+                linear: Some((1.0, 3.0)),
+                logarithmic: Some((1.0, 3.0)),
+            },
         };
         let mut context = dear_app::imgui::Context::create();
         context.set_ini_filename(None::<String>).unwrap();
@@ -952,6 +979,7 @@ mod tests {
                                 [0, 2, 0, 2],
                                 [0.0, 2.0, 0.0, 2.0],
                                 (1.0, 3.0),
+                                false,
                                 ValueVisibility::default(),
                                 &palette,
                             );
@@ -1047,8 +1075,8 @@ mod tests {
             workspace: WorkspaceState::new(&settings, None),
             dataset: DatasetState::new(),
             metadata: MetadataState::default(),
-            heatmap: HeatmapState::new(),
-            profile: ProfileState::new(),
+            heatmap: HeatmapState::new(&settings),
+            profile: ProfileState::new(&settings),
             volume: VolumeState::new(&settings),
             geo: GeoState::new(&settings),
             resource_monitor: ResourceMonitor::new(),
@@ -1072,7 +1100,10 @@ mod tests {
                 values: vec![-1.0, 0.0, 1.0, 2.0, f64::NAN, -999.0],
                 plotted: vec![-1.0, 0.0, 1.0, 2.0, 0.0, 0.0],
                 fill_value: Some(-999.0),
-                range: Some((-1.0, 2.0)),
+                ranges: ColorRanges {
+                    linear: Some((-1.0, 2.0)),
+                    logarithmic: Some((1.0, 2.0)),
+                },
             })),
         ));
         let mut context = dear_app::imgui::Context::create();

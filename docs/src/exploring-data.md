@@ -121,11 +121,15 @@ the splitter is dragged.
   dimension is time, the initial plot axis is the second dimension and time
   starts pinned. Long profiles first show sampled source positions while the
   full line loads. The plot badge shows the sample count per line and changes
-  from **Overview** to **Settled** when the full read finishes.
+  from **Overview** to **Settled** when the full read finishes. The
+  **Lin | Log** switch above the line legend changes the value-axis scaling;
+  logarithmic mode uses positive finite values.
 - **2D slice:** choose the displayed axes and pinned dimensions; adjust the
   colormap and value range. Large arrays first show a sampled overview; visible
   zoom tiles load in the background. Automatic colors use the overview range
-  for these arrays, avoiding a second full-plane read.
+  for these arrays, avoiding a second full-plane read. The **Lin | Log** switch
+  above the colorbar changes the color scale; logarithmic mode uses positive
+  finite values and limits.
 - **3D projection:** view voxel data with axis remapping, index ranges, opacity,
   logarithmic coloring, and preset orientations. Left drag rotates the object;
   right or middle drag, or Shift+left drag, moves it. Use **Center object** to
@@ -136,29 +140,35 @@ the splitter is dragged.
   exact loader. Larger selections use a bounded sampled preview, labeled in
   the view; crop the axis ranges to inspect native voxels. The preview limit is
   `viewer.views.spatial_3d.preview_max_voxels` in DIPL, subject to the compiled
-  ceiling in `settings/build/resource_limits.dip`. Automatic colors use
+  ceiling in `settings/build/resource_limits.dip`. Use the **Lin | Log** switch
+  above the colorbar to change the color scale. Linear automatic colors use
   the central 5–95% of ordinary voxel values so rare extremes do not flatten
-  the colors; the colorbar shows that same display range. Fill values start
-  hidden in this view; NaN and infinite values start visible. Use the value
-  buttons to change their visibility. Special values occupy their native voxels
-  and keep their own alpha when ordinary values are made transparent. Near
-  voxels keep their full color, while distant voxels are dimmed for depth.
-  Lower opacity to see special values behind ordinary data.
+  the colors; logarithmic colors use the positive finite range. The colorbar
+  shows the selected display range. Fill values start hidden in this view; NaN
+  and infinite values start visible. Use the value buttons to change their
+  visibility. Special values occupy their native voxels and keep their own
+  alpha when ordinary values are made transparent. Near voxels keep their full
+  color, while distant voxels are dimmed for depth. Lower opacity to see
+  special values behind ordinary data.
 - **Flat world map:** view geolocated samples as point locations, pixel edges,
   or filled pixel footprints. Footprint modes require latitude and longitude
   bounds. Filled footprints and 50% opacity are the initial settings when bounds
   are available. Icon buttons to the left of **Update** switch pixel styles
   immediately, and **Dummy color** offers a color picker. Wheel zoom is centered
   on the pointer; drag to pan. Use the zoom arrows or select a PICS site to zoom
-  in. **Data opacity** lets the Earth image show through the observations. Press
-  **Update** to apply color, opacity, and PICS visibility. For 4D data it also
-  loads the chosen pinned fourth-axis plane.
+  in. **Data opacity** lets the Earth image show through the observations. The
+  **Lin | Log** switch above the colorbar changes the color scale; logarithmic
+  mode uses positive finite values. Press **Update** to apply color, opacity,
+  and PICS visibility. For 4D data it also loads the chosen pinned fourth-axis
+  plane.
 - **Globe:** rotate the geolocated samples and PICS regions on a sphere by
   dragging, and zoom with the wheel or zoom arrows. Select a PICS site to center
   it. Filled footprints and 50% opacity are the initial settings when bounds
   are available. **Data opacity** controls the transparency of the observations.
   Pixel style buttons apply immediately; color, opacity, PICS, and data
-  controls apply when **Update** is clicked.
+  controls apply when **Update** is clicked. The **Lin | Log** switch above the
+  colorbar changes the color scale; logarithmic mode uses positive finite
+  values.
 
 For large geolocated datasets, the map and globe first show a labeled sampled
 preview, then replace it with the full map (area-averaged at reduced detail).

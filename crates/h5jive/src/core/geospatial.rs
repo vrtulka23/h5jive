@@ -1156,7 +1156,7 @@ fn load_map_data_inner(
     // Dense, modest swaths are much faster as a few hyperslabs than thousands of tiny reads.
     let batch_rows = rows.len() == ny && ny.saturating_mul(nx) <= batch_limit;
     let mut points = Vec::with_capacity(times.len() * rows.len() * columns.len());
-    let mut range: Option<(f64, f64)> = None;
+    let mut ranges = ColorRanges::default();
     for t in times {
         let spectral = spectral.min(shape[shape.len() - 1] - 1);
         let all_values_owned = (aggregate_values && radiance.is_none())
@@ -1428,11 +1428,7 @@ fn load_map_data_inner(
                     .flatten()
                     .unwrap_or(sampled_value);
                 let special = SpecialValue::from_value(value, values.fill_value);
-                if let Some(finite) = finite_value(value, values.fill_value) {
-                    range = Some(range.map_or((finite, finite), |(lo, hi)| {
-                        (lo.min(finite), hi.max(finite))
-                    }));
-                }
+                ranges.add(value, values.fill_value);
                 let footprint = if let Some(grid) = &regular_bounds {
                     grid.footprint(row_cells[row_index], column_cells[column_index])
                 } else if aggregate_footprints {
@@ -1536,7 +1532,7 @@ fn load_map_data_inner(
     }
     Ok(MapData {
         points,
-        range,
+        ranges,
         aggregated: aggregate_footprints,
         sampled: rows.len() < ny || columns.len() < nx,
         preview,

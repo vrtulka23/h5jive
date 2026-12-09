@@ -204,6 +204,9 @@ code[]
   file = "dataset/formats/obpg_ocean_l3_smi.dip"
 
 code[]
+  file = "dataset/formats/lin_log_scaling.dip"
+
+code[]
   file = "dataset/sources/gome.dip"
 
 code[]

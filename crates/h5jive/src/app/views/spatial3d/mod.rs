@@ -313,18 +313,34 @@ impl App {
         layers.sort_by(|a, b| volume_cell_size(&a.1).total_cmp(&volume_cell_size(&b.1)));
         match layers.first().map(|(_, data)| Arc::clone(data)) {
             Some(data) => {
+                let log_scale = self.volume.log_scale;
                 let range = if self.settings.heatmap_auto_range {
-                    self.volume
+                    let overview = self
+                        .volume
                         .overview_cache
                         .as_ref()
                         .and_then(|(_, result)| result.as_ref().ok())
-                        .and_then(|overview| overview.color_range)
-                        .or(data.color_range)
+                        .map(|overview| {
+                            if log_scale {
+                                overview.log_color_range
+                            } else {
+                                overview.color_range
+                            }
+                        })
+                        .flatten();
+                    overview.or(if log_scale {
+                        data.log_color_range
+                    } else {
+                        data.color_range
+                    })
                 } else {
-                    Some((
-                        self.settings.heatmap_value_min,
-                        self.settings.heatmap_value_max,
-                    ))
+                    sanitize_color_range(
+                        Some((
+                            self.settings.heatmap_value_min,
+                            self.settings.heatmap_value_max,
+                        )),
+                        log_scale,
+                    )
                 };
                 displayed_range = range;
                 let palette = &self.settings.palette;
@@ -346,7 +362,7 @@ impl App {
                     opacity: self.volume.opacity,
                     back_brightness: self.settings.volume_back_brightness,
                     range,
-                    logarithmic: self.volume.log_scale,
+                    logarithmic: log_scale,
                     visibility: self.volume.visibility,
                     preset: self.settings.heatmap_colormap_preset,
                     color_stops: [
@@ -480,8 +496,12 @@ impl App {
             }
         }
         drop(clip);
+        // The legend toggle submits an ImGui widget that acquires its own draw list.
+        drop(draw);
+        let fixed_log_range_invalid =
+            !self.settings.heatmap_auto_range && self.volume.log_scale && displayed_range.is_none();
         draw_volume_legend(
-            &draw,
+            ui,
             [
                 origin[0] + size[0] + PANEL_GAP,
                 origin[1] + plot_nav_height(encoding_supported),
@@ -491,13 +511,14 @@ impl App {
                 (size[1] - plot_nav_height(encoding_supported)).max(1.0),
             ],
             displayed_range,
-            self.volume.log_scale,
+            &mut self.volume.log_scale,
+            fixed_log_range_invalid,
             &self.settings.palette,
             self.settings.heatmap_colormap_preset,
             plot_ctx,
             self.settings.display_decimals,
+            self.settings.tutorial_tips,
         );
-        drop(draw);
         let (nav, visibility_changed) = draw_visibility_navigation(
             ui,
             "volume",

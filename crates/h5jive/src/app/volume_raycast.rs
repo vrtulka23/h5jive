@@ -320,47 +320,24 @@ fn rotate(q: [f32; 4], point: [f32; 3]) -> [f32; 3] {
 
 #[derive(Clone, Copy)]
 pub(super) struct VolumeColorScale {
-    transformed_range: Option<(f64, f64)>,
-    log_reference: Option<f64>,
+    range: Option<(f64, f64)>,
+    logarithmic: bool,
 }
 
 impl VolumeColorScale {
     pub(super) fn new(range: Option<(f64, f64)>, logarithmic: bool) -> Self {
-        let Some((min, max)) =
-            range.filter(|(min, max)| min.is_finite() && max.is_finite() && max > min)
-        else {
-            return Self {
-                transformed_range: None,
-                log_reference: None,
-            };
-        };
-        let log_reference =
-            logarithmic.then(|| (min.abs().max(max.abs()) * 0.01).max(f64::MIN_POSITIVE));
-        let transform =
-            |value: f64| log_reference.map_or(value, |reference| (value / reference).asinh());
         Self {
-            transformed_range: Some((transform(min), transform(max))),
-            log_reference,
+            range: sanitize_color_range(range, logarithmic).filter(|(min, max)| max > min),
+            logarithmic,
         }
     }
 
     pub(super) fn fraction(self, value: f64) -> f32 {
-        let Some((min, max)) = self.transformed_range else {
-            return 0.5;
-        };
-        let transformed = self
-            .log_reference
-            .map_or(value, |reference| (value / reference).asinh());
-        ((transformed - min) / (max - min)).clamp(0.0, 1.0) as f32
+        color_fraction(value, self.range, self.logarithmic)
     }
 
     pub(super) fn value(self, fraction: f64) -> Option<f64> {
-        let (min, max) = self.transformed_range?;
-        let transformed = min + (max - min) * fraction;
-        Some(
-            self.log_reference
-                .map_or(transformed, |reference| transformed.sinh() * reference),
-        )
+        color_value_at_fraction(fraction, self.range, self.logarithmic)
     }
 }
 
@@ -688,6 +665,7 @@ mod tests {
             strides: [4, 2, 1],
             bounds: [[0.0, 0.5], [-0.5, 0.5], [-0.5, 0.5]],
             color_range: Some((0.0, 1.0)),
+            log_color_range: None,
             sampled: true,
         });
         let coarse = Arc::new(ExactVolumeData {
@@ -697,6 +675,7 @@ mod tests {
             strides: [4, 2, 1],
             bounds: [[-0.5, 0.5]; 3],
             color_range: Some((0.0, 1.0)),
+            log_color_range: None,
             sampled: true,
         });
         let mut request = VolumeRasterRequest {
@@ -838,6 +817,7 @@ mod tests {
             strides: [4, 2, 1],
             bounds: [[-0.5, 0.5]; 3],
             color_range: Some((0.0, 1.0)),
+            log_color_range: None,
             sampled: false,
         });
         let mut request = VolumeRasterRequest {
@@ -918,6 +898,7 @@ mod tests {
             strides: [1, 1, 1],
             bounds: [[-0.5, 0.5]; 3],
             color_range: None,
+            log_color_range: None,
             sampled: false,
         });
         let mut request = VolumeRasterRequest {
@@ -968,6 +949,7 @@ mod tests {
             strides: [64, 64, 1],
             bounds: [[-0.5, 0.5]; 3],
             color_range: Some((0.0, 1.0)),
+            log_color_range: None,
             sampled: false,
         });
         let mut request = VolumeRasterRequest {

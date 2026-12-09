@@ -151,14 +151,20 @@ fn cropped_volume_axes_use_the_same_bounds_as_the_voxels() {
     }
 }
 #[test]
-fn logarithmic_volume_scale_expands_small_values_and_supports_signs() {
-    let linear = VolumeColorScale::new(Some((0.0, 100.0)), false);
-    let logarithmic = VolumeColorScale::new(Some((0.0, 100.0)), true);
-    assert!(logarithmic.fraction(1.0) > linear.fraction(1.0));
-    let fraction = logarithmic.fraction(1.0) as f64;
-    assert!((logarithmic.value(fraction).unwrap() - 1.0).abs() < 1e-4);
-    let signed = VolumeColorScale::new(Some((-100.0, 100.0)), true);
-    assert!((signed.fraction(0.0) - 0.5).abs() < 1e-6);
+fn logarithmic_volume_scale_uses_positive_finite_limits() {
+    let linear = VolumeColorScale::new(Some((1.0, 100.0)), false);
+    let logarithmic = VolumeColorScale::new(Some((1.0, 100.0)), true);
+    assert!(logarithmic.fraction(10.0) > linear.fraction(10.0));
+    let fraction = logarithmic.fraction(10.0) as f64;
+    assert!((logarithmic.value(fraction).unwrap() - 10.0).abs() < 1e-4);
+    assert_eq!(
+        VolumeColorScale::new(Some((0.0, 100.0)), true).value(0.0),
+        None
+    );
+    assert_eq!(
+        VolumeColorScale::new(Some((-100.0, 100.0)), true).value(0.0),
+        None
+    );
 }
 
 #[test]

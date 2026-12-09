@@ -663,8 +663,8 @@ mod tests {
                 snapshot: Some(Ok(snapshot)),
                 ..MetadataState::default()
             },
-            heatmap: HeatmapState::new(),
-            profile: ProfileState::new(),
+            heatmap: HeatmapState::new(&settings),
+            profile: ProfileState::new(&settings),
             volume: VolumeState::new(&settings),
             geo: GeoState::new(&settings),
             settings,

@@ -3,13 +3,14 @@ use super::{
     format_attribute_value, format_value, heatmap_axis_ticks, heatmap_tile_bounds,
     heatmap_visible_bounds, heatmap_zoom_limits, human_bytes, load_heatmap_overview,
     load_heatmap_overview_with_cancel, load_heatmap_tile, load_map_data, load_profile,
-    load_profile_preview_with_cancel, overview_sample_index, parse_input_spec,
+    load_profile_preview_with_cancel, load_volume_data, overview_sample_index, parse_input_spec,
     parse_profile_indexes, parse_startup_args, present_mode_for_display, profile_needs_preview,
     redraw_interval_for_display, redraw_mode_for_display, resolve_startup_selection,
-    scan_heatmap_range, settings_help, AppNotice, AttributeValue, ColormapPreset, File,
-    GeoViewControls, MapViewport, NoticeCenter, NoticeKind, PinnedDefault, ProfileBin, ProfileData,
-    ProfileLine, ProfileSlice, ScanFilter, Selection, Settings, SpecialValue, TableSlice,
-    ThemeColors, ValueVisibility, ViewMode, WorkspaceMode, NOTICE_DISPLAY,
+    scan_heatmap_range, scan_heatmap_ranges, settings_help, AppNotice, AttributeValue,
+    ColormapPreset, File, GeoViewControls, MapViewport, NoticeCenter, NoticeKind, PinnedDefault,
+    ProfileBin, ProfileData, ProfileLine, ProfileSlice, ScanFilter, Selection, Settings,
+    SpecialValue, TableSlice, ThemeColors, ValueVisibility, ViewMode, VolumeSlice, WorkspaceMode,
+    NOTICE_DISPLAY,
 };
 use dear_app::{wgpu, RedrawMode};
 use h5jive_data::ScanDirectionClass;
@@ -40,6 +41,18 @@ fn copy_settings_for_schema_test(from: &Path, to: &Path) {
 fn test_settings() -> &'static Settings {
     static SETTINGS: OnceLock<Settings> = OnceLock::new();
     SETTINGS.get_or_init(|| Settings::load().unwrap())
+}
+
+fn lin_log_example_path() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/scaling/lin_log_scaling.nc")
+}
+
+fn assert_decade_range(range: Option<(f64, f64)>, label: &str) {
+    let (min, max) = range.unwrap_or_else(|| panic!("{label} has no range"));
+    assert!(min.is_finite() && max.is_finite(), "{label}: {min}..{max}");
+    assert!(min > 0.0, "{label}: {min}..{max}");
+    assert!(min <= 1.01e-3, "{label}: {min}..{max}");
+    assert!(max >= 9.9e5, "{label}: {min}..{max}");
 }
 
 #[test]
@@ -104,7 +117,7 @@ fn numeric_views_classify_all_missing_markers_like_statistics() {
     let file = File::open(&path).unwrap();
     let slice = TableSlice::new(&[2, 2], PinnedDefault::Start);
     let image = load_heatmap_tile(&file, "/values", &[2, 2], &slice, [0, 2, 0, 2], 0.0).unwrap();
-    assert_eq!(image.range, Some((1.0, 3.0)));
+    assert_eq!(image.ranges.linear, Some((1.0, 3.0)));
     assert_eq!(
         image
             .values
@@ -298,8 +311,14 @@ fn startup_dataset_suffix_keeps_windows_drive_and_plain_paths() {
 #[test]
 fn dataset_formats_load_from_dipl() {
     let rules = &test_settings().dataset_rules;
-    assert_eq!(rules.len(), 11);
+    assert_eq!(rules.len(), 12);
     assert!(rules.iter().any(|rule| rule.file_glob == "ERA5_*.nc"));
+    assert!(rules.iter().any(|rule| {
+        rule.file_glob == "lin_log_scaling.nc"
+            && rule.latitude == "lat"
+            && rule.longitude == "lon"
+            && rule.deduce_bounds
+    }));
     assert!(rules.iter().any(|rule| {
         rule.file_glob == "ER2_RPRO_GOM_L1B*.nc"
             && rule.platform == "ERS-2"
@@ -867,6 +886,7 @@ fn theme_colors_pop_in_reverse_scope_order() {
         sample_positions: None,
         min: -1.0,
         max: 1.0,
+        log_range: Some((1.0, 1.0)),
         lines: vec![ProfileLine {
             index: 0,
             bins: vec![
@@ -889,6 +909,7 @@ fn theme_colors_pop_in_reverse_scope_order() {
     };
     let slice = ProfileSlice::new(&[2], false, PinnedDefault::Start);
     let mut visibility = ValueVisibility::default();
+    let mut log_scale = false;
     ui.window("Profile smoke")
         .size([500.0, 350.0], dear_app::imgui::Condition::Always)
         .build(|| {
@@ -903,6 +924,7 @@ fn theme_colors_pop_in_reverse_scope_order() {
                 test_settings().display_decimals,
                 1.0,
                 &mut visibility,
+                &mut log_scale,
                 test_settings().tutorial_tips,
                 false,
             )
@@ -1155,6 +1177,82 @@ fn one_dimensional_profile_plots_source_values_at_indexes() {
         assert_eq!(bin.first, value);
     }
     assert_ne!(profile.lines[0].bins[0].first, 0.0);
+}
+
+#[test]
+fn lin_log_example_preserves_ranges_in_profiles_and_slices() {
+    let file = File::open(&lin_log_example_path()).unwrap();
+
+    let shape = [256];
+    let profile = load_profile(
+        &file,
+        "/lin_log_1d",
+        &shape,
+        &ProfileSlice::new(&shape, false, PinnedDefault::Start),
+        &ValueVisibility::default(),
+    )
+    .unwrap();
+    assert_eq!(profile.x_len, 256);
+    assert_eq!(profile.lines.len(), 1);
+    assert!(profile.min.is_finite() && profile.max.is_finite());
+    assert!(profile.min <= 1.01e-3, "{}", profile.min);
+    assert!(profile.max >= 9.9e5, "{}", profile.max);
+    assert_decade_range(profile.log_range, "1D log range");
+
+    let shape = [73, 145];
+    let slice = TableSlice::new(&shape, PinnedDefault::Start);
+    let ranges = scan_heatmap_ranges(&file, "/lin_log_2d", &shape, &slice).unwrap();
+    assert_decade_range(ranges.linear, "2D linear range");
+    assert_decade_range(ranges.logarithmic, "2D log range");
+
+    let mixed = scan_heatmap_ranges(&file, "/mixed_specials_2d", &shape, &slice).unwrap();
+    let (linear_min, linear_max) = mixed.linear.unwrap();
+    assert!(linear_min.is_finite() && linear_max.is_finite());
+    assert!((linear_min + 1.0).abs() < 1.0e-12, "{linear_min}");
+    assert!(linear_max >= 9.9e5, "{linear_max}");
+    assert_decade_range(mixed.logarithmic, "specials log range");
+}
+
+#[test]
+fn lin_log_example_preserves_ranges_in_volumes_and_maps() {
+    let file = File::open(&lin_log_example_path()).unwrap();
+    let shape = [24, 73, 145];
+    let volume = load_volume_data(
+        &file,
+        "/lin_log_3d",
+        &shape,
+        &VolumeSlice::new(&shape, false, PinnedDefault::Start),
+        1_000_000,
+    )
+    .unwrap();
+    assert!(!volume.sampled);
+    assert_decade_range(volume.log_color_range, "3D log range");
+    let (linear_min, linear_max) = volume.color_range.unwrap();
+    assert!(linear_min.is_finite() && linear_max.is_finite());
+    assert!(linear_min > 0.0 && linear_max > linear_min);
+
+    for path in ["/lin_log_2d", "/lin_log_3d"] {
+        let shape = file.dataset_info(path).unwrap().shape;
+        let geolocation = file
+            .geolocation_with_rules(path, &test_settings().dataset_rules)
+            .unwrap()
+            .unwrap();
+        assert!(geolocation.deduce_bounds, "{path}");
+        assert_eq!(geolocation.latitude, "/lat");
+        assert_eq!(geolocation.longitude, "/lon");
+        let map = load_map_data(&file, path, &shape, &geolocation, None, 0, 30_000).unwrap();
+        assert!(!map.points.is_empty(), "{path}");
+        assert!(
+            map.points.iter().all(|point| point.special.is_none()),
+            "{path}"
+        );
+        assert!(
+            map.points.iter().any(|point| point.footprint.is_some()),
+            "{path} has no deduced cell bounds"
+        );
+        assert_decade_range(map.ranges.linear, &format!("{path} linear map range"));
+        assert_decade_range(map.ranges.logarithmic, &format!("{path} log map range"));
+    }
 }
 
 #[test]

@@ -361,18 +361,33 @@ pub(super) fn opacity_from_slider(position: f32) -> f32 {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_volume_legend(
-    draw: &dear_app::imgui::DrawListMut<'_>,
+    ui: &Ui,
     origin: [f32; 2],
     size: [f32; 2],
     range: Option<(f64, f64)>,
-    logarithmic: bool,
+    logarithmic: &mut bool,
+    fixed_log_range_invalid: bool,
     palette: &Palette,
     preset: ColormapPreset,
     plot_ctx: &PlotContext,
     decimals: usize,
+    tutorial_tips: bool,
 ) {
-    draw.add_text(
+    draw_color_scale_toggle(
+        ui,
+        "volume_color_scale",
         [origin[0], origin[1] + 4.0],
+        size[0],
+        logarithmic,
+        palette,
+        tutorial_tips,
+    );
+    let draw = ui.get_window_draw_list();
+    let logarithmic = *logarithmic;
+    let range = sanitize_color_range(range, logarithmic);
+    let title_y = origin[1] + COLOR_SCALE_TOGGLE_HEIGHT + COLOR_SCALE_TOGGLE_GAP;
+    draw.add_text(
+        [origin[0], title_y],
         palette.text,
         if logarithmic {
             "Data values (log)"
@@ -380,8 +395,8 @@ pub(super) fn draw_volume_legend(
             "Data values"
         },
     );
-    let top = origin[1] + 28.0;
-    let bar_height = (size[1] - 60.0).max(30.0);
+    let top = title_y + 24.0;
+    let bar_height = (size[1] - (top - origin[1]) - 28.0).max(30.0);
     let color_scale = VolumeColorScale::new(range, logarithmic);
     if let Some((min, _max)) = range {
         let steps = bar_height.ceil().min(256.0) as usize;
@@ -410,6 +425,13 @@ pub(super) fn draw_volume_legend(
             );
         }
     } else {
-        draw.add_text([origin[0], top], palette.text, "No finite values");
+        let message = if fixed_log_range_invalid {
+            "Choose positive fixed limits for log scale"
+        } else if logarithmic {
+            "No positive finite values"
+        } else {
+            "No finite values"
+        };
+        draw.add_text([origin[0], top], palette.text, message);
     }
 }

@@ -28,7 +28,7 @@ pub(crate) struct MapPoint {
 }
 pub(crate) struct MapData {
     pub(crate) points: Vec<MapPoint>,
-    pub(crate) range: Option<(f64, f64)>,
+    pub(crate) ranges: ColorRanges,
     pub(crate) aggregated: bool,
     pub(crate) sampled: bool,
     pub(crate) preview: bool,
@@ -171,6 +171,7 @@ pub(crate) struct ProfileData {
     pub(crate) sample_positions: Option<Vec<usize>>,
     pub(crate) min: f64,
     pub(crate) max: f64,
+    pub(crate) log_range: Option<(f64, f64)>,
     pub(crate) lines: Vec<ProfileLine>,
 }
 
@@ -187,6 +188,7 @@ fn record_profile_value(
     visibility: &ValueVisibility,
     minimum: &mut f64,
     maximum: &mut f64,
+    log_range: &mut Option<(f64, f64)>,
 ) {
     if finite_value(value, fill_value).is_none() || !visibility.allows(value, fill_value) {
         return;
@@ -200,6 +202,12 @@ fn record_profile_value(
     bin.count += 1;
     *minimum = minimum.min(value);
     *maximum = maximum.max(value);
+    if value > 0.0 {
+        *log_range = Some(match *log_range {
+            Some((low, high)) => (low.min(value), high.max(value)),
+            None => (value, value),
+        });
+    }
 }
 
 pub(crate) fn load_profile_preview_with_cancel(
@@ -226,6 +234,7 @@ pub(crate) fn load_profile_preview_with_cancel(
     let mut lines = Vec::with_capacity(indexes.len());
     let mut minimum = f64::INFINITY;
     let mut maximum = f64::NEG_INFINITY;
+    let mut log_range = None;
     for index in indexes {
         let mut bins = vec![ProfileBin::default(); sample_positions.len()];
         for (bin_index, &x) in sample_positions.iter().enumerate() {
@@ -247,6 +256,7 @@ pub(crate) fn load_profile_preview_with_cancel(
                 visibility,
                 &mut minimum,
                 &mut maximum,
+                &mut log_range,
             );
         }
         lines.push(ProfileLine { index, bins });
@@ -256,6 +266,7 @@ pub(crate) fn load_profile_preview_with_cancel(
         sample_positions: Some(sample_positions),
         min: minimum,
         max: maximum,
+        log_range,
         lines,
     })
 }
@@ -295,6 +306,7 @@ pub(crate) fn load_profile_with_cancel(
     let mut lines = Vec::new();
     let mut minimum = f64::INFINITY;
     let mut maximum = f64::NEG_INFINITY;
+    let mut log_range = None;
     for index in indexes {
         let mut bins = vec![ProfileBin::default(); bin_count];
         for first_x in (0..x_len).step_by(256) {
@@ -320,6 +332,7 @@ pub(crate) fn load_profile_with_cancel(
                     visibility,
                     &mut minimum,
                     &mut maximum,
+                    &mut log_range,
                 );
             }
         }
@@ -330,6 +343,7 @@ pub(crate) fn load_profile_with_cancel(
         sample_positions: None,
         min: minimum,
         max: maximum,
+        log_range,
         lines,
     })
 }
@@ -450,7 +464,7 @@ pub(crate) struct HeatmapImage {
     pub(crate) values: Vec<f64>,
     pub(crate) plotted: Vec<f64>,
     pub(crate) fill_value: Option<f64>,
-    pub(crate) range: Option<(f64, f64)>,
+    pub(crate) ranges: ColorRanges,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct HeatmapOverviewKey {
@@ -514,5 +528,6 @@ pub(crate) struct ExactVolumeData {
     pub(crate) strides: [usize; 3],
     pub(crate) bounds: [[f32; 2]; 3],
     pub(crate) color_range: Option<(f64, f64)>,
+    pub(crate) log_color_range: Option<(f64, f64)>,
     pub(crate) sampled: bool,
 }

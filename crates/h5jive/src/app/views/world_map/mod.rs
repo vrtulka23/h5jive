@@ -449,6 +449,7 @@ impl App {
             cursor[1] + (map_area[1] - map_size[1]) * 0.5,
         ];
         ui.invisible_button("##map_canvas", map_area);
+        let controls_cursor = ui.cursor_screen_pos();
         let mouse = ui.io().mouse_pos();
         let inside = mouse[0] >= cursor[0]
             && mouse[0] <= cursor[0] + map_area[0]
@@ -539,14 +540,18 @@ impl App {
         .build();
         let mut nearest: Option<(&MapPoint, f32)> = None;
         let map_data = self.visible_geo_data(key.as_ref());
+        let mut log_scale = self.geo.map_log_scale;
         if let Some(Ok(data)) = map_data {
             let range = if self.settings.heatmap_auto_range {
-                data.range
+                data.ranges.select(log_scale)
             } else {
-                Some((
-                    self.settings.heatmap_value_min,
-                    self.settings.heatmap_value_max,
-                ))
+                sanitize_color_range(
+                    Some((
+                        self.settings.heatmap_value_min,
+                        self.settings.heatmap_value_max,
+                    )),
+                    log_scale,
+                )
             };
             for special_pass in [false, true] {
                 for point in &data.points {
@@ -612,6 +617,7 @@ impl App {
                         plot_ctx,
                         &self.settings,
                         palette,
+                        log_scale,
                     );
                     color[3] *= options.opacity;
                     match options.pixel_style {
@@ -684,13 +690,18 @@ impl App {
         };
         if let Some(Ok(data)) = map_data {
             let range = if self.settings.heatmap_auto_range {
-                data.range
+                data.ranges.select(log_scale)
             } else {
-                Some((
-                    self.settings.heatmap_value_min,
-                    self.settings.heatmap_value_max,
-                ))
+                sanitize_color_range(
+                    Some((
+                        self.settings.heatmap_value_min,
+                        self.settings.heatmap_value_max,
+                    )),
+                    log_scale,
+                )
             };
+            let fixed_log_range_invalid =
+                !self.settings.heatmap_auto_range && log_scale && range.is_none();
             draw_heatmap_legend(
                 ui,
                 plot_ctx,
@@ -703,10 +714,13 @@ impl App {
                     (map_area[1] - plot_nav_height(encoding_supported)).max(1.0),
                 ],
                 range,
+                &mut log_scale,
                 false,
+                fixed_log_range_invalid,
                 self.settings.heatmap_colormap_preset,
                 palette,
                 self.settings.display_decimals,
+                self.settings.tutorial_tips,
             );
             if let Some((point, _)) = nearest.filter(|_| !hovered_pics) {
                 show_plain_tip(
@@ -736,12 +750,12 @@ impl App {
             }
             None => {}
         }
+        self.geo.map_log_scale = log_scale;
         let nav_width = if legend_width > 0.0 {
             legend_width
         } else {
             110.0_f32.min(available[0])
         };
-        let controls_cursor = ui.cursor_screen_pos();
         let (nav, visibility_changed) = draw_visibility_navigation(
             ui,
             "world",

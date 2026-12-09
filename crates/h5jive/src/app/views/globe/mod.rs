@@ -220,6 +220,7 @@ impl App {
         let center = [cursor[0] + area[0] * 0.5, cursor[1] + area[1] * 0.5];
         let radius = (area[0].min(area[1]) * 0.43 * self.geo.globe_zoom).max(10.0);
         ui.invisible_button("##globe_canvas", area);
+        let controls_cursor = ui.cursor_screen_pos();
         let mouse = ui.io().mouse_pos();
         let within =
             (mouse[0] - center[0]).powi(2) + (mouse[1] - center[1]).powi(2) <= radius.powi(2);
@@ -391,17 +392,23 @@ impl App {
             }
         }
         let map_data = self.visible_geo_data(key.as_ref());
+        let mut log_scale = self.geo.globe_log_scale;
         let visible_range = map_data
             .and_then(|result| result.as_ref().ok())
-            .and_then(|data| data.range);
+            .and_then(|data| data.ranges.select(log_scale));
         let range = if self.settings.heatmap_auto_range {
             visible_range
         } else {
-            Some((
-                self.settings.heatmap_value_min,
-                self.settings.heatmap_value_max,
-            ))
+            sanitize_color_range(
+                Some((
+                    self.settings.heatmap_value_min,
+                    self.settings.heatmap_value_max,
+                )),
+                log_scale,
+            )
         };
+        let fixed_log_range_invalid =
+            !self.settings.heatmap_auto_range && log_scale && range.is_none();
         let mut nearest: Option<(&MapPoint, f32)> = None;
         if let Some(Ok(data)) = map_data {
             for point in &data.points {
@@ -439,6 +446,7 @@ impl App {
                     plot_ctx,
                     &self.settings,
                     palette,
+                    log_scale,
                 );
                 let brightness = 0.48 + 0.52 * p.depth.clamp(0.0, 1.0);
                 for channel in &mut col[..3] {
@@ -605,10 +613,13 @@ impl App {
                     (area[1] - plot_nav_height(encoding_supported)).max(1.0),
                 ],
                 range,
+                &mut log_scale,
                 false,
+                fixed_log_range_invalid,
                 self.settings.heatmap_colormap_preset,
                 palette,
                 self.settings.display_decimals,
+                self.settings.tutorial_tips,
             );
             if let Some((p, _)) = nearest.filter(|_| !hovered_pics) {
                 show_plain_tip(
@@ -634,12 +645,12 @@ impl App {
         } else if source.is_none() {
             ui.text("Select a geolocated dataset to display it on the globe.");
         }
+        self.geo.globe_log_scale = log_scale;
         let nav_width = if legend_width > 0.0 {
             legend_width
         } else {
             110.0_f32.min(available[0])
         };
-        let controls_cursor = ui.cursor_screen_pos();
         let (nav, visibility_changed) = draw_visibility_navigation(
             ui,
             "globe",

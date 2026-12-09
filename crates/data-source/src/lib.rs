@@ -1179,4 +1179,47 @@ mod dataset_info_tests {
         assert!(latitude.data[0] > latitude.data[1]);
         assert!(longitude.data[0] < longitude.data[1]);
     }
+
+    #[test]
+    fn bundled_lin_log_example_covers_profiles_slices_volumes_and_maps() {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/scaling/lin_log_scaling.nc");
+        let file = File::open(&path).unwrap();
+
+        assert_eq!(file.dataset_info("/lin_log_1d").unwrap().shape, vec![256]);
+        assert_eq!(
+            file.dataset_info("/lin_log_2d").unwrap().shape,
+            vec![73, 145]
+        );
+        assert_eq!(
+            file.dataset_info("/lin_log_3d").unwrap().shape,
+            vec![24, 73, 145]
+        );
+
+        for path in ["/lin_log_1d", "/lin_log_2d", "/lin_log_3d"] {
+            let values = file.values(path, 1_000_000).unwrap();
+            let finite = values
+                .data
+                .iter()
+                .copied()
+                .filter(|value| value.is_finite())
+                .collect::<Vec<_>>();
+            assert!(finite.iter().copied().fold(f64::INFINITY, f64::min) <= 1.01e-3);
+            assert!(finite.iter().copied().fold(f64::NEG_INFINITY, f64::max) >= 9.9e5);
+        }
+
+        for path in ["/lin_log_2d", "/lin_log_3d"] {
+            let geolocation = file.geolocation(path).unwrap().unwrap();
+            assert_eq!(geolocation.latitude, "/lat");
+            assert_eq!(geolocation.longitude, "/lon");
+        }
+
+        let mixed = file.values("/mixed_specials_2d", 1_000_000).unwrap();
+        assert!(mixed.data.contains(&-9999.0));
+        assert!(mixed.data.contains(&0.0));
+        assert!(mixed.data.iter().any(|value| *value == -1.0));
+        assert!(mixed.data.iter().any(|value| value.is_nan()));
+        assert!(mixed.data.iter().any(|value| *value == f64::INFINITY));
+        assert!(mixed.data.iter().any(|value| *value == f64::NEG_INFINITY));
+    }
 }

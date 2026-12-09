@@ -1,4 +1,8 @@
 ?descr "Rotatable globe rendering and navigation."
+default_log_scale bool = false
+  ?descr "Start the globe color scale in logarithmic mode using positive finite values."
+  !setup
+
 zoom_min float = 0.55
   ?descr "Minimum globe zoom."
   !condition ({.} >= 0.25 && {.} < {.zoom_max})

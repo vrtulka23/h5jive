@@ -8,6 +8,10 @@ colormap str = "viridis"
   ?recommended_range "theme, viridis, grayscale"
   !setup
 
+default_log_scale bool = false
+  ?descr "Start the 2D color scale in logarithmic mode using positive finite values."
+  !setup
+
 range_mode str = "auto"
   ?descr "Choose the data-derived or fixed numeric color range."
   !options ["auto", "fixed"]
