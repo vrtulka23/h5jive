@@ -180,7 +180,12 @@ pub(crate) struct CellEditJob {
     pub(crate) path: String,
     pub(crate) restore_selection: Option<Selection>,
     pub(crate) keys: Vec<CellKey>,
-    pub(crate) job: BackgroundJob<(), (h5jive_data::NumericApplyOutcome, Result<File, String>)>,
+    pub(crate) job: BackgroundJob<(), (h5jive_data::CellApplyOutcome, Result<File, String>)>,
+}
+
+pub(crate) enum EditableCellValue<'a> {
+    Numeric { value: f64, fill_value: Option<f64> },
+    Text(&'a str),
 }
 
 pub(crate) struct FindReplaceDialog {

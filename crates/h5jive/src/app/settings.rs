@@ -123,6 +123,23 @@ impl ViewMode {
             Self::Metadata => "Metadata",
         }
     }
+    pub(super) fn requires_array_dataset(self) -> bool {
+        matches!(self, Self::Spatial3d | Self::Slice2d | Self::Profiles1d)
+    }
+    pub(super) fn available_for(
+        self,
+        has_selection: bool,
+        has_dataset: bool,
+        has_array_dataset: bool,
+        has_geo_source: bool,
+    ) -> bool {
+        match self {
+            Self::Metadata => has_selection,
+            Self::WorldMap | Self::Globe => has_geo_source,
+            Self::Spatial3d | Self::Slice2d | Self::Profiles1d => has_array_dataset,
+            Self::Data => has_dataset,
+        }
+    }
     pub(super) fn description(self) -> &'static str {
         match self {
             Self::Spatial3d => "Interactive voxel preview",

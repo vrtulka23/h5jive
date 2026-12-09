@@ -134,6 +134,10 @@ impl App {
         {
             return;
         }
+        if self.volume.raster_cancelled.as_ref() == Some(&request.key) {
+            return;
+        }
+        self.volume.raster_cancelled = None;
         if let Some(job) = &self.volume.raster_job {
             // Finish one low-resolution frame before replacing it, so continuous
             // dragging cannot starve the preview. A full render yields to motion.
@@ -170,6 +174,17 @@ impl App {
             job,
             started_at: Instant::now(),
         });
+    }
+
+    pub(super) fn cancel_volume_raster(&mut self) {
+        let Some(job) = self.volume.raster_job.as_mut() else {
+            return;
+        };
+        if let Some(key) = job.job.key().cloned() {
+            self.volume.raster_cancelled = Some(key);
+        }
+        job.job.cancel();
+        self.volume.raster_job = None;
     }
 
     pub(super) fn volume_raster_preview(

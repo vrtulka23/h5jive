@@ -1238,6 +1238,7 @@ dependencies = [
  "dunce",
  "hdf5-metno",
  "hdf5-metno-sys",
+ "libc",
  "ndarray",
  "netcdf",
  "netcdf-reader",

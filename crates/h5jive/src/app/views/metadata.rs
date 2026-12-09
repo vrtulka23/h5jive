@@ -239,14 +239,17 @@ impl App {
         };
         if self.metadata.selection.as_ref() != Some(&selection) {
             self.metadata.selection = Some(selection.clone());
-            self.metadata.load_job.cancel();
+            self.metadata.load_job.reset();
             self.metadata.snapshot = None;
             self.metadata.selected_attribute = None;
             self.metadata.creating_attribute = false;
             self.metadata.editor_height = 0.0;
             self.metadata.validation = None;
         }
-        if self.metadata.snapshot.is_none() && !self.metadata.load_job.is_busy() {
+        if self.metadata.snapshot.is_none()
+            && !self.metadata.load_job.is_busy()
+            && !self.metadata.load_job.is_cancelled_for(&selection)
+        {
             let file_path = self.session.file_paths[selection.file].clone();
             let path = selection.path.clone();
             self.metadata.load_job.start(selection.clone(), move |_| {

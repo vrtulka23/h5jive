@@ -1,6 +1,7 @@
 use super::*;
 
 const DUAL_PANE_ICON_WIDTH: f32 = 26.0;
+const LOADING_BUBBLE_GRACE: Duration = Duration::from_millis(150);
 
 fn volume_key_cells(key: &VolumeKey) -> usize {
     key.slice
@@ -10,6 +11,31 @@ fn volume_key_cells(key: &VolumeKey) -> usize {
         .fold(1usize, |total, &axis| {
             total.saturating_mul(key.slice.ranges[axis][1] - key.slice.ranges[axis][0] + 1)
         })
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum LoadingCancel {
+    File(usize),
+    Map,
+    HeatmapTile,
+    HeatmapOverview,
+    HeatmapViewOverview,
+    HeatmapRange,
+    Volume,
+    VolumeRaster,
+    Profile,
+    Statistics,
+    Distribution,
+    MetadataLoad,
+    FindMatches,
+    Browser(BrowserLoadingTask),
+    Plugin(PluginLoadingTask),
+}
+
+struct LoadingBubble {
+    id: String,
+    label: String,
+    cancel: Option<LoadingCancel>,
 }
 
 impl App {
@@ -364,11 +390,32 @@ impl App {
                     .dual_view
                     .as_ref()
                     .map(|dual| dual.selections.clone());
+                let dual_mode = self.workspace.dual_view.as_ref().map(|dual| dual.mode);
+                let active_dual_pane = self
+                    .workspace
+                    .dual_view
+                    .as_ref()
+                    .map_or(0, |dual| dual.active);
+                let prior_mirror_selections = self.workspace.mirror_selections.clone();
+                let mut mirror_file = self
+                    .workspace
+                    .dual_view
+                    .as_ref()
+                    .map_or(self.workspace.mirror_file, |dual| dual.mirror_file);
                 let mut pane_selections = prior_pane_selections.clone();
                 let requested_tree_pane = self
                     .session
                     .tree_tab_request
                     .filter(|index| *index < 2);
+                let mut mirror_changed = false;
+                if dual_mode == Some(DualViewMode::Mirror) {
+                    if let Some(requested) = requested_tree_pane.filter(|index| *index != mirror_file)
+                    {
+                        mirror_file = requested;
+                        pane_selections = Some(prior_mirror_selections[requested].clone());
+                        mirror_changed = true;
+                    }
+                }
                 let mut active_tree_pane = None;
                 let mut reload_requested = false;
                 let mut picker_slot = None;
@@ -384,11 +431,32 @@ impl App {
                                     TabItemFlags::NONE
                                 };
                                 if let Some(_tab) = ui.tab_item_with_flags(label, None, tab_flags) {
-                                    if pane_selections.is_some() {
-                                        active_tree_pane = Some(index);
-                                    }
-                                    let selection = match pane_selections.as_mut() {
-                                        Some(selections) => &mut selections[index],
+                                    let clicked = ui.is_item_clicked();
+                                    let selection = match dual_mode {
+                                        Some(DualViewMode::Mirror) => {
+                                            if clicked && index != mirror_file {
+                                                mirror_file = index;
+                                                if let Some(selections) = pane_selections.as_mut() {
+                                                    *selections = prior_mirror_selections[index].clone();
+                                                }
+                                                mirror_changed = true;
+                                            }
+                                            match pane_selections.as_mut() {
+                                                Some(selections) => {
+                                                    &mut selections[active_dual_pane]
+                                                }
+                                                None => &mut self.session.selection,
+                                            }
+                                        }
+                                        Some(DualViewMode::Split) => {
+                                            if pane_selections.is_some() {
+                                                active_tree_pane = Some(index);
+                                            }
+                                            match pane_selections.as_mut() {
+                                                Some(selections) => &mut selections[index],
+                                                None => &mut self.session.selection,
+                                            }
+                                        }
                                         None => &mut self.session.selection,
                                     };
                                     item_tip(ui, self.settings.tutorial_tips, "", "Switch between the two loaded file trees.");
@@ -437,20 +505,44 @@ impl App {
                         }
                     });
                 if let Some(selections) = pane_selections {
-                    let active_tree_pane = requested_tree_pane.or(active_tree_pane);
-                    if let Some(index) = active_tree_pane {
-                        self.session.selection = selections[index].clone();
-                    }
-                    if let Some(dual) = self.workspace.dual_view.as_mut() {
-                        dual.selections = selections.clone();
-                    }
-                    self.workspace.dual_selections = selections;
-                    if let Some(index) = active_tree_pane {
-                        self.set_dual_active(index);
+                    match dual_mode {
+                        Some(DualViewMode::Mirror) => {
+                            self.session.selection = selections[active_dual_pane].clone();
+                            self.workspace.mirror_selections[mirror_file] = selections.clone();
+                            self.workspace.mirror_file = mirror_file;
+                            self.workspace.dual_selections = selections.clone();
+                            if let Some(dual) = self.workspace.dual_view.as_mut() {
+                                dual.mirror_file = mirror_file;
+                                dual.selections = selections;
+                            }
+                            if mirror_changed {
+                                self.session.tree_tab_request = Some(mirror_file);
+                            }
+                        }
+                        Some(DualViewMode::Split) => {
+                            let active_tree_pane = requested_tree_pane.or(active_tree_pane);
+                            if let Some(index) = active_tree_pane {
+                                self.session.selection = selections[index].clone();
+                            }
+                            if let Some(dual) = self.workspace.dual_view.as_mut() {
+                                dual.selections = selections.clone();
+                            }
+                            self.workspace.dual_selections = selections;
+                            if let Some(index) = active_tree_pane {
+                                self.set_dual_active(index);
+                            }
+                        }
+                        None => {}
                     }
                 }
-                let prior_selection = match (&prior_pane_selections, active_tree_pane) {
-                    (Some(selections), Some(index)) => selections[index].clone(),
+                let prior_selection = match dual_mode {
+                    Some(DualViewMode::Mirror) if mirror_changed => {
+                        prior_mirror_selections[mirror_file][active_dual_pane].clone()
+                    }
+                    Some(DualViewMode::Split) => match (&prior_pane_selections, active_tree_pane) {
+                        (Some(selections), Some(index)) => selections[index].clone(),
+                        _ => prior_selection,
+                    },
                     _ => prior_selection,
                 };
                 if let Some(slot) = picker_slot {
@@ -594,17 +686,17 @@ impl App {
         let max_fraction = 1.0 - min_fraction;
         let left = (usable * self.workspace.dual_split_fraction)
             .clamp(usable * min_fraction, usable * max_fraction);
-        let active = self
-            .workspace
-            .dual_view
-            .as_ref()
-            .map_or(0, |dual| dual.active);
-        let selections = self
-            .workspace
-            .dual_view
-            .as_ref()
-            .map(|dual| dual.selections.clone())
-            .unwrap_or_default();
+        let (active, selections, file_slots) =
+            self.workspace
+                .dual_view
+                .as_ref()
+                .map_or((0, [None, None], [0, 1]), |dual| {
+                    (
+                        dual.active,
+                        dual.selections.clone(),
+                        [dual.pane_file(0), dual.pane_file(1)],
+                    )
+                });
         let focused_selection = self.session.selection.clone();
         let mut clicked_pane = None;
 
@@ -617,7 +709,15 @@ impl App {
                 {
                     clicked_pane = Some(0);
                 }
-                self.draw_dual_pane(ui, plot_ui, plot_ctx, 0, active, selections[0].clone());
+                self.draw_dual_pane(
+                    ui,
+                    plot_ui,
+                    plot_ctx,
+                    0,
+                    file_slots[0],
+                    active,
+                    selections[0].clone(),
+                );
             });
         ui.same_line_with_spacing(0.0, gap);
         let delta = draw_splitter(
@@ -641,7 +741,15 @@ impl App {
                 {
                     clicked_pane = Some(1);
                 }
-                self.draw_dual_pane(ui, plot_ui, plot_ctx, 1, active, selections[1].clone());
+                self.draw_dual_pane(
+                    ui,
+                    plot_ui,
+                    plot_ctx,
+                    1,
+                    file_slots[1],
+                    active,
+                    selections[1].clone(),
+                );
             });
         self.session.selection = focused_selection;
         if let Some(pane) = clicked_pane {
@@ -659,7 +767,11 @@ impl App {
             .dual_view
             .as_ref()
             .and_then(|dual| dual.selections[pane].clone());
-        self.session.tree_tab_request = Some(pane);
+        self.session.tree_tab_request = self
+            .workspace
+            .dual_view
+            .as_ref()
+            .map(|dual| dual.pane_file(pane));
     }
 
     fn draw_dual_pane(
@@ -668,22 +780,23 @@ impl App {
         plot_ui: &PlotUi<'_>,
         plot_ctx: &PlotContext,
         pane: usize,
+        file_slot: usize,
         active: usize,
         selection: Option<Selection>,
     ) {
         let _pane_id = ui.push_id(pane as i32);
-        let file_label = if pane == 0 { "A" } else { "B" };
+        let file_label = if file_slot == 0 { "A" } else { "B" };
         let file_name = self
             .session
             .files
-            .get(pane)
+            .get(file_slot)
             .map_or_else(|| "not loaded".to_owned(), |file| file.name.clone());
         let header_color = if pane == active {
             self.settings.palette.accent
         } else {
             self.settings.palette.muted
         };
-        let dataset_path = dual_pane_dataset_path(selection.as_ref(), pane);
+        let dataset_path = dual_pane_dataset_path(selection.as_ref(), file_slot);
         let _header_padding = ui.push_style_var(StyleVar::CellPadding([0.0, 0.0]));
         if let Some(_table) = ui.begin_table("dual_pane_header", 2) {
             ui.table_setup_column_fixed_width(
@@ -710,15 +823,15 @@ impl App {
         }
         ui.separator();
 
-        if self.session.files.get(pane).is_none() {
+        if self.session.files.get(file_slot).is_none() {
             ui.text_wrapped(format!("File {file_label} is not loaded."));
             return;
         }
-        let Some(selection) = selection.filter(|selection| selection.file == pane) else {
+        let Some(selection) = selection.filter(|selection| selection.file == file_slot) else {
             ui.text(format!("Select a dataset from the File {file_label} tree."));
             return;
         };
-        let Some(file) = self.session.files.get(pane) else {
+        let Some(file) = self.session.files.get(file_slot) else {
             return;
         };
         if find_entry(&file.tree, &selection.path).is_none() {
@@ -808,24 +921,73 @@ impl App {
         }
     }
 
-    fn global_loading_label(&self) -> Option<String> {
-        let mut tasks: Vec<String> = Vec::new();
+    fn loading_bubbles(&self) -> Vec<LoadingBubble> {
+        let mut bubbles = Vec::new();
         for (slot, job) in self.session.file_open_jobs.iter().enumerate() {
             if job.is_busy() {
-                tasks.push(if slot == 0 { "file A" } else { "file B" }.to_owned());
+                bubbles.push(LoadingBubble {
+                    id: format!("file-{slot}"),
+                    label: format!("Loading file {}", if slot == 0 { "A" } else { "B" }),
+                    cancel: Some(LoadingCancel::File(slot)),
+                });
             }
         }
-        if let Some(label) = self.map_loading_label() {
-            tasks.push(label.to_owned());
+        if self.geo.map_job.is_busy() {
+            if let Some(label) = self.map_loading_label() {
+                bubbles.push(LoadingBubble {
+                    id: "map".to_owned(),
+                    label: format!("Loading {label}"),
+                    cancel: Some(LoadingCancel::Map),
+                });
+            }
         }
-        if let Some(label) = self.heatmap_tile_loading_label() {
-            tasks.push(label.to_owned());
+        if self.heatmap.tile_job.is_busy() {
+            if let Some(label) = self.heatmap_tile_loading_label() {
+                bubbles.push(LoadingBubble {
+                    id: "heatmap-tile".to_owned(),
+                    label: format!("Loading {label}"),
+                    cancel: Some(LoadingCancel::HeatmapTile),
+                });
+            }
         }
-        if let Some(label) = self.volume_loading_label() {
-            tasks.push(label.to_owned());
+        if self.heatmap.overview_job.is_busy() {
+            bubbles.push(LoadingBubble {
+                id: "heatmap-overview".to_owned(),
+                label: "Loading 2D image".to_owned(),
+                cancel: Some(LoadingCancel::HeatmapOverview),
+            });
         }
-        if let Some(label) = self.volume_raster_loading_label() {
-            tasks.push(label.to_owned());
+        if self.heatmap.view_overview_job.is_busy() {
+            bubbles.push(LoadingBubble {
+                id: "heatmap-view-overview".to_owned(),
+                label: "Loading 2D overview".to_owned(),
+                cancel: Some(LoadingCancel::HeatmapViewOverview),
+            });
+        }
+        if self.heatmap.range_job.is_busy() {
+            bubbles.push(LoadingBubble {
+                id: "heatmap-range".to_owned(),
+                label: "Loading 2D range".to_owned(),
+                cancel: Some(LoadingCancel::HeatmapRange),
+            });
+        }
+        if self.volume.job.is_busy() {
+            if let Some(label) = self.volume_loading_label() {
+                bubbles.push(LoadingBubble {
+                    id: "volume".to_owned(),
+                    label: format!("Loading {label}"),
+                    cancel: Some(LoadingCancel::Volume),
+                });
+            }
+        }
+        if self.volume.raster_job.is_some() {
+            if let Some(label) = self.volume_raster_loading_label() {
+                bubbles.push(LoadingBubble {
+                    id: "volume-raster".to_owned(),
+                    label: format!("Loading {label}"),
+                    cancel: Some(LoadingCancel::VolumeRaster),
+                });
+            }
         }
         if self.profile.job.is_busy() {
             let has_overview = self.profile.cache.as_ref().is_some_and(|(_, result)| {
@@ -833,31 +995,37 @@ impl App {
                     .as_ref()
                     .is_ok_and(|data| data.sample_positions.is_some())
             });
-            tasks.push(
-                if has_overview {
-                    "1D profile detail"
+            bubbles.push(LoadingBubble {
+                id: "profile".to_owned(),
+                label: if has_overview {
+                    "Loading 1D profile detail"
                 } else {
-                    "1D profile"
+                    "Loading 1D profile"
                 }
                 .to_owned(),
-            );
+                cancel: Some(LoadingCancel::Profile),
+            });
         }
-        for (active, label) in [
-            (self.heatmap.overview_job.is_busy(), "2D image"),
-            (self.heatmap.range_job.is_busy(), "2D range"),
-            (self.dataset.statistics_job.is_busy(), "stats"),
-            (self.dataset.distribution_job.is_busy(), "distribution"),
-            (self.dataset.cell_edit_job.is_some(), "cell edit"),
-            (self.metadata.load_job.is_busy(), "metadata"),
-            (self.metadata.edit_job.is_some(), "metadata write"),
-        ] {
-            if active {
-                tasks.push(label.to_owned());
-            }
+        if self.dataset.statistics_job.is_busy() {
+            bubbles.push(LoadingBubble {
+                id: "statistics".to_owned(),
+                label: "Loading statistics".to_owned(),
+                cancel: Some(LoadingCancel::Statistics),
+            });
         }
-        if let Some(job) = &self.dataset.bulk_replace_job {
-            let processed = job.progress.load(Ordering::Relaxed);
-            tasks.push(format!("bulk replace ({processed} cells)"));
+        if self.dataset.distribution_job.is_busy() {
+            bubbles.push(LoadingBubble {
+                id: "distribution".to_owned(),
+                label: "Loading distribution".to_owned(),
+                cancel: Some(LoadingCancel::Distribution),
+            });
+        }
+        if self.metadata.load_job.is_busy() {
+            bubbles.push(LoadingBubble {
+                id: "metadata-load".to_owned(),
+                label: "Loading metadata".to_owned(),
+                cancel: Some(LoadingCancel::MetadataLoad),
+            });
         }
         if self
             .dataset
@@ -865,51 +1033,161 @@ impl App {
             .as_ref()
             .is_some_and(|dialog| dialog.search_job.is_busy())
         {
-            tasks.push("find matches".to_owned());
+            bubbles.push(LoadingBubble {
+                id: "find-matches".to_owned(),
+                label: "Loading find matches".to_owned(),
+                cancel: Some(LoadingCancel::FindMatches),
+            });
         }
-        tasks.extend(self.workspace.dataset_browser.active_task_labels());
-        tasks.extend(
+        if self.dataset.cell_edit_job.is_some() {
+            bubbles.push(LoadingBubble {
+                id: "cell-edit".to_owned(),
+                label: "Saving cell edit".to_owned(),
+                cancel: None,
+            });
+        }
+        if self.metadata.edit_job.is_some() {
+            bubbles.push(LoadingBubble {
+                id: "metadata-write".to_owned(),
+                label: "Saving metadata".to_owned(),
+                cancel: None,
+            });
+        }
+        if let Some(job) = &self.dataset.bulk_replace_job {
+            let processed = job.progress.load(Ordering::Relaxed);
+            bubbles.push(LoadingBubble {
+                id: "bulk-replace".to_owned(),
+                label: format!("Saving bulk replace ({processed} cells)"),
+                cancel: None,
+            });
+        }
+        for task in self.workspace.dataset_browser.active_tasks() {
+            bubbles.push(LoadingBubble {
+                id: task.id(),
+                label: self.workspace.dataset_browser.task_label(task),
+                cancel: Some(LoadingCancel::Browser(task)),
+            });
+        }
+        if let Some(label) = self.workspace.dataset_browser.background_task_label() {
+            bubbles.push(LoadingBubble {
+                id: "browser-background".to_owned(),
+                label,
+                cancel: None,
+            });
+        }
+        for task in self.workspace.plugins.active_tasks() {
+            bubbles.push(LoadingBubble {
+                id: format!("plugin-{}", task.id()),
+                label: task.label().to_owned(),
+                cancel: task.cancellable().then_some(LoadingCancel::Plugin(task)),
+            });
+        }
+        bubbles
+    }
+
+    fn visible_loading_bubbles(&mut self) -> Vec<LoadingBubble> {
+        let bubbles = self.loading_bubbles();
+        let now = Instant::now();
+        self.workspace
+            .loading_seen
+            .retain(|id, _| bubbles.iter().any(|bubble| &bubble.id == id));
+        for bubble in &bubbles {
             self.workspace
-                .plugins
-                .active_task_labels()
-                .into_iter()
-                .map(str::to_owned),
-        );
-        if tasks.is_empty() {
-            return None;
+                .loading_seen
+                .entry(bubble.id.clone())
+                .or_insert(now);
         }
-        let mut grouped: Vec<(String, usize)> = Vec::new();
-        for task in tasks {
-            if let Some((_, count)) = grouped
-                .iter_mut()
-                .find(|(label, _)| label.as_str() == task.as_str())
-            {
-                *count += 1;
-            } else {
-                grouped.push((task, 1));
+        bubbles
+            .into_iter()
+            .filter(|bubble| {
+                self.workspace
+                    .loading_seen
+                    .get(&bubble.id)
+                    .is_some_and(|seen| now.duration_since(*seen) >= LOADING_BUBBLE_GRACE)
+            })
+            .collect()
+    }
+
+    fn cancel_loading(&mut self, cancel: &LoadingCancel) {
+        match cancel {
+            LoadingCancel::File(slot) => {
+                if !self.session.file_open_jobs[*slot].cancel() {
+                    return;
+                }
+                if let Some(path) = self.session.file_paths.get(*slot) {
+                    self.session.file_path_inputs[*slot] = display_path(path);
+                } else {
+                    self.session.file_path_inputs[*slot].clear();
+                }
+                if *slot == 0 {
+                    self.session.pending_browser_b = None;
+                }
+                self.session.sync_restore_selection = None;
+            }
+            LoadingCancel::Map => {
+                self.geo.map_job.cancel();
+            }
+            LoadingCancel::HeatmapTile => {
+                self.heatmap.tile_job.cancel();
+            }
+            LoadingCancel::HeatmapOverview => {
+                self.heatmap.overview_job.cancel();
+            }
+            LoadingCancel::HeatmapViewOverview => {
+                self.heatmap.view_overview_job.cancel();
+            }
+            LoadingCancel::HeatmapRange => {
+                self.heatmap.range_job.cancel();
+            }
+            LoadingCancel::Volume => {
+                self.volume.job.cancel();
+            }
+            LoadingCancel::VolumeRaster => {
+                self.cancel_volume_raster();
+            }
+            LoadingCancel::Profile => {
+                self.profile.job.cancel();
+            }
+            LoadingCancel::Statistics => {
+                self.dataset.statistics_job.cancel();
+            }
+            LoadingCancel::Distribution => {
+                self.dataset.distribution_job.cancel();
+            }
+            LoadingCancel::MetadataLoad => {
+                self.metadata.load_job.cancel();
+            }
+            LoadingCancel::FindMatches => {
+                if let Some(dialog) = self.dataset.find_replace_dialog.as_mut() {
+                    dialog.cancel.store(true, Ordering::Relaxed);
+                    dialog.search_job.cancel();
+                }
+            }
+            LoadingCancel::Browser(task) => {
+                self.workspace.dataset_browser.cancel_task(*task);
+            }
+            LoadingCancel::Plugin(task) => {
+                self.workspace.plugins.cancel_task(*task);
             }
         }
-        let mut label = String::from("Loading ");
-        for (index, (task, count)) in grouped.iter().take(2).enumerate() {
-            if index > 0 {
-                label.push_str(" + ");
-            }
-            label.push_str(task);
-            if *count > 1 {
-                label.push_str(&format!(" ({count})"));
-            }
-        }
-        let remaining: usize = grouped.iter().skip(2).map(|(_, count)| count).sum();
-        if remaining > 0 {
-            label.push_str(&format!(" +{remaining}"));
-        }
-        Some(label)
     }
 
     fn draw_global_status_overlays(&mut self, ui: &Ui, size: [f32; 2]) {
-        let mut bubbles = Vec::new();
-        if let Some(label) = self.global_loading_label() {
-            bubbles.push(("loading".to_owned(), None, NoticeKind::Loading, label));
+        let mut bubbles: Vec<(
+            String,
+            Option<u64>,
+            NoticeKind,
+            String,
+            Option<LoadingCancel>,
+        )> = Vec::new();
+        for bubble in self.visible_loading_bubbles() {
+            bubbles.push((
+                format!("loading-{}", bubble.id),
+                None,
+                NoticeKind::Loading,
+                bubble.label,
+                bubble.cancel,
+            ));
         }
         for notice in self.session.notices.iter() {
             bubbles.push((
@@ -917,12 +1195,13 @@ impl App {
                 Some(notice.id()),
                 notice.kind,
                 notice.message.clone(),
+                None,
             ));
         }
         let max_width = (size[0] - 30.0).min(520.0).max(90.0);
         let mut top = 8.0;
-        let mut dismissed = None;
-        for (id, notice_id, kind, message) in bubbles {
+        for (id, notice_id, kind, message, cancel) in bubbles {
+            let closable = kind == NoticeKind::Error || cancel.is_some();
             let (height, close_clicked) = draw_notice_bubble(
                 ui,
                 &id,
@@ -930,16 +1209,18 @@ impl App {
                 top,
                 &message,
                 kind,
+                closable,
                 &self.settings.palette,
                 max_width,
             );
             if close_clicked {
-                dismissed = notice_id;
+                if let Some(cancel) = cancel {
+                    self.cancel_loading(&cancel);
+                } else if let Some(notice_id) = notice_id {
+                    self.dismiss_notice(notice_id);
+                }
             }
             top += height + PANEL_GAP;
-        }
-        if let Some(id) = dismissed {
-            self.dismiss_notice(id);
         }
     }
 
@@ -1500,15 +1781,18 @@ impl App {
         let max_gap = ((available - count * 20.0) / (count - 1.0)).max(0.0);
         let gap = self.settings.view_button_gap.min(max_gap);
         let _selector_spacing = ui.push_style_var(StyleVar::ItemSpacing([gap, gap]));
-        let dataset_available = self.session.selection.as_ref().is_some_and(|selection| {
-            self.session.files.get(selection.file).is_some_and(|file| {
-                find_entry(&file.tree, &selection.path)
-                    .is_some_and(|entry| matches!(entry.kind, Kind::Dataset { .. }))
-            })
+        let dataset_kind = self.session.selection.as_ref().and_then(|selection| {
+            let file = self.session.files.get(selection.file)?;
+            match &find_entry(&file.tree, &selection.path)?.kind {
+                Kind::Dataset { shape, numeric } => Some(!shape.is_empty() && *numeric),
+                _ => None,
+            }
         });
+        let dataset_available = dataset_kind.is_some();
+        let array_dataset_available = dataset_kind == Some(true);
         let geo_available = self.selected_geo_source().is_some();
         let active_pane_label = self.workspace.dual_view.as_ref().map(|dual| {
-            if dual.active == 0 {
+            if dual.pane_file(dual.active) == 0 {
                 "File A"
             } else {
                 "File B"
@@ -1526,13 +1810,12 @@ impl App {
             let hovered = ui.is_item_hovered();
             let min = ui.item_rect_min();
             let max = ui.item_rect_max();
-            let enabled = if mode == ViewMode::Metadata {
-                self.session.selection.is_some()
-            } else if matches!(mode, ViewMode::WorldMap | ViewMode::Globe) {
-                geo_available
-            } else {
-                dataset_available
-            };
+            let enabled = mode.available_for(
+                self.session.selection.is_some(),
+                dataset_available,
+                array_dataset_available,
+                geo_available,
+            );
             if clicked && enabled {
                 self.switch_view(mode);
             }
@@ -1556,10 +1839,16 @@ impl App {
                     self.settings.tutorial_tips,
                     if matches!(mode, ViewMode::WorldMap | ViewMode::Globe) {
                         "Select a geolocated numeric dataset to enable this view"
+                    } else if dataset_available && mode.requires_array_dataset() {
+                        "This dataset is shown in the Data view"
                     } else {
                         "Select a dataset from the tree to enable this view"
                     },
-                    "Choose a numeric dataset in the tree first.",
+                    if dataset_available && mode.requires_array_dataset() {
+                        "3D, 2D, and 1D views require a numeric array dataset."
+                    } else {
+                        "Choose a numeric dataset in the tree first."
+                    },
                 );
             } else {
                 let title = match active_pane_label {
@@ -1584,7 +1873,12 @@ impl App {
     }
 
     fn draw_view_layout_control(&mut self, ui: &Ui) {
-        let dual = self.workspace.dual_view.is_some();
+        const LABELS: [&str; 3] = ["Single", "Mirror", "Dual"];
+        let current = match self.workspace.dual_view.as_ref().map(|dual| dual.mode) {
+            None => 0,
+            Some(DualViewMode::Mirror) => 1,
+            Some(DualViewMode::Split) => 2,
+        };
         let min_width = 2.0 * self.settings.viewer_min_width + self.settings.splitter_width;
         let wide_enough = self.session.view_rect[2] >= min_width;
         let width = ui.content_region_avail()[0].max(1.0);
@@ -1593,14 +1887,15 @@ impl App {
         let hovered = ui.is_item_hovered();
         let min = ui.item_rect_min();
         let max = ui.item_rect_max();
-        let middle_x = (min[0] + max[0]) * 0.5;
+        let segment_width = width / LABELS.len() as f32;
         let center_y = (min[1] + max[1]) * 0.5;
         let pointer_x = ui.io().mouse_pos()[0];
-        let over_single = hovered && pointer_x < middle_x;
-        let over_dual = hovered && pointer_x >= middle_x;
+        let hovered_segment = hovered.then(|| {
+            (((pointer_x - min[0]) / segment_width).floor() as usize).min(LABELS.len() - 1)
+        });
+        let segment_min = |index: usize| [min[0] + segment_width * index as f32, min[1]];
+        let segment_max = |index: usize| [min[0] + segment_width * (index + 1) as f32, max[1]];
         let text_height = ui.text_line_height();
-        let single_text = ui.calc_text_size("Single");
-        let dual_text = ui.calc_text_size("Dual");
         let palette = &self.settings.palette;
         let rounding = ui.clone_style().frame_rounding();
         let inner_rounding = (rounding - 1.0).max(0.0);
@@ -1610,24 +1905,18 @@ impl App {
             .filled(true)
             .rounding(rounding)
             .build();
-        let selected_min = if dual { [middle_x, min[1]] } else { min };
-        let selected_max = if dual { max } else { [middle_x, max[1]] };
         draw.add_rect(
-            selected_min,
-            selected_max,
+            segment_min(current),
+            segment_max(current),
             mix_color(palette.panel, palette.accent, 0.30),
         )
         .filled(true)
         .rounding(inner_rounding)
         .build();
-        if !dual && over_dual && wide_enough {
-            draw.add_rect([middle_x, min[1]], max, palette.view_hover)
-                .filled(true)
-                .rounding(inner_rounding)
-                .build();
-        }
-        if dual && over_single {
-            draw.add_rect(min, [middle_x, max[1]], palette.view_hover)
+        if let Some(index) =
+            hovered_segment.filter(|index| *index != current && (*index == 0 || wide_enough))
+        {
+            draw.add_rect(segment_min(index), segment_max(index), palette.view_hover)
                 .filled(true)
                 .rounding(inner_rounding)
                 .build();
@@ -1636,22 +1925,25 @@ impl App {
             .rounding(rounding)
             .thickness(1.0)
             .build();
-        draw.add_line(
-            [middle_x, min[1] + divider_inset],
-            [middle_x, max[1] - divider_inset],
-            palette.border,
-        )
-        .thickness(1.0)
-        .build();
+        for index in 1..LABELS.len() {
+            let x = min[0] + segment_width * index as f32;
+            draw.add_line(
+                [x, min[1] + divider_inset],
+                [x, max[1] - divider_inset],
+                palette.border,
+            )
+            .thickness(1.0)
+            .build();
+        }
 
-        for (index, label, text_size, selected, icon_hovered, icon_enabled) in [
-            (0, "Single", single_text, !dual, over_single, true),
-            (1, "Dual", dual_text, dual, over_dual, dual || wide_enough),
-        ] {
-            let half_width = width * 0.5;
-            let center_x = min[0] + half_width * (index as f32 + 0.5);
-            let icon_width = 17.0;
-            let icon_gap = 6.0;
+        for (index, label) in LABELS.into_iter().enumerate() {
+            let selected = index == current;
+            let icon_hovered = hovered_segment == Some(index);
+            let icon_enabled = index == 0 || wide_enough;
+            let text_size = ui.calc_text_size(label);
+            let center_x = min[0] + segment_width * (index as f32 + 0.5);
+            let icon_width = 14.0;
+            let icon_gap = 3.0;
             let group_width = icon_width + icon_gap + text_size[0];
             let group_left = center_x - group_width * 0.5;
             let icon_left = group_left;
@@ -1666,26 +1958,50 @@ impl App {
             if index == 0 {
                 draw.add_rect(
                     [icon_left + 2.0, icon_top],
-                    [icon_left + 15.0, icon_top + 12.0],
+                    [icon_left + 13.0, icon_top + 12.0],
                     color,
                 )
                 .thickness(1.5)
                 .build();
             } else {
-                draw.add_rect(
-                    [icon_left, icon_top],
-                    [icon_left + 7.0, icon_top + 12.0],
-                    color,
-                )
-                .thickness(1.5)
-                .build();
-                draw.add_rect(
-                    [icon_left + 10.0, icon_top],
-                    [icon_left + 17.0, icon_top + 12.0],
-                    color,
-                )
-                .thickness(1.5)
-                .build();
+                if index == 1 {
+                    draw.add_rect(
+                        [icon_left, icon_top],
+                        [icon_left + 4.0, icon_top + 12.0],
+                        color,
+                    )
+                    .thickness(1.5)
+                    .build();
+                    draw.add_rect(
+                        [icon_left + 10.0, icon_top],
+                        [icon_left + 14.0, icon_top + 12.0],
+                        color,
+                    )
+                    .thickness(1.5)
+                    .build();
+                    draw.add_line(
+                        [icon_left + 7.0, icon_top - 1.0],
+                        [icon_left + 7.0, icon_top + 13.0],
+                        color,
+                    )
+                    .thickness(1.0)
+                    .build();
+                } else {
+                    draw.add_rect(
+                        [icon_left, icon_top],
+                        [icon_left + 5.0, icon_top + 12.0],
+                        color,
+                    )
+                    .thickness(1.5)
+                    .build();
+                    draw.add_rect(
+                        [icon_left + 9.0, icon_top],
+                        [icon_left + 14.0, icon_top + 12.0],
+                        color,
+                    )
+                    .thickness(1.5)
+                    .build();
+                }
             }
             draw.add_text(
                 [
@@ -1697,86 +2013,173 @@ impl App {
             );
         }
 
-        if clicked {
-            if pointer_x < middle_x {
-                self.set_dual_view(false);
-            } else if wide_enough {
-                self.set_dual_view(true);
-            }
+        if clicked && hovered_segment.is_some_and(|index| index == 0 || wide_enough) {
+            self.set_view_layout(match hovered_segment {
+                Some(1) => Some(DualViewMode::Mirror),
+                Some(2) => Some(DualViewMode::Split),
+                _ => None,
+            });
         }
+        let over_multi = hovered_segment.is_some_and(|index| index != 0);
         item_tip(
             ui,
             self.settings.tutorial_tips,
-            if over_single {
-                "Switch to single-pane layout"
-            } else if over_dual && wide_enough {
-                "Switch to side-by-side layout"
-            } else if over_dual {
+            if over_multi && !wide_enough {
                 "Widen the window to enable side-by-side view"
             } else {
-                ""
+                match hovered_segment {
+                    Some(0) => "Switch to single-pane layout",
+                    Some(1) => "Switch to mirrored side-by-side layout",
+                    Some(2) => "Switch to independent File A and File B panes",
+                    _ => "",
+                }
             },
-            if over_dual && !wide_enough {
-                "Dual layout needs enough width for both panes."
+            if over_multi && !wide_enough {
+                "A two-pane layout needs enough width for both panes."
+            } else if hovered_segment == Some(1) {
+                "Both panes show the active File A or File B tree, with independent dataset selections and controls."
+            } else if hovered_segment == Some(2) {
+                "The left pane shows File A and the right pane shows File B."
             } else {
                 "Choose one view pane or two independent view panes."
             },
         );
     }
 
+    #[cfg(test)]
     pub(super) fn set_dual_view(&mut self, enabled: bool) {
-        if enabled {
-            if self.workspace.dual_view.is_some() {
-                return;
-            }
-            let mut selections = self.workspace.dual_selections.clone();
-            let mut views = [
-                self.workspace.dual_views[0].unwrap_or(self.workspace.view),
-                self.workspace.dual_views[1].unwrap_or(self.workspace.view),
-            ];
-            let active = self.session.selection.as_ref().map_or_else(
-                || {
-                    if let Some(pane) = (0..2).find(|pane| views[*pane] == self.workspace.view) {
-                        return pane;
-                    }
-                    if selections[0].is_some() {
-                        0
-                    } else if selections[1].is_some() {
-                        1
-                    } else {
-                        0
-                    }
-                },
-                |selection| selection.file.min(1),
-            );
-            if let Some(selection) = self.session.selection.clone() {
-                selections[active] = Some(selection.clone());
-            }
-            if self.session.selection.is_some() {
-                views[active] = self.workspace.view;
-            }
-            self.workspace.dual_views = views.map(Some);
-            self.workspace.dual_view = Some(DualViewState {
-                active,
-                inactive: None,
-                selections: selections.clone(),
-            });
-            self.workspace.dual_selections = selections;
-            self.session.tree_tab_request = Some(active);
-            self.sync_dual_inactive();
-        } else {
-            if let Some(dual) = self.workspace.dual_view.take() {
-                self.workspace.dual_selections = dual.selections;
-                self.workspace.dual_views[dual.active] = Some(self.workspace.view);
-                if let Some(inactive) = dual.inactive {
-                    self.workspace.dual_views[1 - dual.active] = Some(inactive.view);
+        self.set_view_layout(enabled.then_some(DualViewMode::Split));
+    }
+
+    pub(super) fn set_view_layout(&mut self, layout: Option<DualViewMode>) {
+        if self.workspace.dual_view.as_ref().map(|dual| dual.mode) == layout {
+            return;
+        }
+        if self.workspace.dual_view.is_some() {
+            self.close_dual_view();
+        }
+        match layout {
+            Some(DualViewMode::Split) => self.open_split_view(),
+            Some(DualViewMode::Mirror) => self.open_mirror_view(),
+            None => {}
+        }
+    }
+
+    fn close_dual_view(&mut self) {
+        let Some(dual) = self.workspace.dual_view.take() else {
+            return;
+        };
+        let active = dual.active;
+        let mode = dual.mode;
+        if mode == DualViewMode::Mirror {
+            self.workspace.mirror_selections[dual.mirror_file] = dual.selections.clone();
+            self.workspace.mirror_file = dual.mirror_file;
+        }
+        self.workspace.dual_selections = dual.selections;
+        self.workspace.dual_views[active] = Some(self.workspace.view);
+        if let Some(inactive) = dual.inactive {
+            self.workspace.dual_views[1 - active] = Some(inactive.view);
+        }
+        if let Some(selection) = self.session.selection.clone() {
+            let pane = if mode == DualViewMode::Mirror {
+                active
+            } else {
+                selection.file.min(1)
+            };
+            self.workspace.dual_selections[pane] = Some(selection);
+        }
+    }
+
+    fn open_split_view(&mut self) {
+        let mut selections = self.workspace.dual_selections.clone();
+        let mut views = [
+            self.workspace.dual_views[0].unwrap_or(self.workspace.view),
+            self.workspace.dual_views[1].unwrap_or(self.workspace.view),
+        ];
+        let active = self.session.selection.as_ref().map_or_else(
+            || {
+                if let Some(pane) = (0..2).find(|pane| views[*pane] == self.workspace.view) {
+                    return pane;
                 }
-            }
-            if let Some(selection) = self.session.selection.clone() {
-                let pane = selection.file.min(1);
-                self.workspace.dual_selections[pane] = Some(selection);
+                if selections[0].is_some() {
+                    0
+                } else if selections[1].is_some() {
+                    1
+                } else {
+                    0
+                }
+            },
+            |selection| selection.file.min(1),
+        );
+        if let Some(selection) = self.session.selection.clone() {
+            selections[active] = Some(selection.clone());
+        }
+        if self.session.selection.is_some() {
+            views[active] = self.workspace.view;
+        }
+        self.workspace.dual_views = views.map(Some);
+        self.workspace.dual_view = Some(DualViewState {
+            active,
+            inactive: None,
+            selections: selections.clone(),
+            mode: DualViewMode::Split,
+            mirror_file: 0,
+        });
+        self.workspace.dual_selections = selections;
+        self.session.tree_tab_request = Some(active);
+        self.sync_dual_inactive();
+    }
+
+    fn open_mirror_view(&mut self) {
+        let file_count = self.session.files.len();
+        let mirror_file = self
+            .session
+            .selection
+            .as_ref()
+            .map(|selection| selection.file)
+            .filter(|file| *file < file_count)
+            .unwrap_or_else(|| self.workspace.mirror_file.min(file_count.saturating_sub(1)));
+        let active = 0;
+        let mut views = [
+            self.workspace.dual_views[0].unwrap_or(self.workspace.view),
+            self.workspace.dual_views[1].unwrap_or(self.workspace.view),
+        ];
+        if let Some(selection) = self.session.selection.clone().filter(|selection| {
+            selection.file == mirror_file
+                && self
+                    .session
+                    .files
+                    .get(selection.file)
+                    .is_some_and(|file| find_entry(&file.tree, &selection.path).is_some())
+        }) {
+            views[active] = self.workspace.view;
+            if self.workspace.mirror_selections[mirror_file][0].is_none()
+                && self.workspace.mirror_selections[mirror_file][1].is_none()
+            {
+                self.workspace.mirror_selections[mirror_file] =
+                    [Some(selection.clone()), Some(selection)];
+            } else {
+                self.workspace.mirror_selections[mirror_file][active] = Some(selection);
             }
         }
+        let selections = self.workspace.mirror_selections[mirror_file].clone();
+        let previous_selection = self.session.selection.clone();
+        self.session.selection = selections[active].clone();
+        self.session.tree_tab_request = Some(mirror_file);
+        self.workspace.mirror_file = mirror_file;
+        self.workspace.dual_selections = selections.clone();
+        self.workspace.dual_views = views.map(Some);
+        self.workspace.dual_view = Some(DualViewState {
+            active,
+            inactive: None,
+            selections,
+            mode: DualViewMode::Mirror,
+            mirror_file,
+        });
+        if previous_selection != self.session.selection {
+            self.refresh_selection();
+        }
+        self.sync_dual_inactive();
     }
 
     pub(super) fn draw_view_placeholder(&self, ui: &Ui) {
@@ -1898,9 +2301,9 @@ fn create_file_picker_folder(directory: &std::path::Path, name: &str) -> Result<
     Ok(path)
 }
 
-fn dual_pane_dataset_path(selection: Option<&Selection>, pane: usize) -> Option<&str> {
+fn dual_pane_dataset_path(selection: Option<&Selection>, file_slot: usize) -> Option<&str> {
     selection
-        .filter(|selection| selection.file == pane)
+        .filter(|selection| selection.file == file_slot)
         .map(|selection| selection.path.as_str())
 }
 
@@ -2401,6 +2804,297 @@ mod dual_view_tests {
         );
         assert_eq!(dual_pane_dataset_path(Some(&selection), 0), None);
         assert_eq!(dual_pane_dataset_path(None, 1), None);
+    }
+
+    #[test]
+    fn cancelling_a_file_load_restores_the_loaded_slot() {
+        let mut app = test_app(None);
+        let original_input = app.session.file_path_inputs[0].clone();
+        let pending = std::env::temp_dir().join("h5jive-cancelled-load.h5");
+        app.session.file_open_jobs[0].start(pending, |cancelled| {
+            while !cancelled() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err("file load was cancelled".into())
+        });
+        let bubbles = app.loading_bubbles();
+        assert!(bubbles.iter().any(|bubble| {
+            bubble.id == "file-0" && bubble.cancel == Some(LoadingCancel::File(0))
+        }));
+
+        app.cancel_loading(&LoadingCancel::File(0));
+
+        assert!(!app.session.file_open_jobs[0].is_busy());
+        assert_eq!(app.session.file_path_inputs[0], original_input);
+        assert_eq!(app.session.files.len(), 2);
+        assert!(!app
+            .loading_bubbles()
+            .iter()
+            .any(|bubble| bubble.id == "file-0"));
+    }
+
+    #[test]
+    fn new_loading_work_waits_for_the_flash_grace_period() {
+        let mut app = test_app(None);
+        let pending = std::env::temp_dir().join("h5jive-delayed-load.h5");
+        app.session.file_open_jobs[0].start(pending, |cancelled| {
+            while !cancelled() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err("file load was cancelled".into())
+        });
+
+        assert!(app.visible_loading_bubbles().is_empty());
+        if let Some(seen) = app.workspace.loading_seen.get_mut("file-0") {
+            if let Some(aged) = seen.checked_sub(LOADING_BUBBLE_GRACE + Duration::from_millis(1)) {
+                *seen = aged;
+            }
+        }
+        assert!(app
+            .visible_loading_bubbles()
+            .iter()
+            .any(|bubble| bubble.id == "file-0"));
+        app.cancel_loading(&LoadingCancel::File(0));
+    }
+
+    #[test]
+    fn cancelling_statistics_suppresses_automatic_restart() {
+        let mut app = test_app(None);
+        let selection = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        app.dataset
+            .statistics_job
+            .start(selection.clone(), |cancelled| {
+                while !cancelled() {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Err("statistics were cancelled".into())
+            });
+        assert!(app
+            .loading_bubbles()
+            .iter()
+            .any(|bubble| bubble.id == "statistics"));
+
+        app.cancel_loading(&LoadingCancel::Statistics);
+        app.poll_statistics(&selection);
+
+        assert!(!app.dataset.statistics_job.is_busy());
+        assert!(!app
+            .loading_bubbles()
+            .iter()
+            .any(|bubble| bubble.id == "statistics"));
+    }
+
+    #[test]
+    fn mirror_layout_starts_both_panes_on_the_selected_file() {
+        let file_a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let mut app = test_app(Some(file_a.clone()));
+
+        app.set_view_layout(Some(DualViewMode::Mirror));
+
+        let dual = app.workspace.dual_view.as_ref().unwrap();
+        assert_eq!(dual.mode, DualViewMode::Mirror);
+        assert_eq!(dual.mirror_file, 0);
+        assert_eq!(
+            dual.selections,
+            [Some(file_a.clone()), Some(file_a.clone())]
+        );
+        assert_eq!(dual.pane_file(0), 0);
+        assert_eq!(dual.pane_file(1), 0);
+        assert_eq!(app.session.selection, Some(file_a));
+        assert_eq!(app.session.tree_tab_request, Some(0));
+    }
+
+    #[test]
+    fn mirror_layout_remembers_independent_selections_for_both_files() {
+        let a_left = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let a_right = Selection {
+            file: 0,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let b_left = Selection {
+            file: 1,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let b_right = Selection {
+            file: 1,
+            path: "/observations/swath_2d".into(),
+        };
+        let mut app = test_app(Some(a_left.clone()));
+        app.set_view_layout(Some(DualViewMode::Mirror));
+
+        app.activate_dual_pane(1);
+        app.session.selection = Some(a_right.clone());
+        app.sync_dual_active_from_selection();
+        app.session.selection = Some(b_left.clone());
+        app.sync_dual_active_from_selection();
+        app.activate_dual_pane(0);
+        app.session.selection = Some(b_right.clone());
+        app.sync_dual_active_from_selection();
+
+        assert_eq!(
+            app.workspace.dual_view.as_ref().unwrap().selections,
+            [Some(b_right.clone()), Some(b_left.clone())]
+        );
+        assert_eq!(app.workspace.dual_view.as_ref().unwrap().mirror_file, 1);
+        assert_eq!(
+            app.workspace.mirror_selections[0],
+            [Some(a_left.clone()), Some(a_right.clone())]
+        );
+
+        app.activate_dual_pane(1);
+        app.session.selection = Some(a_right.clone());
+        app.sync_dual_active_from_selection();
+
+        let dual = app.workspace.dual_view.as_ref().unwrap();
+        assert_eq!(dual.mirror_file, 0);
+        assert_eq!(dual.selections, [Some(a_left), Some(a_right)]);
+        assert_eq!(
+            app.workspace.mirror_selections[1],
+            [Some(b_right), Some(b_left)]
+        );
+    }
+
+    #[test]
+    fn activating_a_mirror_pane_keeps_the_selected_file_tab() {
+        let file_a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let mut app = test_app(Some(file_a.clone()));
+        app.set_view_layout(Some(DualViewMode::Mirror));
+        app.workspace.dual_view.as_mut().unwrap().selections[1] = Some(Selection {
+            file: 0,
+            path: "/observations/time_curve_1d".into(),
+        });
+
+        app.activate_dual_pane(1);
+
+        let dual = app.workspace.dual_view.as_ref().unwrap();
+        assert_eq!(dual.active, 1);
+        assert_eq!(dual.mirror_file, 0);
+        assert_eq!(app.session.tree_tab_request, Some(0));
+        assert_eq!(
+            app.session
+                .selection
+                .as_ref()
+                .map(|selection| selection.path.as_str()),
+            Some("/observations/time_curve_1d")
+        );
+        assert_ne!(app.session.selection, Some(file_a));
+    }
+
+    #[test]
+    fn mirror_panes_keep_independent_views() {
+        let file_a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let mut app = test_app(Some(file_a));
+        app.workspace.view = ViewMode::Data;
+        app.set_view_layout(Some(DualViewMode::Mirror));
+
+        app.switch_view(ViewMode::Profiles1d);
+        app.activate_dual_pane(1);
+        assert_eq!(app.workspace.view, ViewMode::Data);
+        app.switch_view(ViewMode::Slice2d);
+        app.activate_dual_pane(0);
+
+        assert_eq!(app.workspace.view, ViewMode::Profiles1d);
+        assert_eq!(
+            app.workspace.dual_views,
+            [Some(ViewMode::Profiles1d), Some(ViewMode::Slice2d)]
+        );
+    }
+
+    #[test]
+    fn mirror_reloading_the_visible_file_keeps_both_pane_selections() {
+        let a_left = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let a_right = Selection {
+            file: 0,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let mut app = test_app(Some(a_left.clone()));
+        app.set_view_layout(Some(DualViewMode::Mirror));
+        app.workspace.dual_view.as_mut().unwrap().selections[1] = Some(a_right.clone());
+        app.workspace.mirror_selections[0] = [Some(a_left.clone()), Some(a_right.clone())];
+        app.sync_dual_inactive();
+
+        let path = app.session.file_paths[0].clone();
+        let file = File::open(&path).unwrap();
+        app.finish_file_load(0, path, file, false);
+
+        let dual = app.workspace.dual_view.as_ref().unwrap();
+        assert_eq!(
+            dual.selections,
+            [Some(a_left.clone()), Some(a_right.clone())]
+        );
+        assert_eq!(
+            app.workspace.mirror_selections[0],
+            [Some(a_left), Some(a_right)]
+        );
+    }
+
+    #[test]
+    fn mirror_loading_an_unused_file_does_not_disturb_the_visible_pair() {
+        let a_left = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let a_right = Selection {
+            file: 0,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let mut app = test_app(Some(a_left.clone()));
+        app.set_view_layout(Some(DualViewMode::Mirror));
+        app.workspace.dual_view.as_mut().unwrap().selections[1] = Some(a_right.clone());
+        app.workspace.mirror_selections[0] = [Some(a_left.clone()), Some(a_right.clone())];
+        app.sync_dual_inactive();
+
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/plugins/value_comparison/value_demo_b.hdf5");
+        let file = File::open(&path).unwrap();
+        app.finish_file_load(1, path, file, true);
+
+        let dual = app.workspace.dual_view.as_ref().unwrap();
+        assert_eq!(dual.mirror_file, 0);
+        assert_eq!(dual.selections, [Some(a_left), Some(a_right)]);
+        assert_eq!(app.workspace.mirror_selections[1], [None, None]);
+    }
+
+    #[test]
+    fn switching_between_all_three_layout_modes_keeps_the_active_selection() {
+        let file_a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let mut app = test_app(Some(file_a.clone()));
+
+        app.set_view_layout(Some(DualViewMode::Mirror));
+        assert_eq!(
+            app.workspace.dual_view.as_ref().unwrap().mode,
+            DualViewMode::Mirror
+        );
+        app.set_view_layout(Some(DualViewMode::Split));
+        assert_eq!(
+            app.workspace.dual_view.as_ref().unwrap().mode,
+            DualViewMode::Split
+        );
+        app.set_view_layout(None);
+
+        assert!(app.workspace.dual_view.is_none());
+        assert_eq!(app.session.selection, Some(file_a));
     }
 
     fn test_find_dialog(selection: Selection) -> FindReplaceDialog {
@@ -3514,6 +4208,15 @@ impl App {
             .tree_geolocation_cache
             .retain(|(file, _), _| *file != slot);
         self.workspace.plugins.invalidate();
+        if self
+            .workspace
+            .dual_view
+            .as_ref()
+            .is_some_and(|dual| dual.mode == DualViewMode::Mirror)
+        {
+            self.finish_mirror_file_load(slot, different_file);
+            return;
+        }
         if different_file {
             if let Some(dual) = self.workspace.dual_view.as_mut() {
                 dual.selections[slot] = None;
@@ -3601,8 +4304,75 @@ impl App {
         }
     }
 
+    fn finish_mirror_file_load(&mut self, slot: usize, different_file: bool) {
+        let Some((active, mirror_file)) = self
+            .workspace
+            .dual_view
+            .as_ref()
+            .map(|dual| (dual.active, dual.mirror_file))
+        else {
+            return;
+        };
+        if different_file {
+            self.workspace.mirror_selections[slot] = [None, None];
+            if slot != mirror_file {
+                return;
+            }
+            self.reset_file_selection();
+            self.workspace.mirror_selections[slot] = [None, None];
+            self.switch_view(ViewMode::Data);
+            self.workspace.dual_views = [Some(ViewMode::Data); 2];
+            self.session.tree_tab_request = Some(slot);
+            return;
+        }
+
+        let mut selections = self.workspace.mirror_selections[slot].clone();
+        for selection in &mut selections {
+            if selection.as_ref().is_some_and(|selection| {
+                find_entry(&self.session.files[slot].tree, &selection.path).is_none()
+            }) {
+                *selection = None;
+            }
+        }
+        self.workspace.mirror_selections[slot] = selections.clone();
+        if slot != mirror_file {
+            return;
+        }
+        self.workspace.dual_selections = selections.clone();
+        if let Some(dual) = self.workspace.dual_view.as_mut() {
+            dual.selections = selections.clone();
+        }
+        let previous_selection = self.session.selection.clone();
+        self.session.selection = selections[active].clone();
+        if previous_selection != self.session.selection {
+            self.refresh_selection();
+        }
+        let inactive_selection = selections[1 - active].clone();
+        let mut inactive = self
+            .workspace
+            .dual_view
+            .as_mut()
+            .and_then(|dual| dual.inactive.take());
+        if let Some(state) = inactive.as_mut() {
+            state.selection = inactive_selection;
+            state.swap_with_app(self);
+            self.dataset.selection_key = None;
+            self.clear_selection_details();
+            self.clear_selected_dataset_views();
+            if let Some(dialog) = self.dataset.find_replace_dialog.take() {
+                dialog.cancel.store(true, Ordering::Relaxed);
+            }
+            self.refresh_selected_view();
+            state.swap_with_app(self);
+        }
+        if let Some(dual) = self.workspace.dual_view.as_mut() {
+            dual.inactive = inactive;
+        }
+        self.sync_dual_inactive();
+    }
+
     pub(crate) fn reset_file_selection(&mut self) {
-        self.metadata.load_job.cancel();
+        self.metadata.load_job.reset();
         self.metadata.snapshot = None;
         self.metadata.selection = None;
         self.metadata.selected_attribute = None;
@@ -3617,10 +4387,10 @@ impl App {
         self.dataset.axis_names.clear();
         self.clear_selected_dataset_views();
         self.heatmap.overview_cache = None;
-        self.heatmap.overview_job.cancel();
+        self.heatmap.overview_job.reset();
         self.heatmap.range_cache = None;
         self.heatmap.tick_view = None;
-        self.heatmap.range_job.cancel();
+        self.heatmap.range_job.reset();
         self.heatmap.colormap = None;
         self.volume.draft_slice = None;
         self.volume.applied_slice = None;
@@ -3639,6 +4409,9 @@ impl App {
         self.profile.draft_slice = None;
         self.profile.applied_slice = None;
         if let Some(dual) = self.workspace.dual_view.as_mut() {
+            if dual.mode == DualViewMode::Mirror {
+                self.workspace.mirror_selections[dual.mirror_file] = [None, None];
+            }
             dual.inactive = None;
             dual.selections = [None, None];
         }

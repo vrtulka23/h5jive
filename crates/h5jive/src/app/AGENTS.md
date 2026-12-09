@@ -79,7 +79,9 @@ changing a cross-cutting flow.
    stack in `layout.rs` and `draw_notice_bubble` in `ui.rs`. This covers file
    opens, dataset scans and metadata, exports, searches, edits, view jobs, and
    plugin jobs. Derive loading text from active work; do not render separate
-   loading, progress, or job-completion text inline. Emit an Error notice when
+   loading, progress, or job-completion text inline. Loading bubbles are
+   per-task and cancellable for read-only work; cancellation must leave the
+   pre-loading caches and selection intact. Emit an Error notice when
    background work fails or a worker disconnects, even when a persistent panel
    error remains as an actionable fallback. Loading bubbles appear only while
    work is active. Info bubbles (neutral status) last 5 seconds, Success bubbles

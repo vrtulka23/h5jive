@@ -30,6 +30,65 @@ pub(super) struct PluginContext<'a> {
     pub notices: &'a mut NoticeCenter,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum PluginLoadingTask {
+    PathComparison,
+    PathSynchronization,
+    DatasetContentComparison,
+    ValueComparison,
+    DatasetWrite,
+    ProductInspection,
+    CoveragePreview,
+    SubsetExport,
+    DataPatternExport,
+    DataPatternComparison,
+    DataPatternPreview,
+}
+
+impl PluginLoadingTask {
+    pub(super) fn id(self) -> &'static str {
+        match self {
+            Self::PathComparison => "path-comparison",
+            Self::PathSynchronization => "path-synchronization",
+            Self::DatasetContentComparison => "dataset-content-comparison",
+            Self::ValueComparison => "value-comparison",
+            Self::DatasetWrite => "dataset-write",
+            Self::ProductInspection => "product-inspection",
+            Self::CoveragePreview => "coverage-preview",
+            Self::SubsetExport => "subset-export",
+            Self::DataPatternExport => "data-pattern-export",
+            Self::DataPatternComparison => "data-pattern-comparison",
+            Self::DataPatternPreview => "data-pattern-preview",
+        }
+    }
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::PathComparison => "Loading path comparison",
+            Self::PathSynchronization => "Saving path synchronization",
+            Self::DatasetContentComparison => "Loading dataset content comparison",
+            Self::ValueComparison => "Loading value comparison",
+            Self::DatasetWrite => "Saving dataset",
+            Self::ProductInspection => "Loading product inspection",
+            Self::CoveragePreview => "Loading coverage preview",
+            Self::SubsetExport => "Saving subset export",
+            Self::DataPatternExport => "Saving DIPL data pattern",
+            Self::DataPatternComparison => "Loading DIPL data pattern comparison",
+            Self::DataPatternPreview => "Loading DIPL data pattern preview",
+        }
+    }
+
+    pub(super) fn cancellable(self) -> bool {
+        !matches!(
+            self,
+            Self::PathSynchronization
+                | Self::DatasetWrite
+                | Self::SubsetExport
+                | Self::DataPatternExport
+        )
+    }
+}
+
 struct PluginDefinition {
     key: &'static str,
     title: &'static str,
@@ -231,14 +290,30 @@ impl PluginLab {
             || self.dipl_data_pattern.is_busy()
     }
 
-    pub fn active_task_labels(&self) -> Vec<&'static str> {
-        let mut labels = Vec::new();
-        labels.extend(self.comparison.active_task_labels());
-        labels.extend(self.value_comparison.active_task_labels());
-        labels.extend(self.dataset_manipulation.active_task_labels());
-        labels.extend(self.spatiotemporal_subset.active_task_labels());
-        labels.extend(self.dipl_data_pattern.active_task_labels());
-        labels
+    pub fn active_tasks(&self) -> Vec<PluginLoadingTask> {
+        let mut tasks = Vec::new();
+        tasks.extend(self.comparison.active_tasks());
+        tasks.extend(self.value_comparison.active_tasks());
+        tasks.extend(self.dataset_manipulation.active_tasks());
+        tasks.extend(self.spatiotemporal_subset.active_tasks());
+        tasks.extend(self.dipl_data_pattern.active_tasks());
+        tasks
+    }
+
+    pub fn cancel_task(&mut self, task: PluginLoadingTask) {
+        match task {
+            PluginLoadingTask::PathComparison
+            | PluginLoadingTask::PathSynchronization
+            | PluginLoadingTask::DatasetContentComparison => self.comparison.cancel_task(task),
+            PluginLoadingTask::ValueComparison => self.value_comparison.cancel_task(task),
+            PluginLoadingTask::DatasetWrite => self.dataset_manipulation.cancel_task(task),
+            PluginLoadingTask::ProductInspection
+            | PluginLoadingTask::CoveragePreview
+            | PluginLoadingTask::SubsetExport => self.spatiotemporal_subset.cancel_task(task),
+            PluginLoadingTask::DataPatternExport
+            | PluginLoadingTask::DataPatternComparison
+            | PluginLoadingTask::DataPatternPreview => self.dipl_data_pattern.cancel_task(task),
+        }
     }
 
     pub fn draw(

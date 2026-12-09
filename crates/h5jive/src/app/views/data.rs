@@ -23,15 +23,8 @@ impl App {
         let Some(entry) = find_entry(&file.tree, &selection.path) else {
             return;
         };
-        let shape = match &entry.kind {
-            Kind::Dataset {
-                shape,
-                numeric: true,
-            } => shape.clone(),
-            Kind::Dataset { .. } => {
-                ui.text("Non-numeric dataset");
-                return;
-            }
+        let (shape, numeric) = match &entry.kind {
+            Kind::Dataset { shape, numeric } => (shape.clone(), *numeric),
             Kind::Group => {
                 ui.text(format!("Group: {} children", entry.children.len()));
                 return;
@@ -41,6 +34,23 @@ impl App {
                 return;
             }
         };
+        if shape.is_empty() {
+            if self.workspace.view == ViewMode::Data {
+                self.draw_scalar_value(ui, &selection, numeric);
+                self.draw_cell_edit_footer(ui, &selection, false);
+            } else {
+                ui.text("Select the Data view to inspect a scalar dataset.");
+            }
+            return;
+        }
+        if !numeric {
+            if self.workspace.view == ViewMode::Data {
+                self.draw_text_table_with_footer(ui, &selection, &shape);
+            } else {
+                ui.text("Select the Data view to inspect a textual dataset.");
+            }
+            return;
+        }
         if !(1..=4).contains(&shape.len())
             || self.workspace.view == ViewMode::Slice2d && shape.len() < 2
         {
@@ -81,12 +91,8 @@ impl App {
                 }
             });
         let footer_start = ui.cursor_pos_y();
-        ui.separator();
         if self.workspace.view == ViewMode::Data {
-            self.draw_cell_edit_bar(ui, &selection);
-            if !self.dataset.pending_cell_edits.is_empty() {
-                ui.separator();
-            }
+            self.draw_cell_edit_footer(ui, &selection, true);
         }
         self.draw_region_controls(ui, &selection, &shape);
         if self.workspace.view == ViewMode::Data {
@@ -98,6 +104,175 @@ impl App {
         } else {
             self.dataset.table_footer_height = measured;
         }
+    }
+
+    fn draw_text_table_with_footer(&mut self, ui: &Ui, selection: &Selection, shape: &[usize]) {
+        let footer_height = self.cell_edit_footer_height(ui);
+        if footer_height > 0.0 {
+            let height =
+                (ui.content_region_avail()[1] - footer_height).max(self.settings.panel_min_height);
+            ui.child_window("text_table_panel")
+                .size([0.0, height])
+                .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
+                .build(ui, || self.draw_text_table(ui, selection, shape));
+        } else {
+            self.draw_text_table(ui, selection, shape);
+        }
+        self.draw_cell_edit_footer(ui, selection, false);
+    }
+
+    fn draw_scalar_value(&mut self, ui: &Ui, selection: &Selection, numeric: bool) {
+        let width = (ui.content_region_avail()[0] - 2.0 * TABLE_CELL_PADDING[0])
+            .max(self.settings.table_value_column_width);
+        let decimals = self.settings.display_decimals;
+        let key = CellKey {
+            file: selection.file,
+            path: selection.path.clone(),
+            coordinates: Vec::new(),
+        };
+        let _padding = ui.push_style_var(StyleVar::CellPadding(TABLE_CELL_PADDING));
+        if let Some(_table) = ui.begin_table(
+            format!("scalar_value##{}:{}", selection.file, selection.path),
+            1,
+        ) {
+            ui.table_setup_column_fixed_width("Value", TableColumnFlags::NONE, width);
+            ui.table_headers_row();
+            ui.table_next_row();
+            ui.table_next_column();
+            if numeric {
+                let values = match self.session.files[selection.file].values(&selection.path, 1) {
+                    Ok(values) => values,
+                    Err(error) => {
+                        ui.text(format!("Could not read scalar value: {error}"));
+                        return;
+                    }
+                };
+                let Some(value) = values.data.first().copied() else {
+                    ui.text("Scalar dataset has no value");
+                    return;
+                };
+                let palette = self.settings.palette.clone();
+                self.draw_editable_cell(
+                    ui,
+                    key,
+                    EditableCellValue::Numeric {
+                        value,
+                        fill_value: values.fill_value,
+                    },
+                    decimals,
+                    &palette,
+                    width,
+                );
+            } else {
+                let value = match self.session.files[selection.file].scalar_text(&selection.path) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        ui.text(format!("Could not read scalar value: {error}"));
+                        return;
+                    }
+                };
+                let palette = self.settings.palette.clone();
+                self.draw_editable_cell(
+                    ui,
+                    key,
+                    EditableCellValue::Text(&value),
+                    decimals,
+                    &palette,
+                    width,
+                );
+            }
+        }
+    }
+
+    fn draw_text_table(&mut self, ui: &Ui, selection: &Selection, shape: &[usize]) {
+        if shape.iter().any(|&size| size == 0) {
+            ui.text("Empty text dataset");
+            return;
+        }
+        let values = match self.session.files[selection.file].text_values(&selection.path, 100_000)
+        {
+            Ok(values) => values,
+            Err(error) => {
+                ui.text(format!("Could not read text values: {error}"));
+                return;
+            }
+        };
+        if values.is_empty() {
+            ui.text("Empty text dataset");
+            return;
+        }
+        let row_height = ui.frame_height() + 2.0 * TABLE_CELL_PADDING[1];
+        let index_width = ui.calc_text_size(&(values.len() - 1).to_string())[0] + 24.0;
+        let value_width = values
+            .iter()
+            .take(512)
+            .map(|value| ui.calc_text_size(value)[0] + 24.0)
+            .fold(self.settings.table_value_column_width, f32::max)
+            .min(1600.0);
+        let (outer_size, scroll) = table_extent_with_row_height(
+            ui,
+            index_width + value_width + 4.0 * TABLE_CELL_PADDING[0],
+            values.len(),
+            self.settings.table_scrollbar_padding,
+            row_height,
+        );
+        let mut flags = TableFlags::BORDERS | TableFlags::ROW_BG;
+        if scroll {
+            flags |= TableFlags::SCROLL_X | TableFlags::SCROLL_Y;
+        } else {
+            flags |= TableFlags::NO_HOST_EXTEND_X;
+        }
+        if let Some(_table) = ui.begin_table_with_sizing(
+            format!(
+                "text_values##{}:{}:{shape:?}",
+                selection.file, selection.path
+            ),
+            2,
+            TableOptions::new()
+                .flags(flags)
+                .sizing_policy(TableSizingPolicy::FixedFit),
+            outer_size,
+            0.0,
+        ) {
+            ui.table_setup_column_fixed_width("Index", TableColumnFlags::NONE, index_width);
+            ui.table_setup_column_fixed_width("Value", TableColumnFlags::NONE, value_width);
+            if scroll {
+                ui.table_setup_scroll_freeze(1, 1);
+            }
+            ui.table_headers_row();
+            let palette = self.settings.palette.clone();
+            let decimals = self.settings.display_decimals;
+            let mut clipper = ListClipper::new(values.len()).begin(ui);
+            while clipper.step() {
+                for index in clipper.display_range() {
+                    ui.table_next_row_with_flags(TableRowFlags::NONE, row_height);
+                    ui.table_next_column();
+                    ui.text(index.to_string());
+                    ui.table_next_column();
+                    self.draw_editable_cell(
+                        ui,
+                        CellKey {
+                            file: selection.file,
+                            path: selection.path.clone(),
+                            coordinates: Self::flat_cell_coordinates(shape, index),
+                        },
+                        EditableCellValue::Text(&values[index]),
+                        decimals,
+                        &palette,
+                        value_width,
+                    );
+                }
+            }
+        }
+    }
+
+    fn flat_cell_coordinates(shape: &[usize], mut index: usize) -> Vec<usize> {
+        let mut coordinates = vec![0; shape.len()];
+        for axis in (0..shape.len()).rev() {
+            coordinates[axis] = index % shape[axis];
+            index /= shape[axis];
+        }
+        coordinates
     }
 
     fn draw_region_controls(&mut self, ui: &Ui, selection: &Selection, shape: &[usize]) {
@@ -448,8 +623,10 @@ impl App {
                                                 path: selection.path.clone(),
                                                 coordinates,
                                             },
-                                            *value,
-                                            region.fill_value,
+                                            EditableCellValue::Numeric {
+                                                value: *value,
+                                                fill_value: region.fill_value,
+                                            },
                                             decimals,
                                             &palette,
                                             column_widths[column],

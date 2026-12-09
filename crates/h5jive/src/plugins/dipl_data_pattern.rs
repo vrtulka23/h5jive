@@ -441,8 +441,8 @@ impl State {
     }
 
     pub fn invalidate(&mut self) {
-        self.compare_job.cancel();
-        self.preview_job.cancel();
+        self.compare_job.reset();
+        self.preview_job.reset();
         self.preview = None;
         self.result = None;
         self.expanded.clear();
@@ -497,18 +497,30 @@ impl State {
         self.export_job.is_busy() || self.compare_job.is_busy() || self.preview_job.is_busy()
     }
 
-    pub fn active_task_labels(&self) -> Vec<&'static str> {
-        let mut labels = Vec::new();
+    pub fn active_tasks(&self) -> Vec<PluginLoadingTask> {
+        let mut tasks = Vec::new();
         if self.export_job.is_busy() {
-            labels.push("DIPL data pattern export");
+            tasks.push(PluginLoadingTask::DataPatternExport);
         }
         if self.compare_job.is_busy() {
-            labels.push("DIPL data pattern comparison");
+            tasks.push(PluginLoadingTask::DataPatternComparison);
         }
         if self.preview_job.is_busy() {
-            labels.push("DIPL data pattern preview");
+            tasks.push(PluginLoadingTask::DataPatternPreview);
         }
-        labels
+        tasks
+    }
+
+    pub fn cancel_task(&mut self, task: PluginLoadingTask) {
+        match task {
+            PluginLoadingTask::DataPatternComparison => {
+                self.compare_job.cancel();
+            }
+            PluginLoadingTask::DataPatternPreview => {
+                self.preview_job.cancel();
+            }
+            _ => {}
+        }
     }
 
     fn sync_preview(&mut self, path: Option<&Path>) -> bool {
@@ -525,6 +537,12 @@ impl State {
             .map(|(key, _)| key.clone())
             .or_else(|| self.preview_job.key().cloned());
         if key == current_key {
+            return false;
+        }
+        if key
+            .as_ref()
+            .is_some_and(|key| self.preview_job.is_cancelled_for(key))
+        {
             return false;
         }
 

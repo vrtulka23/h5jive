@@ -40,7 +40,7 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
         )
     })?;
     #[cfg(not(target_os = "windows"))]
-    let bin_dir = invoked_bin_dir(&install_root);
+    let bin_dir = update_bin_dir(&install_root)?;
     let target = if version == "latest" {
         "the latest release".to_owned()
     } else {
@@ -151,6 +151,36 @@ fn invoked_bin_dir(install_root: &Path) -> Option<PathBuf> {
     invoked_bin_dir_for(Path::new(&invoked), install_root)
 }
 
+#[cfg(not(target_os = "windows"))]
+fn update_bin_dir(install_root: &Path) -> Result<Option<PathBuf>, String> {
+    if let Some(configured) = env::var_os("H5JIVE_BIN_DIR") {
+        return configured_bin_dir(Some(&configured), install_root);
+    }
+    Ok(invoked_bin_dir(install_root))
+}
+
+#[cfg(any(not(target_os = "windows"), test))]
+fn configured_bin_dir(
+    configured: Option<&std::ffi::OsStr>,
+    install_root: &Path,
+) -> Result<Option<PathBuf>, String> {
+    let Some(configured) = configured else {
+        return Ok(None);
+    };
+    let path = PathBuf::from(configured);
+    if !path.is_absolute() {
+        return Err(format!(
+            "H5JIVE_BIN_DIR must be an absolute path: {}",
+            display_path(&path)
+        ));
+    }
+    let path = canonical_path(&path);
+    if path.starts_with(canonical_path(install_root)) {
+        return Ok(None);
+    }
+    Ok(Some(path))
+}
+
 fn invoked_bin_dir_for(invoked: &Path, install_root: &Path) -> Option<PathBuf> {
     let path = invoked;
     let parent = path.parent()?;
@@ -245,7 +275,13 @@ fn launch_windows_update(install_root: &Path, version: &str) -> Result<(), Strin
          $work = Split-Path -Parent $PSCommandPath\n\
          $installer = Join-Path $work 'install.ps1'\n\
          try {{\n\
-           $null = Wait-Process -Id {pid} -Timeout 300 -ErrorAction SilentlyContinue\n\
+           $deadline = (Get-Date).AddMinutes(10)\n\
+           while ($true) {{\n\
+             $running = @(Get-Process -Name h5jive -ErrorAction SilentlyContinue)\n\
+             if ($running.Count -eq 0) {{ break }}\n\
+             if ((Get-Date) -ge $deadline) {{ throw 'H5Jive is still running. Close all H5Jive windows and run h5jive update again.' }}\n\
+             Start-Sleep -Milliseconds 250\n\
+           }}\n\
            & curl.exe -fsSL {url} -o $installer\n\
            if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}\n\
            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $installer {version_argument}-InstallDir {install}\n\
@@ -254,7 +290,6 @@ fn launch_windows_update(install_root: &Path, version: &str) -> Result<(), Strin
            Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue\n\
            Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue\n\
          }}\n",
-        pid = std::process::id(),
         url = powershell_literal(&installer_url("install.ps1")),
         version_argument = version_argument,
         install = powershell_literal(&install_root.to_string_lossy()),
@@ -287,6 +322,7 @@ fn powershell_literal(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ffi::OsStr;
 
     fn temp_root(name: &str) -> PathBuf {
         let unique = SystemTime::now()
@@ -349,6 +385,33 @@ mod tests {
             Some(canonical_path(&root.join("../bin")))
         );
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn configured_bin_dir_requires_an_absolute_path() {
+        let root = temp_root("configured-relative");
+        let error = configured_bin_dir(Some(OsStr::new("relative/bin")), &root).unwrap_err();
+        assert!(error.contains("must be an absolute path"));
+    }
+
+    #[test]
+    fn configured_bin_dir_ignores_paths_inside_the_installation() {
+        let root = temp_root("configured-inside");
+        let inside = root.join("bin");
+        assert_eq!(
+            configured_bin_dir(Some(inside.as_os_str()), &root).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn configured_bin_dir_accepts_absolute_paths_outside_the_installation() {
+        let root = temp_root("configured-outside");
+        let outside = root.parent().unwrap().join("h5jive-bin");
+        assert_eq!(
+            configured_bin_dir(Some(outside.as_os_str()), &root).unwrap(),
+            Some(canonical_path(&outside))
+        );
     }
 
     #[cfg(target_os = "macos")]

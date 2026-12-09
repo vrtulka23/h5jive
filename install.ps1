@@ -8,6 +8,26 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
+function Move-WithRetry {
+    param(
+        [Parameter(Mandatory = $true)][string]$Source,
+        [Parameter(Mandatory = $true)][string]$Destination,
+        [Parameter(Mandatory = $true)][string]$Failure
+    )
+    $deadline = (Get-Date).AddSeconds(30)
+    while ($true) {
+        try {
+            Move-Item -LiteralPath $Source -Destination $Destination
+            return
+        } catch {
+            if ((Get-Date) -ge $deadline) {
+                throw "$Failure $($_.Exception.Message)"
+            }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+}
+
 if ([string]::IsNullOrWhiteSpace($InstallDir)) {
     $InstallDir = Join-Path $env:LOCALAPPDATA 'Programs\H5Jive'
 }
@@ -133,10 +153,12 @@ try {
 
     $backup = Join-Path $stage 'previous'
     if (Test-Path -LiteralPath $InstallDir) {
-        Move-Item -LiteralPath $InstallDir -Destination $backup
+        Move-WithRetry -Source $InstallDir -Destination $backup `
+            -Failure 'Could not replace the existing installation because H5Jive is still running. Close all H5Jive windows and try again.'
     }
     try {
-        Move-Item -LiteralPath $package -Destination $InstallDir
+        Move-WithRetry -Source $package -Destination $InstallDir `
+            -Failure 'Could not move the downloaded release into the installation directory.'
     } catch {
         if (Test-Path -LiteralPath $backup) {
             Move-Item -LiteralPath $backup -Destination $InstallDir

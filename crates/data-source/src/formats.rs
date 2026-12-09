@@ -1,13 +1,16 @@
 //! Attribute, tree, and numeric formatting helpers for the file adapters.
 use super::*;
 
-pub(super) fn numeric_cell_selection(
-    dataset: &H5Dataset,
-    coordinates: &[usize],
-) -> Result<Hyperslab> {
+fn cell_selection(dataset: &H5Dataset, coordinates: &[usize]) -> Result<Option<Hyperslab>> {
     let shape = dataset.shape();
+    if shape.is_empty() {
+        return if coordinates.is_empty() {
+            Ok(None)
+        } else {
+            Err(error("Cell coordinates are outside the dataset"))
+        };
+    }
     if coordinates.len() != shape.len()
-        || coordinates.is_empty()
         || coordinates
             .iter()
             .zip(&shape)
@@ -15,12 +18,12 @@ pub(super) fn numeric_cell_selection(
     {
         return Err(error("Cell coordinates are outside the dataset"));
     }
-    Ok(Hyperslab::from(
+    Ok(Some(Hyperslab::from(
         coordinates
             .iter()
             .map(|&index| SliceOrIndex::from(index..index + 1))
             .collect::<Vec<_>>(),
-    ))
+    )))
 }
 
 pub(super) fn normalize_numeric_value(descriptor: &TypeDescriptor, text: &str) -> Result<String> {
@@ -135,15 +138,22 @@ pub(super) fn read_numeric_cell(dataset: &H5Dataset, coordinates: &[usize]) -> R
         .map_err(error)?;
     macro_rules! read_as {
         ($ty:ty) => {{
-            dataset
-                .read_slice::<$ty, _, IxDyn>(numeric_cell_selection(dataset, coordinates)?)
-                .map_err(error)?
-                .into_raw_vec_and_offset()
-                .0
-                .into_iter()
-                .next()
-                .ok_or_else(|| error("Cell read returned no value"))
-                .map(|value| value.to_string())
+            if let Some(selection) = cell_selection(dataset, coordinates)? {
+                dataset
+                    .read_slice::<$ty, _, IxDyn>(selection)
+                    .map_err(error)?
+                    .into_raw_vec_and_offset()
+                    .0
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| error("Cell read returned no value"))
+                    .map(|value| value.to_string())
+            } else {
+                dataset
+                    .read_scalar::<$ty>()
+                    .map(|value| value.to_string())
+                    .map_err(error)
+            }
         }};
     }
     match descriptor {
@@ -173,10 +183,12 @@ pub(super) fn write_numeric_cell(
     macro_rules! write_as {
         ($ty:ty) => {{
             let value = text.parse::<$ty>().map_err(error)?;
-            let values = ArrayD::from_elem(IxDyn(&shape), value);
-            dataset
-                .write_slice(values.view(), numeric_cell_selection(dataset, coordinates)?)
-                .map_err(error)
+            if let Some(selection) = cell_selection(dataset, coordinates)? {
+                let values = ArrayD::from_elem(IxDyn(&shape), value);
+                dataset.write_slice(values.view(), selection).map_err(error)
+            } else {
+                dataset.write_scalar(&value).map_err(error)
+            }
         }};
     }
     match descriptor {
@@ -224,6 +236,344 @@ pub(super) fn read_h5_fill_value(attribute: &H5Attribute) -> Option<f64> {
         attribute.read_raw::<f64>().ok()?.into_iter().next()
     } else {
         None
+    }
+}
+
+pub(super) fn read_h5_scalar_text(dataset: &H5Dataset) -> Result<String> {
+    if !dataset.shape().is_empty() {
+        return Err(error("dataset is not scalar"));
+    }
+    let descriptor = dataset
+        .dtype()
+        .map_err(error)?
+        .to_descriptor()
+        .map_err(error)?;
+    match &descriptor {
+        TypeDescriptor::Integer(_) => dataset
+            .read_scalar::<i64>()
+            .map(|value| value.to_string())
+            .map_err(error),
+        TypeDescriptor::Unsigned(_) => dataset
+            .read_scalar::<u64>()
+            .map(|value| value.to_string())
+            .map_err(error),
+        TypeDescriptor::Float(FloatSize::U4) => dataset
+            .read_scalar::<f32>()
+            .map(|value| value.to_string())
+            .map_err(error),
+        TypeDescriptor::Float(FloatSize::U8) => dataset
+            .read_scalar::<f64>()
+            .map(|value| value.to_string())
+            .map_err(error),
+        TypeDescriptor::Boolean => dataset
+            .read_scalar::<bool>()
+            .map(|value| value.to_string())
+            .map_err(error),
+        TypeDescriptor::FixedAscii(length) if *length <= 256 => dataset
+            .read_scalar::<FixedAscii<256>>()
+            .map(|value| value.as_str().to_owned())
+            .map_err(error),
+        TypeDescriptor::FixedUnicode(length) if *length <= 256 => dataset
+            .read_scalar::<FixedUnicode<256>>()
+            .map(|value| value.as_str().to_owned())
+            .map_err(error),
+        TypeDescriptor::VarLenAscii => dataset
+            .read_scalar::<VarLenAscii>()
+            .map(|value| value.as_str().to_owned())
+            .map_err(error),
+        TypeDescriptor::VarLenUnicode => dataset
+            .read_scalar::<VarLenUnicode>()
+            .map(|value| value.as_str().to_owned())
+            .map_err(error),
+        _ => Err(error(format!(
+            "Scalar display for {descriptor} is not supported"
+        ))),
+    }
+}
+
+pub(super) fn read_netcdf_scalar_text(file: &NcFile, path: &str) -> Result<String> {
+    let name = path.trim_start_matches('/');
+    let variable = file.variable(name).map_err(error)?;
+    if !variable.shape().is_empty() {
+        return Err(error("variable is not scalar"));
+    }
+    if matches!(variable.dtype(), NcType::Char | NcType::String) {
+        return file.read_variable_as_string(name).map_err(error);
+    }
+    file.read_variable_as_f64(name)
+        .map_err(error)?
+        .iter()
+        .next()
+        .map(ToString::to_string)
+        .ok_or_else(|| error("scalar variable has no value"))
+}
+
+pub(super) fn read_h5_text_values(dataset: &H5Dataset, limit: usize) -> Result<Vec<String>> {
+    let count = dataset
+        .shape()
+        .iter()
+        .try_fold(1usize, |total, &length| total.checked_mul(length))
+        .ok_or_else(|| error("dataset size overflow"))?;
+    if count > limit {
+        return Err(error(format!(
+            "dataset has {count} values; limit is {limit}"
+        )));
+    }
+    let descriptor = dataset
+        .dtype()
+        .map_err(error)?
+        .to_descriptor()
+        .map_err(error)?;
+    match &descriptor {
+        TypeDescriptor::FixedAscii(length) if *length <= 256 => dataset
+            .read_raw::<FixedAscii<256>>()
+            .map(|values| {
+                values
+                    .iter()
+                    .map(|value| value.as_str().to_owned())
+                    .collect()
+            })
+            .map_err(error),
+        TypeDescriptor::FixedUnicode(length) if *length <= 256 => dataset
+            .read_raw::<FixedUnicode<256>>()
+            .map(|values| {
+                values
+                    .iter()
+                    .map(|value| value.as_str().to_owned())
+                    .collect()
+            })
+            .map_err(error),
+        TypeDescriptor::VarLenAscii => dataset
+            .read_raw::<VarLenAscii>()
+            .map(|values| {
+                values
+                    .iter()
+                    .map(|value| value.as_str().to_owned())
+                    .collect()
+            })
+            .map_err(error),
+        TypeDescriptor::VarLenUnicode => dataset
+            .read_raw::<VarLenUnicode>()
+            .map(|values| {
+                values
+                    .iter()
+                    .map(|value| value.as_str().to_owned())
+                    .collect()
+            })
+            .map_err(error),
+        TypeDescriptor::Boolean => dataset
+            .read_raw::<bool>()
+            .map(|values| values.into_iter().map(|value| value.to_string()).collect())
+            .map_err(error),
+        _ => Err(error(format!(
+            "Text display for {descriptor} is not supported"
+        ))),
+    }
+}
+
+pub(super) fn read_netcdf_text_values(
+    file: &NcFile,
+    path: &str,
+    limit: usize,
+) -> Result<Vec<String>> {
+    let name = path.trim_start_matches('/');
+    let variable = file.variable(name).map_err(error)?;
+    let count = variable
+        .shape()
+        .iter()
+        .try_fold(1usize, |total, &length| total.checked_mul(length as usize));
+    let count = count.ok_or_else(|| error("variable size overflow"))?;
+    if count > limit {
+        return Err(error(format!(
+            "variable has {count} values; limit is {limit}"
+        )));
+    }
+    if matches!(variable.dtype(), NcType::Char | NcType::String) {
+        return file.read_variable_as_strings(name).map_err(error);
+    }
+    Err(error(format!(
+        "Text display for {:?} is not supported",
+        variable.dtype()
+    )))
+}
+
+pub(super) fn normalize_h5_text_value(descriptor: &TypeDescriptor, text: &str) -> Result<String> {
+    if text.contains('\0') {
+        return Err(error("HDF5 text values cannot contain NUL characters"));
+    }
+    match descriptor {
+        TypeDescriptor::FixedAscii(length) => {
+            if text.len() > *length || *length > 256 {
+                return Err(error(format!(
+                    "Text exceeds the dataset's fixed ASCII capacity of {length} bytes"
+                )));
+            }
+            FixedAscii::<256>::from_ascii(text).map_err(error)?;
+        }
+        TypeDescriptor::FixedUnicode(length) => {
+            if text.len() > *length || *length > 256 {
+                return Err(error(format!(
+                    "Text exceeds the dataset's fixed Unicode capacity of {length} bytes"
+                )));
+            }
+            text.parse::<FixedUnicode<256>>().map_err(error)?;
+        }
+        TypeDescriptor::VarLenAscii => {
+            VarLenAscii::from_ascii(text).map_err(error)?;
+        }
+        TypeDescriptor::VarLenUnicode => {
+            text.parse::<VarLenUnicode>().map_err(error)?;
+        }
+        _ => {
+            return Err(error(format!(
+                "Editing {descriptor} text values is not supported"
+            )))
+        }
+    }
+    Ok(text.to_owned())
+}
+
+pub(super) fn read_h5_text_cell(dataset: &H5Dataset, coordinates: &[usize]) -> Result<String> {
+    let descriptor = dataset
+        .dtype()
+        .map_err(error)?
+        .to_descriptor()
+        .map_err(error)?;
+    let selection = cell_selection(dataset, coordinates)?;
+    macro_rules! read_as {
+        ($ty:ty) => {{
+            if let Some(selection) = selection.clone() {
+                dataset
+                    .read_slice::<$ty, _, IxDyn>(selection)
+                    .map_err(error)?
+                    .into_raw_vec_and_offset()
+                    .0
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| error("Cell read returned no value"))
+                    .map(|value| value.as_str().to_owned())
+            } else {
+                dataset
+                    .read_scalar::<$ty>()
+                    .map(|value| value.as_str().to_owned())
+                    .map_err(error)
+            }
+        }};
+    }
+    match &descriptor {
+        TypeDescriptor::FixedAscii(length) if *length <= 256 => read_as!(FixedAscii<256>),
+        TypeDescriptor::FixedUnicode(length) if *length <= 256 => read_as!(FixedUnicode<256>),
+        TypeDescriptor::VarLenAscii => read_as!(VarLenAscii),
+        TypeDescriptor::VarLenUnicode => read_as!(VarLenUnicode),
+        _ => Err(error(format!(
+            "Editing {descriptor} text values is not supported"
+        ))),
+    }
+}
+
+pub(super) fn write_h5_text_cell(
+    dataset: &H5Dataset,
+    coordinates: &[usize],
+    descriptor: &TypeDescriptor,
+    text: &str,
+) -> Result<()> {
+    let selection = cell_selection(dataset, coordinates)?;
+    let shape = vec![1; coordinates.len()];
+    macro_rules! write_as {
+        ($ty:ty, $value:expr) => {{
+            if let Some(selection) = selection.clone() {
+                let values = ArrayD::from_elem(IxDyn(&shape), $value);
+                dataset.write_slice(values.view(), selection).map_err(error)
+            } else {
+                dataset.write_scalar(&$value).map_err(error)
+            }
+        }};
+    }
+    match descriptor {
+        TypeDescriptor::FixedAscii(length) if *length <= 256 => write_as!(
+            FixedAscii<256>,
+            FixedAscii::<256>::from_ascii(text).map_err(error)?
+        ),
+        TypeDescriptor::FixedUnicode(length) if *length <= 256 => write_as!(
+            FixedUnicode<256>,
+            text.parse::<FixedUnicode<256>>().map_err(error)?
+        ),
+        TypeDescriptor::VarLenAscii => {
+            write_as!(VarLenAscii, VarLenAscii::from_ascii(text).map_err(error)?)
+        }
+        TypeDescriptor::VarLenUnicode => {
+            write_as!(VarLenUnicode, text.parse::<VarLenUnicode>().map_err(error)?)
+        }
+        _ => Err(error(format!(
+            "Editing {descriptor} text values is not supported"
+        ))),
+    }
+}
+
+pub(super) fn h5_type_is_numeric(descriptor: &TypeDescriptor) -> bool {
+    matches!(
+        descriptor,
+        TypeDescriptor::Integer(_) | TypeDescriptor::Unsigned(_) | TypeDescriptor::Float(_)
+    )
+}
+
+pub(super) fn h5_type_is_text(descriptor: &TypeDescriptor) -> bool {
+    matches!(
+        descriptor,
+        TypeDescriptor::FixedAscii(_)
+            | TypeDescriptor::FixedUnicode(_)
+            | TypeDescriptor::VarLenAscii
+            | TypeDescriptor::VarLenUnicode
+    )
+}
+
+pub(super) fn read_h5_cell_text(dataset: &H5Dataset, coordinates: &[usize]) -> Result<String> {
+    let descriptor = dataset
+        .dtype()
+        .map_err(error)?
+        .to_descriptor()
+        .map_err(error)?;
+    if h5_type_is_numeric(&descriptor) {
+        read_numeric_cell(dataset, coordinates)
+    } else if h5_type_is_text(&descriptor) {
+        read_h5_text_cell(dataset, coordinates)
+    } else {
+        Err(error(format!(
+            "Editing {descriptor} values is not supported"
+        )))
+    }
+}
+
+pub(super) fn normalize_h5_cell_value(
+    dataset: &H5Dataset,
+    descriptor: &TypeDescriptor,
+    text: &str,
+) -> Result<String> {
+    if h5_type_is_numeric(descriptor) {
+        normalize_dataset_numeric_value(dataset, descriptor, text)
+    } else if h5_type_is_text(descriptor) {
+        normalize_h5_text_value(descriptor, text)
+    } else {
+        Err(error(format!(
+            "Editing {descriptor} values is not supported"
+        )))
+    }
+}
+
+pub(super) fn write_h5_cell_value(
+    dataset: &H5Dataset,
+    coordinates: &[usize],
+    descriptor: &TypeDescriptor,
+    text: &str,
+) -> Result<()> {
+    if h5_type_is_numeric(descriptor) {
+        write_numeric_cell(dataset, coordinates, descriptor, text)
+    } else if h5_type_is_text(descriptor) {
+        write_h5_text_cell(dataset, coordinates, descriptor, text)
+    } else {
+        Err(error(format!(
+            "Editing {descriptor} values is not supported"
+        )))
     }
 }
 

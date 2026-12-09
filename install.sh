@@ -236,6 +236,7 @@ if ! mv "$package" "$install_dir"; then
     exit 1
 fi
 quoted_target=$(printf '%s' "$install_dir/h5jive" | sed "s/'/'\\\\''/g")
+quoted_bin_dir=$(printf '%s' "$bin_dir" | sed "s/'/'\\\\''/g")
 if [ "$platform_os" = Darwin ]; then
     quoted_app=$(printf '%s' "$install_dir/H5Jive.app" | sed "s/'/'\\\\''/g")
     cat > "$stage/launcher" <<EOF
@@ -243,6 +244,7 @@ if [ "$platform_os" = Darwin ]; then
 # H5Jive launcher
 case "\${1:-}" in
     -v|--version|-h|--help|--inspect|--settings-help|update)
+        export H5JIVE_BIN_DIR='$quoted_bin_dir'
         exec '$quoted_target' "\$@"
         ;;
 esac
@@ -270,6 +272,7 @@ else
     cat > "$stage/launcher" <<EOF
 #!/bin/sh
 # H5Jive launcher
+export H5JIVE_BIN_DIR='$quoted_bin_dir'
 exec '$quoted_target' "\$@"
 EOF
 fi

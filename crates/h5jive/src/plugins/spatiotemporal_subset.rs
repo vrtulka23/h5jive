@@ -127,18 +127,30 @@ impl State {
         self.inspection.is_busy() || self.coverage_job.is_busy() || self.export_job.is_busy()
     }
 
-    pub fn active_task_labels(&self) -> Vec<&'static str> {
-        let mut labels = Vec::new();
+    pub fn active_tasks(&self) -> Vec<PluginLoadingTask> {
+        let mut tasks = Vec::new();
         if self.inspection.is_busy() {
-            labels.push("product inspection");
+            tasks.push(PluginLoadingTask::ProductInspection);
         }
         if self.coverage_job.is_busy() {
-            labels.push("coverage preview");
+            tasks.push(PluginLoadingTask::CoveragePreview);
         }
         if self.export_job.is_busy() {
-            labels.push("subset export");
+            tasks.push(PluginLoadingTask::SubsetExport);
         }
-        labels
+        tasks
+    }
+
+    pub fn cancel_task(&mut self, task: PluginLoadingTask) {
+        match task {
+            PluginLoadingTask::ProductInspection => {
+                self.inspection.cancel();
+            }
+            PluginLoadingTask::CoveragePreview => {
+                self.coverage_job.cancel();
+            }
+            _ => {}
+        }
     }
     fn bounds(&self) -> Result<SubsetBounds, String> {
         let parse = |s: &str| {

@@ -1406,7 +1406,7 @@ pub(super) struct State {
 impl State {
     pub fn invalidate(&mut self) {
         self.rows = None;
-        self.job.cancel();
+        self.job.reset();
         self.error = None;
         self.filter = None;
         self.expanded.clear();
@@ -1418,7 +1418,7 @@ impl State {
         self.pending_attribute = None;
         self.show_attribute_prompt = false;
         self.sync_request = None;
-        self.content_job.cancel();
+        self.content_job.reset();
         self.reload = None;
     }
 
@@ -1434,18 +1434,31 @@ impl State {
         self.reload.take()
     }
 
-    pub fn active_task_labels(&self) -> Vec<&'static str> {
-        let mut labels = Vec::new();
+    pub fn active_tasks(&self) -> Vec<PluginLoadingTask> {
+        let mut tasks = Vec::new();
         if self.job.is_busy() {
-            labels.push("path comparison");
+            tasks.push(PluginLoadingTask::PathComparison);
         }
         if self.sync_job.is_busy() {
-            labels.push("path synchronization");
+            tasks.push(PluginLoadingTask::PathSynchronization);
         }
         if self.content_job.is_busy() {
-            labels.push("dataset content comparison");
+            tasks.push(PluginLoadingTask::DatasetContentComparison);
         }
-        labels
+        tasks
+    }
+
+    pub fn cancel_task(&mut self, task: PluginLoadingTask) {
+        match task {
+            PluginLoadingTask::PathComparison => {
+                self.job.cancel();
+            }
+            PluginLoadingTask::DatasetContentComparison => {
+                self.content_job.cancel();
+            }
+            PluginLoadingTask::PathSynchronization => {}
+            _ => {}
+        }
     }
 
     pub fn has_sync_request(&self) -> bool {
@@ -1619,6 +1632,7 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
     if lab.comparison.rows.is_none()
         && !lab.comparison.job.is_busy()
         && lab.comparison.error.is_none()
+        && !lab.comparison.job.is_cancelled_for(&())
     {
         lab.comparison.start(
             context.file_paths,

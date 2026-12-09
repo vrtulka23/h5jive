@@ -117,6 +117,9 @@ impl App {
             } else {
                 key
             };
+            if self.volume.job.is_cancelled_for(load_key) {
+                return;
+            }
             if load_key != &overview_key && !allow_refine {
                 return;
             }

@@ -1,6 +1,30 @@
 use super::super::*;
 
 impl App {
+    pub(super) fn cell_edit_footer_height(&self, ui: &Ui) -> f32 {
+        if self.dataset.pending_cell_edits.is_empty() {
+            0.0
+        } else {
+            ui.frame_height_with_spacing() + 2.0 * ui.clone_style().item_spacing()[1] + 4.0
+        }
+    }
+
+    pub(super) fn draw_cell_edit_footer(
+        &mut self,
+        ui: &Ui,
+        selection: &Selection,
+        followed_by_controls: bool,
+    ) {
+        if self.dataset.pending_cell_edits.is_empty() {
+            return;
+        }
+        ui.separator();
+        self.draw_cell_edit_bar(ui, selection);
+        if followed_by_controls {
+            ui.separator();
+        }
+    }
+
     pub(super) fn draw_cell_edit_bar(&mut self, ui: &Ui, selection: &Selection) {
         let count = self
             .dataset
@@ -68,8 +92,7 @@ impl App {
         &mut self,
         ui: &Ui,
         key: CellKey,
-        value: f64,
-        fill_value: Option<f64>,
+        displayed: EditableCellValue<'_>,
         decimals: usize,
         palette: &Palette,
         width: f32,
@@ -106,7 +129,7 @@ impl App {
             let cancelled = ui.is_item_deactivated() && !submitted;
             if submitted {
                 let editor = self.dataset.cell_editor.take().unwrap();
-                match self.session.files[key.file].validate_numeric_edit(&key.path, &editor.text) {
+                match self.session.files[key.file].validate_cell_edit(&key.path, &editor.text) {
                     Ok(replacement) => {
                         if replacement == editor.original {
                             self.dataset.pending_cell_edits.remove(&key);
@@ -133,19 +156,30 @@ impl App {
             }
             return;
         }
-        let special = staged
-            .as_ref()
-            .and_then(|edit| edit.replacement.parse::<f64>().ok())
-            .map_or_else(
-                || SpecialValue::from_value(value, fill_value),
-                |replacement| SpecialValue::from_value(replacement, fill_value),
-            );
-        let label = if let Some(special) = special {
-            special.label().to_owned()
-        } else if let Some(edit) = &staged {
-            edit.replacement.clone()
-        } else {
-            format_value(value, decimals)
+        let (special, label) = match displayed {
+            EditableCellValue::Numeric { value, fill_value } => {
+                let special = staged
+                    .as_ref()
+                    .and_then(|edit| edit.replacement.parse::<f64>().ok())
+                    .map_or_else(
+                        || SpecialValue::from_value(value, fill_value),
+                        |replacement| SpecialValue::from_value(replacement, fill_value),
+                    );
+                let label = if let Some(special) = special {
+                    special.label().to_owned()
+                } else if let Some(edit) = &staged {
+                    edit.replacement.clone()
+                } else {
+                    format_value(value, decimals)
+                };
+                (special, label)
+            }
+            EditableCellValue::Text(value) => (
+                None,
+                staged
+                    .as_ref()
+                    .map_or_else(|| value.to_owned(), |edit| edit.replacement.clone()),
+            ),
         };
         let _color =
             special.map(|special| ui.push_style_color(StyleColor::Text, special.color(palette)));
@@ -181,7 +215,7 @@ impl App {
             "Click to edit this cell. Press Enter to stage the change.",
         );
         if clicked {
-            match self.session.files[key.file].numeric_cell(&key.path, &key.coordinates) {
+            match self.session.files[key.file].cell_text(&key.path, &key.coordinates) {
                 Ok(original) => {
                     let text = if let Some(special) = special {
                         special.label().to_owned()
@@ -308,7 +342,7 @@ impl App {
         let keys = entries.iter().map(|(key, _)| key.clone()).collect();
         let edits = entries
             .into_iter()
-            .map(|(key, edit)| NumericEdit {
+            .map(|(key, edit)| CellEdit {
                 coordinates: key.coordinates,
                 original: edit.original,
                 replacement: edit.replacement,
@@ -326,7 +360,7 @@ impl App {
         };
         let mut job = BackgroundJob::default();
         job.start((), move |_| {
-            let outcome = File::apply_numeric_edits(&file_path, &worker_path, &edits);
+            let outcome = File::apply_cell_edits(&file_path, &worker_path, &edits);
             let reopened =
                 File::open_with_options(&file_path, options).map_err(|err| err.to_string());
             Ok((outcome, reopened))

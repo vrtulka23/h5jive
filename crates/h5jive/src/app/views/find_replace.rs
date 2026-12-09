@@ -505,7 +505,7 @@ impl App {
             return;
         }
         if let Err(error) =
-            self.session.files[slot].validate_numeric_edit(&selection.path, &dialog.replacement)
+            self.session.files[slot].validate_cell_edit(&selection.path, &dialog.replacement)
         {
             dialog.message = Some(error.to_string());
             dialog.open_requested = true;

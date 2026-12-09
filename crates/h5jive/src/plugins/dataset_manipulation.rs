@@ -82,13 +82,15 @@ impl State {
         self.job.is_busy()
     }
 
-    pub fn active_task_labels(&self) -> Vec<&'static str> {
+    pub fn active_tasks(&self) -> Vec<PluginLoadingTask> {
         if self.job.is_busy() {
-            vec!["dataset write"]
+            vec![PluginLoadingTask::DatasetWrite]
         } else {
             Vec::new()
         }
     }
+
+    pub fn cancel_task(&mut self, _task: PluginLoadingTask) {}
     pub fn take_reload(&mut self) -> bool {
         std::mem::take(&mut self.reload)
     }

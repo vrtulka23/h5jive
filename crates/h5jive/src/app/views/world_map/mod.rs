@@ -126,10 +126,12 @@ impl App {
         if cached == key {
             return Some(result);
         }
+        let request_suspended =
+            self.geo.map_job.is_busy() || self.geo.map_job.is_cancelled_for(key);
         let loading_same_source = cached.file == key.file
             && cached.path == key.path
             && result.is_ok()
-            && self.geo.map_job.is_busy();
+            && request_suspended;
         loading_same_source.then_some(result)
     }
 
@@ -229,6 +231,9 @@ impl App {
             .as_ref()
             .is_some_and(|(cached, _)| cached == &key)
         {
+            return Some(key);
+        }
+        if self.geo.map_job.is_cancelled_for(&key) {
             return Some(key);
         }
         let file_path = self.session.file_paths[source.selection.file].clone();

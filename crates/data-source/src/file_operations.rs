@@ -3,7 +3,7 @@
 use crate::{display_path, error, DataError, Entry, File, Kind, Result};
 use hdf5_metno::{
     plist::ObjectCopy, File as H5File, Group, IndexType, IterationOrder, LinkType, Location,
-    LocationType,
+    LocationType, MinorErrorCode,
 };
 #[allow(deprecated)]
 use hdf5_metno_sys::h5d::H5Dvlen_reclaim;
@@ -60,6 +60,20 @@ impl WritableFile {
                 {
                     thread::sleep(READ_HANDLE_RETRY_DELAY);
                 }
+                Err(err) if is_file_lock_conflict(&err) => {
+                    match H5File::with_options()
+                        .with_fapl(|fapl| fapl.file_locking(false))
+                        .open_rw(path)
+                    {
+                        Ok(file) => return Ok(Self { file, _lock: lock }),
+                        Err(lock_free_error) => {
+                            return Err(DataError(format!(
+                                "Cannot open {} for writing without HDF5 file locking: {lock_free_error}. Close any other program using the file and retry.",
+                                display_path(path)
+                            )))
+                        }
+                    }
+                }
                 Err(err) => {
                     return Err(DataError(format!(
                         "Cannot open {} for writing: {err}",
@@ -70,6 +84,13 @@ impl WritableFile {
         }
         unreachable!()
     }
+}
+
+fn is_file_lock_conflict(error: &hdf5_metno::Error) -> bool {
+    let message = error.to_string();
+    error.contains_minor(MinorErrorCode::CantLockFile)
+        || message.contains("unable to lock file")
+        || message.contains("already open for read-only")
 }
 
 impl Deref for WritableFile {

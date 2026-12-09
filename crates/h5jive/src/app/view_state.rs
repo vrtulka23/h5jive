@@ -8,6 +8,12 @@ pub(super) enum SectionHelpDetails {
     Plugin(&'static str),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DualViewMode {
+    Split,
+    Mirror,
+}
+
 /// Loaded files, selection, file dialogs, and session-scoped notices.
 pub(super) struct SessionState {
     pub(super) files: Vec<File>,
@@ -72,10 +78,13 @@ pub(super) struct WorkspaceState {
     pub(super) workspace_mode: WorkspaceMode,
     pub(super) plugins: plugins::PluginLab,
     pub(super) dataset_browser: DatasetBrowser,
+    pub(super) loading_seen: HashMap<String, Instant>,
     pub(super) view: ViewMode,
     pub(super) dual_view: Option<DualViewState>,
     pub(super) dual_selections: [Option<Selection>; 2],
     pub(super) dual_views: [Option<ViewMode>; 2],
+    pub(super) mirror_selections: [[Option<Selection>; 2]; 2],
+    pub(super) mirror_file: usize,
     pub(super) dual_split_fraction: f32,
     pub(super) view_load_generation: Arc<AtomicU64>,
     pub(super) value_visibility: ValueVisibility,
@@ -100,10 +109,13 @@ impl WorkspaceState {
             workspace_mode: WorkspaceMode::DataInspector,
             plugins: plugins::PluginLab::default(),
             dataset_browser: DatasetBrowser::new(&settings.dataset_sources),
+            loading_seen: HashMap::new(),
             view,
             dual_view: None,
             dual_selections: [None, None],
             dual_views: [None, None],
+            mirror_selections: [[None, None], [None, None]],
+            mirror_file: 0,
             dual_split_fraction: settings.dual_split_fraction,
             view_load_generation: Arc::new(AtomicU64::new(0)),
             value_visibility: ValueVisibility::default(),
@@ -246,6 +258,7 @@ pub(super) struct VolumeState {
     pub(super) raster: Option<(VolumeRasterKey, RegisteredVolumeRaster)>,
     pub(super) overview_raster: Option<(VolumeRasterKey, RegisteredVolumeRaster)>,
     pub(super) raster_job: Option<VolumeRasterJob>,
+    pub(super) raster_cancelled: Option<VolumeRasterKey>,
     pub(super) draft_slice: Option<VolumeSlice>,
     pub(super) applied_slice: Option<VolumeSlice>,
     pub(super) draft_opacity: f32,
@@ -275,6 +288,7 @@ impl VolumeState {
             raster: None,
             overview_raster: None,
             raster_job: None,
+            raster_cancelled: None,
             draft_slice: None,
             applied_slice: None,
             draft_opacity: settings.volume_default_opacity,
@@ -478,4 +492,15 @@ pub(super) struct DualViewState {
     pub(super) active: usize,
     pub(super) inactive: Option<PaneViewState>,
     pub(super) selections: [Option<Selection>; 2],
+    pub(super) mode: DualViewMode,
+    pub(super) mirror_file: usize,
+}
+
+impl DualViewState {
+    pub(super) fn pane_file(&self, pane: usize) -> usize {
+        match self.mode {
+            DualViewMode::Split => pane,
+            DualViewMode::Mirror => self.mirror_file,
+        }
+    }
 }

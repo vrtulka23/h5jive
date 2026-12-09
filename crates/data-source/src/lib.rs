@@ -149,15 +149,17 @@ impl Default for OpenOptions {
     }
 }
 impl File {
-    pub fn numeric_cell(&self, path: &str, coordinates: &[usize]) -> Result<String> {
+    /// Read one editable cell as text, regardless of whether it is numeric or textual.
+    pub fn cell_text(&self, path: &str, coordinates: &[usize]) -> Result<String> {
         let Backend::Hdf5(file) = &self.inner else {
             return Err(error("Editing requires an HDF5 or NetCDF-4 file"));
         };
         let dataset = self.region_h5_dataset(file, path)?;
-        read_numeric_cell(&dataset, coordinates)
+        read_h5_cell_text(&dataset, coordinates)
     }
 
-    pub fn validate_numeric_edit(&self, path: &str, value: &str) -> Result<String> {
+    /// Validate and normalize a replacement cell value for the dataset's type.
+    pub fn validate_cell_edit(&self, path: &str, value: &str) -> Result<String> {
         let Backend::Hdf5(file) = &self.inner else {
             return Err(error("Editing requires an HDF5 or NetCDF-4 file"));
         };
@@ -167,7 +169,7 @@ impl File {
             .map_err(error)?
             .to_descriptor()
             .map_err(error)?;
-        normalize_dataset_numeric_value(&dataset, &descriptor, value)
+        normalize_h5_cell_value(&dataset, &descriptor, value)
     }
 
     pub fn release_for_edit(&mut self) -> Result<()> {
@@ -187,12 +189,12 @@ impl File {
         Ok(())
     }
 
-    pub fn apply_numeric_edits(
+    pub fn apply_cell_edits(
         path: &Path,
         dataset_path: &str,
-        edits: &[NumericEdit],
-    ) -> NumericApplyOutcome {
-        let fail = |message: String| NumericApplyOutcome {
+        edits: &[CellEdit],
+    ) -> CellApplyOutcome {
+        let fail = |message: String| CellApplyOutcome {
             applied: 0,
             error: Some(message),
         };
@@ -210,11 +212,11 @@ impl File {
         };
         let mut replacements = Vec::with_capacity(edits.len());
         for edit in edits {
-            match normalize_dataset_numeric_value(&dataset, &descriptor, &edit.replacement) {
+            match normalize_h5_cell_value(&dataset, &descriptor, &edit.replacement) {
                 Ok(replacement) => replacements.push(replacement),
                 Err(err) => return fail(err.to_string()),
             }
-            match read_numeric_cell(&dataset, &edit.coordinates) {
+            match read_h5_cell_text(&dataset, &edit.coordinates) {
                 Ok(current) if current == edit.original => {}
                 Ok(current) => {
                     return fail(format!(
@@ -228,9 +230,9 @@ impl File {
         let mut applied = 0;
         for (edit, replacement) in edits.iter().zip(&replacements) {
             if let Err(err) =
-                write_numeric_cell(&dataset, &edit.coordinates, &descriptor, replacement)
+                write_h5_cell_value(&dataset, &edit.coordinates, &descriptor, replacement)
             {
-                return NumericApplyOutcome {
+                return CellApplyOutcome {
                     applied,
                     error: Some(err.to_string()),
                 };
@@ -238,12 +240,12 @@ impl File {
             applied += 1;
         }
         if let Err(err) = file.flush() {
-            return NumericApplyOutcome {
+            return CellApplyOutcome {
                 applied,
                 error: Some(err.to_string()),
             };
         }
-        NumericApplyOutcome {
+        CellApplyOutcome {
             applied,
             error: None,
         }
@@ -775,6 +777,28 @@ impl File {
                     fill_value: None,
                 })
             }
+            Backend::Unavailable => Err(error("file is being updated")),
+        }
+    }
+    /// Read one scalar dataset as display text, including string scalars.
+    pub fn scalar_text(&self, path: &str) -> Result<String> {
+        match &self.inner {
+            Backend::Hdf5(file) => {
+                let dataset = self.region_h5_dataset(file, path)?;
+                read_h5_scalar_text(&dataset)
+            }
+            Backend::ClassicNetcdf(file) => read_netcdf_scalar_text(file, path),
+            Backend::Unavailable => Err(error("file is being updated")),
+        }
+    }
+    /// Read textual dataset values for table display.
+    pub fn text_values(&self, path: &str, limit: usize) -> Result<Vec<String>> {
+        match &self.inner {
+            Backend::Hdf5(file) => {
+                let dataset = self.region_h5_dataset(file, path)?;
+                read_h5_text_values(&dataset, limit)
+            }
+            Backend::ClassicNetcdf(file) => read_netcdf_text_values(file, path, limit),
             Backend::Unavailable => Err(error("file is being updated")),
         }
     }

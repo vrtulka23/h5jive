@@ -57,6 +57,10 @@ download the latest AppImage from the
 [releases page](https://github.com/vrtulka23/h5jive/releases/latest). Source
 checkouts should be updated with Git and rebuilt with Cargo instead.
 
+Releases before the self-updater treat `update` as a data-file path and report
+an I/O error. If that happens, run the one-line installer once to replace the
+old launcher and executable; later updates then work normally.
+
 Uninstall on macOS or Linux with:
 
 ```sh

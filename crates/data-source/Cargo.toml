@@ -15,3 +15,6 @@ netcdf-sys = "0.9"
 ndarray = "0.17"
 twox-hash = { version = "2.1", default-features = false, features = ["std", "xxhash3_128"] }
 
+[dev-dependencies]
+libc = "0.2"
+

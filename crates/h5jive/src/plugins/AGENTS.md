@@ -31,8 +31,9 @@ state. Share stateless data and drawing helpers when behavior overlaps.
    selection or input changes. Keep write jobs alive until they finish.
    Report start failures, completion messages (use Success), worker disconnects,
    and all other transient operation status through `PluginContext.notices`. Implement
-   `active_task_labels()` for every long-running plugin job so the global
-   loading bubble includes it. Do not add a plugin status/message/error field or
+   `active_tasks()` for every long-running plugin job so the global loading
+   bubbles include it, and implement `cancel_task()` for cancellable reads.
+   Do not add a plugin status/message/error field or
    render loading, progress, or completion text inline; keep only persistent
    form validation and actionable empty/error states in the plugin panel.
    For map or globe previews, use `core::MapViewport`,

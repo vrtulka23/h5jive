@@ -54,17 +54,21 @@ the special-value colors.
 
 ## Views
 
-The layout toggle below the view buttons opens every view twice when it is set
-to **Dual layout**. The left pane shows the dataset selected in the File A tree
-and the right pane shows the dataset selected in the File B tree. Switching
-datasets in either tree changes only that pane. Each pane also keeps its own
-controls, so slices, camera, and display settings can be adjusted
-independently. The view buttons apply to the active pane, so File A and File B
-can use different views. Clicking anywhere in a pane makes it active and
-switches the tree to the matching File A or File B tab. Drag the splitter
-between the panes to change their widths. Dual layout is disabled when the
-viewer is too narrow for two panes; narrow windows therefore start in the
-single-pane view and keep the full viewer width.
+The layout toggle below the view buttons offers three modes. **Single** shows
+one pane. **Mirror** shows two panes that both use the active File A or File B
+tree, while each pane keeps its own selected dataset, view, and controls.
+Switching the tree tab changes the source file for both panes and restores the
+selections previously used for that file; clicking a pane only changes which
+mirrored pane is active. **Dual** shows File A in the left pane and File B in
+the right pane. Switching datasets in either tree changes only that pane.
+
+In Mirror and Dual, each pane keeps its own controls, so slices, camera, and
+display settings can be adjusted independently. The view buttons apply to the
+active pane. In Dual, clicking a pane also switches to its matching File A or
+File B tree; in Mirror, clicking a pane only changes which pane is active.
+Drag the splitter between the panes to change their widths. A two-pane layout
+is disabled when the viewer is too narrow; narrow windows therefore start in
+the single-pane view and keep the full viewer width.
 The initial split is `viewer.layout.dual_split_fraction`, and each pane keeps
 at least `viewer.layout.dual_min_pane_fraction` of the available width while
 the splitter is dragged.

@@ -844,6 +844,7 @@ mod notice_tests {
                         40.0,
                         &message,
                         NoticeKind::Error,
+                        true,
                         &palette,
                         520.0,
                     );
@@ -894,6 +895,7 @@ mod notice_tests {
                 40.0,
                 &message,
                 NoticeKind::Error,
+                true,
                 &palette,
                 520.0,
             );
@@ -916,6 +918,64 @@ mod notice_tests {
             .add_mouse_button_event(MouseButton::Left, false);
         let (_, dismissed) = draw(&mut context);
         assert!(dismissed, "error notice should dismiss without a popup");
+    }
+
+    #[test]
+    fn loading_notice_cancels_over_a_modal_popup() {
+        let palette = Settings::load().unwrap().palette;
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([800.0, 600.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let message = "Loading a large dataset from a remote HDF5 file. ".repeat(8);
+        let draw = |context: &mut Context| {
+            let ui = context.frame();
+            let mut result = (0.0, false);
+            ui.window("Notice host")
+                .position([0.0, 0.0], Condition::Always)
+                .size([800.0, 600.0], Condition::Always)
+                .build(|| {
+                    ui.open_popup("Loading modal dialog");
+                    if let Some(_popup) =
+                        ui.begin_modal_popup_config("Loading modal dialog").begin()
+                    {
+                        ui.text("Dialog content");
+                    }
+                    result = draw_notice_bubble(
+                        &ui,
+                        "loading",
+                        400.0,
+                        40.0,
+                        &message,
+                        NoticeKind::Loading,
+                        true,
+                        &palette,
+                        520.0,
+                    );
+                });
+            context.end_frame();
+            result
+        };
+
+        let (height, _) = draw(&mut context);
+        assert!(height > 0.0);
+        let close = [400.0 + 260.0 - 21.0, 40.0 + height * 0.5];
+        context.io_mut().add_mouse_pos_event(close);
+        draw(&mut context);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, true);
+        draw(&mut context);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, false);
+        let (_, cancelled) = draw(&mut context);
+        assert!(cancelled, "loading notice should cancel over a modal popup");
     }
 }
 
@@ -1129,6 +1189,7 @@ pub(super) fn draw_notice_bubble(
     top: f32,
     label: &str,
     kind: NoticeKind,
+    closable: bool,
     palette: &Palette,
     max_width: f32,
 ) -> (f32, bool) {
@@ -1152,7 +1213,7 @@ pub(super) fn draw_notice_bubble(
         NoticeKind::Info => "i",
         NoticeKind::Warning | NoticeKind::Error => "!",
     };
-    let close_width = if kind == NoticeKind::Error {
+    let close_width = if closable {
         close_size + close_gap
     } else {
         0.0
@@ -1183,7 +1244,7 @@ pub(super) fn draw_notice_bubble(
         | WindowFlags::NO_FOCUS_ON_APPEARING
         | WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS
         | WindowFlags::NO_NAV;
-    if kind != NoticeKind::Error {
+    if !closable {
         flags |= WindowFlags::NO_INPUTS;
     }
 
@@ -1220,7 +1281,7 @@ pub(super) fn draw_notice_bubble(
                 draw.add_text([min[0] + padding_x + icon_width, y], palette.text, line);
                 y += line_height + line_gap;
             }
-            if kind == NoticeKind::Error {
+            if closable {
                 let close_min = [
                     max[0] - padding_x - close_size,
                     min[1] + (height - close_size) * 0.5,

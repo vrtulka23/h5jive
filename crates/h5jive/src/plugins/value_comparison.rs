@@ -99,7 +99,7 @@ impl State {
     }
 
     fn invalidate_preview(&mut self) {
-        self.job.cancel();
+        self.job.reset();
         self.preview = None;
         self.needs_redraw = true;
     }
@@ -108,11 +108,17 @@ impl State {
         self.job.is_busy()
     }
 
-    pub fn active_task_labels(&self) -> Vec<&'static str> {
+    pub fn active_tasks(&self) -> Vec<PluginLoadingTask> {
         if self.job.is_busy() {
-            vec!["value comparison"]
+            vec![PluginLoadingTask::ValueComparison]
         } else {
             Vec::new()
+        }
+    }
+
+    pub fn cancel_task(&mut self, task: PluginLoadingTask) {
+        if task == PluginLoadingTask::ValueComparison {
+            self.job.cancel();
         }
     }
 
@@ -747,6 +753,7 @@ pub(super) fn draw(
         .as_ref()
         .is_none_or(|(cached, _)| cached != &key)
         && state.job.key().is_none_or(|running| running != &key)
+        && !state.job.is_cancelled_for(&key)
     {
         state.invalidate_preview();
         state.start(context.file_paths, key.clone());

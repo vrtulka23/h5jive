@@ -36,6 +36,7 @@ use file_path_field::*;
 use geo_texture::*;
 use model::*;
 use monitor::*;
+use plugins::PluginLoadingTask;
 use settings::*;
 pub(crate) use startup_error::report_startup_error;
 use state::*;
@@ -61,10 +62,10 @@ use dear_implot::{
 };
 use h5jive_data::{
     apply_metadata_delete, apply_metadata_edit, canonical_path, display_path, inspect_metadata,
-    same_file, validate_metadata_delete, validate_metadata_edit, AttributeValue, CoordinateAxis,
-    DatasetDistribution, DatasetStatistics, Entry, File, Geolocation, GeolocationRule, Kind,
-    MetadataDelete, MetadataEdit, MetadataFormat, MetadataKind, MetadataSnapshot, NumericEdit,
-    OpenOptions, Region, ScanFilter,
+    same_file, validate_metadata_delete, validate_metadata_edit, AttributeValue, CellEdit,
+    CoordinateAxis, DatasetDistribution, DatasetStatistics, Entry, File, Geolocation,
+    GeolocationRule, Kind, MetadataDelete, MetadataEdit, MetadataFormat, MetadataKind,
+    MetadataSnapshot, OpenOptions, Region, ScanFilter,
 };
 use scinumtools3::Project;
 use std::{

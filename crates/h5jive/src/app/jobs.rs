@@ -7,8 +7,8 @@ impl App {
 
     pub(super) fn note_heatmap_navigation(&mut self) {
         self.heatmap.navigation_at = Some(Instant::now());
-        let tile_cancelled = self.heatmap.tile_job.cancel();
-        let view_cancelled = self.heatmap.view_overview_job.cancel();
+        let tile_cancelled = self.heatmap.tile_job.reset();
+        let view_cancelled = self.heatmap.view_overview_job.reset();
         if tile_cancelled || view_cancelled {
             self.heatmap
                 .refine_generation
@@ -28,7 +28,7 @@ impl App {
             self.volume
                 .refine_generation
                 .fetch_add(1, Ordering::Relaxed);
-            self.volume.job.cancel();
+            self.volume.job.reset();
         }
         if self.volume.raster_job.take().is_some() {
             self.volume
@@ -46,15 +46,16 @@ impl App {
         self.workspace
             .view_load_generation
             .fetch_add(1, Ordering::Relaxed);
-        self.heatmap.tile_job.cancel();
-        self.heatmap.overview_job.cancel();
-        self.heatmap.view_overview_job.cancel();
-        self.heatmap.range_job.cancel();
-        self.profile.job.cancel();
-        self.volume.job.cancel();
+        self.heatmap.tile_job.reset();
+        self.heatmap.overview_job.reset();
+        self.heatmap.view_overview_job.reset();
+        self.heatmap.range_job.reset();
+        self.profile.job.reset();
+        self.volume.job.reset();
         self.volume.raster_job = None;
+        self.volume.raster_cancelled = None;
         if !keep_map_job {
-            self.geo.map_job.cancel();
+            self.geo.map_job.reset();
             self.geo.map_load_generation.fetch_add(1, Ordering::Relaxed);
         }
         self.heatmap.navigation_at = None;
@@ -121,6 +122,9 @@ impl App {
             self.heatmap.cache = Some((key, Ok(Arc::clone(image))));
             return;
         }
+        if self.heatmap.tile_job.is_cancelled_for(&key) {
+            return;
+        }
         if self.heatmap.tile_job.is_busy() || !allow_start {
             return;
         }
@@ -179,6 +183,9 @@ impl App {
         {
             return;
         }
+        if self.heatmap.overview_job.is_cancelled_for(&key) {
+            return;
+        }
         self.heatmap.overview_cache = None;
         if self.heatmap.overview_job.key() == Some(&key) {
             if let Some(error) = self
@@ -234,6 +241,9 @@ impl App {
             .as_ref()
             .is_some_and(|(cached, _)| cached == &key)
         {
+            return;
+        }
+        if self.heatmap.view_overview_job.is_cancelled_for(&key) {
             return;
         }
         self.heatmap.view_overview_cache = None;
@@ -303,6 +313,9 @@ impl App {
             .as_ref()
             .is_some_and(|(cached, _)| cached == &key)
         {
+            return;
+        }
+        if self.heatmap.range_job.is_cancelled_for(&key) {
             return;
         }
         self.heatmap.range_cache = None;
@@ -376,6 +389,9 @@ impl App {
         {
             return;
         }
+        if self.profile.job.is_cancelled_for(&key) {
+            return;
+        }
         self.profile.cache = None;
         if self.profile.job.cancel() {
             self.profile.load_generation.fetch_add(1, Ordering::Relaxed);
@@ -442,7 +458,10 @@ impl App {
                 self.dataset.statistics_cache = Some(result);
             }
         }
-        if self.dataset.statistics_cache.is_none() && !self.dataset.statistics_job.is_busy() {
+        if self.dataset.statistics_cache.is_none()
+            && !self.dataset.statistics_job.is_busy()
+            && !self.dataset.statistics_job.is_cancelled_for(selection)
+        {
             let file_path = self.session.file_paths[selection.file].clone();
             let dataset_path = selection.path.clone();
             let sample_limit = self.settings.statistics_sample_values;
@@ -476,7 +495,10 @@ impl App {
                 self.dataset.distribution_cache = Some(result);
             }
         }
-        if self.dataset.distribution_cache.is_none() && !self.dataset.distribution_job.is_busy() {
+        if self.dataset.distribution_cache.is_none()
+            && !self.dataset.distribution_job.is_busy()
+            && !self.dataset.distribution_job.is_cancelled_for(selection)
+        {
             let file_path = self.session.file_paths[selection.file].clone();
             let dataset_path = selection.path.clone();
             let statistics = statistics.clone();
@@ -609,6 +631,30 @@ impl App {
     }
 
     pub(super) fn sync_dual_active_from_selection(&mut self) {
+        let mirror_state = self.workspace.dual_view.as_ref().and_then(|dual| {
+            (dual.mode == DualViewMode::Mirror).then_some((dual.active, dual.mirror_file))
+        });
+        if let Some((active, mirror_file)) = mirror_state {
+            let Some(selection) = self.session.selection.clone() else {
+                return;
+            };
+            let file = selection.file;
+            let mut selections = self.workspace.mirror_selections[file].clone();
+            selections[active] = Some(selection.clone());
+            self.workspace.mirror_selections[file] = selections.clone();
+            self.workspace.mirror_file = file;
+            self.workspace.dual_selections = selections.clone();
+            if let Some(dual) = self.workspace.dual_view.as_mut() {
+                dual.mirror_file = file;
+                dual.selections = selections;
+            }
+            if file != mirror_file {
+                self.session.tree_tab_request = Some(file);
+                self.sync_dual_inactive();
+            }
+            return;
+        }
+
         let Some(target) = self
             .session
             .selection

@@ -17,6 +17,22 @@ struct SourceIndex {
     metadata_job: BackgroundJob<String, [String; 5]>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum BrowserLoadingTask {
+    Scan(usize),
+    Metadata(usize),
+}
+
+impl BrowserLoadingTask {
+    pub(super) fn id(self) -> String {
+        let (kind, source) = match self {
+            Self::Scan(source) => ("scan", source),
+            Self::Metadata(source) => ("metadata", source),
+        };
+        format!("browser-{kind}-{source}")
+    }
+}
+
 fn normalized_identity(text: &str) -> String {
     text.chars()
         .filter(char::is_ascii_alphanumeric)
@@ -223,23 +239,63 @@ impl DatasetBrowser {
         }
     }
 
-    pub fn active_task_labels(&self) -> Vec<String> {
-        self.sources
+    pub fn active_tasks(&self) -> Vec<BrowserLoadingTask> {
+        let mut tasks = Vec::new();
+        for (source, index) in self.sources.iter().enumerate() {
+            if index.scan_job.is_busy() {
+                tasks.push(BrowserLoadingTask::Scan(source));
+            }
+            if index.metadata_job.is_busy() {
+                tasks.push(BrowserLoadingTask::Metadata(source));
+            }
+        }
+        tasks
+    }
+
+    pub fn task_label(&self, task: BrowserLoadingTask) -> String {
+        match task {
+            BrowserLoadingTask::Scan(source) => {
+                let found = self
+                    .sources
+                    .get(source)
+                    .map_or(0, |index| index.scan_progress.found);
+                format!("Loading {}", scan_task_label(found))
+            }
+            BrowserLoadingTask::Metadata(_) => "Loading product metadata".to_owned(),
+        }
+    }
+
+    /// Aggregate source availability checks and index cache writes. These run
+    /// automatically, so they must not create one bubble per source.
+    pub fn background_task_label(&self) -> Option<String> {
+        let tasks = self
+            .sources
             .iter()
-            .filter_map(|source| {
-                if source.scan_job.is_busy() {
-                    Some(scan_task_label(source.scan_progress.found))
-                } else if source.metadata_job.is_busy() {
-                    Some("metadata".to_owned())
-                } else if source.cache_write_job.is_busy() {
-                    Some("index cache".to_owned())
-                } else if source.availability_job.is_busy() {
-                    Some("source check".to_owned())
-                } else {
-                    None
+            .filter(|index| index.availability_job.is_busy() || index.cache_write_job.is_busy())
+            .count();
+        (tasks > 0).then(|| {
+            format!(
+                "Background index maintenance ({} task{})",
+                tasks,
+                if tasks == 1 { "" } else { "s" }
+            )
+        })
+    }
+
+    pub fn cancel_task(&mut self, task: BrowserLoadingTask) {
+        match task {
+            BrowserLoadingTask::Scan(source) => {
+                if let Some(index) = self.sources.get_mut(source) {
+                    index.scan_job.cancel();
+                    index.scan_progress = ScanProgress::default();
                 }
-            })
-            .collect()
+            }
+            BrowserLoadingTask::Metadata(source) => {
+                if let Some(index) = self.sources.get_mut(source) {
+                    index.metadata_job.cancel();
+                }
+            }
+        }
     }
 
     pub fn poll(&mut self, sources: &[DatasetSource], notices: &mut NoticeCenter) {

@@ -136,8 +136,9 @@ h5jive path/to/product.nc:/group/radiance
 Append `:/dataset/path` to a file path to select that dataset when the viewer
 opens. With two files, the first specified dataset is selected initially. To
 compare both files, switch the layout toggle below the view buttons from
-**Single** to **Dual**. Each pane keeps independent controls and can display a
-different view; click either pane to make its File A or File B tree active.
+**Single** to **Dual**. **Mirror** places two independently controlled panes on
+the active File A or File B tree. Each pane keeps independent controls and can
+display a different view; click either pane to make it active.
 
 The top mode bar offers a dataset browser, a data inspector, and Plugin Lab.
 The [Plugin Lab guide](docs/src/plugin-lab.md) covers A/B path comparison,

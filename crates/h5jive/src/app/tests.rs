@@ -65,6 +65,17 @@ fn forwarded_x11_uses_event_driven_paced_redraws_without_vsync() {
     assert_eq!(present_mode_for_display(false), wgpu::PresentMode::Fifo);
 }
 
+#[test]
+fn non_array_datasets_enable_only_data_and_metadata_views() {
+    for mode in ViewMode::ALL {
+        assert_eq!(
+            mode.available_for(true, true, false, false),
+            matches!(mode, ViewMode::Data | ViewMode::Metadata),
+            "{mode:?}"
+        );
+    }
+}
+
 #[cfg(test)]
 #[test]
 fn numeric_views_classify_all_missing_markers_like_statistics() {

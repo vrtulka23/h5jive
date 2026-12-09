@@ -25,13 +25,13 @@ pub struct Region {
     pub fill_value: Option<f64>,
 }
 #[derive(Debug, Clone)]
-pub struct NumericEdit {
+pub struct CellEdit {
     pub coordinates: Vec<usize>,
     pub original: String,
     pub replacement: String,
 }
 #[derive(Debug)]
-pub struct NumericApplyOutcome {
+pub struct CellApplyOutcome {
     pub applied: usize,
     pub error: Option<String>,
 }

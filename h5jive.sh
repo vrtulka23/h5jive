@@ -7,6 +7,7 @@ cd "$(dirname "$0")"
 usage() {
   cat <<'EOF'
 Usage: ./h5jive.sh [-b|--build] [-r|--run] [--view-VIEW] [--backtrace|--no-backtrace] [-c|--clean] [FILE_A[:/DATASET] [FILE_B[:/DATASET]]]
+       ./h5jive.sh update [--version TAG]
        ./h5jive.sh -t|--test
        ./h5jive.sh -v|--version
        ./h5jive.sh --website
@@ -38,6 +39,16 @@ website=false
 backtrace_override=
 view_override=
 files=()
+
+if [[ ${1:-} == update ]]; then
+  shift
+  if [[ ! -x target/release/h5jive ]]; then
+    echo "H5Jive is not built. Run ./h5jive.sh --build first." >&2
+    exit 1
+  fi
+  exec target/release/h5jive update "$@"
+fi
+
 while (($#)); do
   case "$1" in
     -b|--build) build=true ;;
