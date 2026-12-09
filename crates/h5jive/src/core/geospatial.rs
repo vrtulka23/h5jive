@@ -88,6 +88,117 @@ fn sample_cell_edges(indexes: &[usize], length: usize) -> Vec<(usize, usize)> {
         .collect()
 }
 
+#[derive(Debug, Clone)]
+struct RegularGridBounds {
+    latitude_edges: Vec<f64>,
+    longitude_edges: Vec<f64>,
+}
+
+impl RegularGridBounds {
+    fn from_axes(latitudes: &[f64], longitudes: &[f64]) -> Option<Self> {
+        Some(Self {
+            latitude_edges: axis_edges(latitudes, true)?,
+            longitude_edges: axis_edges(longitudes, false)?,
+        })
+    }
+
+    fn footprint(&self, rows: (usize, usize), columns: (usize, usize)) -> Option<[[f32; 2]; 4]> {
+        let latitude_a = *self.latitude_edges.get(rows.0)?;
+        let latitude_b = *self.latitude_edges.get(rows.1 + 1)?;
+        let longitude_a = *self.longitude_edges.get(columns.0)?;
+        let longitude_b = *self.longitude_edges.get(columns.1 + 1)?;
+        if ![latitude_a, latitude_b, longitude_a, longitude_b]
+            .into_iter()
+            .all(f64::is_finite)
+        {
+            return None;
+        }
+        let normalize = |longitude: f64| ((longitude + 180.0).rem_euclid(360.0) - 180.0) as f32;
+        Some([
+            [normalize(longitude_a), latitude_a as f32],
+            [normalize(longitude_b), latitude_a as f32],
+            [normalize(longitude_b), latitude_b as f32],
+            [normalize(longitude_a), latitude_b as f32],
+        ])
+    }
+}
+
+fn axis_edges(values: &[f64], latitude: bool) -> Option<Vec<f64>> {
+    if values.len() < 2 || values.iter().any(|value| !value.is_finite()) {
+        return None;
+    }
+    let mut values = values.to_vec();
+    if !latitude {
+        for index in 1..values.len() {
+            while values[index] - values[index - 1] > 180.0 {
+                values[index] -= 360.0;
+            }
+            while values[index] - values[index - 1] < -180.0 {
+                values[index] += 360.0;
+            }
+        }
+    }
+    let mut direction = 0.0_f64;
+    for pair in values.windows(2) {
+        let delta = pair[1] - pair[0];
+        if delta == 0.0 {
+            return None;
+        }
+        if direction == 0.0 {
+            direction = delta.signum();
+        } else if delta.signum() != direction {
+            return None;
+        }
+    }
+    let mut edges = Vec::with_capacity(values.len() + 1);
+    for index in 0..=values.len() {
+        let edge = if index == 0 {
+            values[0] - (values[1] - values[0]) * 0.5
+        } else if index == values.len() {
+            values[values.len() - 1] + (values[values.len() - 1] - values[values.len() - 2]) * 0.5
+        } else {
+            (values[index - 1] + values[index]) * 0.5
+        };
+        edges.push(edge);
+    }
+    if latitude && edges.iter().any(|value| !(-90.0..=90.0).contains(value)) {
+        return None;
+    }
+    Some(edges)
+}
+
+fn regular_grid_bounds(
+    file: &File,
+    geolocation: &Geolocation,
+    latitude_shape: &[usize],
+    longitude_shape: &[usize],
+    rows: usize,
+    columns: usize,
+) -> Option<RegularGridBounds> {
+    if geolocation.latitude_bounds.is_some()
+        || geolocation.longitude_bounds.is_some()
+        || latitude_shape != [rows]
+        || longitude_shape != [columns]
+    {
+        return None;
+    }
+    let latitude = file
+        .masked_region(&geolocation.latitude, &[0], &[rows])
+        .ok()?;
+    let longitude = file
+        .masked_region(&geolocation.longitude, &[0], &[columns])
+        .ok()?;
+    let values = |region: Region| -> Option<Vec<f64>> {
+        let Region {
+            data, fill_value, ..
+        } = region;
+        data.into_iter()
+            .map(|value| finite_value(value, fill_value))
+            .collect()
+    };
+    RegularGridBounds::from_axes(&values(latitude)?, &values(longitude)?)
+}
+
 #[cfg(test)]
 mod cell_tests {
     use super::*;
@@ -177,6 +288,33 @@ mod cell_tests {
             valid_center_pixel(&latitudes, &longitudes, 2, (0, 1), (0, 1), 0, 0),
             Some((1, 0))
         );
+    }
+
+    #[test]
+    fn regular_grid_bounds_follow_axis_midpoints_and_sampled_cells() {
+        let grid = RegularGridBounds::from_axes(
+            &[49.4, 49.3583333333333, 49.3166666666667],
+            &[-124.766666633333, -124.724999966667, -124.6833333],
+        )
+        .unwrap();
+        let one = grid.footprint((0, 0), (0, 0)).unwrap();
+        let close = |actual: f32, expected: f64| (f64::from(actual) - expected).abs() < 1e-4;
+        assert!(close(one[0][0], -124.7875));
+        assert!(close(one[0][1], 49.4208333333333));
+        assert!(close(one[2][0], -124.7458333));
+        assert!(close(one[2][1], 49.3791666666667));
+
+        let sampled = grid.footprint((0, 1), (0, 1)).unwrap();
+        assert!(close(sampled[0][0], -124.7875));
+        assert!(close(sampled[2][0], -124.704166666667));
+        assert!(close(sampled[0][1], 49.4208333333333));
+        assert!(close(sampled[2][1], 49.3375));
+    }
+
+    #[test]
+    fn regular_grid_bounds_reject_nonmonotonic_axes() {
+        assert!(RegularGridBounds::from_axes(&[0.0, 1.0, 0.5], &[10.0, 11.0]).is_none());
+        assert!(RegularGridBounds::from_axes(&[0.0], &[10.0, 11.0]).is_none());
     }
 
     #[test]
@@ -848,6 +986,10 @@ fn load_map_data_inner(
     } else {
         (1, shape[0], shape[1])
     };
+    let regular_bounds = geolocation
+        .deduce_bounds
+        .then(|| regular_grid_bounds(file, geolocation, &geo_lat, &geo_lon, ny, nx))
+        .flatten();
     let times: Vec<usize> = time.map_or_else(|| (0..nt).collect(), |index| vec![index]);
     let budget_per_time = (max_points / times.len()).max(1);
     let full_swath_width = geo_lat.len() > 1 && geo_lon.len() > 1;
@@ -1130,7 +1272,9 @@ fn load_map_data_inner(
                         (lo.min(finite), hi.max(finite))
                     }));
                 }
-                let footprint = if aggregate_footprints {
+                let footprint = if let Some(grid) = &regular_bounds {
+                    grid.footprint(row_cells[row_index], column_cells[column_index])
+                } else if aggregate_footprints {
                     let latitudes = all_latitudes.as_ref().expect("aggregated latitude plane");
                     let longitudes = all_longitudes.as_ref().expect("aggregated longitude plane");
                     let (Some(lat_path), Some(lon_path), Some(lat_shape), Some(lon_shape)) = (

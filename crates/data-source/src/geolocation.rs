@@ -8,6 +8,8 @@ pub struct Geolocation {
     pub latitude_bounds: Option<String>,
     pub longitude_bounds: Option<String>,
     pub scan_direction: Option<ScanDirection>,
+    pub deduce_bounds: bool,
+    pub default_time: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -208,7 +210,7 @@ pub struct ScanDirectionRule {
     pub default_filter: ScanFilter,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct GeolocationRule {
     pub file_glob: String,
     pub platform: String,
@@ -222,6 +224,8 @@ pub struct GeolocationRule {
     pub longitude_bounds: String,
     pub time_coordinate: String,
     pub scan_direction: Option<ScanDirectionRule>,
+    pub deduce_bounds: bool,
+    pub default_time: usize,
 }
 
 impl File {
@@ -232,13 +236,23 @@ impl File {
     ) -> Result<Option<Geolocation>> {
         let standard = self.geolocation(path)?;
         let shape = self.dataset_info(path)?.shape;
+        let root_attributes = self.attributes("/").unwrap_or_default();
+        let matching_options = rules
+            .iter()
+            .find(|rule| rule.matches(&self.name, &root_attributes));
+        let standard = standard.map(|mut geolocation| {
+            if let Some(rule) = matching_options {
+                geolocation.deduce_bounds = rule.deduce_bounds;
+                geolocation.default_time = rule.default_time;
+            }
+            geolocation
+        });
         let Some(parent) = path.rsplit_once('/').map(|(parent, _)| parent) else {
             return Ok(standard);
         };
         let Some((base, group)) = parent.rsplit_once('/') else {
             return Ok(standard);
         };
-        let root_attributes = self.attributes("/").unwrap_or_default();
         for rule in rules {
             if group != rule.observation_group || !rule.matches(&self.name, &root_attributes) {
                 continue;
@@ -285,6 +299,8 @@ impl File {
             });
             if let Some(mut geolocation) = standard.clone() {
                 geolocation.scan_direction = scan_direction;
+                geolocation.deduce_bounds = rule.deduce_bounds;
+                geolocation.default_time = rule.default_time;
                 return Ok(Some(geolocation));
             }
             let coordinate_path = |name: &str| format!("{base}/{}/{name}", rule.coordinate_group);
@@ -314,6 +330,8 @@ impl File {
                 latitude,
                 longitude,
                 scan_direction,
+                deduce_bounds: rule.deduce_bounds,
+                default_time: rule.default_time,
             }));
         }
         Ok(standard)
@@ -425,6 +443,8 @@ impl File {
                     latitude_bounds,
                     longitude_bounds,
                     scan_direction,
+                    deduce_bounds: false,
+                    default_time: 0,
                 })
             }
         }))
@@ -630,6 +650,7 @@ mod tests {
             longitude_bounds: "longitude_bounds".into(),
             time_coordinate: String::new(),
             scan_direction: None,
+            ..Default::default()
         };
         let geo = file.geolocation_with_rules(path, &[rule]).unwrap().unwrap();
         assert_eq!(geo.latitude, "/MODE_NADIR/BAND_3/GEODATA/latitude");
@@ -677,6 +698,7 @@ mod tests {
             longitude_bounds: "longitude_bounds".into(),
             time_coordinate: String::new(),
             scan_direction: None,
+            ..Default::default()
         };
         let attrs = |platform: &str, product_type: &str| {
             vec![

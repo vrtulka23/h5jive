@@ -941,6 +941,7 @@ mod tests {
             longitude_bounds: String::new(),
             time_coordinate: "observation_time".into(),
             scan_direction: None,
+            ..Default::default()
         };
         let choice = inspect_subset_product_with_rules(&input, &[rule.clone()])
             .unwrap()

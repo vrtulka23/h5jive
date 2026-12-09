@@ -338,9 +338,12 @@ fn dataset_formats_load_from_dipl() {
     assert!(group_scan
         .backward_groups
         .contains(&"MODE_NARROW_SWATH_BACKSCAN".to_owned()));
-    assert!(rules
-        .iter()
-        .any(|rule| rule.file_glob == "*_????.nc" && rule.time_coordinate == "day"));
+    assert!(rules.iter().any(|rule| {
+        rule.file_glob == "*_????.nc"
+            && rule.time_coordinate == "day"
+            && rule.deduce_bounds
+            && rule.default_time == 1
+    }));
     assert!(rules
         .iter()
         .any(|rule| rule.file_glob == "*.L3m.*.nc" && rule.latitude == "lat"));
@@ -664,18 +667,43 @@ fn geospatial_views_start_at_the_middle_of_the_fourth_axis() {
         Some((&selection, &shape)),
         test_settings().map_pinned_default,
         ScanFilter::Forward,
+        1,
     );
     globe.sync_source(
         Some((&selection, &shape)),
         test_settings().globe_pinned_default,
         ScanFilter::Forward,
+        1,
     );
     assert_eq!(map.applied.pinned, 512);
     assert_eq!(globe.applied.pinned, 512);
+    assert_eq!(map.applied.time, Some(0));
+    assert_eq!(globe.applied.time, Some(0));
     assert_eq!(map.applied.scan_filter, ScanFilter::Forward);
     assert_eq!(globe.applied.scan_filter, ScanFilter::Forward);
     map.draft.pinned = 300;
     assert_eq!(map.applied.pinned, 512);
+}
+
+#[test]
+fn regular_grid_format_options_apply_to_root_level_datasets() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/plugins/spatiotemporal_subset/era5/ERA5_2026_04.nc");
+    let file = File::open(&path).unwrap();
+    let rule = h5jive_data::GeolocationRule {
+        file_glob: "ERA5_*.nc".into(),
+        latitude: "latitude".into(),
+        longitude: "longitude".into(),
+        deduce_bounds: true,
+        default_time: 7,
+        ..Default::default()
+    };
+    let geolocation = file
+        .geolocation_with_rules("u10", &[rule])
+        .unwrap()
+        .unwrap();
+    assert!(geolocation.deduce_bounds);
+    assert_eq!(geolocation.default_time, 7);
 }
 
 #[test]

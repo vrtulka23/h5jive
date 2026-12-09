@@ -15,3 +15,10 @@ latitude_bounds str = ""
 longitude_bounds str = ""
 
 time_coordinate str = ""
+
+deduce_bounds bool = false
+  ?descr "Derive per-cell bounds from one-dimensional coordinate axes when the layout has no explicit bounds variables."
+
+default_time int = 0
+  ?descr "Initial map time index for this layout; 0 includes all times, 1 starts at the first slice."
+  !condition ({.} >= 0)

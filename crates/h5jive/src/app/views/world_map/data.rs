@@ -159,6 +159,46 @@ mod tests {
         }
         std::fs::remove_dir(directory).unwrap();
     }
+
+    #[test]
+    fn regular_grid_can_deduce_map_footprints_without_bounds_variables() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/plugins/spatiotemporal_subset/era5/ERA5_2026_04.nc");
+        let file = File::open(&path).unwrap();
+        let dataset = "u10";
+        let shape = file.dataset_info(dataset).unwrap().shape;
+        let mut geo = file.geolocation(dataset).unwrap().unwrap();
+        assert!(geo.latitude_bounds.is_none());
+        assert!(geo.longitude_bounds.is_none());
+
+        let raw = load_map_data(&file, dataset, &shape, &geo, Some(0), 0, 1000).unwrap();
+        assert!(raw.points.iter().all(|point| point.footprint.is_none()));
+
+        geo.deduce_bounds = true;
+        let deduced = load_map_data(&file, dataset, &shape, &geo, Some(0), 0, 1000).unwrap();
+        assert_eq!(deduced.points.len(), 21 * 17);
+        assert!(deduced.points.iter().all(|point| point.footprint.is_some()));
+        let footprint = deduced.points[0].footprint.unwrap();
+        let west = footprint
+            .iter()
+            .map(|corner| corner[0])
+            .fold(f32::INFINITY, f32::min);
+        let east = footprint
+            .iter()
+            .map(|corner| corner[0])
+            .fold(f32::NEG_INFINITY, f32::max);
+        let south = footprint
+            .iter()
+            .map(|corner| corner[1])
+            .fold(f32::INFINITY, f32::min);
+        let north = footprint
+            .iter()
+            .map(|corner| corner[1])
+            .fold(f32::NEG_INFINITY, f32::max);
+        assert!((east - west - 0.25).abs() < 1e-4);
+        assert!((north - south - 0.25).abs() < 1e-4);
+    }
+
     #[test]
     fn sampling_includes_both_ends_without_duplicates() {
         assert_eq!(sampled_indexes(48, 5), [0, 11, 23, 35, 47]);
@@ -458,6 +498,7 @@ mod tests {
             longitude_bounds: "longitude_bounds".into(),
             time_coordinate: String::new(),
             scan_direction: None,
+            ..Default::default()
         };
         let geo = file.geolocation_with_rules(path, &[rule]).unwrap().unwrap();
         let shape = file.dataset_info(path).unwrap().shape;

@@ -169,11 +169,14 @@ impl App {
                 .as_ref()
                 .and_then(|source| source.geolocation.scan_direction.as_ref())
                 .map_or(ScanFilter::Both, |scan| scan.default_filter),
+            source
+                .as_ref()
+                .map_or(0, |source| source.geolocation.default_time),
         );
         let options = self.geo.globe_controls.applied;
-        let has_bounds = source.as_ref().is_some_and(|s| {
-            s.geolocation.latitude_bounds.is_some() && s.geolocation.longitude_bounds.is_some()
-        });
+        let has_bounds = source
+            .as_ref()
+            .is_some_and(|source| source.has_pixel_bounds);
         let max_points = if let Some(source) = source.as_ref() {
             geospatial_point_budget(
                 self.settings.map_max_points,

@@ -610,6 +610,12 @@ fn read_dataset_rules(dip: &Project) -> Result<Vec<GeolocationRule>, Box<dyn std
             latitude_bounds: field("latitude_bounds")?,
             longitude_bounds: field("longitude_bounds")?,
             time_coordinate: field("time_coordinate")?,
+            deduce_bounds: dip
+                .node(&format!("dataset_formats[{id}].deduce_bounds"))?
+                .as_bool()?,
+            default_time: dip
+                .node(&format!("dataset_formats[{id}].default_time"))?
+                .as_i64()? as usize,
             scan_direction,
         };
         let layout_node = dip.node(&format!("dataset_formats[{id}].layouts"))?;
@@ -634,6 +640,16 @@ fn read_dataset_rules(dip: &Project) -> Result<Vec<GeolocationRule>, Box<dyn std
                 if !time.is_empty() {
                     rule.time_coordinate = time;
                 }
+                rule.deduce_bounds = dip
+                    .node(&format!(
+                        "dataset_formats[{id}].layouts[{index}].deduce_bounds"
+                    ))?
+                    .as_bool()?;
+                rule.default_time = dip
+                    .node(&format!(
+                        "dataset_formats[{id}].layouts[{index}].default_time"
+                    ))?
+                    .as_i64()? as usize;
                 rules.push(rule);
             }
         }

@@ -11,6 +11,22 @@ pub(crate) struct GeoSource {
     pub(super) selection: Selection,
     pub(super) shape: Vec<usize>,
     pub(super) geolocation: Geolocation,
+    pub(super) has_pixel_bounds: bool,
+}
+
+fn regular_grid_axes(file: &File, shape: &[usize], geolocation: &Geolocation) -> bool {
+    if shape.len() < 2 {
+        return false;
+    }
+    let rows = shape[shape.len() - 2];
+    let columns = shape[shape.len() - 1];
+    file.dataset_info(&geolocation.latitude)
+        .ok()
+        .is_some_and(|info| info.numeric && info.shape == [rows])
+        && file
+            .dataset_info(&geolocation.longitude)
+            .ok()
+            .is_some_and(|info| info.numeric && info.shape == [columns])
 }
 
 pub(crate) fn coastlines() -> &'static Vec<Vec<[f32; 2]>> {
@@ -167,10 +183,15 @@ impl App {
             .get(&cache_key)
             .cloned()
             .flatten()?;
+        let has_pixel_bounds = (geolocation.latitude_bounds.is_some()
+            && geolocation.longitude_bounds.is_some())
+            || (geolocation.deduce_bounds
+                && regular_grid_axes(&self.session.files[selection.file], &shape, &geolocation));
         Some(GeoSource {
             selection,
             shape,
             geolocation,
+            has_pixel_bounds,
         })
     }
 
@@ -367,12 +388,14 @@ impl App {
                 .as_ref()
                 .and_then(|source| source.geolocation.scan_direction.as_ref())
                 .map_or(ScanFilter::Both, |scan| scan.default_filter),
+            source
+                .as_ref()
+                .map_or(0, |source| source.geolocation.default_time),
         );
         let options = self.geo.map_controls.applied;
-        let has_pixel_bounds = source.as_ref().is_some_and(|source| {
-            source.geolocation.latitude_bounds.is_some()
-                && source.geolocation.longitude_bounds.is_some()
-        });
+        let has_pixel_bounds = source
+            .as_ref()
+            .is_some_and(|source| source.has_pixel_bounds);
         let max_points = if let Some(source) = source.as_ref() {
             geospatial_point_budget(
                 self.settings.map_max_points,

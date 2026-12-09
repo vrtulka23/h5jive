@@ -25,3 +25,7 @@ dataset_formats[gridmet] : dataset_format
   longitude_bounds = ""
 
   time_coordinate = "day"
+
+  deduce_bounds = true
+
+  default_time = 1

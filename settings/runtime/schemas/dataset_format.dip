@@ -32,6 +32,13 @@ longitude_bounds str
 time_coordinate str = ""
   ?descr "Optional name of a numeric CF time coordinate for the observation's first dimension. Empty uses automatic coordinate discovery."
 
+deduce_bounds bool = false
+  ?descr "Derive per-cell latitude/longitude bounds from monotonic one-dimensional coordinate axes when the file has no explicit bounds variables."
+
+default_time int = 0
+  ?descr "Initial map time index for datasets with a time dimension; 0 includes all times, 1 starts at the first slice."
+  !condition ({.} >= 0)
+
 overpass_group_depth int = 0
   ?descr "Leading geolocation path components identifying independent platforms within one product; 0 groups by product."
   !condition ({.} >= 0 && {.} <= 4)

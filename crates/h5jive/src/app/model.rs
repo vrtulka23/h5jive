@@ -266,6 +266,7 @@ impl GeoViewControls {
         source: Option<(&Selection, &[usize])>,
         default: PinnedDefault,
         scan_default: ScanFilter,
+        default_time: usize,
     ) {
         let key = source.map(|(selection, _)| (selection.file, selection.path.clone()));
         if self.source != key {
@@ -273,8 +274,11 @@ impl GeoViewControls {
             let pinned = source
                 .filter(|(_, shape)| shape.len() == 4)
                 .map_or(0, |(_, shape)| default.index(shape[3]));
-            self.draft.time = None;
-            self.applied.time = None;
+            let time = source
+                .filter(|(_, shape)| shape.len() >= 3 && default_time > 0)
+                .map(|(_, shape)| (default_time - 1).min(shape[0] - 1));
+            self.draft.time = time;
+            self.applied.time = time;
             self.draft.pinned = pinned;
             self.applied.pinned = pinned;
             self.draft.scan_filter = scan_default;
