@@ -32,7 +32,6 @@ impl App {
         self.dataset.statistics_cache = None;
         self.dataset.statistics_job.reset();
         self.dataset.distribution_cache = None;
-        self.dataset.distribution_job.reset();
         self.dataset.attributes_cache = None;
         self.dataset.coordinates_cache = None;
         self.dataset.coordinate_value_cache.clear();

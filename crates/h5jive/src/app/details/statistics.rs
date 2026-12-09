@@ -155,7 +155,16 @@ impl App {
                 let count =
                     |value| format_count_percentage(value, total, self.settings.display_decimals);
                 detail_row(ui, "# Values", count(total));
-                detail_row(ui, "# Outliers", count(statistics.outliers));
+                let outlier_qualifier = if statistics.approximate_outliers {
+                    " (approx.)"
+                } else {
+                    ""
+                };
+                detail_row(
+                    ui,
+                    &format!("# Outliers{outlier_qualifier}"),
+                    count(statistics.outliers),
+                );
                 detail_row(ui, "# Positives", count(statistics.positive));
                 detail_row(ui, "# Zeros", count(statistics.zero));
                 detail_row(ui, "# Negatives", count(statistics.negative));

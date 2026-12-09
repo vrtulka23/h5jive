@@ -63,8 +63,8 @@ use dear_implot::{
 use h5jive_data::{
     apply_metadata_delete, apply_metadata_edit, canonical_path, display_path, inspect_metadata,
     same_file, validate_metadata_delete, validate_metadata_edit, AttributeValue, CellEdit,
-    CoordinateAxis, DatasetDistribution, DatasetStatistics, Entry, File, Geolocation,
-    GeolocationRule, Kind, MetadataDelete, MetadataEdit, MetadataFormat, MetadataKind,
+    CoordinateAxis, DatasetAnalysis, DatasetDistribution, DatasetStatistics, Entry, File,
+    Geolocation, GeolocationRule, Kind, MetadataDelete, MetadataEdit, MetadataFormat, MetadataKind,
     MetadataSnapshot, OpenOptions, Region, ScanFilter,
 };
 use scinumtools3::Project;

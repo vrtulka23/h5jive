@@ -21,6 +21,7 @@ pub struct DatasetStatistics {
     pub third_quartile: Option<f64>,
     pub outliers: u128,
     pub approximate_quartiles: bool,
+    pub approximate_outliers: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -28,6 +29,13 @@ pub struct DatasetDistribution {
     pub bins: Vec<u128>,
     pub lower_whisker: f64,
     pub upper_whisker: f64,
+    pub approximate: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct DatasetAnalysis {
+    pub statistics: DatasetStatistics,
+    pub distribution: DatasetDistribution,
 }
 
 pub(super) fn distribution(
@@ -50,6 +58,7 @@ pub(super) fn distribution(
             bins,
             lower_whisker: 0.0,
             upper_whisker: 0.0,
+            approximate: false,
         });
     };
     let iqr = q3 - q1;
@@ -61,14 +70,7 @@ pub(super) fn distribution(
         if !value.is_finite() || is_fill {
             return;
         }
-        let fraction = if min == max {
-            0.5
-        } else if (max - min).is_finite() {
-            (value - min) / (max - min)
-        } else {
-            (value * 0.5 - min * 0.5) / (max * 0.5 - min * 0.5)
-        };
-        let bin = ((fraction.clamp(0.0, 1.0) * bin_count as f64) as usize).min(bin_count - 1);
+        let bin = histogram_bin(value, min, max, bin_count);
         bins[bin] += 1;
         if value >= lower_fence && value <= upper_fence {
             lower_whisker = Some(lower_whisker.map_or(value, |current| current.min(value)));
@@ -79,10 +81,33 @@ pub(super) fn distribution(
         bins,
         lower_whisker: lower_whisker.unwrap_or(min),
         upper_whisker: upper_whisker.unwrap_or(max),
+        approximate: false,
     })
 }
 
 pub(super) fn calculate(file: &File, path: &str, sample_limit: usize) -> Result<DatasetStatistics> {
+    Ok(calculate_with_sample(file, path, sample_limit)?.0)
+}
+
+pub(super) fn analyze(
+    file: &File,
+    path: &str,
+    sample_limit: usize,
+    bin_count: usize,
+) -> Result<DatasetAnalysis> {
+    let (statistics, sample) = calculate_with_sample(file, path, sample_limit)?;
+    let distribution = distribution_from_sample(&sample, &statistics, bin_count)?;
+    Ok(DatasetAnalysis {
+        statistics,
+        distribution,
+    })
+}
+
+fn calculate_with_sample(
+    file: &File,
+    path: &str,
+    sample_limit: usize,
+) -> Result<(DatasetStatistics, Vec<f64>)> {
     let info = file.dataset_info(path)?;
     let mut result = DatasetStatistics {
         info,
@@ -104,9 +129,10 @@ pub(super) fn calculate(file: &File, path: &str, sample_limit: usize) -> Result<
         third_quartile: None,
         outliers: 0,
         approximate_quartiles: false,
+        approximate_outliers: false,
     };
     if !result.info.numeric || result.info.elements == 0 {
-        return Ok(result);
+        return Ok((result, Vec::new()));
     }
     let limit = sample_limit.max(1);
     let mut sample = Vec::with_capacity((result.info.elements.min(limit as u128)) as usize);
@@ -155,7 +181,7 @@ pub(super) fn calculate(file: &File, path: &str, sample_limit: usize) -> Result<
         result.standard_deviation = Some(variance.sqrt());
     }
     if sample.is_empty() {
-        return Ok(result);
+        return Ok((result, sample));
     }
     sample.sort_by(f64::total_cmp);
     result.approximate_quartiles = result.valid > sample.len() as u128;
@@ -169,20 +195,86 @@ pub(super) fn calculate(file: &File, path: &str, sample_limit: usize) -> Result<
         let range = q3 - q1;
         let lower = q1 - 1.5 * range;
         let upper = q3 + 1.5 * range;
+        let sample_outliers = sample
+            .iter()
+            .filter(|&&value| value < lower || value > upper)
+            .count();
         if result.approximate_quartiles {
-            for_each_value(file, path, &result.info.shape, |value, is_fill| {
-                if value.is_finite() && !is_fill && (value < lower || value > upper) {
-                    result.outliers += 1;
-                }
-            })?;
+            result.outliers = estimate_outliers(sample_outliers, sample.len(), result.valid);
+            result.approximate_outliers = true;
         } else {
-            result.outliers = sample
-                .iter()
-                .filter(|&&value| value < lower || value > upper)
-                .count() as u128;
+            result.outliers = sample_outliers as u128;
         }
     }
-    Ok(result)
+    Ok((result, sample))
+}
+
+fn distribution_from_sample(
+    sample: &[f64],
+    statistics: &DatasetStatistics,
+    bin_count: usize,
+) -> Result<DatasetDistribution> {
+    if bin_count == 0 {
+        return Err(super::error("histogram bin count must be positive"));
+    }
+    let mut bins = vec![0_u128; bin_count];
+    let (Some(min), Some(max), Some(q1), Some(q3)) = (
+        statistics.min,
+        statistics.max,
+        statistics.first_quartile,
+        statistics.third_quartile,
+    ) else {
+        return Ok(DatasetDistribution {
+            bins,
+            lower_whisker: 0.0,
+            upper_whisker: 0.0,
+            approximate: false,
+        });
+    };
+    let iqr = q3 - q1;
+    let lower_fence = q1 - 1.5 * iqr;
+    let upper_fence = q3 + 1.5 * iqr;
+    let mut lower_whisker = None::<f64>;
+    let mut upper_whisker = None::<f64>;
+    for &value in sample {
+        let bin = histogram_bin(value, min, max, bin_count);
+        bins[bin] += 1;
+        if value >= lower_fence && value <= upper_fence {
+            lower_whisker = Some(lower_whisker.map_or(value, |current| current.min(value)));
+            upper_whisker = Some(upper_whisker.map_or(value, |current| current.max(value)));
+        }
+    }
+    let approximate = statistics.approximate_quartiles;
+    if approximate && !sample.is_empty() {
+        let scale = statistics.valid as f64 / sample.len() as f64;
+        for bin in &mut bins {
+            *bin = (*bin as f64 * scale).round() as u128;
+        }
+    }
+    Ok(DatasetDistribution {
+        bins,
+        lower_whisker: lower_whisker.unwrap_or(min),
+        upper_whisker: upper_whisker.unwrap_or(max),
+        approximate,
+    })
+}
+
+fn histogram_bin(value: f64, min: f64, max: f64, bin_count: usize) -> usize {
+    let fraction = if min == max {
+        0.5
+    } else if (max - min).is_finite() {
+        (value - min) / (max - min)
+    } else {
+        (value * 0.5 - min * 0.5) / (max * 0.5 - min * 0.5)
+    };
+    ((fraction.clamp(0.0, 1.0) * bin_count as f64) as usize).min(bin_count - 1)
+}
+
+fn estimate_outliers(sample_outliers: usize, sample_len: usize, valid: u128) -> u128 {
+    if sample_len == 0 {
+        return 0;
+    }
+    (valid as f64 * sample_outliers as f64 / sample_len as f64).round() as u128
 }
 
 fn percentile(sorted: &[f64], fraction: f64) -> f64 {
@@ -267,4 +359,18 @@ fn for_each_value(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn outlier_estimate_scales_the_sample_proportion() {
+        assert_eq!(estimate_outliers(0, 10, 100), 0);
+        assert_eq!(estimate_outliers(1, 10, 100), 10);
+        assert_eq!(estimate_outliers(10, 10, 100), 100);
+        assert_eq!(estimate_outliers(1, 3, 10), 3);
+        assert_eq!(estimate_outliers(0, 0, 100), 0);
+    }
 }

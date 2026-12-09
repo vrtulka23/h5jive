@@ -35,8 +35,13 @@ its directory to the user `PATH`; open a new terminal to pick up the change.
 On macOS, the installer also creates `H5Jive.app` beside the bundled settings so
 the Dock and application switcher use the H5Jive icon.
 No administrator permission is needed for either installer. A specific release
-can be selected with `sh install.sh --version vX.Y.Z` or
-`install.ps1 -Version vX.Y.Z` after downloading the installer script.
+can be selected on macOS or Linux with:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/vrtulka23/h5jive/main/install.sh | sh -s -- --version vX.Y.Z
+```
+
+On Windows, download `install.ps1` and run it with `-Version vX.Y.Z`.
 
 ## Update a native installation
 
@@ -47,10 +52,11 @@ h5jive update
 h5jive update --version vX.Y.Z
 ```
 
-The command downloads the official installer and lets it verify the release
-checksum before replacing the program files. The complete `settings/user/`
-directory is preserved. On Windows, the running executable starts a deferred
-update that completes after H5Jive exits.
+The command streams the official installer directly into the shell, without
+writing a temporary script, and lets it verify the release checksum before
+replacing the program files. The complete `settings/user/` directory is
+preserved. On Windows, the running executable starts a deferred update that
+completes after H5Jive exits.
 
 The self-updater supports native installations only. To update an AppImage,
 download the latest AppImage from the

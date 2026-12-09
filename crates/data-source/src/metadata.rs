@@ -2,7 +2,10 @@
 
 use crate::{geographic_coordinate_role, same_file, File, Kind, WritableFile};
 use hdf5_metno::{
-    types::{FloatSize, IntSize, TypeDescriptor, VarLenArray, VarLenAscii, VarLenUnicode},
+    types::{
+        FixedAscii, FixedUnicode, FloatSize, IntSize, TypeDescriptor, VarLenArray, VarLenAscii,
+        VarLenUnicode,
+    },
     Attribute as H5Attribute, Dataset as H5Dataset, File as H5File, H5Type, Hyperslab, Location,
     ObjectReference1, ReferencedObject, SliceOrIndex,
 };
@@ -18,6 +21,7 @@ use std::{
 };
 
 const FILL_CHUNK: usize = 4096;
+const MAX_FIXED_STRING_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MetadataFormat {
@@ -84,8 +88,44 @@ pub struct MetadataAttribute {
     pub kind: MetadataKind,
     /// Empty for scalar attributes and the original dimensions for array attributes.
     pub shape: Vec<usize>,
+    /// Stored byte capacity for scalar fixed-length HDF5 text attributes.
+    pub fixed_string: Option<FixedString>,
     pub editable: bool,
     pub read_only_reason: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FixedString {
+    pub length: usize,
+    pub ascii: bool,
+}
+
+impl FixedString {
+    pub fn encoding_label(self) -> &'static str {
+        if self.ascii {
+            "ASCII"
+        } else {
+            "Unicode"
+        }
+    }
+
+    pub fn validate_value(self, value: &str) -> Result<(), String> {
+        if value.contains('\0') {
+            return Err("Text attributes cannot contain NUL characters".into());
+        }
+        let bytes = value.len();
+        if bytes > self.length {
+            return Err(format!(
+                "Value is {bytes} bytes, but this fixed-length {} attribute holds at most {} bytes",
+                self.encoding_label(),
+                self.length
+            ));
+        }
+        if self.ascii && !value.is_ascii() {
+            return Err("This fixed-length attribute only accepts ASCII text".into());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -287,9 +327,32 @@ fn h5_attribute(name: String, attr: H5Attribute) -> Result<MetadataAttribute, St
         .dtype()
         .and_then(|d| d.to_descriptor())
         .map_err(|e| e.to_string())?;
-    let kind = h5_kind(&descriptor);
     let shape = attr.shape();
     let scalar = shape.is_empty();
+    let fixed_string = if scalar {
+        match &descriptor {
+            TypeDescriptor::FixedAscii(length) if *length <= MAX_FIXED_STRING_BYTES => {
+                Some(FixedString {
+                    length: *length,
+                    ascii: true,
+                })
+            }
+            TypeDescriptor::FixedUnicode(length) if *length <= MAX_FIXED_STRING_BYTES => {
+                Some(FixedString {
+                    length: *length,
+                    ascii: false,
+                })
+            }
+            _ => None,
+        }
+    } else {
+        None
+    };
+    let kind = if fixed_string.is_some() {
+        MetadataKind::Text
+    } else {
+        h5_kind(&descriptor)
+    };
     let value = if scalar {
         macro_rules! read {
             ($ty:ty) => {
@@ -309,6 +372,12 @@ fn h5_attribute(name: String, attr: H5Attribute) -> Result<MetadataAttribute, St
             MetadataKind::U64 => read!(u64),
             MetadataKind::F32 => read!(f32),
             MetadataKind::F64 => read!(f64),
+            MetadataKind::Text if fixed_string.is_some_and(|fixed| fixed.ascii) => {
+                read!(FixedAscii<MAX_FIXED_STRING_BYTES>)
+            }
+            MetadataKind::Text if fixed_string.is_some() => {
+                read!(FixedUnicode<MAX_FIXED_STRING_BYTES>)
+            }
             MetadataKind::Text if matches!(descriptor, TypeDescriptor::VarLenAscii) => {
                 read!(VarLenAscii)
             }
@@ -362,6 +431,7 @@ fn h5_attribute(name: String, attr: H5Attribute) -> Result<MetadataAttribute, St
         value,
         kind,
         shape,
+        fixed_string,
         editable: read_only_reason.is_none(),
         read_only_reason,
     })
@@ -437,6 +507,7 @@ fn collect_netcdf_attrs<'a>(
             value,
             kind,
             shape,
+            fixed_string: None,
             editable: read_only_reason.is_none(),
             read_only_reason,
         });
@@ -979,6 +1050,30 @@ fn write_h5(location: &Location, edit: &MetadataEdit) -> Result<(), String> {
                             VarLenAscii,
                             VarLenAscii::from_ascii(&v).map_err(|e| e.to_string())?
                         ),
+                        TypeDescriptor::FixedAscii(length) => {
+                            FixedString {
+                                length,
+                                ascii: true,
+                            }
+                            .validate_value(&v)?;
+                            write_scalar!(
+                                FixedAscii<MAX_FIXED_STRING_BYTES>,
+                                FixedAscii::<MAX_FIXED_STRING_BYTES>::from_ascii(&v)
+                                    .map_err(|e| e.to_string())?
+                            )
+                        }
+                        TypeDescriptor::FixedUnicode(length) => {
+                            FixedString {
+                                length,
+                                ascii: false,
+                            }
+                            .validate_value(&v)?;
+                            write_scalar!(
+                                FixedUnicode<MAX_FIXED_STRING_BYTES>,
+                                v.parse::<FixedUnicode<MAX_FIXED_STRING_BYTES>>()
+                                    .map_err(|e| e.to_string())?
+                            )
+                        }
                         _ => write_scalar!(
                             VarLenUnicode,
                             VarLenUnicode::from_str(&v).map_err(|e| e.to_string())?
@@ -1300,7 +1395,13 @@ pub fn validate_metadata_edit(
         .filter(|attr| !attr.shape.is_empty())
         .map(|attr| shape_len(&attr.shape))
         .transpose()?;
-    parsed_values(edit.kind, &edit.value, edit.array, expected_len)?;
+    let parsed = parsed_values(edit.kind, &edit.value, edit.array, expected_len)?;
+    if let Some(fixed) = current.and_then(|attribute| attribute.fixed_string) {
+        let NcValue::Str(value) = parsed else {
+            return Err("Fixed-length text attributes require a scalar text value".into());
+        };
+        fixed.validate_value(&value)?;
+    }
     if matches!(edit.name.as_str(), "_FillValue" | "missing_value") {
         if snapshot.dataset_kind.is_none() {
             return Err(format!("{} can only be edited on a dataset", edit.name));
@@ -1688,6 +1789,7 @@ fn attribute_snapshot_matches(current: &MetadataAttribute, expected: &MetadataAt
     current.value == expected.value
         && current.kind == expected.kind
         && current.shape == expected.shape
+        && current.fixed_string == expected.fixed_string
         && current.editable == expected.editable
 }
 
@@ -1723,6 +1825,12 @@ pub fn attribute_copy_restriction(
             "{} is not copied individually because changing it can rewrite dataset values. Use whole-object replacement instead.",
             attribute.name
         ));
+    }
+    if attribute.fixed_string.is_some() {
+        return Some(
+            "Fixed-length text attributes can be edited but are not copied individually yet."
+                .into(),
+        );
     }
     if format != MetadataFormat::Hdf5 {
         if netcdf_managed_attribute(&attribute.name) {
@@ -2129,6 +2237,106 @@ mod tests {
             .unwrap_err()
             .contains("changed on disk"));
         std::fs::remove_file(file_path).unwrap();
+    }
+
+    #[test]
+    fn hdf5_fixed_length_scalar_text_is_editable_and_length_checked() {
+        let file_path = path("hdf5_fixed_text");
+        let file = H5File::create(&file_path).unwrap();
+        file.new_attr::<FixedAscii<8>>()
+            .create("Conventions")
+            .unwrap()
+            .write_scalar(&FixedAscii::<8>::from_ascii("CF-1.6").unwrap())
+            .unwrap();
+        file.new_attr::<FixedUnicode<8>>()
+            .create("title")
+            .unwrap()
+            .write_scalar(&FixedUnicode::<8>::from_str("café").unwrap())
+            .unwrap();
+        drop(file);
+
+        let snapshot = inspect_metadata(&file_path, "/").unwrap();
+        let conventions = snapshot
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == "Conventions")
+            .unwrap();
+        assert_eq!(conventions.kind, MetadataKind::Text);
+        assert_eq!(
+            conventions.fixed_string,
+            Some(FixedString {
+                length: 8,
+                ascii: true
+            })
+        );
+        assert!(conventions.editable);
+        let title = snapshot
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == "title")
+            .unwrap();
+        assert_eq!(
+            title.fixed_string,
+            Some(FixedString {
+                length: 8,
+                ascii: false
+            })
+        );
+
+        let edit = MetadataEdit {
+            name: "Conventions".into(),
+            value: "CF-1.7".into(),
+            kind: MetadataKind::Text,
+            array: false,
+            expected: Some(conventions.value.clone()),
+        };
+        apply_metadata_edit(&file_path, "/", &edit).unwrap();
+
+        let snapshot = inspect_metadata(&file_path, "/").unwrap();
+        let conventions = snapshot
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == "Conventions")
+            .unwrap();
+        assert_eq!(conventions.value, "CF-1.7");
+        let too_long = MetadataEdit {
+            name: "Conventions".into(),
+            value: "CF-1.7-TOO-LONG".into(),
+            kind: MetadataKind::Text,
+            array: false,
+            expected: Some(conventions.value.clone()),
+        };
+        let error = validate_metadata_edit(&file_path, "/", &too_long).unwrap_err();
+        assert!(error.contains("at most 8 bytes"), "{error}");
+
+        let title_edit = MetadataEdit {
+            name: "title".into(),
+            value: "café!".into(),
+            kind: MetadataKind::Text,
+            array: false,
+            expected: Some(title.value.clone()),
+        };
+        apply_metadata_edit(&file_path, "/", &title_edit).unwrap();
+        let snapshot = inspect_metadata(&file_path, "/").unwrap();
+        assert_eq!(
+            snapshot
+                .attributes
+                .iter()
+                .find(|attribute| attribute.name == "title")
+                .unwrap()
+                .value,
+            "café!"
+        );
+
+        let file = H5File::open(&file_path).unwrap();
+        let attribute = file.attr("Conventions").unwrap();
+        assert_eq!(
+            attribute.dtype().unwrap().to_descriptor().unwrap(),
+            TypeDescriptor::FixedAscii(8)
+        );
+        drop(attribute);
+        drop(file);
+        let _ = std::fs::remove_file(file_path);
     }
 
     #[test]

@@ -25,7 +25,6 @@ enum LoadingCancel {
     VolumeRaster,
     Profile,
     Statistics,
-    Distribution,
     MetadataLoad,
     FindMatches,
     Browser(BrowserLoadingTask),
@@ -1009,15 +1008,8 @@ impl App {
         if self.dataset.statistics_job.is_busy() {
             bubbles.push(LoadingBubble {
                 id: "statistics".to_owned(),
-                label: "Loading statistics".to_owned(),
+                label: "Loading statistics and distribution".to_owned(),
                 cancel: Some(LoadingCancel::Statistics),
-            });
-        }
-        if self.dataset.distribution_job.is_busy() {
-            bubbles.push(LoadingBubble {
-                id: "distribution".to_owned(),
-                label: "Loading distribution".to_owned(),
-                cancel: Some(LoadingCancel::Distribution),
             });
         }
         if self.metadata.load_job.is_busy() {
@@ -1150,9 +1142,6 @@ impl App {
             }
             LoadingCancel::Statistics => {
                 self.dataset.statistics_job.cancel();
-            }
-            LoadingCancel::Distribution => {
-                self.dataset.distribution_job.cancel();
             }
             LoadingCancel::MetadataLoad => {
                 self.metadata.load_job.cancel();
@@ -2459,7 +2448,7 @@ fn draw_inspector_help_details(view: ViewMode, ui: &Ui, palette: &Palette) {
             help_paragraph(
                 ui,
                 palette,
-                "The File tab summarizes the opened container, including its name, directory, format, and on-disk size. Numeric datasets can open in the 2D slice, 1D profiles, 3D projection, or geospatial views when the required dimensions or coordinates are available. Statistics exclude fill and nonfinite values; large-dataset quartiles may use a bounded sample and are marked approximate. The Statistics tab also reports HDF5 storage layouts and filter pipelines. HDF5 compression and checksums are configured per dataset, usually per chunk, rather than for the whole file.",
+                "The File tab summarizes the opened container, including its name, directory, format, and on-disk size. Numeric datasets can open in the 2D slice, 1D profiles, 3D projection, or geospatial views when the required dimensions or coordinates are available. Statistics exclude fill and nonfinite values; large-dataset quartiles and outlier counts may use a bounded sample and are marked approximate. The Statistics tab also reports HDF5 storage layouts and filter pipelines. The Distribution tab reuses the same one-pass analysis, so its histogram and box plot are ready as soon as statistics finish; large-dataset histograms are estimated from the same sample. HDF5 compression and checksums are configured per dataset, usually per chunk, rather than for the whole file.",
             );
         }
         ViewMode::Slice2d => {

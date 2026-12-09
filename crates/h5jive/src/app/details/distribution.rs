@@ -29,8 +29,6 @@ impl App {
             ui.text("No finite, non-fill values to plot.");
             return;
         }
-        let statistics = statistics.clone();
-        self.poll_distribution(&selection, &statistics);
         if self.dataset.distribution_cache.is_none() {
             return;
         }
@@ -88,7 +86,15 @@ fn draw_distribution(
     let accent = settings.palette.accent;
     let mut box_color = accent;
     box_color[3] = settings.palette.box_alpha;
-    draw.add_text([left, origin[1] + 2.0], text, "Histogram (valid values)");
+    draw.add_text(
+        [left, origin[1] + 2.0],
+        text,
+        if distribution.approximate {
+            "Histogram (valid values, estimated from sample)"
+        } else {
+            "Histogram (valid values)"
+        },
+    );
     let histogram_top = origin[1] + 24.0;
     let histogram_bottom = origin[1] + size[1] * 0.43;
     let max_count = max_bin_count as f64;
@@ -196,7 +202,11 @@ fn draw_distribution(
     draw.add_text(
         [left, origin[1] + size[1] - 18.0],
         text,
-        format!("# Outliers: {}", stats.outliers),
+        if stats.approximate_outliers {
+            format!("# Outliers: {} (approx.)", stats.outliers)
+        } else {
+            format!("# Outliers: {}", stats.outliers)
+        },
     );
     if stats.approximate_quartiles {
         let label = "Quartiles sampled";

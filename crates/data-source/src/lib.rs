@@ -56,11 +56,11 @@ pub use geolocation::{
 pub use metadata::{
     apply_metadata_delete, apply_metadata_edit, attribute_copy_restriction,
     copy_metadata_attribute, inspect_metadata, inspect_metadata_batch, validate_metadata_delete,
-    validate_metadata_edit, MetadataAttribute, MetadataDelete, MetadataEdit, MetadataFormat,
-    MetadataKind, MetadataSnapshot,
+    validate_metadata_edit, FixedString, MetadataAttribute, MetadataDelete, MetadataEdit,
+    MetadataFormat, MetadataKind, MetadataSnapshot,
 };
 pub use model::*;
-pub use statistics::{DatasetDistribution, DatasetStatistics};
+pub use statistics::{DatasetAnalysis, DatasetDistribution, DatasetStatistics};
 pub use subset::{
     export_subset, inspect_subset_product, inspect_subset_product_with_rules,
     preview_subset_coverage, CoveragePreview, MosaicMethod, SubsetBounds, SubsetMode,
@@ -282,6 +282,14 @@ impl File {
     }
     pub fn statistics(&self, path: &str, sample_limit: usize) -> Result<DatasetStatistics> {
         statistics::calculate(self, path, sample_limit)
+    }
+    pub fn statistics_and_distribution(
+        &self,
+        path: &str,
+        sample_limit: usize,
+        bin_count: usize,
+    ) -> Result<DatasetAnalysis> {
+        statistics::analyze(self, path, sample_limit, bin_count)
     }
     pub fn distribution(
         &self,

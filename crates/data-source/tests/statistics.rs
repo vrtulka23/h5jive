@@ -141,6 +141,7 @@ fn exact_quartiles_outlier_and_group_attribute() {
     assert!((statistics.variance.unwrap() - 1537.04).abs() < 1e-10);
     assert!((statistics.standard_deviation.unwrap() - 1537.04_f64.sqrt()).abs() < 1e-10);
     assert_eq!(statistics.outliers, 1);
+    assert!(!statistics.approximate_outliers);
     assert_eq!(statistics.positive, 5);
     let distribution = file
         .distribution("/measurements/sample", &statistics, 32)
@@ -150,7 +151,21 @@ fn exact_quartiles_outlier_and_group_attribute() {
     assert_eq!(distribution.upper_whisker, 3.0);
     let sampled = file.statistics("/measurements/sample", 2).unwrap();
     assert!(sampled.approximate_quartiles);
+    assert!(sampled.approximate_outliers);
+    assert!(sampled.outliers <= sampled.valid);
     assert_eq!(sampled.valid, 5);
+    let analysis = file
+        .statistics_and_distribution("/measurements/sample", 10, 32)
+        .unwrap();
+    assert_eq!(analysis.statistics.outliers, 1);
+    assert_eq!(analysis.distribution.bins.iter().sum::<u128>(), 5);
+    assert!(!analysis.distribution.approximate);
+    let sampled_analysis = file
+        .statistics_and_distribution("/measurements/sample", 2, 8)
+        .unwrap();
+    assert!(sampled_analysis.statistics.approximate_quartiles);
+    assert!(sampled_analysis.distribution.approximate);
+    assert_eq!(sampled_analysis.distribution.bins.len(), 8);
     let special = file.statistics("/measurements/special", 10).unwrap();
     assert_eq!(
         (special.positive, special.zero, special.negative),

@@ -93,10 +93,11 @@ h5jive update
 ```
 
 Use `h5jive update --version vX.Y.Z` to select a specific release. The update
-keeps `settings/user/` and replaces the program files. On Windows the current
-executable starts a deferred update that finishes after it exits. AppImage users
-should download the latest AppImage, and source checkouts should be updated with
-Git and Cargo rather than the self-updater.
+streams the installer directly into the shell without staging a temporary
+script, keeps `settings/user/`, and replaces the program files. On Windows the
+current executable starts a deferred update that finishes after it exits.
+AppImage users should download the latest AppImage, and source checkouts should
+be updated with Git and Cargo rather than the self-updater.
 
 For version selection and other options, see the
 [getting started guide](docs/src/getting-started.md).

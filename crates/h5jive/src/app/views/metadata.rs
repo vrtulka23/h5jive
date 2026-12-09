@@ -29,7 +29,9 @@ fn display_attribute_value(attribute: &MetadataAttribute, decimals: usize) -> St
 }
 
 fn display_attribute_kind(attribute: &MetadataAttribute) -> String {
-    if attribute.shape.is_empty() {
+    if let Some(fixed) = attribute.fixed_string {
+        format!("{} (fixed {} B)", attribute.kind.label(), fixed.length)
+    } else if attribute.shape.is_empty() {
         attribute.kind.label().into()
     } else {
         format!(
@@ -278,7 +280,12 @@ impl App {
         let table_height =
             (ui.content_region_avail()[1] - ui.frame_height_with_spacing() - editor_height)
                 .max(100.0);
-        let type_width = ui.calc_text_size("Other")[0] + 16.0;
+        let type_width = snapshot
+            .attributes
+            .iter()
+            .map(|attribute| ui.calc_text_size(display_attribute_kind(attribute))[0])
+            .fold(ui.calc_text_size("Other")[0], f32::max)
+            + 16.0;
         let name_width = snapshot
             .attributes
             .iter()
@@ -397,6 +404,7 @@ impl App {
         let protected = snapshot.format != MetadataFormat::Hdf5
             && netcdf_protected_attribute(&self.metadata.new_name);
         let editable = existing.is_none_or(|attr| attr.editable);
+        let fixed_string = existing.and_then(|attr| attr.fixed_string);
         if existing.is_none() {
             ui.input_text("Name", &mut self.metadata.new_name).build();
             item_tip(
@@ -408,7 +416,15 @@ impl App {
         }
         {
             let _disabled = ui.begin_disabled_with_cond(!editable || protected);
-            ui.input_text("Value", &mut self.metadata.new_value).build();
+            let multiline = self.metadata.new_value.contains('\n')
+                || fixed_string.is_some_and(|fixed| fixed.length > 128);
+            if multiline {
+                let width = ui.content_region_avail()[0];
+                ui.input_text_multiline("Value", &mut self.metadata.new_value, [width, 90.0])
+                    .build();
+            } else {
+                ui.input_text("Value", &mut self.metadata.new_value).build();
+            }
         }
         item_tip(
             ui,
@@ -416,6 +432,14 @@ impl App {
             "Enter the attribute value. It is validated against the selected type when applied.",
             "Enter the value to apply.",
         );
+        if let Some(fixed) = fixed_string {
+            ui.text_wrapped(format!(
+                "Stored as fixed-length {} text: {} of {} bytes used.",
+                fixed.encoding_label(),
+                self.metadata.new_value.len(),
+                fixed.length
+            ));
+        }
         let kinds = KINDS.iter().map(|kind| kind.label()).collect::<Vec<_>>();
         if existing.is_none() {
             ui.combo_simple_string("Type", &mut self.metadata.new_kind, &kinds);
@@ -460,6 +484,8 @@ impl App {
         if fill_array {
             ui.text_wrapped("_FillValue must remain a scalar numeric attribute.");
         }
+        let fixed_error =
+            fixed_string.and_then(|fixed| fixed.validate_value(&self.metadata.new_value).err());
         if existing.is_some_and(|attr| !attr.shape.is_empty()) {
             ui.text_wrapped(format!(
                 "Array values use [value, value, ...] for numbers or [\"text\", \"text\"] for text and must keep the original {} shape.",
@@ -471,7 +497,9 @@ impl App {
             );
         }
         let apply_clicked = {
-            let _disabled = ui.begin_disabled_with_cond(!editable || protected || fill_array);
+            let _disabled = ui.begin_disabled_with_cond(
+                !editable || protected || fill_array || fixed_error.is_some(),
+            );
             ui.button("Apply attribute")
         };
         if apply_clicked {
@@ -514,6 +542,9 @@ impl App {
                     },
                 });
             }
+        }
+        if let Some(error) = &fixed_error {
+            ui.text_wrapped(error);
         }
         if let Some(error) = &self.metadata.validation {
             ui.text_wrapped(error);
@@ -581,6 +612,7 @@ mod tests {
             value: value.into(),
             kind,
             shape: vec![],
+            fixed_string: None,
             editable: true,
             read_only_reason: None,
         };
@@ -605,6 +637,7 @@ mod tests {
             value: "[1, 2, 3, 4, 5, 6]".into(),
             kind: MetadataKind::I32,
             shape: vec![2, 3],
+            fixed_string: None,
             editable: true,
             read_only_reason: None,
         };

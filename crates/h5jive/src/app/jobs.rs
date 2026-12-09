@@ -450,12 +450,19 @@ impl App {
             .poll("Statistics worker stopped")
         {
             if &key == selection {
-                if let Err(error) = &result {
-                    self.session
-                        .notices
-                        .error(format!("Could not calculate statistics: {error}"));
+                match result {
+                    Ok(analysis) => {
+                        self.dataset.statistics_cache = Some(Ok(analysis.statistics));
+                        self.dataset.distribution_cache = Some(Ok(analysis.distribution));
+                    }
+                    Err(error) => {
+                        self.session
+                            .notices
+                            .error(format!("Could not calculate statistics: {error}"));
+                        self.dataset.statistics_cache = Some(Err(error.clone()));
+                        self.dataset.distribution_cache = Some(Err(error));
+                    }
                 }
-                self.dataset.statistics_cache = Some(result);
             }
         }
         if self.dataset.statistics_cache.is_none()
@@ -465,49 +472,12 @@ impl App {
             let file_path = self.session.file_paths[selection.file].clone();
             let dataset_path = selection.path.clone();
             let sample_limit = self.settings.statistics_sample_values;
+            let bin_count = self.settings.histogram_bins;
             self.dataset
                 .statistics_job
                 .start(selection.clone(), move |_| {
                     open_dataset_reader(&file_path).and_then(|file| {
-                        file.statistics(&dataset_path, sample_limit)
-                            .map_err(|err| err.to_string())
-                    })
-                });
-        }
-    }
-
-    pub(super) fn poll_distribution(
-        &mut self,
-        selection: &Selection,
-        statistics: &DatasetStatistics,
-    ) {
-        if let Some((key, result)) = self
-            .dataset
-            .distribution_job
-            .poll("Distribution worker stopped")
-        {
-            if &key == selection {
-                if let Err(error) = &result {
-                    self.session
-                        .notices
-                        .error(format!("Could not calculate distribution: {error}"));
-                }
-                self.dataset.distribution_cache = Some(result);
-            }
-        }
-        if self.dataset.distribution_cache.is_none()
-            && !self.dataset.distribution_job.is_busy()
-            && !self.dataset.distribution_job.is_cancelled_for(selection)
-        {
-            let file_path = self.session.file_paths[selection.file].clone();
-            let dataset_path = selection.path.clone();
-            let statistics = statistics.clone();
-            let bin_count = self.settings.histogram_bins;
-            self.dataset
-                .distribution_job
-                .start(selection.clone(), move |_| {
-                    open_dataset_reader(&file_path).and_then(|file| {
-                        file.distribution(&dataset_path, &statistics, bin_count)
+                        file.statistics_and_distribution(&dataset_path, sample_limit, bin_count)
                             .map_err(|err| err.to_string())
                     })
                 });

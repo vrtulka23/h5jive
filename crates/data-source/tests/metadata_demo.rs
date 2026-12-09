@@ -1,5 +1,6 @@
 use h5jive_data::{
-    apply_metadata_edit, inspect_metadata, MetadataEdit, MetadataFormat, MetadataKind,
+    apply_metadata_edit, inspect_metadata, validate_metadata_edit, MetadataEdit, MetadataFormat,
+    MetadataKind,
 };
 use hdf5_metno::File as H5File;
 use std::path::{Path, PathBuf};
@@ -105,7 +106,21 @@ fn hdf5_metadata_example_covers_editable_and_read_only_types() {
         .iter()
         .find(|attribute| attribute.name == "fixed_label")
         .unwrap();
-    assert!(!fixed_string.editable);
+    assert_eq!(fixed_string.kind, MetadataKind::Text);
+    assert!(fixed_string.editable);
+    assert_eq!(fixed_string.fixed_string.unwrap().length, 16);
+    let too_long = MetadataEdit {
+        name: "fixed_label".into(),
+        value: "x".repeat(17),
+        kind: MetadataKind::Text,
+        array: false,
+        expected: Some(fixed_string.value.clone()),
+    };
+    assert!(
+        validate_metadata_edit(&path, "/measurements/scaled_values", &too_long)
+            .unwrap_err()
+            .contains("at most 16 bytes")
+    );
     assert!(snapshot
         .attributes
         .iter()

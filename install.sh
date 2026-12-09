@@ -4,7 +4,8 @@ set -eu
 
 usage() {
     cat <<'EOF'
-Usage: sh install.sh [--version TAG] [--uninstall]
+Usage: curl -fsSL .../install.sh | sh -s -- [--version TAG] [--uninstall]
+       sh install.sh [--version TAG] [--uninstall]
 
 Installs the latest release by default. No administrator access is needed.
 Set H5JIVE_INSTALL_DIR and H5JIVE_BIN_DIR to change the destinations.

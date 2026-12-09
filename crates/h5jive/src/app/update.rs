@@ -1,9 +1,12 @@
 use h5jive_data::{canonical_path, display_path};
+#[cfg(any(target_os = "windows", test))]
+use std::fs;
+#[cfg(any(target_os = "windows", test))]
+use std::time::{SystemTime, UNIX_EPOCH};
 use std::{
-    env, fs,
+    env,
     path::{Path, PathBuf},
     process::Command,
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 const DEFAULT_INSTALLER_BASE: &str = "https://raw.githubusercontent.com/vrtulka23/h5jive/main";
@@ -199,6 +202,7 @@ fn installer_url(name: &str) -> String {
     format!("{}/{name}", base.trim_end_matches('/'))
 }
 
+#[cfg(target_os = "windows")]
 fn create_update_dir() -> Result<PathBuf, String> {
     let mut path = env::temp_dir();
     let nonce = SystemTime::now()
@@ -222,40 +226,62 @@ fn run_unix_update(
     bin_dir: Option<&Path>,
     version: &str,
 ) -> Result<(), String> {
-    let work = create_update_dir()?;
-    let result = (|| {
-        let script = work.join("install.sh");
-        download_installer("install.sh", &script)?;
-        let mut command = Command::new("sh");
-        command.arg(&script).env("H5JIVE_INSTALL_DIR", install_root);
-        if let Some(bin_dir) = bin_dir {
-            command.env("H5JIVE_BIN_DIR", bin_dir);
-        }
-        if version != "latest" {
-            command.arg("--version").arg(version);
-        }
-        let status = command
-            .status()
-            .map_err(|error| format!("Could not start the H5Jive installer: {error}"))?;
-        if !status.success() {
-            return Err(format!("H5Jive installer exited with {status}"));
-        }
-        Ok(())
-    })();
-    let _ = fs::remove_dir_all(&work);
-    result
+    run_unix_update_from_url(install_root, bin_dir, version, &installer_url("install.sh"))
 }
 
 #[cfg(not(target_os = "windows"))]
-fn download_installer(name: &str, destination: &Path) -> Result<(), String> {
-    let status = Command::new("curl")
-        .args(["-fsSL", &installer_url(name)])
-        .arg("-o")
-        .arg(destination)
-        .status()
+fn run_unix_update_from_url(
+    install_root: &Path,
+    bin_dir: Option<&Path>,
+    version: &str,
+    installer_url: &str,
+) -> Result<(), String> {
+    use std::process::Stdio;
+
+    let mut curl = Command::new("curl")
+        .args(["-fsSL", installer_url])
+        .stdout(Stdio::piped())
+        .spawn()
         .map_err(|error| format!("curl is required to update H5Jive: {error}"))?;
-    if !status.success() {
-        return Err(format!("Could not download the H5Jive installer: {status}"));
+    let Some(script) = curl.stdout.take() else {
+        let _ = curl.kill();
+        let _ = curl.wait();
+        return Err("Could not stream the H5Jive installer from curl".into());
+    };
+
+    let mut command = Command::new("sh");
+    command
+        .arg("-s")
+        .arg("--")
+        .stdin(Stdio::from(script))
+        .env("H5JIVE_INSTALL_DIR", install_root);
+    if let Some(bin_dir) = bin_dir {
+        command.env("H5JIVE_BIN_DIR", bin_dir);
+    }
+    if version != "latest" {
+        command.arg("--version").arg(version);
+    }
+    let mut installer = match command.spawn() {
+        Ok(installer) => installer,
+        Err(error) => {
+            let _ = curl.kill();
+            let _ = curl.wait();
+            return Err(format!("Could not start the H5Jive installer: {error}"));
+        }
+    };
+    let installer_status = installer
+        .wait()
+        .map_err(|error| format!("Could not wait for the H5Jive installer: {error}"))?;
+    let curl_status = curl
+        .wait()
+        .map_err(|error| format!("Could not wait for curl: {error}"))?;
+    if !curl_status.success() {
+        return Err(format!(
+            "Could not download the H5Jive installer: {curl_status}"
+        ));
+    }
+    if !installer_status.success() {
+        return Err(format!("H5Jive installer exited with {installer_status}"));
     }
     Ok(())
 }
@@ -352,6 +378,46 @@ mod tests {
         assert!(parse_update_args(&["--version".into()]).is_err());
         assert!(parse_update_args(&["--version".into(), "bad tag".into()]).is_err());
         assert!(parse_update_args(&["--unknown".into()]).is_err());
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn unix_update_streams_the_installer_without_staging_a_script() {
+        let root = temp_root("pipe");
+        fs::create_dir_all(&root).unwrap();
+        let script = root.join("install.sh");
+        fs::write(
+            &script,
+            "#!/bin/sh\n\
+             set -eu\n\
+             {\n\
+               printf '%s\\n' \"$#\"\n\
+               printf '%s\\n' \"${1:-}\"\n\
+               printf '%s\\n' \"${2:-}\"\n\
+               printf '%s\\n' \"$H5JIVE_INSTALL_DIR\"\n\
+               printf '%s\\n' \"${H5JIVE_BIN_DIR:-}\"\n\
+             } > \"$H5JIVE_INSTALL_DIR/pipe-result.txt\"\n",
+        )
+        .unwrap();
+        let install_root = root.join("install");
+        let bin_dir = root.join("bin");
+        fs::create_dir_all(&install_root).unwrap();
+        let url = format!("file://{}", script.display());
+        run_unix_update_from_url(&install_root, Some(&bin_dir), "v9.9.9", &url).unwrap();
+
+        let result = fs::read_to_string(install_root.join("pipe-result.txt")).unwrap();
+        let lines = result.lines().collect::<Vec<_>>();
+        assert_eq!(
+            lines,
+            [
+                "2",
+                "--version",
+                "v9.9.9",
+                install_root.to_str().unwrap(),
+                bin_dir.to_str().unwrap()
+            ]
+        );
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
