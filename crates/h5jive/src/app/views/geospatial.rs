@@ -261,7 +261,17 @@ pub(crate) fn draw_layer_controls(
         "Use one color for ordinary satellite pixels.",
     );
     drop(_dummy_button_color);
-    ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
+    let remaining = ui.content_region_avail()[0];
+    let color_width = (ui.frame_height() * 2.0).max(24.0);
+    let inline_color = remaining >= CONTROL_INLINE_GAP + color_width;
+    if inline_color {
+        ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
+    }
+    ui.set_next_item_width(if inline_color {
+        color_width
+    } else {
+        ui.content_region_avail()[0].max(1.0)
+    });
     ui.color_edit3_config(format!("##dummy_picker_{id}"), dummy_rgb)
         .flags(ColorEditFlags::NO_INPUTS | ColorEditFlags::NO_LABEL)
         .build();
@@ -271,9 +281,17 @@ pub(crate) fn draw_layer_controls(
         "Choose the color used for ordinary satellite pixels when Dummy color is on.",
         "Pick a color that stands out against the map background.",
     );
-    ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
-    ui.text("Data opacity");
-    ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
+    let opacity_label = "Data opacity";
+    let opacity_label_width = ui.calc_text_size(opacity_label)[0];
+    let inline_opacity =
+        ui.content_region_avail()[0] >= opacity_label_width + CONTROL_INLINE_GAP + 40.0;
+    if inline_opacity {
+        ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
+    }
+    ui.text(opacity_label);
+    if inline_opacity {
+        ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
+    }
     ui.set_next_item_width(ui.content_region_avail()[0].max(1.0));
     let mut opacity_percent = (*data_opacity * 100.0).round() as i32;
     if ui.slider(format!("##data_opacity_{id}"), 0, 100, &mut opacity_percent) {
@@ -435,11 +453,12 @@ pub(crate) fn draw_geo_controls(
     };
     let action_width = geo_action_width(ui, settings);
     let special_width = geo_special_width(has_scan);
-    if let Some(_table) = begin_control_columns_with_special(
+    if let Some(columns) = begin_control_columns_with_special(
         ui,
         &format!("{id}_controls"),
         special_width,
         action_width,
+        280.0,
     ) {
         draw_geo_view_controls(
             ui,
@@ -459,6 +478,9 @@ pub(crate) fn draw_geo_controls(
             &settings.pics_sites,
             settings.tutorial_tips,
         );
+        if columns.stacked {
+            ui.table_next_row();
+        }
         ui.table_next_column();
         let available = ui.content_region_avail()[0].max(1.0);
         if has_scan {
@@ -506,6 +528,9 @@ pub(crate) fn draw_geo_controls(
         if has_scan {
             controls.applied.scan_filter = controls.draft.scan_filter;
         }
+        if columns.stacked {
+            ui.table_next_row();
+        }
         ui.table_next_column();
         let pending = DraftPair::new(&controls.draft, &mut controls.applied).pending();
         if draw_update_button_with_height(ui, settings, pending, geo_update_height(ui, settings)) {
@@ -546,7 +571,7 @@ pub(crate) fn draw_pics_controls(
         .and_then(|selected| groups.iter().position(|group| *group == selected))
         .map_or(0, |index| index + 1);
     if available >= 480.0 {
-        ui.same_line();
+        ui.same_line_with_spacing(0.0, PANEL_GAP);
     }
     ui.set_next_item_width(150.0_f32.min(available));
     if ui.combo_simple_string(
@@ -577,7 +602,7 @@ pub(crate) fn draw_pics_controls(
         .and_then(|selected| site_indices.iter().position(|&index| index == selected))
         .map_or(0, |index| index + 1);
     if available >= 350.0 {
-        ui.same_line();
+        ui.same_line_with_spacing(0.0, PANEL_GAP);
     }
     ui.set_next_item_width(160.0_f32.min(available));
     let changed =

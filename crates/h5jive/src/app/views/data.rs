@@ -285,13 +285,23 @@ impl App {
             self.workspace.view == ViewMode::Data && self.dataset.numeric_packing.is_some();
         let encoding_width = (ui.calc_text_size("Physical values")[0] + 24.0)
             .min(ui.content_region_avail()[0] * 0.35);
+        const MIN_CONTROLS_WIDTH: f32 = 230.0;
         let controls = if encoding_supported {
-            begin_control_columns_with_special(ui, "view_controls", encoding_width, button_width)
+            begin_control_columns_with_special(
+                ui,
+                "view_controls",
+                encoding_width,
+                button_width,
+                MIN_CONTROLS_WIDTH,
+            )
         } else {
-            begin_control_columns(ui, "view_controls", button_width)
+            begin_control_columns(ui, "view_controls", button_width, MIN_CONTROLS_WIDTH)
         };
-        if let Some(_table) = controls {
+        if let Some(columns) = controls {
             self.draw_dimension_controls(ui, shape);
+            if columns.stacked {
+                ui.table_next_row();
+            }
             ui.table_next_column();
             if encoding_supported {
                 let encoding_changed = draw_value_encoding_toggle(
@@ -303,6 +313,9 @@ impl App {
                 );
                 if encoding_changed {
                     self.invalidate_value_encoding_caches();
+                }
+                if columns.stacked {
+                    ui.table_next_row();
                 }
                 ui.table_next_column();
             }
@@ -356,21 +369,28 @@ impl App {
             return;
         };
         let labels = axis_option_labels(&self.dataset.axis_names, shape);
-        let available_width = ui.content_region_avail()[0];
-        let combo_width = if slice.row_axis.is_some() {
-            ((available_width
-                - ui.calc_text_size("Rows")[0]
-                - ui.calc_text_size("Columns")[0]
-                - 32.0)
-                / 2.0)
-                .max(60.0)
+        let available_width = ui.content_region_avail()[0].max(1.0);
+        let column_label = if slice.row_axis.is_none() {
+            "Column"
         } else {
-            (available_width - ui.calc_text_size("Column")[0] - 12.0).max(60.0)
+            "Columns"
         };
+        let column_label_width = ui.calc_text_size(column_label)[0];
+        let pair_combo_width = ((available_width
+            - ui.calc_text_size("Rows")[0]
+            - column_label_width
+            - 3.0 * PANEL_GAP)
+            * 0.5)
+            .max(1.0);
+        let columns_side_by_side = slice.row_axis.is_some() && pair_combo_width >= 60.0;
         if let Some(mut row) = slice.row_axis {
             ui.text("Rows");
-            ui.same_line();
-            ui.set_next_item_width(combo_width);
+            ui.same_line_with_spacing(0.0, PANEL_GAP);
+            ui.set_next_item_width(if columns_side_by_side {
+                pair_combo_width
+            } else {
+                (available_width - ui.calc_text_size("Rows")[0] - PANEL_GAP).max(1.0)
+            });
             let changed = ui.combo_simple_string("##row_axis", &mut row, &labels);
             item_tip(
                 ui,
@@ -384,16 +404,17 @@ impl App {
                     slice.column_axis = (0..shape.len()).find(|&axis| axis != row).unwrap();
                 }
             }
-            ui.same_line();
+            if columns_side_by_side {
+                ui.same_line_with_spacing(0.0, PANEL_GAP);
+            }
         }
-        let column_label = if slice.row_axis.is_none() {
-            "Column"
-        } else {
-            "Columns"
-        };
         ui.text(column_label);
-        ui.same_line();
-        ui.set_next_item_width(combo_width);
+        ui.same_line_with_spacing(0.0, PANEL_GAP);
+        ui.set_next_item_width(if columns_side_by_side {
+            pair_combo_width
+        } else {
+            (available_width - column_label_width - PANEL_GAP).max(1.0)
+        });
         let changed = ui.combo_simple_string("##column_axis", &mut slice.column_axis, &labels);
         item_tip(
             ui,
@@ -409,7 +430,11 @@ impl App {
                 continue;
             }
             let mut index = slice.pinned[axis] as i32;
-            ui.set_next_item_width((ui.content_region_avail()[0] * 0.65).max(60.0));
+            ui.set_next_item_width(
+                (available_width * 0.65)
+                    .max(60.0)
+                    .min(available_width.max(1.0)),
+            );
             let name = axis_name(&self.dataset.axis_names, axis);
             ui.slider(
                 format!(

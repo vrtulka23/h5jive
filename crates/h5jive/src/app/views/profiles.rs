@@ -32,8 +32,11 @@ impl App {
         let footer_start = ui.cursor_pos_y();
         ui.separator();
         let button_width = control_action_width(ui, &self.settings);
-        if let Some(_table) = begin_control_columns(ui, "profile_controls", button_width) {
+        if let Some(columns) = begin_control_columns(ui, "profile_controls", button_width, 240.0) {
             self.draw_profile_controls(ui, &shape);
+            if columns.stacked {
+                ui.table_next_row();
+            }
             ui.table_next_column();
             let pending =
                 DraftPair::new(&self.profile.draft_slice, &mut self.profile.applied_slice)
@@ -72,13 +75,14 @@ impl App {
             return;
         };
         let labels = axis_option_labels(&self.dataset.axis_names, shape);
-        let side_by_side = shape.len() > 1 && ui.content_region_avail()[0] >= 360.0;
+        let available = ui.content_region_avail()[0].max(1.0);
+        let side_by_side = shape.len() > 1 && available >= 360.0;
         ui.text("X");
-        ui.same_line();
+        ui.same_line_with_spacing(0.0, PANEL_GAP);
         ui.set_next_item_width(if side_by_side {
             (ui.content_region_avail()[0] * 0.4).max(90.0)
         } else {
-            (ui.content_region_avail()[0] * 0.65).max(60.0)
+            (available * 0.65).max(60.0).min(available)
         });
         if ui.combo_simple_string("##profile_x_axis", &mut draft.x_axis, &labels)
             && draft.y_axis == Some(draft.x_axis)
@@ -96,10 +100,10 @@ impl App {
         );
         if shape.len() > 1 {
             if side_by_side {
-                ui.same_line();
+                ui.same_line_with_spacing(0.0, PANEL_GAP);
             }
             ui.text("Profiles");
-            ui.same_line();
+            ui.same_line_with_spacing(0.0, PANEL_GAP);
             let profile_axes = (0..shape.len())
                 .filter(|&axis| axis != draft.x_axis)
                 .collect::<Vec<_>>();
@@ -117,7 +121,7 @@ impl App {
             ui.set_next_item_width(if side_by_side {
                 ui.content_region_avail()[0].max(80.0)
             } else {
-                (ui.content_region_avail()[0] * 0.65).max(60.0)
+                (available * 0.65).max(60.0).min(available)
             });
             if ui.combo_simple_string("##profile_line_axis", &mut profile_option, &profile_options)
             {
@@ -131,7 +135,7 @@ impl App {
             item_tip(ui, tutorial_tips, "Single plots one line with every other axis pinned. Compare plots lines at the selected indexes of another axis.", "Choose Single or compare several profiles along another dimension.");
         }
         if draft.y_axis.is_some() {
-            ui.set_next_item_width((ui.content_region_avail()[0] * 0.65).max(60.0));
+            ui.set_next_item_width((available * 0.65).max(60.0).min(available.max(1.0)));
             ui.input_text("Profile indexes", &mut draft.y_indexes)
                 .build();
             item_tip(
@@ -152,7 +156,7 @@ impl App {
             }
             let mut index = draft.pinned[axis] as i32;
             let name = axis_name(&self.dataset.axis_names, axis);
-            ui.set_next_item_width((ui.content_region_avail()[0] * 0.65).max(60.0));
+            ui.set_next_item_width((available * 0.65).max(60.0).min(available.max(1.0)));
             ui.slider(
                 format!(
                     "{name} {}##profile_pinned_{axis}",

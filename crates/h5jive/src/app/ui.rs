@@ -193,22 +193,60 @@ pub(super) fn control_action_width(ui: &Ui, settings: &Settings) -> f32 {
         .min(ui.content_region_avail()[0] * 0.3)
 }
 
+pub(super) struct ControlColumns<'ui> {
+    _table: dear_app::imgui::TableToken<'ui>,
+    _cell_padding: dear_app::imgui::StyleStackToken<'ui>,
+    pub(super) stacked: bool,
+}
+
+const CONTROL_TABLE_PADDING: [f32; 2] = [PANEL_GAP * 0.5, PANEL_GAP * 0.5];
+
+fn begin_stacked_controls<'ui>(
+    ui: &'ui Ui,
+    id: &str,
+) -> Option<(
+    dear_app::imgui::TableToken<'ui>,
+    dear_app::imgui::StyleStackToken<'ui>,
+)> {
+    let cell_padding = ui.push_style_var(StyleVar::CellPadding(CONTROL_TABLE_PADDING));
+    let table = ui.begin_table(id, 1)?;
+    ui.table_setup_column_stretch_weight("Controls", TableColumnFlags::NONE, 1.0);
+    ui.table_next_row();
+    ui.table_next_column();
+    Some((table, cell_padding))
+}
+
 pub(super) fn begin_control_columns<'ui>(
     ui: &'ui Ui,
     id: &str,
     action_width: f32,
-) -> Option<dear_app::imgui::TableToken<'ui>> {
-    let width = ui.content_region_avail()[0];
+    min_controls_width: f32,
+) -> Option<ControlColumns<'ui>> {
+    let width = ui.content_region_avail()[0].max(1.0);
+    let action_width = action_width.max(1.0);
+    let stacked = width < min_controls_width + action_width + PANEL_GAP;
+    if stacked {
+        return begin_stacked_controls(ui, id).map(|(table, cell_padding)| ControlColumns {
+            _table: table,
+            _cell_padding: cell_padding,
+            stacked: true,
+        });
+    }
+    let cell_padding = ui.push_style_var(StyleVar::CellPadding(CONTROL_TABLE_PADDING));
     let table = ui.begin_table(id, 2)?;
     ui.table_setup_column_fixed_width(
         "Controls",
         TableColumnFlags::NONE,
         (width - action_width - PANEL_GAP).max(1.0),
     );
-    ui.table_setup_column_fixed_width("Actions", TableColumnFlags::NONE, action_width.max(1.0));
+    ui.table_setup_column_fixed_width("Actions", TableColumnFlags::NONE, action_width);
     ui.table_next_row();
     ui.table_next_column();
-    Some(table)
+    Some(ControlColumns {
+        _table: table,
+        _cell_padding: cell_padding,
+        stacked: false,
+    })
 }
 
 pub(super) fn begin_control_columns_with_special<'ui>(
@@ -216,19 +254,35 @@ pub(super) fn begin_control_columns_with_special<'ui>(
     id: &str,
     special_width: f32,
     action_width: f32,
-) -> Option<dear_app::imgui::TableToken<'ui>> {
-    let width = ui.content_region_avail()[0];
+    min_controls_width: f32,
+) -> Option<ControlColumns<'ui>> {
+    let width = ui.content_region_avail()[0].max(1.0);
+    let action_width = action_width.max(1.0);
+    let special_width = special_width.max(1.0);
+    let stacked = width < min_controls_width + special_width + action_width + 2.0 * PANEL_GAP;
+    if stacked {
+        return begin_stacked_controls(ui, id).map(|(table, cell_padding)| ControlColumns {
+            _table: table,
+            _cell_padding: cell_padding,
+            stacked: true,
+        });
+    }
+    let cell_padding = ui.push_style_var(StyleVar::CellPadding(CONTROL_TABLE_PADDING));
     let table = ui.begin_table(id, 3)?;
     ui.table_setup_column_fixed_width(
         "Controls",
         TableColumnFlags::NONE,
         (width - special_width - action_width - 2.0 * PANEL_GAP).max(1.0),
     );
-    ui.table_setup_column_fixed_width("Special", TableColumnFlags::NONE, special_width.max(1.0));
-    ui.table_setup_column_fixed_width("Update", TableColumnFlags::NONE, action_width.max(1.0));
+    ui.table_setup_column_fixed_width("Special", TableColumnFlags::NONE, special_width);
+    ui.table_setup_column_fixed_width("Update", TableColumnFlags::NONE, action_width);
     ui.table_next_row();
     ui.table_next_column();
-    Some(table)
+    Some(ControlColumns {
+        _table: table,
+        _cell_padding: cell_padding,
+        stacked: false,
+    })
 }
 
 pub(super) fn draw_control_surface(
@@ -2003,9 +2057,105 @@ pub(super) fn table_extent_with_row_height(
 
 #[cfg(test)]
 mod tests {
-    use super::{file_browser_command, heatmap_cell_rect};
+    use super::{
+        begin_control_columns, begin_control_columns_with_special, file_browser_command,
+        heatmap_cell_rect, PANEL_GAP,
+    };
+    use dear_app::imgui::{Condition, Context, Ui};
     use std::ffi::OsStr;
     use std::path::Path;
+
+    fn footer_control_rects(
+        ui: &Ui,
+        name: &str,
+        window_width: f32,
+        special: bool,
+    ) -> (bool, Vec<([f32; 2], [f32; 2])>) {
+        let mut stacked = false;
+        let mut rects = Vec::new();
+        let table_id = format!("{name}_footer");
+        ui.window(name)
+            .size([window_width, 200.0], Condition::Always)
+            .build(|| {
+                let columns = if special {
+                    begin_control_columns_with_special(ui, &table_id, 80.0, 80.0, 230.0)
+                } else {
+                    begin_control_columns(ui, &table_id, 80.0, 230.0)
+                };
+                if let Some(columns) = columns {
+                    stacked = columns.stacked;
+                    let groups = if special { 3 } else { 2 };
+                    for group in 0..groups {
+                        let width = ui.content_region_avail()[0].max(1.0);
+                        ui.button_with_size(format!("group {group}"), [width, 24.0]);
+                        rects.push((ui.item_rect_min(), ui.item_rect_max()));
+                        if group + 1 < groups {
+                            if columns.stacked {
+                                ui.table_next_row();
+                            }
+                            ui.table_next_column();
+                        }
+                    }
+                }
+            });
+        (stacked, rects)
+    }
+
+    #[test]
+    fn footer_controls_stack_with_fixed_gaps() {
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([900.0, 600.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let ui = context.frame();
+
+        let (stacked, rects) = footer_control_rects(&ui, "Narrow", 260.0, false);
+        assert!(stacked);
+        assert_eq!(rects.len(), 2);
+        let gap = rects[1].0[1] - rects[0].1[1];
+        assert!(
+            (gap - PANEL_GAP).abs() < 0.5,
+            "expected {PANEL_GAP}px vertical gap, got {gap}px: {rects:?}"
+        );
+
+        let (stacked, rects) = footer_control_rects(&ui, "Wide", 600.0, false);
+        assert!(!stacked);
+        assert_eq!(rects.len(), 2);
+        assert!((rects[0].0[1] - rects[1].0[1]).abs() < 0.5);
+        let gap = rects[1].0[0] - rects[0].1[0];
+        assert!(
+            (gap - PANEL_GAP).abs() < 0.5,
+            "expected {PANEL_GAP}px horizontal gap, got {gap}px: {rects:?}"
+        );
+
+        let (stacked, rects) = footer_control_rects(&ui, "Narrow special", 300.0, true);
+        assert!(stacked);
+        assert_eq!(rects.len(), 3);
+        for pair in rects.windows(2) {
+            let gap = pair[1].0[1] - pair[0].1[1];
+            assert!(
+                (gap - PANEL_GAP).abs() < 0.5,
+                "expected {PANEL_GAP}px vertical gap, got {gap}px: {rects:?}"
+            );
+        }
+
+        let (stacked, rects) = footer_control_rects(&ui, "Wide special", 700.0, true);
+        assert!(!stacked);
+        assert_eq!(rects.len(), 3);
+        for pair in rects.windows(2) {
+            assert!((pair[0].0[1] - pair[1].0[1]).abs() < 0.5);
+            let gap = pair[1].0[0] - pair[0].1[0];
+            assert!(
+                (gap - PANEL_GAP).abs() < 0.5,
+                "expected {PANEL_GAP}px horizontal gap, got {gap}px: {rects:?}"
+            );
+        }
+    }
 
     #[test]
     fn file_browser_command_uses_the_platform_launcher_and_directory() {
