@@ -146,19 +146,21 @@ pub(super) fn plot_heatmap_grid(
 
 /// Cover a filtered heatmap cell through its outer pixels so the underlying
 /// ImPlot rectangle cannot leave a colored seam at fractional pixel edges.
+fn heatmap_cell_rect(first: [f32; 2], last: [f32; 2]) -> ([f32; 2], [f32; 2]) {
+    (
+        [first[0].min(last[0]).floor(), first[1].min(last[1]).floor()],
+        [first[0].max(last[0]).ceil(), first[1].max(last[1]).ceil()],
+    )
+}
+
 pub(super) fn cover_heatmap_cell(
     draw: &DrawListMut<'_>,
     first: [f32; 2],
     last: [f32; 2],
     color: [f32; 4],
 ) {
-    draw.add_rect(
-        [first[0].floor(), first[1].floor()],
-        [last[0].ceil(), last[1].ceil()],
-        color,
-    )
-    .filled(true)
-    .build();
+    let (min, max) = heatmap_cell_rect(first, last);
+    draw.add_rect(min, max, color).filled(true).build();
 }
 
 pub(super) fn control_action_width(ui: &Ui, settings: &Settings) -> f32 {
@@ -1816,7 +1818,7 @@ pub(super) fn table_extent_with_row_height(
 
 #[cfg(test)]
 mod tests {
-    use super::file_browser_command;
+    use super::{file_browser_command, heatmap_cell_rect};
     use std::ffi::OsStr;
     use std::path::Path;
 
@@ -1835,6 +1837,14 @@ mod tests {
         assert_eq!(
             command.get_args().collect::<Vec<_>>(),
             [OsStr::new("/tmp/settings/user")]
+        );
+    }
+
+    #[test]
+    fn heatmap_cell_rect_normalizes_inverted_corners() {
+        assert_eq!(
+            heatmap_cell_rect([2.4, 5.2], [1.1, 3.6]),
+            ([1.0, 3.0], [3.0, 6.0])
         );
     }
 }

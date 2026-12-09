@@ -33,6 +33,21 @@ pub(crate) fn axis_center(index: usize, length: usize) -> f32 {
     ((index as f64 + 0.5) / length as f64 - 0.5) as f32
 }
 
+/// True when the coordinate attached to an axis decreases along its source order.
+///
+/// Plots show coordinate values increasing rightward and upward. A descending
+/// coordinate therefore needs its plot axis inverted so the first source cell
+/// is drawn at the far side instead of the near side.
+pub(crate) fn coordinate_is_descending(axis: Option<&CoordinateAxis>) -> bool {
+    axis.is_some_and(|axis| {
+        axis.variable.is_some()
+            && matches!(
+                (axis.first, axis.last),
+                (Some(first), Some(last)) if last < first
+            )
+    })
+}
+
 pub(crate) fn axis_option_labels(names: &[String], shape: &[usize]) -> Vec<String> {
     shape
         .iter()
@@ -190,5 +205,32 @@ mod tests {
     fn index_positions_are_at_voxel_centers() {
         assert!((axis_center(0, 10) + 0.45).abs() < 1e-6);
         assert!((axis_center(9, 10) - 0.45).abs() < 1e-6);
+    }
+
+    #[test]
+    fn descending_coordinates_invert_only_when_a_variable_exists() {
+        let descending = CoordinateAxis {
+            name: "lat".into(),
+            length: 3,
+            variable: Some("/lat".into()),
+            units: Some("degrees_north".into()),
+            first: Some(49.4),
+            last: Some(25.0),
+        };
+        let ascending = CoordinateAxis {
+            first: Some(25.0),
+            last: Some(49.4),
+            ..descending.clone()
+        };
+        let dimensionless = CoordinateAxis {
+            variable: None,
+            first: Some(49.4),
+            last: Some(25.0),
+            ..descending.clone()
+        };
+        assert!(coordinate_is_descending(Some(&descending)));
+        assert!(!coordinate_is_descending(Some(&ascending)));
+        assert!(!coordinate_is_descending(Some(&dimensionless)));
+        assert!(!coordinate_is_descending(None));
     }
 }

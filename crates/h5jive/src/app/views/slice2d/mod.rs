@@ -52,6 +52,30 @@ fn overview_plot_bounds(image: &HeatmapImage) -> [f64; 4] {
     [c0 as f64, r0 as f64, c1 as f64, r1 as f64]
 }
 
+/// Pixel bounds of the visible plot area, independent of axis inversion.
+fn plot_rect_corners(plot_ui: &PlotScope<'_>, limits: [f64; 4]) -> ([f32; 2], [f32; 2]) {
+    let first = plot_ui.plot_to_pixels_axes(
+        ImPlotPoint {
+            x: limits[0],
+            y: limits[3],
+        },
+        XAxis::X1,
+        YAxis::Y1,
+    );
+    let second = plot_ui.plot_to_pixels_axes(
+        ImPlotPoint {
+            x: limits[1],
+            y: limits[2],
+        },
+        XAxis::X1,
+        YAxis::Y1,
+    );
+    (
+        [first[0].min(second[0]), first[1].min(second[1])],
+        [first[0].max(second[0]), first[1].max(second[1])],
+    )
+}
+
 fn draw_native_heatmap_tile(
     ui: &Ui,
     plot_ui: &PlotScope<'_>,
@@ -82,23 +106,8 @@ fn draw_native_heatmap_tile(
         [c0 as f64, r0 as f64, c1 as f64, r1 as f64],
     );
     let draw = ui.get_window_draw_list();
-    let upper_left = plot_ui.plot_to_pixels_axes(
-        ImPlotPoint {
-            x: limits[0],
-            y: limits[3],
-        },
-        XAxis::X1,
-        YAxis::Y1,
-    );
-    let lower_right = plot_ui.plot_to_pixels_axes(
-        ImPlotPoint {
-            x: limits[1],
-            y: limits[2],
-        },
-        XAxis::X1,
-        YAxis::Y1,
-    );
-    let _clip = draw.push_clip_rect(upper_left, lower_right, true);
+    let (clip_min, clip_max) = plot_rect_corners(plot_ui, limits);
+    let _clip = draw.push_clip_rect(clip_min, clip_max, true);
     for row in r0.max(visible[0])..r1.min(visible[1]) {
         for column in c0.max(visible[2])..c1.min(visible[3]) {
             let value = image.values[(row - r0) * (c1 - c0) + column - c0];
@@ -311,6 +320,24 @@ impl App {
         }
         let x_name = axis_name(&self.dataset.axis_names, slice.column_axis);
         let y_name = axis_name(&self.dataset.axis_names, row_axis);
+        let (x_inverted, y_inverted) =
+            self.coordinate_axes_for(selection)
+                .map_or((false, false), |axes| {
+                    (
+                        coordinate_is_descending(axes.get(slice.column_axis)),
+                        coordinate_is_descending(axes.get(row_axis)),
+                    )
+                });
+        let x_flags = if x_inverted {
+            AxisFlags::INVERT
+        } else {
+            AxisFlags::NONE
+        };
+        let y_flags = if y_inverted {
+            AxisFlags::INVERT
+        } else {
+            AxisFlags::NONE
+        };
         let tick_key = HeatmapRangeKey {
             file: selection.file,
             path: selection.path.clone(),
@@ -356,12 +383,7 @@ impl App {
                 &title,
                 [plot_width, available[1] - 2.0],
                 |setup| {
-                    setup.setup_axes(
-                        Some(&x_name),
-                        Some(&y_name),
-                        AxisFlags::NONE,
-                        AxisFlags::NONE,
-                    );
+                    setup.setup_axes(Some(&x_name), Some(&y_name), x_flags, y_flags);
                     setup.setup_x_axis_ticks_positions(
                         XAxis::X1,
                         &x_positions,
@@ -568,31 +590,19 @@ impl App {
                                 [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
                                 display_range.unwrap_or((0.0, 1.0)),
                             );
-                            let pos = plot_ui.plot_to_pixels_axes(
-                                ImPlotPoint {
-                                    x: limits.X.Min,
-                                    y: limits.Y.Max,
-                                },
-                                XAxis::X1,
-                                YAxis::Y1,
-                            );
                             if let Some(Err(error)) = tile {
+                                let (text_pos, _) = plot_rect_corners(
+                                    plot_ui,
+                                    [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
+                                );
                                 ui.get_window_draw_list().add_text(
-                                    [pos[0] + 10.0, pos[1] + 10.0],
+                                    [text_pos[0] + 10.0, text_pos[1] + 10.0],
                                     self.settings.palette.text,
                                     error,
                                 );
                             }
                         }
                     } else if visible_count > max_cells {
-                        let pos = plot_ui.plot_to_pixels_axes(
-                            ImPlotPoint {
-                                x: limits.X.Min,
-                                y: limits.Y.Max,
-                            },
-                            XAxis::X1,
-                            YAxis::Y1,
-                        );
                         match overview_for_visible(
                             &self.heatmap.view_overview_cache,
                             &self.heatmap.overview_cache,
@@ -625,15 +635,11 @@ impl App {
                                 let [r0, r1, c0, c1] = image.bounds;
                                 if self.workspace.value_visibility.any_enabled() {
                                     let draw = ui.get_window_draw_list();
-                                    let lower_right = plot_ui.plot_to_pixels_axes(
-                                        ImPlotPoint {
-                                            x: limits.X.Max,
-                                            y: limits.Y.Min,
-                                        },
-                                        XAxis::X1,
-                                        YAxis::Y1,
+                                    let (clip_min, clip_max) = plot_rect_corners(
+                                        plot_ui,
+                                        [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
                                     );
-                                    let _clip = draw.push_clip_rect(pos, lower_right, true);
+                                    let _clip = draw.push_clip_rect(clip_min, clip_max, true);
                                     for row_bin in 0..image.grid[0] {
                                         for column_bin in 0..image.grid[1] {
                                             let value =
@@ -744,8 +750,12 @@ impl App {
                                 }
                             }
                             Some(Err(error)) => {
+                                let (text_pos, _) = plot_rect_corners(
+                                    plot_ui,
+                                    [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
+                                );
                                 ui.get_window_draw_list().add_text(
-                                    [pos[0] + 10.0, pos[1] + 10.0],
+                                    [text_pos[0] + 10.0, text_pos[1] + 10.0],
                                     self.settings.palette.text,
                                     error,
                                 );
@@ -806,21 +816,9 @@ impl App {
                                 ("Loading", "native detail".to_owned())
                             }
                         };
-                        let figure_min = plot_ui.plot_to_pixels_axes(
-                            ImPlotPoint {
-                                x: limits.X.Min,
-                                y: limits.Y.Max,
-                            },
-                            XAxis::X1,
-                            YAxis::Y1,
-                        );
-                        let figure_max = plot_ui.plot_to_pixels_axes(
-                            ImPlotPoint {
-                                x: limits.X.Max,
-                                y: limits.Y.Min,
-                            },
-                            XAxis::X1,
-                            YAxis::Y1,
+                        let (figure_min, figure_max) = plot_rect_corners(
+                            plot_ui,
+                            [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
                         );
                         draw_render_badge(
                             ui,
@@ -899,6 +897,124 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn packed_rgba(color: [f32; 4]) -> u32 {
+        let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0) as u32;
+        channel(color[0])
+            | (channel(color[1]) << 8)
+            | (channel(color[2]) << 16)
+            | (channel(color[3]) << 24)
+    }
+
+    #[test]
+    fn native_tile_marks_fill_cells_with_an_inverted_y_axis() {
+        let settings = Settings::load().unwrap();
+        let palette = settings.palette;
+        let fill_color = packed_rgba(palette.fill);
+        let image = HeatmapImage {
+            bounds: [0, 2, 0, 2],
+            grid: [2, 2],
+            values: vec![1.0, 2.0, 32767.0, 3.0],
+            plotted: vec![1.0, 2.0, 0.0, 3.0],
+            fill_value: Some(32767.0),
+            range: Some((1.0, 3.0)),
+        };
+        let mut context = dear_app::imgui::Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([800.0, 600.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let plot_ctx = PlotContext::create(&context);
+        let frame = context.begin_frame();
+        let ui = frame.ui();
+        let plot_ui = plot_ctx.get_plot_ui(ui);
+        let mut expected_fill = None;
+        ui.window("native tile fill")
+            .size([600.0, 450.0], Condition::Always)
+            .build(|| {
+                plot_ui
+                    .with_plot_setup(
+                        "native tile",
+                        [500.0, 350.0],
+                        |setup| {
+                            setup.setup_y_axis(YAxis::Y1, None, AxisFlags::INVERT);
+                            setup.setup_axes_limits(0.0, 2.0, 0.0, 2.0, PlotCond::Always);
+                        },
+                        |plot| {
+                            draw_native_heatmap_tile(
+                                ui,
+                                plot,
+                                &image,
+                                [0, 2, 0, 2],
+                                [0.0, 2.0, 0.0, 2.0],
+                                (1.0, 3.0),
+                                ValueVisibility::default(),
+                                &palette,
+                            );
+                            let first = plot.plot_to_pixels_axes(
+                                ImPlotPoint { x: 0.0, y: 2.0 },
+                                XAxis::X1,
+                                YAxis::Y1,
+                            );
+                            let last = plot.plot_to_pixels_axes(
+                                ImPlotPoint { x: 1.0, y: 1.0 },
+                                XAxis::X1,
+                                YAxis::Y1,
+                            );
+                            expected_fill = Some((
+                                [first[0].min(last[0]), first[1].min(last[1])],
+                                [first[0].max(last[0]), first[1].max(last[1])],
+                            ));
+                        },
+                    )
+                    .unwrap();
+            });
+        let rendered = frame.render_legacy();
+        let fill_vertices = rendered
+            .draw_data()
+            .draw_lists()
+            .flat_map(|list| list.vtx_buffer())
+            .filter(|vertex| vertex.col == fill_color)
+            .map(|vertex| vertex.pos)
+            .collect::<Vec<_>>();
+        assert!(
+            !fill_vertices.is_empty(),
+            "fill overlay produced no draw vertices"
+        );
+        let (expected_min, expected_max) = expected_fill.unwrap();
+        let actual_min = [
+            fill_vertices
+                .iter()
+                .map(|position| position[0])
+                .fold(f32::INFINITY, f32::min),
+            fill_vertices
+                .iter()
+                .map(|position| position[1])
+                .fold(f32::INFINITY, f32::min),
+        ];
+        let actual_max = [
+            fill_vertices
+                .iter()
+                .map(|position| position[0])
+                .fold(f32::NEG_INFINITY, f32::max),
+            fill_vertices
+                .iter()
+                .map(|position| position[1])
+                .fold(f32::NEG_INFINITY, f32::max),
+        ];
+        for (actual, expected) in [
+            (actual_min[0], expected_min[0]),
+            (actual_min[1], expected_min[1]),
+            (actual_max[0], expected_max[0]),
+            (actual_max[1], expected_max[1]),
+        ] {
+            assert!((actual - expected).abs() <= 1.5);
+        }
+    }
 
     #[test]
     fn heatmap_plot_scopes_preserve_navigation_and_colormaps() {

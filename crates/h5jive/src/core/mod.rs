@@ -1,5 +1,7 @@
 //! Dataset selection, loading, and value logic independent of the GUI.
-use h5jive_data::{AttributeValue, File, Geolocation, OpenOptions, Region, ScanDirectionClass};
+use h5jive_data::{
+    AttributeValue, CoordinateAxis, File, Geolocation, OpenOptions, Region, ScanDirectionClass,
+};
 
 mod data_toolkit;
 mod dataset_catalog;
