@@ -11,6 +11,7 @@ pub struct Entry {
     pub name: String,
     pub path: String,
     pub kind: Kind,
+    pub is_dimension_scale: bool,
     pub children: Vec<Entry>,
 }
 

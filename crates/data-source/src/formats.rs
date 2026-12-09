@@ -745,19 +745,22 @@ pub(super) fn children(
         } else {
             format!("{path}/{name}")
         };
-        let kind = match group.loc_type_by_name(&name) {
-            Ok(LocationType::Group) => Kind::Group,
+        let (kind, is_dimension_scale) = match group.loc_type_by_name(&name) {
+            Ok(LocationType::Group) => (Kind::Group, false),
             Ok(LocationType::Dataset) => match group.dataset(&name) {
-                Ok(dataset) => Kind::Dataset {
-                    shape: dataset.shape(),
-                    numeric: dataset
-                        .dtype()
-                        .map(|dtype| dtype.conv_to::<f64>().is_some())
-                        .unwrap_or(false),
-                },
-                Err(_) => Kind::Other,
+                Ok(dataset) => (
+                    Kind::Dataset {
+                        shape: dataset.shape(),
+                        numeric: dataset
+                            .dtype()
+                            .map(|dtype| dtype.conv_to::<f64>().is_some())
+                            .unwrap_or(false),
+                    },
+                    h5_dimension_scale(&dataset),
+                ),
+                Err(_) => (Kind::Other, false),
             },
-            _ => Kind::Other,
+            _ => (Kind::Other, false),
         };
         let descendants = if matches!(kind, Kind::Group) {
             group
@@ -773,6 +776,7 @@ pub(super) fn children(
             name,
             path: child_path,
             kind,
+            is_dimension_scale,
             children: descendants,
         });
     }
@@ -790,4 +794,25 @@ pub(super) fn children(
             .then_with(|| a.name.cmp(&b.name))
     });
     Ok(entries)
+}
+
+fn h5_dimension_scale(dataset: &H5Dataset) -> bool {
+    dataset.attr("CLASS").ok().is_some_and(|attribute| {
+        attribute
+            .read_raw::<FixedAscii<256>>()
+            .ok()
+            .is_some_and(|values| {
+                values
+                    .iter()
+                    .any(|value| value.as_str().trim() == "DIMENSION_SCALE")
+            })
+            || attribute
+                .read_raw::<VarLenAscii>()
+                .ok()
+                .is_some_and(|values| {
+                    values
+                        .iter()
+                        .any(|value| value.as_str().trim() == "DIMENSION_SCALE")
+                })
+    })
 }

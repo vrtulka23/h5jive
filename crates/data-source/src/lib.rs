@@ -838,6 +838,7 @@ impl File {
                         shape: variable.shape().iter().map(|n| *n as usize).collect(),
                         numeric: netcdf_type_is_numeric(variable.dtype()),
                     },
+                    is_dimension_scale: false,
                     children: vec![],
                 })
                 .collect();
@@ -865,6 +866,7 @@ impl File {
                 name: "/".into(),
                 path: "/".into(),
                 kind: Kind::Group,
+                is_dimension_scale: false,
                 children,
             },
         })

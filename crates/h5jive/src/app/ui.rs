@@ -883,6 +883,23 @@ mod navigation_tests {
     }
 
     #[test]
+    fn dimension_scale_entries_use_the_dimension_icon() {
+        let mut entry = Entry {
+            name: "ground_pixel".into(),
+            path: "/ground_pixel".into(),
+            kind: Kind::Dataset {
+                shape: vec![32],
+                numeric: true,
+            },
+            is_dimension_scale: false,
+            children: Vec::new(),
+        };
+        assert_eq!(leaf_tree_icon(&entry), TreeEntryIcon::Dataset);
+        entry.is_dimension_scale = true;
+        assert_eq!(leaf_tree_icon(&entry), TreeEntryIcon::Dimension);
+    }
+
+    #[test]
     fn overlay_navigation_does_not_scroll_a_child_panel() {
         let mut context = Context::create();
         let settings = Settings::load().unwrap();
@@ -1582,7 +1599,7 @@ pub(super) fn draw_file_root(
     if is_selected {
         draw_selected_tree_row(ui, palette);
     }
-    draw_tree_entry_icons(ui, row_x, false, false, false, palette);
+    draw_tree_entry_icons(ui, row_x, TreeEntryIcon::Group, false, false, palette);
     if name_hovered {
         ui.set_mouse_cursor(Some(MouseCursor::Hand));
         let y = ui.item_rect_max()[1] - 2.0;
@@ -1667,7 +1684,7 @@ pub(crate) fn draw_entry(
         if is_selected {
             draw_selected_tree_row(ui, palette);
         }
-        draw_tree_entry_icons(ui, row_x, true, false, has_parent, palette);
+        draw_tree_entry_icons(ui, row_x, TreeEntryIcon::Group, false, has_parent, palette);
         item_tip(
             ui,
             tutorial_tips,
@@ -1706,10 +1723,13 @@ pub(crate) fn draw_entry(
             .is_some_and(|s| s.file == file && s.path == entry.path);
         let clicked = ui.selectable_config(&label).selected(is_selected).build();
         let is_dataset = matches!(entry.kind, Kind::Dataset { .. });
+        let is_dimension = is_dataset && entry.is_dimension_scale;
         let reload_requested = is_dataset
             && ui.is_item_hovered()
             && ui.is_mouse_double_clicked(dear_app::imgui::MouseButton::Left);
-        let normal_tip = if is_dataset {
+        let normal_tip = if is_dimension {
+            "Dimension scale\nDouble-click to reload.".into()
+        } else if is_dataset {
             geolocation
                 .as_ref()
                 .map(|geo| {
@@ -1731,12 +1751,21 @@ pub(crate) fn draw_entry(
         if is_selected {
             draw_selected_tree_row(ui, palette);
         }
-        draw_tree_entry_icons(ui, row_x, false, geolocation.is_some(), has_parent, palette);
+        draw_tree_entry_icons(
+            ui,
+            row_x,
+            leaf_tree_icon(entry),
+            geolocation.is_some(),
+            has_parent,
+            palette,
+        );
         item_tip(
             ui,
             tutorial_tips,
             &normal_tip,
-            if is_dataset {
+            if is_dimension {
+                "Select this dimension to inspect its metadata."
+            } else if is_dataset {
                 "Click to select this dataset; double-click to reload it."
             } else {
                 "Select this entry to inspect it."
@@ -1769,36 +1798,73 @@ fn draw_selected_tree_row(ui: &Ui, palette: &Palette) {
         .build();
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TreeEntryIcon {
+    Group,
+    Dataset,
+    Dimension,
+}
+
+fn leaf_tree_icon(entry: &Entry) -> TreeEntryIcon {
+    match entry.kind {
+        Kind::Dataset { .. } if entry.is_dimension_scale => TreeEntryIcon::Dimension,
+        _ => TreeEntryIcon::Dataset,
+    }
+}
+
 fn draw_tree_entry_icons(
     ui: &Ui,
     row_x: f32,
-    group: bool,
+    icon: TreeEntryIcon,
     geolocated: bool,
     has_parent: bool,
     palette: &Palette,
 ) {
     let min = ui.item_rect_min();
     let max = ui.item_rect_max();
-    let x = tree_icon_x(ui, row_x, group, has_parent);
+    let x = tree_icon_x(ui, row_x, icon == TreeEntryIcon::Group, has_parent);
     let y = (min[1] + max[1]) * 0.5;
-    let color = if group { palette.accent } else { palette.muted };
-    let draw = ui.get_window_draw_list();
-    if group {
-        // A tab and body make the folder readable even at small font sizes.
-        draw.add_rect([x, y - 6.0], [x + 6.0, y - 3.0], color)
-            .filled(true)
-            .build();
-        draw.add_rect([x, y - 3.0], [x + 13.0, y + 6.0], color)
-            .rounding(1.0)
-            .filled(true)
-            .build();
+    let color = if icon == TreeEntryIcon::Group {
+        palette.accent
     } else {
-        draw.add_rect([x, y - 6.0], [x + 12.0, y + 6.0], color)
-            .rounding(1.0)
-            .build();
-        for offset in [-2.0, 2.0] {
-            draw.add_line([x + 3.0, y + offset], [x + 9.0, y + offset], color)
+        palette.muted
+    };
+    let draw = ui.get_window_draw_list();
+    match icon {
+        TreeEntryIcon::Group => {
+            // A tab and body make the folder readable even at small font sizes.
+            draw.add_rect([x, y - 6.0], [x + 6.0, y - 3.0], color)
+                .filled(true)
                 .build();
+            draw.add_rect([x, y - 3.0], [x + 13.0, y + 6.0], color)
+                .rounding(1.0)
+                .filled(true)
+                .build();
+        }
+        TreeEntryIcon::Dataset => {
+            draw.add_rect([x, y - 6.0], [x + 12.0, y + 6.0], color)
+                .rounding(1.0)
+                .build();
+            for offset in [-2.0, 2.0] {
+                draw.add_line([x + 3.0, y + offset], [x + 9.0, y + offset], color)
+                    .build();
+            }
+        }
+        TreeEntryIcon::Dimension => {
+            // Extension lines and arrows read as a measurement/dimension icon.
+            draw.add_line([x + 1.0, y - 5.5], [x + 1.0, y + 5.0], color)
+                .build();
+            draw.add_line([x + 11.0, y - 5.5], [x + 11.0, y + 5.0], color)
+                .build();
+            draw.add_line([x + 1.0, y], [x + 11.0, y], color).build();
+            for (from, to) in [
+                ([x + 1.0, y], [x + 4.0, y - 2.0]),
+                ([x + 1.0, y], [x + 4.0, y + 2.0]),
+                ([x + 11.0, y], [x + 8.0, y - 2.0]),
+                ([x + 11.0, y], [x + 8.0, y + 2.0]),
+            ] {
+                draw.add_line(from, to, color).build();
+            }
         }
     }
     if geolocated {
