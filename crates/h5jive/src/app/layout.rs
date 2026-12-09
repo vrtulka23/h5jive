@@ -65,13 +65,15 @@ impl App {
             .poll(&self.settings.dataset_sources, &mut self.session.notices);
         let palette = self.settings.palette.clone();
         let control_base = mix_color(palette.panel, [1.0, 1.0, 1.0, 1.0], 0.055);
-        let control_bg = mix_color(control_base, palette.accent, 0.16);
-        let control_hover = palette.view_selected;
-        let control_active = palette.view_selected;
-        let button_bg = control_bg;
-        let button_hover = control_hover;
-        let button_active = control_active;
+        let control_bg = control_base;
+        let control_hover = mix_color(control_base, palette.text, 0.08);
+        let control_active = mix_color(control_base, palette.text, 0.14);
+        let button_bg = mix_color(control_base, palette.accent, 0.16);
+        let button_hover = palette.accent;
         let accent_active = mix_color(palette.accent, palette.text, 0.18);
+        let button_active = accent_active;
+        let slider_grab = mix_color(control_base, palette.accent, 0.58);
+        let text_selected_bg = mix_color(control_bg, palette.accent, 0.45);
         let _theme_colors = ThemeColors(
             [
                 (StyleColor::Text, palette.text),
@@ -89,9 +91,9 @@ impl App {
                 (StyleColor::ButtonHovered, button_hover),
                 (StyleColor::ButtonActive, button_active),
                 (StyleColor::CheckMark, palette.accent),
-                (StyleColor::CheckboxSelectedBg, control_active),
-                (StyleColor::SliderGrab, control_bg),
-                (StyleColor::SliderGrabActive, control_hover),
+                (StyleColor::CheckboxSelectedBg, button_bg),
+                (StyleColor::SliderGrab, slider_grab),
+                (StyleColor::SliderGrabActive, palette.accent),
                 (StyleColor::Header, palette.panel),
                 (StyleColor::HeaderHovered, control_hover),
                 (StyleColor::HeaderActive, control_active),
@@ -114,7 +116,7 @@ impl App {
                 (StyleColor::ResizeGripActive, accent_active),
                 (StyleColor::SeparatorHovered, palette.accent),
                 (StyleColor::SeparatorActive, accent_active),
-                (StyleColor::TextSelectedBg, control_active),
+                (StyleColor::TextSelectedBg, text_selected_bg),
                 (StyleColor::InputTextCursor, palette.accent),
                 (StyleColor::NavCursor, palette.accent),
             ]

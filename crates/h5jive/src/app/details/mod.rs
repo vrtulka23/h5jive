@@ -102,13 +102,7 @@ fn draw_wrapped_details_tabs(
                 row_top = min[1];
             }
             let active = tab == selected;
-            let background = if hovered {
-                palette.view_hover
-            } else if active {
-                palette.accent
-            } else {
-                palette.panel
-            };
+            let background = details_tab_background(active, hovered, palette);
             let rounding = tab_rounding.min(width * 0.5 - 1.0).max(0.0);
             let draw = ui.get_window_draw_list();
             draw.add_rect([min[0], min[1] + 1.0], [max[0], max[1] - 1.0], background)
@@ -141,6 +135,16 @@ fn draw_wrapped_details_tabs(
     }
     drop(spacing);
     clicked
+}
+
+fn details_tab_background(active: bool, hovered: bool, palette: &Palette) -> [f32; 4] {
+    if active {
+        palette.accent
+    } else if hovered {
+        palette.view_hover
+    } else {
+        palette.panel
+    }
 }
 
 fn wrap_tab_rows(natural_widths: &[f32], available_width: f32) -> Vec<Vec<usize>> {
@@ -192,6 +196,21 @@ mod tests {
     fn file_tab_is_the_default_and_first_tab() {
         assert_eq!(DetailsTab::default(), DetailsTab::File);
         assert_eq!(DetailsTab::ALL.first(), Some(&DetailsTab::File));
+    }
+
+    #[test]
+    fn selected_tab_color_takes_precedence_over_hover() {
+        let palette = Settings::load().unwrap().palette;
+
+        assert_eq!(details_tab_background(true, true, &palette), palette.accent);
+        assert_eq!(
+            details_tab_background(true, false, &palette),
+            palette.accent
+        );
+        assert_eq!(
+            details_tab_background(false, true, &palette),
+            palette.view_hover
+        );
     }
 
     #[test]
