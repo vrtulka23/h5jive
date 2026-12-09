@@ -6,6 +6,21 @@ mod legend;
 pub(crate) use layout::*;
 pub(crate) use legend::*;
 
+fn with_plot_axis_style<R>(
+    plot_ui: &PlotUi<'_>,
+    idle_plot_bg: [f32; 4],
+    axis_hover: [f32; 4],
+    draw: impl FnOnce() -> R,
+) -> R {
+    plot_ui.with_style_color(PlotColorElement::FrameBg, idle_plot_bg, || {
+        plot_ui.with_style_color(PlotColorElement::AxisBg, [0.0; 4], || {
+            plot_ui.with_style_color(PlotColorElement::AxisBgHovered, axis_hover, || {
+                plot_ui.with_style_color(PlotColorElement::AxisBgActive, axis_hover, draw)
+            })
+        })
+    })
+}
+
 fn overview_for_visible<'a>(
     view: &'a Option<(HeatmapOverviewKey, Result<HeatmapImage, String>)>,
     full: &'a Option<(HeatmapOverviewKey, Result<HeatmapImage, String>)>,
@@ -239,6 +254,8 @@ impl App {
                 self.settings.heatmap_value_max,
             ))
         };
+        let idle_plot_bg = self.settings.palette.background;
+        let axis_hover = self.settings.palette.view_selected;
         let range_provisional = self.settings.heatmap_auto_range && display_range.is_none();
         let available = ui.content_region_avail();
         let legend_width = self
@@ -333,7 +350,7 @@ impl App {
             .as_ref()
             .filter(|(key, _)| key == &tick_key)
             .map(|(_, limits)| *limits);
-        let Some(limits) = plot_ui.with_colormap(colormap, || {
+        let draw_plot = || {
             plot_ui.with_plot_setup(
                 &title,
                 [plot_width, available[1] - 2.0],
@@ -818,6 +835,9 @@ impl App {
                     limits
                 },
             )
+        };
+        let Some(limits) = plot_ui.with_colormap(colormap, || {
+            with_plot_axis_style(plot_ui, idle_plot_bg, axis_hover, draw_plot)
         }) else {
             return;
         };

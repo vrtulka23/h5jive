@@ -574,23 +574,13 @@ impl App {
             ui.text_wrapped(
                 "This removes only the attribute. Dataset values are not changed, and the action cannot be undone.",
             );
-            if draw_accent_button(
-                ui,
-                &self.settings.palette,
-                "Delete attribute##metadata_confirm_delete",
-                [0.0, 0.0],
-            ) {
+            if draw_dialog_button(ui, "Delete attribute##metadata_confirm_delete", [0.0, 0.0]) {
                 self.metadata.pending_delete = None;
                 ui.close_current_popup();
                 self.start_metadata_delete(&pending.selection, pending.deletion);
             }
             ui.same_line_with_spacing(0.0, PANEL_GAP);
-            if draw_accent_button(
-                ui,
-                &self.settings.palette,
-                "Cancel##metadata_cancel_delete",
-                [0.0, 0.0],
-            ) {
+            if draw_dialog_button(ui, "Cancel##metadata_cancel_delete", [0.0, 0.0]) {
                 self.metadata.pending_delete = None;
                 ui.close_current_popup();
             }

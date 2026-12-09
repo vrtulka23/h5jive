@@ -29,6 +29,11 @@ changing a cross-cutting flow.
    and compose after the runtime project; do not apply them from the runtime
    `DIPfile`. Build-only constants live in `settings/build/`. Use palette colors
    and the shared UI helpers rather than hardcoded theme colors.
+   All buttons, including modal popup and dialog buttons, use the global button
+   colors from `layout.rs`. Do not locally override `StyleColor::Button`,
+   `ButtonHovered`, or `ButtonActive` for popup actions, and do not reintroduce
+   accent-orange dialog buttons. Use `draw_dialog_button` for sized dialog
+   actions so the shared theme stays authoritative.
 5. Preserve Dear ImGui scope pairing and stable widget IDs. Use a bounded
    `ListClipper` or table scrolling for large lists. Keep view and plugin
    selections usable when files are absent or loading.

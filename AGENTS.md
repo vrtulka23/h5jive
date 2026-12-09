@@ -25,6 +25,10 @@ directions. Preserve them when adding code.
    `crates/h5jive/src/plugins/AGENTS.md` for notice semantics. Help popups use
    the help-popup creation contract and shared heading, explanatory text, and
    framed code-example hierarchy defined in `crates/h5jive/src/app/AGENTS.md`.
+   All buttons, including modal popup and dialog buttons, use the shared global
+   button theme. Do not add popup-specific button color overrides or reintroduce
+   accent-orange dialog buttons; use `draw_dialog_button` for sized dialog
+   actions.
 6. Run `./scripts/check-layering.sh` after structural changes. The full
    validation sequence is `cargo fmt --all`, `cargo check --workspace
    --all-targets`, `cargo test -p h5jive-data -- --test-threads=1`, and

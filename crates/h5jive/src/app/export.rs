@@ -63,11 +63,11 @@ impl App {
                 ) {
                     browse_path = Some(dialog.path.clone());
                 }
-                if draw_accent_button(ui, &self.settings.palette, "Save", [0.0, 0.0]) {
+                if draw_dialog_button(ui, "Save", [0.0, 0.0]) {
                     save = true;
                 }
                 ui.same_line();
-                if draw_accent_button(ui, &self.settings.palette, "Close", [0.0, 0.0]) {
+                if draw_dialog_button(ui, "Close", [0.0, 0.0]) {
                     close = true;
                 }
                 if let Some(message) = &dialog.message {

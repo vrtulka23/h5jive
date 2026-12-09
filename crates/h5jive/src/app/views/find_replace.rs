@@ -166,7 +166,6 @@ impl App {
             .begin()
         {
             ui.set_window_size_with_cond([620.0, 400.0], Condition::FirstUseEver);
-            let palette = self.settings.palette.clone();
 
             let width = ui.content_region_avail()[0];
             let controls_width = 250.0_f32;
@@ -235,7 +234,7 @@ impl App {
                 let searching = dialog.search_job.is_busy();
                 {
                     let _disabled = ui.begin_disabled_with_cond(searching);
-                    if draw_accent_button(ui, &palette, "Find all", [0.0, 0.0]) {
+                    if draw_dialog_button(ui, "Find all", [0.0, 0.0]) {
                         start_search = true;
                     }
                 }
@@ -247,7 +246,7 @@ impl App {
                 );
                 if searching {
                     ui.same_line_with_spacing(0.0, PANEL_GAP);
-                    if draw_accent_button(ui, &palette, "Cancel search", [0.0, 0.0]) {
+                    if draw_dialog_button(ui, "Cancel search", [0.0, 0.0]) {
                         dialog.cancel.store(true, Ordering::Relaxed);
                     }
                     item_tip(
@@ -286,7 +285,7 @@ impl App {
                     && self.dataset.bulk_replace_job.is_none();
                 {
                     let _disabled = ui.begin_disabled_with_cond(!can_replace_all);
-                    if draw_accent_button(ui, &palette, "Replace all matches", [0.0, 0.0]) {
+                    if draw_dialog_button(ui, "Replace all matches", [0.0, 0.0]) {
                         start_replace = true;
                         ui.close_current_popup();
                     }
@@ -329,12 +328,7 @@ impl App {
                                     ]);
                                     {
                                         let _disabled = ui.begin_disabled_with_cond(!has_previous);
-                                        if draw_accent_button(
-                                            ui,
-                                            &palette,
-                                            "<",
-                                            [button_size, button_size],
-                                        ) {
+                                        if draw_dialog_button(ui, "<", [button_size, button_size]) {
                                             dialog.first_result =
                                                 dialog.first_result.saturating_sub(PAGE as u64);
                                             start_search = true;
@@ -352,12 +346,7 @@ impl App {
                                     ]);
                                     {
                                         let _disabled = ui.begin_disabled_with_cond(!has_next);
-                                        if draw_accent_button(
-                                            ui,
-                                            &palette,
-                                            ">",
-                                            [button_size, button_size],
-                                        ) {
+                                        if draw_dialog_button(ui, ">", [button_size, button_size]) {
                                             dialog.first_result += PAGE as u64;
                                             start_search = true;
                                         }

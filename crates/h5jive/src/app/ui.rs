@@ -1017,16 +1017,7 @@ pub(super) fn draw_update_button_with_height(
     clicked
 }
 
-pub(super) fn draw_accent_button(ui: &Ui, palette: &Palette, label: &str, size: [f32; 2]) -> bool {
-    let _button = ui.push_style_color(StyleColor::Button, palette.accent);
-    let _hover = ui.push_style_color(
-        StyleColor::ButtonHovered,
-        mix_color(palette.accent, palette.text, 0.18),
-    );
-    let _active = ui.push_style_color(
-        StyleColor::ButtonActive,
-        mix_color(palette.accent, palette.panel, 0.2),
-    );
+pub(super) fn draw_dialog_button(ui: &Ui, label: &str, size: [f32; 2]) -> bool {
     if size == [0.0, 0.0] {
         ui.button(label)
     } else {

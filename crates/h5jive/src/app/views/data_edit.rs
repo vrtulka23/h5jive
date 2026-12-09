@@ -255,24 +255,14 @@ impl App {
             ui.text_wrapped("This dataset has staged cell changes. Apply or discard them before switching datasets.");
             let button_width = ui.calc_text_size("Apply changes")[0] + 24.0;
             let button_size = [button_width, ui.frame_height()];
-            if draw_accent_button(
-                ui,
-                &self.settings.palette,
-                "Apply changes##switch_dataset",
-                button_size,
-            ) {
+            if draw_dialog_button(ui, "Apply changes##switch_dataset", button_size) {
                 self.start_cell_edit_job(&current);
                 if self.dataset.cell_edit_job.is_some() {
                     ui.close_current_popup();
                 }
             }
             ui.same_line_with_spacing(0.0, PANEL_GAP);
-            if draw_accent_button(
-                ui,
-                &self.settings.palette,
-                "Discard##switch_dataset",
-                button_size,
-            ) {
+            if draw_dialog_button(ui, "Discard##switch_dataset", button_size) {
                 self.dataset
                     .pending_cell_edits
                     .retain(|key, _| key.file != current.file || key.path != current.path);
@@ -282,12 +272,7 @@ impl App {
                 ui.close_current_popup();
             }
             ui.same_line_with_spacing(0.0, PANEL_GAP);
-            if draw_accent_button(
-                ui,
-                &self.settings.palette,
-                "Cancel##switch_dataset",
-                button_size,
-            ) {
+            if draw_dialog_button(ui, "Cancel##switch_dataset", button_size) {
                 self.session.queued_selection = None;
                 ui.close_current_popup();
             }

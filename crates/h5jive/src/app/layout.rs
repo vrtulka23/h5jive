@@ -57,9 +57,13 @@ impl App {
             .dataset_browser
             .poll(&self.settings.dataset_sources, &mut self.session.notices);
         let palette = self.settings.palette.clone();
-        let control_bg = mix_color(palette.panel, [1.0, 1.0, 1.0, 1.0], 0.055);
-        let control_hover = mix_color(control_bg, palette.accent, 0.25);
-        let control_active = mix_color(control_bg, palette.accent, 0.38);
+        let control_base = mix_color(palette.panel, [1.0, 1.0, 1.0, 1.0], 0.055);
+        let control_bg = mix_color(control_base, palette.accent, 0.16);
+        let control_hover = palette.view_selected;
+        let control_active = palette.view_selected;
+        let button_bg = control_bg;
+        let button_hover = control_hover;
+        let button_active = control_active;
         let accent_active = mix_color(palette.accent, palette.text, 0.18);
         let _theme_colors = ThemeColors(
             [
@@ -74,16 +78,16 @@ impl App {
                 (StyleColor::FrameBg, control_bg),
                 (StyleColor::FrameBgHovered, control_hover),
                 (StyleColor::FrameBgActive, control_active),
-                (StyleColor::Button, control_bg),
-                (StyleColor::ButtonHovered, control_hover),
-                (StyleColor::ButtonActive, palette.accent),
+                (StyleColor::Button, button_bg),
+                (StyleColor::ButtonHovered, button_hover),
+                (StyleColor::ButtonActive, button_active),
                 (StyleColor::CheckMark, palette.accent),
                 (StyleColor::CheckboxSelectedBg, control_active),
-                (StyleColor::SliderGrab, palette.accent),
-                (StyleColor::SliderGrabActive, accent_active),
+                (StyleColor::SliderGrab, control_bg),
+                (StyleColor::SliderGrabActive, control_hover),
                 (StyleColor::Header, palette.panel),
-                (StyleColor::HeaderHovered, palette.view_hover),
-                (StyleColor::HeaderActive, palette.accent),
+                (StyleColor::HeaderHovered, control_hover),
+                (StyleColor::HeaderActive, control_active),
                 (StyleColor::Tab, palette.panel),
                 (StyleColor::TabHovered, palette.view_hover),
                 (StyleColor::TabSelected, palette.accent),
@@ -98,7 +102,7 @@ impl App {
                 (StyleColor::ScrollbarGrab, control_bg),
                 (StyleColor::ScrollbarGrabHovered, control_hover),
                 (StyleColor::ScrollbarGrabActive, palette.accent),
-                (StyleColor::ResizeGrip, control_hover),
+                (StyleColor::ResizeGrip, control_bg),
                 (StyleColor::ResizeGripHovered, palette.accent),
                 (StyleColor::ResizeGripActive, accent_active),
                 (StyleColor::SeparatorHovered, palette.accent),
@@ -1897,7 +1901,7 @@ impl App {
         draw.add_rect(
             segment_min(current),
             segment_max(current),
-            mix_color(palette.panel, palette.accent, 0.30),
+            palette.view_selected,
         )
         .filled(true)
         .rounding(inner_rounding)
@@ -3807,12 +3811,7 @@ impl App {
             ui.text(picker.target.title());
             ui.separator();
             let icon_button_size = ui.frame_height() + 6.0;
-            if draw_accent_button(
-                ui,
-                &self.settings.palette,
-                "##file_picker_refresh",
-                [icon_button_size; 2],
-            ) {
+            if draw_dialog_button(ui, "##file_picker_refresh", [icon_button_size; 2]) {
                 navigate = Some(picker.directory.clone());
             }
             draw_file_picker_refresh_icon(ui, &self.settings.palette);
@@ -3823,12 +3822,7 @@ impl App {
                 "Rescan this folder if a file was added outside H5Jive.",
             );
             ui.same_line_with_spacing(0.0, PANEL_GAP);
-            if draw_accent_button(
-                ui,
-                &self.settings.palette,
-                "##file_picker_new_folder",
-                [icon_button_size; 2],
-            ) {
+            if draw_dialog_button(ui, "##file_picker_new_folder", [icon_button_size; 2]) {
                 picker.creating_folder = !picker.creating_folder;
                 picker.error = None;
             }
@@ -3847,12 +3841,7 @@ impl App {
             });
             ui.same_line_with_spacing(0.0, PANEL_GAP);
             let _delete_disabled = ui.begin_disabled_with_cond(selected_file.is_none());
-            if draw_accent_button(
-                ui,
-                &self.settings.palette,
-                "##file_picker_delete",
-                [icon_button_size; 2],
-            ) {
+            if draw_dialog_button(ui, "##file_picker_delete", [icon_button_size; 2]) {
                 picker.pending_delete = selected_file.cloned();
                 picker.error = None;
             }
@@ -3880,24 +3869,14 @@ impl App {
                 ui.input_text("##file_picker_folder_name", &mut picker.new_folder_name)
                     .build();
                 ui.same_line();
-                if draw_accent_button(
-                    ui,
-                    &self.settings.palette,
-                    "Create##file_picker_folder",
-                    [0.0, 0.0],
-                ) {
+                if draw_dialog_button(ui, "Create##file_picker_folder", [0.0, 0.0]) {
                     match create_file_picker_folder(&picker.directory, &picker.new_folder_name) {
                         Ok(path) => navigate = Some(path),
                         Err(error) => picker.error = Some(error),
                     }
                 }
                 ui.same_line();
-                if draw_accent_button(
-                    ui,
-                    &self.settings.palette,
-                    "Cancel##file_picker_folder",
-                    [0.0, 0.0],
-                ) {
+                if draw_dialog_button(ui, "Cancel##file_picker_folder", [0.0, 0.0]) {
                     picker.creating_folder = false;
                     picker.new_folder_name.clear();
                     picker.error = None;
@@ -3906,12 +3885,7 @@ impl App {
             if let Some(path) = picker.pending_delete.clone() {
                 ui.separator();
                 ui.text_wrapped(format!("Permanently delete {}?", display_path(&path)));
-                if draw_accent_button(
-                    ui,
-                    &self.settings.palette,
-                    "Delete file##file_picker_confirm_delete",
-                    [0.0, 0.0],
-                ) {
+                if draw_dialog_button(ui, "Delete file##file_picker_confirm_delete", [0.0, 0.0]) {
                     match delete_file_picker_selection(
                         picker,
                         &path,
@@ -3934,12 +3908,7 @@ impl App {
                     picker.pending_delete = None;
                 }
                 ui.same_line();
-                if draw_accent_button(
-                    ui,
-                    &self.settings.palette,
-                    "Keep file##file_picker_cancel_delete",
-                    [0.0, 0.0],
-                ) {
+                if draw_dialog_button(ui, "Keep file##file_picker_cancel_delete", [0.0, 0.0]) {
                     picker.pending_delete = None;
                 }
             }
@@ -4009,7 +3978,7 @@ impl App {
                 ui.set_next_item_width(ui.content_region_avail()[0].max(120.0));
                 ui.input_text("##picker_save_name", &mut picker.filename)
                     .build();
-                if draw_accent_button(ui, &self.settings.palette, "Use path", [0.0, 0.0]) {
+                if draw_dialog_button(ui, "Use path", [0.0, 0.0]) {
                     let name = picker.filename.trim();
                     if name.is_empty()
                         || name == "."
