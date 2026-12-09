@@ -2257,6 +2257,11 @@ mod tests {
     use super::*;
     use dear_app::imgui::{Condition, Context};
 
+    #[cfg(windows)]
+    type TestReference = hdf5_metno::ObjectReference2;
+    #[cfg(not(windows))]
+    type TestReference = hdf5_metno::ObjectReference1;
+
     fn demo_files() -> ([PathBuf; 2], [File; 2]) {
         let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/plugins/path_comparison");
@@ -2520,8 +2525,7 @@ mod tests {
             .with_data(&[42_i32])
             .create("target")
             .unwrap();
-        let reference: hdf5_metno::ObjectReference1 =
-            source.group("/").unwrap().reference("target").unwrap();
+        let reference: TestReference = source.group("/").unwrap().reference("target").unwrap();
         source
             .new_dataset_builder()
             .with_data(&[reference])
@@ -2541,7 +2545,7 @@ mod tests {
         let references = target
             .dataset("refs")
             .unwrap()
-            .read_1d::<hdf5_metno::ObjectReference1>()
+            .read_1d::<TestReference>()
             .unwrap();
         assert!(matches!(
             target

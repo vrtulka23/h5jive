@@ -67,6 +67,13 @@ Windows/MSYS2 builds have several recurring traps:
   variable-length strings; fixed-size attributes need no reclamation. Create
   legacy object references from an object location such as a group, not from a
   file identifier.
+- HDF5 2.3 requires `hdf5-metno` 0.15.4 or newer and `hdf5-metno-sys` 0.12.8
+  or newer. Its legacy `ObjectReference1` creation path is unreliable; use
+  `ObjectReference2` for new references when the bindings expose it. Copy
+  variable-length ASCII and Unicode attributes through the typed
+  `VarLenAscii`/`VarLenUnicode` readers and writers instead of manual
+  `H5Aread` plus `H5Dvlen_reclaim`; the latter can fail during reclamation even
+  after a successful write.
 - Diagnose Windows failures with `gh run view <run-id> --log-failed`. Fix the
   underlying portability issue; do not silently skip the test or disable the
   platform job merely because the failure is Windows-specific.

@@ -2,8 +2,10 @@
 
 use crate::{display_path, error, DataError, Entry, File, Kind, Result};
 use hdf5_metno::{
-    plist::ObjectCopy, File as H5File, Group, IndexType, IterationOrder, LinkType, Location,
-    LocationType, MinorErrorCode,
+    plist::ObjectCopy,
+    types::{TypeDescriptor, VarLenAscii, VarLenUnicode},
+    File as H5File, Group, IndexType, IterationOrder, LinkType, Location, LocationType,
+    MinorErrorCode,
 };
 #[allow(deprecated)]
 use hdf5_metno_sys::h5d::H5Dvlen_reclaim;
@@ -162,6 +164,7 @@ fn copy_h5_attributes(source: &Location, destination: &Location) -> Result<()> {
         }
         let source_attr = source.attr(&name).map_err(error)?;
         let dtype = source_attr.dtype().map_err(error)?;
+        let descriptor = dtype.to_descriptor().map_err(error)?;
         let space = source_attr.space().map_err(error)?;
         let encoding = source_attr.create_plist().map_err(error)?.char_encoding();
         let destination_attr = destination
@@ -171,6 +174,26 @@ fn copy_h5_attributes(source: &Location, destination: &Location) -> Result<()> {
             .shape(space.extents().map_err(error)?)
             .create(name.as_str())
             .map_err(error)?;
+
+        match descriptor {
+            TypeDescriptor::VarLenAscii => {
+                let values = source_attr.read_raw::<VarLenAscii>().map_err(error)?;
+                destination_attr
+                    .as_writer()
+                    .write_raw(values.as_slice())
+                    .map_err(error)?;
+                continue;
+            }
+            TypeDescriptor::VarLenUnicode => {
+                let values = source_attr.read_raw::<VarLenUnicode>().map_err(error)?;
+                destination_attr
+                    .as_writer()
+                    .write_raw(values.as_slice())
+                    .map_err(error)?;
+                continue;
+            }
+            _ => {}
+        }
 
         let byte_len = dtype
             .size()
