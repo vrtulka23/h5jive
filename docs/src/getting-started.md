@@ -92,9 +92,10 @@ values such as local dataset roots. Add new sources and formats under
 ## Requirements
 
 Builds need Rust and Cargo, CMake, a C++ compiler, and the HDF5 C library. The
-SNT3 0.12.0 Rust binding builds its matching native source by default. On macOS,
-the launch script uses the system graphics backend; Linux also needs a working
-graphics backend to run the app. On Ubuntu 22.04, install build dependencies with:
+SNT3 0.12.1 Rust binding uses the matching release SDK and rebuilds its HDF5
+adapter against the local HDF5. On macOS, the launch script uses the system
+graphics backend; Linux also needs a working graphics backend to run the app. On
+Ubuntu 22.04, install build dependencies with:
 
 ```sh
 sudo apt-get update
@@ -218,7 +219,9 @@ Pass file paths to open them at launch. Append `:/dataset/path` to select a
 dataset immediately; with two files, the first specified dataset is selected.
 `./h5jive.sh --help` lists the
 available options. `SNT3_PREFIX` and `SNT3_BUILD_DIR` can select an external
-native SNT3 build; otherwise the crate's bundled SNT3 source is used.
+native SNT3 build. On Windows, source `scripts/stage-snt3-sdk.sh` from an MSYS2
+shell before Cargo to build the HDF5 adapter against the same shared HDF5 used by
+the rest of the application.
 You can also set or replace input file A and B from the **Files** menu while
 the viewer is running. Enter a path or click the folder icon to open the file
 picker. Both file trees remain available in the sidebar, where clicking the

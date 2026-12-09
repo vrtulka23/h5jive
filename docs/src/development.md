@@ -84,12 +84,13 @@ editors exist because changing them changes how stored values are interpreted.
 
 ## Build and API reference
 
-The SNT3 runtime and build helper are pinned together at 0.12.0. The sys crate
-builds the matching bundled native source, including the MinGW thread-local
-storage and C++ runtime linking fixes. DIPL data patterns use exact array
-extents with `= none` when payloads are omitted. Windows builds use UCRT64's
-native compiler and HDF5 paths; no separate SNT3 source patch or build is
-needed.
+The SNT3 runtime and build helper are pinned together at 0.12.1. DIPL data
+patterns use exact array extents with `= none` when payloads are omitted.
+Windows builds source `scripts/stage-snt3-sdk.sh` before Cargo. It verifies the
+matching release SDK, rebuilds only the SNT3 HDF5 adapter from the crate's
+source against UCRT64's shared HDF5, and stages it with the SDK archives. This
+avoids the sys crate recording MinGW's `libhdf5.dll.a` import library as a
+static archive, which otherwise loads a second HDF5 runtime.
 
 The workspace uses the Dear ImGui 0.23 release train. ImPlot entry points take
 `PlotUi`; axis configuration runs in the `with_plot_setup` setup closure, and
@@ -166,10 +167,10 @@ and user-project initialization are checked in the installed directory.
 
 Native release builds compile the source selected by the release tag. The
 manual workflow's "Use workflow from" selector chooses the workflow definition
-only. Release preparation rejects source with SNT3 sys older than 0.12.0,
-which lacks the MinGW TLS fixes and C++ runtime linking fixes, and records the
-tagged commit. All platform jobs check out that exact commit so a later tag
-change cannot make them build different sources.
+only. Release preparation rejects source with SNT3 sys older than 0.12.1,
+which lacks the SDK staging path and its MinGW fixes, and records the tagged
+commit. All platform jobs check out that exact commit so a later tag change
+cannot make them build different sources.
 
 Run the reproducible demo generator with:
 
