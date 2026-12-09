@@ -2520,7 +2520,8 @@ mod tests {
             .with_data(&[42_i32])
             .create("target")
             .unwrap();
-        let reference: hdf5_metno::ObjectReference1 = source.reference("target").unwrap();
+        let reference: hdf5_metno::ObjectReference1 =
+            source.group("/").unwrap().reference("target").unwrap();
         source
             .new_dataset_builder()
             .with_data(&[reference])
@@ -2543,7 +2544,11 @@ mod tests {
             .read_1d::<hdf5_metno::ObjectReference1>()
             .unwrap();
         assert!(matches!(
-            target.dereference(&references[0]).unwrap(),
+            target
+                .group("/")
+                .unwrap()
+                .dereference(&references[0])
+                .unwrap(),
             hdf5_metno::ReferencedObject::Dataset(_)
         ));
         drop(target);

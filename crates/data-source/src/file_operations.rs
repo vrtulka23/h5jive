@@ -11,6 +11,7 @@ use hdf5_metno_sys::{
     h5a::{H5Aread, H5Awrite},
     h5o::{H5O_COPY_EXPAND_REFERENCE_FLAG, H5O_COPY_WITHOUT_ATTR_FLAG},
     h5p::{H5Pset_copy_object, H5P_DEFAULT},
+    h5t::{H5T_class_t, H5Tdetect_class, H5Tis_variable_str},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -189,14 +190,18 @@ fn copy_h5_attributes(source: &Location, destination: &Location) -> Result<()> {
         let write_result = hdf5_metno::sync::sync(|| unsafe {
             H5Awrite(destination_id, dtype_id, buffer.as_ptr().cast())
         });
-        let reclaim_result = hdf5_metno::sync::sync(|| unsafe {
-            H5Dvlen_reclaim(
-                dtype_id,
-                space.id(),
-                H5P_DEFAULT,
-                buffer.as_mut_ptr().cast(),
-            )
-        });
+        let reclaim_result = if h5_type_has_vlen_data(dtype_id) {
+            hdf5_metno::sync::sync(|| unsafe {
+                H5Dvlen_reclaim(
+                    dtype_id,
+                    space.id(),
+                    H5P_DEFAULT,
+                    buffer.as_mut_ptr().cast(),
+                )
+            })
+        } else {
+            0
+        };
         if write_result < 0 {
             let _ = destination.delete_attr(&name);
             return Err(error(format!("Could not write attribute {name}")));
@@ -206,6 +211,12 @@ fn copy_h5_attributes(source: &Location, destination: &Location) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn h5_type_has_vlen_data(dtype_id: hdf5_metno_sys::h5i::hid_t) -> bool {
+    hdf5_metno::sync::sync(|| unsafe {
+        H5Tdetect_class(dtype_id, H5T_class_t::H5T_VLEN) > 0 || H5Tis_variable_str(dtype_id) > 0
+    })
 }
 
 fn copy_h5_attribute_tree(source: &Group, destination: &Group) -> Result<()> {

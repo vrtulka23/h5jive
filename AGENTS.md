@@ -51,6 +51,26 @@ directions. Preserve them when adding code.
    reasonably need to adjust. Keep only internal invariants and deliberate
    compiled safety ceilings out of user settings.
 
+Windows/MSYS2 builds have several recurring traps:
+
+- The Windows GNU jobs use MSYS2 UCRT64 packages whose dependencies can change
+  independently of `Cargo.lock`. After a package update, read past the first
+  linker error and check both the imported libraries and HDF5 runtime behavior.
+  HDF5 2.x uses transitive zlib-ng, SZ, and AEC dependencies; when a sys crate
+  links only `-lhdf5`, pass the required static archives explicitly with
+  `RUSTFLAGS` and `-C link-arg=-l:lib*.a`.
+- Keep Windows builds on `--target-dir target/${matrix.target}` without
+  `--target`. Cargo omits host `RUSTFLAGS` from build-script links when
+  `--target` is set, which can reintroduce missing native symbols.
+- Follow HDF5 API contracts strictly rather than relying on older libraries'
+  leniency. Call `H5Dvlen_reclaim` only for variable-length datatypes or
+  variable-length strings; fixed-size attributes need no reclamation. Create
+  legacy object references from an object location such as a group, not from a
+  file identifier.
+- Diagnose Windows failures with `gh run view <run-id> --log-failed`. Fix the
+  underlying portability issue; do not silently skip the test or disable the
+  platform job merely because the failure is Windows-specific.
+
 `dear-app` and `dear-implot` temporarily use upstream Git `main` for the WGPU
 native-display-handle fix. Keep both on the same Git source and preserve the
 commit in `Cargo.lock`; CI builds use `--locked`. As soon as a published release
