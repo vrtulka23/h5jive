@@ -14,3 +14,8 @@ Examples are grouped by their purpose:
 | [`plugins/spatiotemporal_subset/`](plugins/spatiotemporal_subset/README.md) | Synthetic North Sea swaths and a [real ERA5 sample](plugins/spatiotemporal_subset/era5/LICENSE.md) for NetCDF subsetting |
 
 Each plugin directory has its own README and generator command.
+
+Installed releases expose a curated subset under **Files → Example files**.
+The release archives keep this whole directory beside the executable and
+settings tree, so the menu entries can open ordinary filesystem paths without
+extracting data embedded in the executable.

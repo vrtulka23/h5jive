@@ -432,7 +432,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         prefer_xwayland_for_file_drops();
     }
     let forwarded_x11 = is_forwarded_x11();
-    let settings = Settings::load()?;
+    let mut settings = Settings::load()?;
     let files: Vec<File> = inputs
         .iter()
         .map(|(path, _)| {
@@ -455,6 +455,9 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
         return Ok(());
+    }
+    if let Err(error) = settings.record_recent_files(inputs.iter().map(|(path, _)| path.clone())) {
+        eprintln!("Could not update recent files: {error}");
     }
     let mut config = AppConfig {
         window_title: format!("{} v{}", settings.title, env!("CARGO_PKG_VERSION")),

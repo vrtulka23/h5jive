@@ -64,6 +64,10 @@ if ($Uninstall) {
         }
         Get-ChildItem -LiteralPath $InstallDir -File -Filter '*.dll' |
             Remove-Item -Force
+        $examples = Join-Path $InstallDir 'examples'
+        if (Test-Path -LiteralPath $examples -PathType Container) {
+            Remove-Item -LiteralPath $examples -Recurse -Force
+        }
         Write-Host "Uninstalled H5Jive from $InstallDir"
         Write-Host "User settings retained at $(Join-Path $InstallDir 'settings\user')"
     } else {

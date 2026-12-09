@@ -289,6 +289,7 @@ jobs:
           cp settings/user/README.md bundle/settings/user/
           cp settings/user/dataset/formats/README.md bundle/settings/user/dataset/formats/
           cp settings/user/dataset/sources/README.md bundle/settings/user/dataset/sources/
+          cp -R examples bundle/
           cp README.md LICENSE bundle/
           cp "$RUNNER_TEMP/hdf5-1.10.11/COPYING" bundle/lib/HDF5-LICENSE
           cp "$RUNNER_TEMP/netcdf-c-4.9.3/COPYRIGHT" bundle/lib/NetCDF-LICENSE
@@ -314,6 +315,7 @@ jobs:
           # The smoke launch also creates the first-install user DIPL starter.
           (cd "$(mktemp -d)" && "$bundle_exe" --inspect)
           test -f bundle/settings/user/overrides.dip
+          test -f bundle/examples/arrays/space_demo.hdf5
           tar -C bundle -czf dist/${{ matrix.archive }} .
 
       - name: Package macOS executable and libraries
@@ -327,6 +329,7 @@ jobs:
           cp settings/user/README.md bundle/settings/user/
           cp settings/user/dataset/formats/README.md bundle/settings/user/dataset/formats/
           cp settings/user/dataset/sources/README.md bundle/settings/user/dataset/sources/
+          cp -R examples bundle/
           cp README.md LICENSE assets/h5jive.icns bundle/
           cp "$RUNNER_TEMP/hdf5-patched/install/lib/HDF5-LICENSE" bundle/lib/
           dylibbundler -b -x bundle/h5jive -d bundle/lib -p @executable_path/lib
@@ -338,6 +341,7 @@ jobs:
           # The smoke launch also creates the first-install user DIPL starter.
           (cd "$(mktemp -d)" && "$bundle_exe" --inspect)
           test -f bundle/settings/user/overrides.dip
+          test -f bundle/examples/arrays/space_demo.hdf5
           tar -C bundle -czf dist/${{ matrix.archive }} .
 
       - name: Package Windows executable and libraries
@@ -352,6 +356,7 @@ jobs:
           cp settings/user/README.md bundle/settings/user/
           cp settings/user/dataset/formats/README.md bundle/settings/user/dataset/formats/
           cp settings/user/dataset/sources/README.md bundle/settings/user/dataset/sources/
+          cp -R examples bundle/
           cp README.md LICENSE bundle/
           # Ship the UCRT64 DLLs referenced by the executable, including HDF5.
           ldd bundle/h5jive.exe | awk '/\/ucrt64\/bin\// {print $3}' | while read -r dll; do
@@ -361,6 +366,7 @@ jobs:
           # The smoke launch also creates the first-install user DIPL starter.
           (cd "$(mktemp -d)" && "$bundle_exe" --inspect)
           test -f bundle/settings/user/overrides.dip
+          test -f bundle/examples/arrays/space_demo.hdf5
           (cd bundle && zip -qr ../dist/${{ matrix.archive }} .)
 
       - name: Build Linux AppImage
@@ -397,6 +403,7 @@ jobs:
           if (-not (Test-Path (Join-Path $installDir 'settings\user') -PathType Container)) { throw 'Installed user DIPL directory is missing.' }
           if (-not (Test-Path (Join-Path $installDir 'settings\user\DIPfile'))) { throw 'Installed user DIPL manifest is missing.' }
           if (-not (Test-Path (Join-Path $installDir 'settings\user\overrides.dip'))) { throw 'Installed user DIPL overrides are missing.' }
+          if (-not (Test-Path (Join-Path $installDir 'examples\arrays\space_demo.hdf5'))) { throw 'Installed bundled examples are missing.' }
 
       - uses: actions/upload-artifact@v4
         with:

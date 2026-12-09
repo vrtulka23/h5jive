@@ -10,10 +10,13 @@ The file also includes a commented example for changing a source's root path.
 Existing override files and edited switches are preserved across upgrades.
 
 - `overrides.dip` changes values in the bundled runtime defaults, such as
-  dataset roots, source visibility, and appearance choices.
+  dataset roots, source visibility, appearance choices, and file shortcuts.
 - `DIPfile` applies that override file and registers additional local DIPL
   resources under `code[]`.
 - `.cache/` contains generated Dataset Browser indexes.
+- `.cache/recent_files.json` contains the automatically maintained recent-file
+  list used by **Files → Recent files**. It is application state, not a DIPL
+  setting.
 - `dataset/sources/` contains new `dataset_sources[...]` entries.
 - `dataset/formats/` contains new `dataset_formats[...]` entries.
 
@@ -73,6 +76,12 @@ dataset_sources[s5p].enabled = false
 # Change appearance and tooltip guidance.
 viewer.appearance.profile = "light"
 viewer.application.tutorial_tips = false
+
+# Add user-defined entries to Files > File shortcuts.
+# Paths may be absolute or relative to settings/runtime/.
+viewer.application.file_shortcuts[example_product]
+  label = "Example product"
+  path = "/data/example_product.h5"
 ```
 
 Use forward slashes in Windows paths, such as `D:/satellite/GOME`. Dataset

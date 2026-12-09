@@ -237,6 +237,10 @@ not transfer its contents.
 
 ## Try the examples
 
+Installed releases include the general, metadata, satellite, and Plugin Lab
+fixtures. Open them from **Files → Example files**; selecting an entry loads it
+in the active pane, or replaces file A in a single-pane layout.
+
 The bundled `examples/arrays/space_demo.hdf5` contains 1D–4D datasets.
 The bundled `examples/satellite/gome2_band3_20130106_gome.nc` contains a
 sample extracted from a real GOME-2 Level 1B product. Select

@@ -11,10 +11,12 @@ mkdir -p "$macos" "$resources" dist
 ditto bundle/h5jive "$macos/h5jive"
 ditto bundle/lib "$macos/lib"
 ditto bundle/settings "$resources/settings"
+ditto examples "$resources/examples"
 ditto README.md "$resources/README.md"
 ditto LICENSE "$resources/LICENSE"
 
 ditto assets/h5jive.icns "$resources/H5Jive.icns"
+test -f "$resources/examples/arrays/space_demo.hdf5"
 
 version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
 cat > "$app/Contents/Info.plist" <<EOF

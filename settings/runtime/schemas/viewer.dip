@@ -21,6 +21,9 @@ application
   show_hidden_files bool = false
     ?descr "Show files and folders whose names start with a dot in file pickers"
 
+  file_shortcuts map : file_shortcut
+    ?descr "User-defined file shortcuts shown in Files > File shortcuts. Add items in settings/user/overrides.dip."
+
 graphics
   backend str = "auto"
     ?descr "WGPU backend: auto selects a native backend, or OpenGL for forwarded X11"

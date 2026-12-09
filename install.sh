@@ -109,7 +109,7 @@ if [ "$uninstall" = true ]; then
         exit 1
     fi
     if is_our_launcher; then rm -f "$link"; fi
-    rm -rf "$install_dir/H5Jive.app" "$install_dir/lib"
+    rm -rf "$install_dir/H5Jive.app" "$install_dir/lib" "$install_dir/examples"
     rm -f "$install_dir/h5jive" "$install_dir/README.md" "$install_dir/LICENSE"
     echo "Uninstalled H5Jive from $install_dir"
     echo "User settings retained at $install_dir/settings/user"

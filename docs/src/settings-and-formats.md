@@ -37,6 +37,23 @@ File pickers hide files and folders whose names start with a dot by default.
 Set `viewer.application.show_hidden_files = true` in the override file to show
 them.
 
+The **Files** menu keeps an automatic **Recent files** list. This list is
+application state stored in `settings/user/.cache/recent_files.json`; it is not
+written into the DIPL project. Successful opens move a file to the top of a
+bounded internal history.
+**Files → File shortcuts** is user-defined: add map items in
+`settings/user/overrides.dip`, for example:
+
+```dipl
+viewer.application.file_shortcuts[example_product]
+  label = "Example product"
+  path = "/data/example_product.h5"
+```
+
+Shortcut paths may be absolute or relative to `settings/runtime/`. Selecting a
+recent file or shortcut opens it in the active pane; in a single-pane layout it
+replaces file A. Missing files remain visible but are disabled in the menus.
+
 The bundled project is `settings/runtime/DIPfile`; local changes belong in
 `settings/user/`. The runtime project loads the viewer configuration, appearance
 profiles, PICS catalog, and their schemas. Values such as map zoom, point limits,

@@ -149,6 +149,7 @@ fn is_install_root(path: &Path) -> bool {
     path.join("settings/runtime/DIPfile").is_file() || path.join("settings/DIPfile").is_file()
 }
 
+#[cfg(not(target_os = "windows"))]
 fn invoked_bin_dir(install_root: &Path) -> Option<PathBuf> {
     let invoked = env::args_os().next()?;
     invoked_bin_dir_for(Path::new(&invoked), install_root)
@@ -184,6 +185,7 @@ fn configured_bin_dir(
     Ok(Some(path))
 }
 
+#[cfg(any(not(target_os = "windows"), test))]
 fn invoked_bin_dir_for(invoked: &Path, install_root: &Path) -> Option<PathBuf> {
     let path = invoked;
     let parent = path.parent()?;
@@ -290,7 +292,6 @@ fn run_unix_update_from_url(
 fn launch_windows_update(install_root: &Path, version: &str) -> Result<(), String> {
     let work = create_update_dir()?;
     let wrapper = work.join("update.ps1");
-    let installer = work.join("install.ps1");
     let version_argument = if version == "latest" {
         String::new()
     } else {

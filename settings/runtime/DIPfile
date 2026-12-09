@@ -39,6 +39,11 @@ schemas[]
   file = "schemas/dataset_source.dip"
 
 schemas[]
+  name = "file_shortcut"
+
+  file = "schemas/file_shortcut.dip"
+
+schemas[]
   name = "data_view_settings"
 
   file = "schemas/views/data.dip"

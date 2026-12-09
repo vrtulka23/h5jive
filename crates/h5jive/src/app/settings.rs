@@ -1,4 +1,5 @@
 use super::*;
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WorkspaceMode {
@@ -241,6 +242,222 @@ pub(super) struct PicsSite {
     pub(super) status: String,
     pub(super) notes: String,
     pub(super) source_url: String,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct FileShortcut {
+    pub(super) label: String,
+    pub(super) path: PathBuf,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct ExampleFile {
+    pub(super) group: &'static str,
+    pub(super) label: &'static str,
+    pub(super) path: PathBuf,
+    pub(super) description: &'static str,
+}
+
+struct BundledExample {
+    group: &'static str,
+    label: &'static str,
+    path: &'static str,
+    description: &'static str,
+}
+
+const BUNDLED_EXAMPLES: &[BundledExample] = &[
+    BundledExample {
+        group: "Arrays and views",
+        label: "Space demo (HDF5)",
+        path: "arrays/space_demo.hdf5",
+        description: "1D-4D datasets for data, slice, profile, and 3D views.",
+    },
+    BundledExample {
+        group: "Metadata",
+        label: "HDF5 metadata",
+        path: "metadata/hdf5_metadata.hdf5",
+        description: "Editable scalar, array, and text attributes.",
+    },
+    BundledExample {
+        group: "Metadata",
+        label: "NetCDF-4 metadata",
+        path: "metadata/netcdf4_metadata.nc",
+        description: "Editable NetCDF attributes and convention metadata.",
+    },
+    BundledExample {
+        group: "Geospatial",
+        label: "GOME-2 Band 3",
+        path: "satellite/gome2_band3_20130106_gome.nc",
+        description: "A real satellite swath extract for world map and globe views.",
+    },
+    BundledExample {
+        group: "Plugin Lab",
+        label: "Path comparison A",
+        path: "plugins/path_comparison/plugin_demo_a.hdf5",
+        description: "Structure and metadata comparison example A.",
+    },
+    BundledExample {
+        group: "Plugin Lab",
+        label: "Path comparison B",
+        path: "plugins/path_comparison/plugin_demo_b.hdf5",
+        description: "Structure and metadata comparison example B.",
+    },
+    BundledExample {
+        group: "Plugin Lab",
+        label: "Value comparison A",
+        path: "plugins/value_comparison/value_demo_a.hdf5",
+        description: "Numeric differences and ratios example A.",
+    },
+    BundledExample {
+        group: "Plugin Lab",
+        label: "Value comparison B",
+        path: "plugins/value_comparison/value_demo_b.hdf5",
+        description: "Numeric differences and ratios example B.",
+    },
+];
+
+fn setting_path(root: &std::path::Path, value: &str) -> PathBuf {
+    let path = PathBuf::from(value);
+    let path = if path.is_absolute() {
+        path
+    } else {
+        root.join(path)
+    };
+    canonical_path(&path)
+}
+
+fn read_file_shortcuts(
+    dip: &Project,
+    root: &std::path::Path,
+) -> Result<Vec<FileShortcut>, Box<dyn std::error::Error>> {
+    let mut shortcuts = Vec::new();
+    for (id, _) in dip.node("viewer.application.file_shortcuts")?.entries()? {
+        let prefix = format!("viewer.application.file_shortcuts[{id}]");
+        let label = dip.node(&format!("{prefix}.label"))?.as_string()?;
+        let path = dip.node(&format!("{prefix}.path"))?.as_string()?;
+        if path.trim().is_empty() {
+            continue;
+        }
+        shortcuts.push(FileShortcut {
+            label: if label.trim().is_empty() { id } else { label },
+            path: setting_path(root, &path),
+        });
+    }
+    shortcuts.sort_by(|left, right| {
+        left.label
+            .to_lowercase()
+            .cmp(&right.label.to_lowercase())
+            .then_with(|| left.path.cmp(&right.path))
+    });
+    Ok(shortcuts)
+}
+
+fn read_example_files(project: &std::path::Path) -> Vec<ExampleFile> {
+    let Some(root) = bundled_examples_root(project) else {
+        return Vec::new();
+    };
+    BUNDLED_EXAMPLES
+        .iter()
+        .map(|example| ExampleFile {
+            group: example.group,
+            label: example.label,
+            path: canonical_path(&root.join(example.path)),
+            description: example.description,
+        })
+        .collect()
+}
+
+fn bundled_examples_root(project: &std::path::Path) -> Option<PathBuf> {
+    let adjacent = project
+        .parent()
+        .and_then(std::path::Path::parent)
+        .and_then(std::path::Path::parent)
+        .map(|root| root.join("examples"))
+        .filter(|directory| directory.is_dir());
+    if let Some(directory) = adjacent {
+        return Some(canonical_path(&directory));
+    }
+
+    packaged_examples_root().or_else(|| {
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        source.is_dir().then(|| canonical_path(&source))
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn packaged_examples_root() -> Option<PathBuf> {
+    std::env::var_os("APPDIR")
+        .map(|directory| PathBuf::from(directory).join("usr/share/h5jive/examples"))
+        .filter(|directory| directory.is_dir())
+        .map(|directory| canonical_path(&directory))
+}
+
+#[cfg(target_os = "macos")]
+fn packaged_examples_root() -> Option<PathBuf> {
+    let executable = std::env::current_exe().ok()?;
+    let directory = executable
+        .parent()
+        .and_then(std::path::Path::parent)
+        .map(|contents| contents.join("Resources/examples"))
+        .filter(|directory| directory.is_dir())?;
+    Some(canonical_path(&directory))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn packaged_examples_root() -> Option<PathBuf> {
+    None
+}
+
+fn remember_recent_file(recent_files: &mut Vec<PathBuf>, path: &std::path::Path, limit: usize) {
+    let path = canonical_path(path);
+    recent_files.retain(|existing| existing != &path);
+    recent_files.insert(0, path);
+    recent_files.truncate(limit);
+}
+
+const RECENT_FILES_CACHE: &str = ".cache/recent_files.json";
+const RECENT_FILES_LIMIT: usize = 12;
+
+#[derive(Default, Deserialize, Serialize)]
+struct RecentFilesCache {
+    #[serde(default)]
+    paths: Vec<PathBuf>,
+}
+
+fn recent_files_cache_path(user_directory: &std::path::Path) -> PathBuf {
+    user_directory.join(RECENT_FILES_CACHE)
+}
+
+fn read_recent_files_cache(path: &std::path::Path, limit: usize) -> Vec<PathBuf> {
+    let Ok(contents) = std::fs::read(path) else {
+        return Vec::new();
+    };
+    let Ok(cache) = serde_json::from_slice::<RecentFilesCache>(&contents) else {
+        return Vec::new();
+    };
+    let mut recent_files = Vec::new();
+    for path in cache.paths {
+        let path = canonical_path(&path);
+        if recent_files.len() < limit && !recent_files.contains(&path) {
+            recent_files.push(path);
+        }
+    }
+    recent_files
+}
+
+fn write_recent_files_cache(
+    path: &std::path::Path,
+    recent_files: &[PathBuf],
+) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let cache = RecentFilesCache {
+        paths: recent_files.to_vec(),
+    };
+    let contents = serde_json::to_vec_pretty(&cache)
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
+    std::fs::write(path, contents)
 }
 
 fn read_pics_sites(dip: &Project) -> Result<Vec<PicsSite>, Box<dyn std::error::Error>> {
@@ -562,8 +779,12 @@ impl ViewerValues<'_> {
 pub(super) struct Settings {
     pub(super) tutorial_tips: bool,
     pub(super) show_hidden_files: bool,
-    tutorial_override_path: PathBuf,
+    user_override_path: PathBuf,
     user_directory: PathBuf,
+    pub(super) recent_files: Vec<PathBuf>,
+    recent_files_cache_path: PathBuf,
+    pub(super) file_shortcuts: Vec<FileShortcut>,
+    pub(super) example_files: Vec<ExampleFile>,
     pub(super) path_comparison_enabled: bool,
     pub(super) path_comparison_show_groups: bool,
     pub(super) value_comparison_enabled: bool,
@@ -966,11 +1187,20 @@ impl Settings {
             .position(|profile| profile.name == profile_name)
             .ok_or_else(|| format!("Appearance profile {profile_name} is not loaded"))?;
         let palette = profiles[active_profile].palette.clone();
+        let settings_root = project.parent().unwrap_or(std::path::Path::new("."));
+        let recent_files_cache_path = recent_files_cache_path(&user_directory);
+        let recent_files = read_recent_files_cache(&recent_files_cache_path, RECENT_FILES_LIMIT);
+        let file_shortcuts = read_file_shortcuts(&dip, settings_root)?;
+        let example_files = read_example_files(&project);
         let settings = Self {
             tutorial_tips: values.boolean("application.tutorial_tips")?,
             show_hidden_files: values.boolean("application.show_hidden_files")?,
-            tutorial_override_path: user_directory.join(USER_OVERRIDE),
+            user_override_path: user_directory.join(USER_OVERRIDE),
             user_directory: canonical_path(&user_directory),
+            recent_files,
+            recent_files_cache_path,
+            file_shortcuts,
+            example_files,
             path_comparison_enabled: values.boolean("plugins.path_comparison_enabled")?,
             path_comparison_show_groups: values.boolean("plugins.path_comparison.show_groups")?,
             value_comparison_enabled: values.boolean("plugins.value_comparison_enabled")?,
@@ -1099,9 +1329,27 @@ impl Settings {
     }
 
     pub(super) fn set_tutorial_tips(&mut self, enabled: bool) -> std::io::Result<()> {
-        write_tutorial_tip_override(&self.tutorial_override_path, enabled)?;
+        write_tutorial_tip_override(&self.user_override_path, enabled)?;
         self.tutorial_tips = enabled;
         Ok(())
+    }
+
+    pub(super) fn record_recent_file(&mut self, path: &std::path::Path) -> std::io::Result<()> {
+        self.record_recent_files(std::iter::once(path.to_path_buf()))
+    }
+
+    pub(super) fn record_recent_files(
+        &mut self,
+        paths: impl IntoIterator<Item = PathBuf>,
+    ) -> std::io::Result<()> {
+        let previous = self.recent_files.clone();
+        for path in paths {
+            remember_recent_file(&mut self.recent_files, &path, RECENT_FILES_LIMIT);
+        }
+        if self.recent_files == previous {
+            return Ok(());
+        }
+        write_recent_files_cache(&self.recent_files_cache_path, &self.recent_files)
     }
 
     pub(super) fn user_settings_directory(&self) -> PathBuf {
@@ -1194,9 +1442,12 @@ fn copy_packaged_settings(
 mod settings_tests {
     use super::{
         default_wgpu_backends, ensure_user_project, forwarded_x11_from_env, initial_user_overrides,
-        load_project_with_user_resources, user_settings_directory, Settings,
+        load_project_with_user_resources, read_example_files, read_file_shortcuts,
+        read_recent_files_cache, recent_files_cache_path, remember_recent_file,
+        user_settings_directory, write_recent_files_cache, Settings,
     };
     use dear_app::wgpu;
+    use scinumtools3::Project;
     use std::path::Path;
 
     #[test]
@@ -1264,9 +1515,94 @@ mod settings_tests {
         assert!(directory.is_dir());
         assert_eq!(directory.file_name(), Some(std::ffi::OsStr::new("user")));
         assert_eq!(
-            super::canonical_path(settings.tutorial_override_path.parent().unwrap()),
+            super::canonical_path(settings.user_override_path.parent().unwrap()),
             directory
         );
+    }
+
+    #[test]
+    fn recent_files_cache_keeps_newest_unique_paths_up_to_the_limit() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-recent-files-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let cache_path = recent_files_cache_path(&root);
+        let first = Path::new("/tmp/h5jive-recent-a.h5");
+        let second = Path::new("/tmp/h5jive-recent-b.h5");
+        let third = Path::new("/tmp/h5jive-recent-c.h5");
+        let fourth = Path::new("/tmp/h5jive-recent-d.h5");
+        let mut recent = Vec::new();
+        remember_recent_file(&mut recent, first, 3);
+        remember_recent_file(&mut recent, second, 3);
+        remember_recent_file(&mut recent, first, 3);
+        assert_eq!(recent, vec![first.to_path_buf(), second.to_path_buf()]);
+
+        remember_recent_file(&mut recent, third, 3);
+        remember_recent_file(&mut recent, fourth, 3);
+        write_recent_files_cache(&cache_path, &recent).unwrap();
+        assert_eq!(
+            read_recent_files_cache(&cache_path, 3),
+            vec![
+                super::canonical_path(fourth),
+                super::canonical_path(third),
+                super::canonical_path(first),
+            ]
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn file_shortcuts_are_loaded_from_the_dipl_collection() {
+        let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile");
+        let root = runtime.parent().unwrap();
+        let mut project = Project::new().unwrap();
+        project.add_project(&runtime).unwrap();
+        project
+            .add_override(
+                "viewer.application.file_shortcuts[zeta]\n  label = \"Zulu\"\n  path = \"relative/data.h5\"\n\nviewer.application.file_shortcuts[alpha]\n  label = \"Alpha\"\n  path = \"/tmp/alpha.h5\"\n\nviewer.application.file_shortcuts[fallback]\n  path = \"/tmp/fallback.h5\"\n",
+            )
+            .unwrap();
+        project.parse().unwrap();
+
+        let shortcuts = read_file_shortcuts(&project, root).unwrap();
+        assert_eq!(
+            shortcuts
+                .iter()
+                .map(|shortcut| shortcut.label.as_str())
+                .collect::<Vec<_>>(),
+            ["Alpha", "fallback", "Zulu"]
+        );
+        assert_eq!(
+            shortcuts[0].path,
+            super::canonical_path(Path::new("/tmp/alpha.h5"))
+        );
+        assert_eq!(
+            shortcuts[2].path,
+            super::canonical_path(&root.join("relative/data.h5"))
+        );
+    }
+
+    #[test]
+    fn bundled_example_catalog_resolves_to_existing_files() {
+        let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile");
+        let examples = read_example_files(&runtime);
+
+        assert!(!examples.is_empty());
+        for example in &examples {
+            assert!(
+                example.path.is_file(),
+                "missing bundled example {} at {}",
+                example.label,
+                example.path.display()
+            );
+            assert!(!example.description.is_empty());
+        }
+        assert_eq!(examples.first().unwrap().group, "Arrays and views");
+        assert_eq!(examples.last().unwrap().group, "Plugin Lab");
     }
 
     #[test]

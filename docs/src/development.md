@@ -36,7 +36,10 @@
   permits migration of a legacy override file.
 - `examples/arrays/`, `examples/metadata/`, `examples/satellite/`, and
   `examples/plugins/` keep the general, metadata-editor, geospatial, and
-  Plugin Lab fixtures separate.
+  Plugin Lab fixtures separate. Release packaging copies this directory beside
+  the executable and settings tree; **Files → Example files** resolves that
+  copy so installed builds can open samples without embedding data in the
+  executable.
 - `website/` is the static Astro project page; `docs/` is this mdBook guide.
 
 General explanations for the active browser, inspector view, or plugin belong

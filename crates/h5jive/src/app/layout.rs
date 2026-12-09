@@ -13,6 +13,13 @@ fn volume_key_cells(key: &VolumeKey) -> usize {
         })
 }
 
+fn file_menu_label(path: &std::path::Path) -> String {
+    path.file_name().map_or_else(
+        || display_path(path),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum LoadingCancel {
     File(usize),
@@ -131,6 +138,7 @@ impl App {
         self.resource_monitor.sample();
         let size = ui.io().display_size();
         let tutorial_tips = self.settings.tutorial_tips;
+        let mut navigation_path = None;
         let menu_height = ui
             .main_menu_bar(|| {
                 if let Some(_menu) = ui.begin_menu("Files") {
@@ -154,6 +162,131 @@ impl App {
                     }
                     item_tip(ui, tutorial_tips, "", "Load A first, then B for comparisons.");
                     ui.separator();
+                    if let Some(_menu) = ui.begin_menu("Recent files") {
+                        if self.settings.recent_files.is_empty() {
+                            ui.text_disabled("No recent files");
+                            item_tip(
+                                ui,
+                                tutorial_tips,
+                                "",
+                                "Files open successfully from the viewer and appear here automatically.",
+                            );
+                        }
+                        let mut name_counts = HashMap::new();
+                        for path in &self.settings.recent_files {
+                            *name_counts.entry(file_menu_label(path)).or_insert(0) += 1;
+                        }
+                        for (index, path) in self.settings.recent_files.iter().enumerate() {
+                            let exists = path.is_file();
+                            let name = file_menu_label(path);
+                            let label = if name_counts.get(&name).copied().unwrap_or(0) > 1 {
+                                path.parent()
+                                    .and_then(std::path::Path::file_name)
+                                    .map_or_else(
+                                        || name.clone(),
+                                        |parent| {
+                                            format!("{name} ({})", parent.to_string_lossy())
+                                        },
+                                    )
+                            } else {
+                                name
+                            };
+                            let item_label = format!("{label}##recent_file_{index}");
+                            if ui.menu_item_enabled_selected_no_shortcut(
+                                &item_label,
+                                false,
+                                exists,
+                            ) {
+                                navigation_path = Some(path.clone());
+                            }
+                            let path_text = if exists {
+                                display_path(path)
+                            } else {
+                                format!("Not found: {}", display_path(path))
+                            };
+                            item_tip(
+                                ui,
+                                tutorial_tips,
+                                &path_text,
+                                "Open this file in the active pane; otherwise replace file A.",
+                            );
+                        }
+                    }
+                    if let Some(_menu) = ui.begin_menu("File shortcuts") {
+                        if self.settings.file_shortcuts.is_empty() {
+                            ui.text_disabled("No file shortcuts");
+                            item_tip(
+                                ui,
+                                tutorial_tips,
+                                "",
+                                "Define shortcuts under viewer.application.file_shortcuts in settings/user/overrides.dip.",
+                            );
+                        }
+                        for (index, shortcut) in self.settings.file_shortcuts.iter().enumerate() {
+                            let exists = shortcut.path.is_file();
+                            let item_label =
+                                format!("{}##file_shortcut_{index}", shortcut.label);
+                            if ui.menu_item_enabled_selected_no_shortcut(
+                                &item_label,
+                                false,
+                                exists,
+                            ) {
+                                navigation_path = Some(shortcut.path.clone());
+                            }
+                            let path_text = if exists {
+                                display_path(&shortcut.path)
+                            } else {
+                                format!("Not found: {}", display_path(&shortcut.path))
+                            };
+                            item_tip(
+                                ui,
+                                tutorial_tips,
+                                &path_text,
+                                "Open this shortcut in the active pane; otherwise replace file A.",
+                            );
+                        }
+                    }
+                    if let Some(_menu) = ui.begin_menu("Example files") {
+                        if self.settings.example_files.is_empty() {
+                            ui.text_disabled("No bundled examples found");
+                            item_tip(
+                                ui,
+                                tutorial_tips,
+                                "",
+                                "Reinstall H5Jive to restore its bundled example files.",
+                            );
+                        }
+                        let mut previous_group = None;
+                        for (index, example) in self.settings.example_files.iter().enumerate() {
+                            if previous_group.is_some_and(|group| group != example.group) {
+                                ui.separator();
+                            }
+                            previous_group = Some(example.group);
+                            let exists = example.path.is_file();
+                            let item_label = format!("{}##example_file_{index}", example.label);
+                            if ui.menu_item_enabled_selected_no_shortcut(
+                                &item_label,
+                                false,
+                                exists,
+                            ) {
+                                navigation_path = Some(example.path.clone());
+                            }
+                            let path_text = if exists {
+                                display_path(&example.path)
+                            } else {
+                                format!("Not found: {}", display_path(&example.path))
+                            };
+                            item_tip(
+                                ui,
+                                tutorial_tips,
+                                &format!("{path_text}\n{}", example.description),
+                                "Open this bundled example in the active pane; otherwise replace file A.",
+                            );
+                        }
+                    }
+                    if self.workspace.workspace_mode == WorkspaceMode::DataInspector {
+                        ui.separator();
+                    }
                     if self.workspace.workspace_mode == WorkspaceMode::DataInspector
                         && ui.menu_item("Save current view...")
                     {
@@ -248,6 +381,9 @@ impl App {
                 ui.window_size()[1]
             })
             .unwrap_or(0.0);
+        if let Some(path) = navigation_path {
+            self.open_navigation_file(path);
+        }
         let flags = WindowFlags::NO_MOVE
             | WindowFlags::NO_RESIZE
             | WindowFlags::NO_COLLAPSE
@@ -1667,6 +1803,25 @@ impl App {
                     palette,
                     "dip_override_viewer_example",
                     "viewer.appearance.profile = \"light\"\nviewer.application.tutorial_tips = false",
+                );
+
+                help_heading(ui, palette, "Add file shortcuts");
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Files > File shortcuts is filled from map entries under viewer.application.file_shortcuts. Each entry needs a unique DIPL key and a file path. label is the menu text; when omitted or blank, the DIPL key is shown instead.",
+                );
+                ui.text("settings/user/overrides.dip");
+                help_code_block(
+                    ui,
+                    palette,
+                    "dip_override_file_shortcut_example",
+                    "viewer.application.file_shortcuts[example_product]\n  label = \"Example product\"\n  path = \"/data/example_product.h5\"",
+                );
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Shortcut paths may be absolute or relative to settings/runtime/. Save, restart H5Jive, and use Files > File shortcuts. Missing files stay listed but are disabled until they become available again. Recent files is updated automatically and is not configured in overrides.dip.",
                 );
 
                 help_paragraph(
@@ -4055,6 +4210,15 @@ impl App {
         }
     }
 
+    fn open_navigation_file(&mut self, path: PathBuf) {
+        let slot = self
+            .workspace
+            .dual_view
+            .as_ref()
+            .map_or(0, |dual| dual.active);
+        self.open_dropped_file(slot, path);
+    }
+
     fn load_file_slot(&mut self, slot: usize) {
         if self.dataset.cell_edit_job.is_some()
             || self.dataset.bulk_replace_job.is_some()
@@ -4119,7 +4283,14 @@ impl App {
                 Some((path, Ok(file))) => {
                     loaded_a |= slot == 0;
                     let different_file = self.session.file_paths.get(slot) != Some(&path);
+                    let recent_path = path.clone();
                     self.finish_file_load(slot, path, file, different_file);
+                    if let Err(error) = self.settings.record_recent_file(&recent_path) {
+                        self.show_notice(
+                            NoticeKind::Warning,
+                            format!("Could not update recent files: {error}"),
+                        );
+                    }
                 }
                 Some((_, Err(error))) => {
                     self.session.sync_restore_selection = None;
