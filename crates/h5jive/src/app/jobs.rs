@@ -133,6 +133,7 @@ impl App {
         let slice = key.slice.clone();
         let bounds = key.bounds;
         let shape = shape.to_vec();
+        let encoding = self.workspace.value_visibility.encoding;
         let generation = Arc::clone(&self.workspace.view_load_generation);
         let expected = generation.load(Ordering::Relaxed);
         let refinement = Arc::clone(&self.heatmap.refine_generation);
@@ -154,6 +155,7 @@ impl App {
                     &slice,
                     bounds,
                     replacement,
+                    encoding,
                     &cancelled,
                 )
             })
@@ -204,6 +206,7 @@ impl App {
         let path = selection.path.clone();
         let shape = shape.to_vec();
         let slice = slice.clone();
+        let encoding = self.workspace.value_visibility.encoding;
         let generation = Arc::clone(&self.workspace.view_load_generation);
         let expected = generation.load(Ordering::Relaxed);
         self.heatmap.overview_job.start(key, move |job_cancelled| {
@@ -213,7 +216,7 @@ impl App {
             }
             open_dataset_reader(&file_path).and_then(|file| {
                 load_heatmap_overview_with_cancel(
-                    &file, &path, &shape, &slice, bounds, grid, &cancelled,
+                    &file, &path, &shape, &slice, bounds, grid, encoding, &cancelled,
                 )
             })
         });
@@ -270,6 +273,7 @@ impl App {
         let path = selection.path.clone();
         let shape = shape.to_vec();
         let slice = slice.clone();
+        let encoding = self.workspace.value_visibility.encoding;
         let generation = Arc::clone(&self.workspace.view_load_generation);
         let expected = generation.load(Ordering::Relaxed);
         let refinement = Arc::clone(&self.heatmap.refine_generation);
@@ -287,7 +291,7 @@ impl App {
                 }
                 open_dataset_reader(&file_path).and_then(|file| {
                     load_heatmap_overview_with_cancel(
-                        &file, &path, &shape, &slice, bounds, grid, &cancelled,
+                        &file, &path, &shape, &slice, bounds, grid, encoding, &cancelled,
                     )
                 })
             });
@@ -336,6 +340,7 @@ impl App {
         let path = selection.path.clone();
         let shape = shape.to_vec();
         let slice = slice.clone();
+        let encoding = self.workspace.value_visibility.encoding;
         let generation = Arc::clone(&self.workspace.view_load_generation);
         let expected = generation.load(Ordering::Relaxed);
         self.heatmap.range_job.start(key, move |job_cancelled| {
@@ -344,7 +349,9 @@ impl App {
                 return Err("2D range work was cancelled".into());
             }
             open_dataset_reader(&file_path).and_then(|file| {
-                scan_heatmap_range_with_cancel(&file, &path, &shape, &slice, &|| cancelled())
+                scan_heatmap_range_with_cancel(&file, &path, &shape, &slice, encoding, &|| {
+                    cancelled()
+                })
             })
         });
     }
@@ -473,12 +480,18 @@ impl App {
             let dataset_path = selection.path.clone();
             let sample_limit = self.settings.statistics_sample_values;
             let bin_count = self.settings.histogram_bins;
+            let encoding = self.workspace.value_visibility.encoding;
             self.dataset
                 .statistics_job
                 .start(selection.clone(), move |_| {
                     open_dataset_reader(&file_path).and_then(|file| {
-                        file.statistics_and_distribution(&dataset_path, sample_limit, bin_count)
-                            .map_err(|err| err.to_string())
+                        file.statistics_and_distribution_with_encoding(
+                            &dataset_path,
+                            sample_limit,
+                            bin_count,
+                            encoding,
+                        )
+                        .map_err(|err| err.to_string())
                     })
                 });
         }
@@ -545,6 +558,12 @@ impl App {
                 None => Vec::new(),
             };
         }
+        self.dataset.numeric_packing = self.dataset.selection_key.as_ref().and_then(|selection| {
+            self.session.files[selection.file]
+                .numeric_packing(&selection.path)
+                .ok()
+                .flatten()
+        });
         let selected_shape = self.session.selection.as_ref().and_then(|selection| {
             let entry = find_entry(&self.session.files[selection.file].tree, &selection.path)?;
             match &entry.kind {

@@ -439,11 +439,17 @@ mod tests {
             load_map_data_with_batch_limit(&file, dataset, &shape, &geo, Some(0), 32, 30_000, 0)
                 .unwrap();
         let plane = read_map_radiance_plane(&file, dataset, &shape, Some(0), 32).unwrap();
-        assert!(
-            read_map_radiance_plane_with_cancel(&file, dataset, &shape, Some(0), 32, &|| true,)
-                .unwrap_err()
-                .contains("cancelled")
-        );
+        assert!(read_map_radiance_plane_with_cancel(
+            &file,
+            dataset,
+            &shape,
+            Some(0),
+            32,
+            h5jive_data::ValueEncoding::Stored,
+            &|| true,
+        )
+        .unwrap_err()
+        .contains("cancelled"));
         let cached =
             load_map_data_with_radiance(&file, dataset, &shape, &geo, Some(0), 32, 30_000, &plane)
                 .unwrap();

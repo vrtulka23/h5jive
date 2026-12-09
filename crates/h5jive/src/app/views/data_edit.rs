@@ -98,6 +98,8 @@ impl App {
         width: f32,
     ) {
         let staged = self.dataset.pending_cell_edits.get(&key).cloned();
+        let physical_values = self.dataset.numeric_packing.is_some()
+            && self.workspace.value_visibility.encoding == h5jive_data::ValueEncoding::Physical;
         let cell_width = (width - 2.0 * TABLE_CELL_PADDING[0]).max(40.0);
         let cell_height = ui.frame_height();
         let editing = self
@@ -206,15 +208,30 @@ impl App {
         );
         let hovered = ui.is_item_hovered();
         if hovered {
-            ui.set_mouse_cursor(Some(MouseCursor::TextInput));
+            ui.set_mouse_cursor(Some(if physical_values {
+                MouseCursor::NotAllowed
+            } else {
+                MouseCursor::TextInput
+            }));
         }
         item_tip(
             ui,
             self.settings.tutorial_tips,
             "",
-            "Click to edit this cell. Press Enter to stage the change.",
+            if physical_values {
+                "Switch to Stored values to edit exact stored samples."
+            } else {
+                "Click to edit this cell. Press Enter to stage the change."
+            },
         );
         if clicked {
+            if physical_values {
+                self.show_notice(
+                    NoticeKind::Info,
+                    "Switch to Stored values to edit exact stored samples.",
+                );
+                return;
+            }
             match self.session.files[key.file].cell_text(&key.path, &key.coordinates) {
                 Ok(original) => {
                     let text = if let Some(special) = special {

@@ -311,6 +311,7 @@ fn load_preview(
         &key.slice,
         bounds,
         key.grid,
+        h5jive_data::ValueEncoding::Physical,
         cancelled,
     )?;
     let b = load_heatmap_overview_with_cancel(
@@ -320,6 +321,7 @@ fn load_preview(
         &key.slice,
         bounds,
         key.grid,
+        h5jive_data::ValueEncoding::Physical,
         cancelled,
     )?;
     let values = a

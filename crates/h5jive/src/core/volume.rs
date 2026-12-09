@@ -99,7 +99,14 @@ pub(crate) fn load_exact_volume(
     shape: &[usize],
     slice: &VolumeSlice,
 ) -> Result<ExactVolumeData, String> {
-    load_exact_volume_with_cancel(file, path, shape, slice, &|| false)
+    load_exact_volume_with_cancel(
+        file,
+        path,
+        shape,
+        slice,
+        h5jive_data::ValueEncoding::Stored,
+        &|| false,
+    )
 }
 
 fn load_exact_volume_with_cancel(
@@ -107,6 +114,7 @@ fn load_exact_volume_with_cancel(
     path: &str,
     shape: &[usize],
     slice: &VolumeSlice,
+    encoding: h5jive_data::ValueEncoding,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<ExactVolumeData, String> {
     if shape.iter().any(|&length| length == 0) {
@@ -161,7 +169,7 @@ fn load_exact_volume_with_cancel(
         start[slow_axis] = full_start + offset;
         count[slow_axis] = chunk_size.min(full_count - offset);
         let region = file
-            .masked_region(path, &start, &count)
+            .masked_region_with_encoding(path, &start, &count, encoding)
             .map_err(|err| err.to_string())?;
         for value in region.data {
             let special = SpecialValue::from_value(value, region.fill_value);
@@ -210,7 +218,15 @@ pub(crate) fn load_volume_data(
     slice: &VolumeSlice,
     preview_limit: usize,
 ) -> Result<ExactVolumeData, String> {
-    load_volume_data_with_cancel(file, path, shape, slice, preview_limit, &|| false)
+    load_volume_data_with_cancel(
+        file,
+        path,
+        shape,
+        slice,
+        preview_limit,
+        h5jive_data::ValueEncoding::Stored,
+        &|| false,
+    )
 }
 
 pub(crate) fn load_volume_data_with_cancel(
@@ -219,6 +235,7 @@ pub(crate) fn load_volume_data_with_cancel(
     shape: &[usize],
     slice: &VolumeSlice,
     preview_limit: usize,
+    encoding: h5jive_data::ValueEncoding,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<ExactVolumeData, String> {
     if cancelled() {
@@ -239,7 +256,7 @@ pub(crate) fn load_volume_data_with_cancel(
         .ok_or("Volume dimensions overflow")?;
     let plane = total / lengths[0];
     if total <= 64_000_000 && plane <= 1_000_000 {
-        return load_exact_volume_with_cancel(file, path, shape, slice, cancelled);
+        return load_exact_volume_with_cancel(file, path, shape, slice, encoding, cancelled);
     }
     if plane > 1_000_000 {
         return Err("One volume plane exceeds the reader limit; crop an axis range".into());
@@ -293,7 +310,7 @@ pub(crate) fn load_volume_data_with_cancel(
         }
         start[slow_axis] = slow;
         let region = file
-            .masked_region(path, &start, &count)
+            .masked_region_with_encoding(path, &start, &count, encoding)
             .map_err(|err| err.to_string())?;
         let mut push = |offset: usize| {
             let value = region.data[offset];

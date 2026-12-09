@@ -1,4 +1,4 @@
-use super::{DatasetInfo, File, Result};
+use super::{DatasetInfo, File, Result, ValueEncoding};
 
 #[derive(Debug, Clone)]
 pub struct DatasetStatistics {
@@ -43,6 +43,7 @@ pub(super) fn distribution(
     path: &str,
     statistics: &DatasetStatistics,
     bin_count: usize,
+    encoding: ValueEncoding,
 ) -> Result<DatasetDistribution> {
     if bin_count == 0 {
         return Err(super::error("histogram bin count must be positive"));
@@ -66,17 +67,23 @@ pub(super) fn distribution(
     let upper_fence = q3 + 1.5 * iqr;
     let mut lower_whisker = None::<f64>;
     let mut upper_whisker = None::<f64>;
-    for_each_value(file, path, &statistics.info.shape, |value, is_fill| {
-        if !value.is_finite() || is_fill {
-            return;
-        }
-        let bin = histogram_bin(value, min, max, bin_count);
-        bins[bin] += 1;
-        if value >= lower_fence && value <= upper_fence {
-            lower_whisker = Some(lower_whisker.map_or(value, |current| current.min(value)));
-            upper_whisker = Some(upper_whisker.map_or(value, |current| current.max(value)));
-        }
-    })?;
+    for_each_value(
+        file,
+        path,
+        &statistics.info.shape,
+        encoding,
+        |value, is_fill| {
+            if !value.is_finite() || is_fill {
+                return;
+            }
+            let bin = histogram_bin(value, min, max, bin_count);
+            bins[bin] += 1;
+            if value >= lower_fence && value <= upper_fence {
+                lower_whisker = Some(lower_whisker.map_or(value, |current| current.min(value)));
+                upper_whisker = Some(upper_whisker.map_or(value, |current| current.max(value)));
+            }
+        },
+    )?;
     Ok(DatasetDistribution {
         bins,
         lower_whisker: lower_whisker.unwrap_or(min),
@@ -85,8 +92,13 @@ pub(super) fn distribution(
     })
 }
 
-pub(super) fn calculate(file: &File, path: &str, sample_limit: usize) -> Result<DatasetStatistics> {
-    Ok(calculate_with_sample(file, path, sample_limit)?.0)
+pub(super) fn calculate(
+    file: &File,
+    path: &str,
+    sample_limit: usize,
+    encoding: ValueEncoding,
+) -> Result<DatasetStatistics> {
+    Ok(calculate_with_sample(file, path, sample_limit, encoding)?.0)
 }
 
 pub(super) fn analyze(
@@ -94,8 +106,9 @@ pub(super) fn analyze(
     path: &str,
     sample_limit: usize,
     bin_count: usize,
+    encoding: ValueEncoding,
 ) -> Result<DatasetAnalysis> {
-    let (statistics, sample) = calculate_with_sample(file, path, sample_limit)?;
+    let (statistics, sample) = calculate_with_sample(file, path, sample_limit, encoding)?;
     let distribution = distribution_from_sample(&sample, &statistics, bin_count)?;
     Ok(DatasetAnalysis {
         statistics,
@@ -107,6 +120,7 @@ fn calculate_with_sample(
     file: &File,
     path: &str,
     sample_limit: usize,
+    encoding: ValueEncoding,
 ) -> Result<(DatasetStatistics, Vec<f64>)> {
     let info = file.dataset_info(path)?;
     let mut result = DatasetStatistics {
@@ -138,43 +152,49 @@ fn calculate_with_sample(
     let mut sample = Vec::with_capacity((result.info.elements.min(limit as u128)) as usize);
     let mut random_state = 0x9E37_79B9_7F4A_7C15_u64;
     let mut squared_deviations = 0.0_f64;
-    for_each_value(file, path, &result.info.shape, |value, is_fill| {
-        if value.is_nan() {
-            result.nan += 1;
-        } else if value == f64::INFINITY {
-            result.positive_infinity += 1;
-        } else if value == f64::NEG_INFINITY {
-            result.negative_infinity += 1;
-        } else if is_fill {
-            result.fill += 1;
-        } else {
-            result.valid += 1;
-            if value > 0.0 {
-                result.positive += 1;
-            } else if value < 0.0 {
-                result.negative += 1;
+    for_each_value(
+        file,
+        path,
+        &result.info.shape,
+        encoding,
+        |value, is_fill| {
+            if value.is_nan() {
+                result.nan += 1;
+            } else if value == f64::INFINITY {
+                result.positive_infinity += 1;
+            } else if value == f64::NEG_INFINITY {
+                result.negative_infinity += 1;
+            } else if is_fill {
+                result.fill += 1;
             } else {
-                result.zero += 1;
-            }
-            result.min = Some(result.min.map_or(value, |current| current.min(value)));
-            result.max = Some(result.max.map_or(value, |current| current.max(value)));
-            let mean = result.mean.get_or_insert(0.0);
-            let delta = value - *mean;
-            *mean += delta / result.valid as f64;
-            squared_deviations += delta * (value - *mean);
-            if sample.len() < limit {
-                sample.push(value);
-            } else {
-                random_state ^= random_state << 13;
-                random_state ^= random_state >> 7;
-                random_state ^= random_state << 17;
-                let position = random_state as u128 % result.valid;
-                if position < limit as u128 {
-                    sample[position as usize] = value;
+                result.valid += 1;
+                if value > 0.0 {
+                    result.positive += 1;
+                } else if value < 0.0 {
+                    result.negative += 1;
+                } else {
+                    result.zero += 1;
+                }
+                result.min = Some(result.min.map_or(value, |current| current.min(value)));
+                result.max = Some(result.max.map_or(value, |current| current.max(value)));
+                let mean = result.mean.get_or_insert(0.0);
+                let delta = value - *mean;
+                *mean += delta / result.valid as f64;
+                squared_deviations += delta * (value - *mean);
+                if sample.len() < limit {
+                    sample.push(value);
+                } else {
+                    random_state ^= random_state << 13;
+                    random_state ^= random_state >> 7;
+                    random_state ^= random_state << 17;
+                    let position = random_state as u128 % result.valid;
+                    if position < limit as u128 {
+                        sample[position as usize] = value;
+                    }
                 }
             }
-        }
-    })?;
+        },
+    )?;
     if result.valid > 0 {
         let variance = (squared_deviations / result.valid as f64).max(0.0);
         result.variance = Some(variance);
@@ -292,34 +312,17 @@ fn for_each_value(
     file: &File,
     path: &str,
     shape: &[usize],
+    encoding: ValueEncoding,
     mut visit: impl FnMut(f64, bool),
 ) -> Result<()> {
-    let missing_values: Vec<f64> = file
-        .attributes(path)?
-        .into_iter()
-        .filter(|attribute| attribute.name == "_FillValue" || attribute.name == "missing_value")
-        .flat_map(|attribute| {
-            attribute.float_values.unwrap_or_else(|| {
-                attribute
-                    .value
-                    .trim_matches(['[', ']'])
-                    .split(',')
-                    .filter_map(|value| value.trim().parse().ok())
-                    .collect()
-            })
-        })
-        .collect();
     let mut visit_value = |value: f64, fill_value: Option<f64>| {
-        visit(
-            value,
-            fill_value == Some(value) || missing_values.contains(&value),
-        );
+        visit(value, fill_value == Some(value));
     };
     if shape.iter().any(|&length| length == 0) {
         return Ok(());
     }
     if shape.is_empty() {
-        let values = file.values(path, 1)?;
+        let values = file.values_with_encoding(path, 1, encoding)?;
         for value in values.data {
             visit_value(value, values.fill_value);
         }
@@ -341,7 +344,7 @@ fn for_each_value(
             .zip(&block)
             .map(|((&length, &first), &step)| (length - first).min(step))
             .collect();
-        let region = file.region(path, &start, &count)?;
+        let region = file.masked_region_with_encoding(path, &start, &count, encoding)?;
         for value in region.data {
             visit_value(value, region.fill_value);
         }

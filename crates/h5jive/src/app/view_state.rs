@@ -148,7 +148,10 @@ impl WorkspaceState {
             mirror_file: 0,
             dual_split_fraction: settings.dual_split_fraction,
             view_load_generation: Arc::new(AtomicU64::new(0)),
-            value_visibility: ValueVisibility::default(),
+            value_visibility: ValueVisibility {
+                encoding: settings.value_encoding,
+                ..ValueVisibility::default()
+            },
             sidebar_width: settings.sidebar_width,
             details_panel_fraction: settings.details_panel_fraction,
             show_about: false,
@@ -175,6 +178,7 @@ pub(super) struct DatasetState {
     pub(super) coordinate_value_cache: HashMap<(usize, usize), Option<String>>,
     pub(super) tree_geolocation_cache: HashMap<(usize, String), Option<Geolocation>>,
     pub(super) selection_key: Option<Selection>,
+    pub(super) numeric_packing: Option<h5jive_data::NumericPacking>,
     pub(super) axis_names: Vec<String>,
     pub(super) region_cache: Vec<(RegionKey, Arc<Result<Region, String>>)>,
     pub(super) pending_cell_edits: HashMap<CellKey, PendingCellEdit>,
@@ -333,6 +337,7 @@ impl VolumeState {
             range_drag: None,
             footer_height: 260.0,
             visibility: ValueVisibility {
+                encoding: settings.value_encoding,
                 fill: false,
                 ..ValueVisibility::default()
             },
@@ -400,6 +405,7 @@ pub(super) struct PaneViewState {
     view_rect: [f32; 4],
     view_load_generation: Arc<AtomicU64>,
     selection_key: Option<Selection>,
+    numeric_packing: Option<h5jive_data::NumericPacking>,
     axis_names: Vec<String>,
     draft_table: Option<TableSlice>,
     applied_table: Option<TableSlice>,
@@ -425,6 +431,7 @@ impl PaneViewState {
             view_rect: [0.0; 4],
             view_load_generation: Arc::new(AtomicU64::new(0)),
             selection_key: None,
+            numeric_packing: None,
             axis_names: Vec::new(),
             draft_table: None,
             applied_table: None,
@@ -435,7 +442,10 @@ impl PaneViewState {
             region_cache: Vec::new(),
             coordinates_cache: None,
             coordinate_value_cache: HashMap::new(),
-            value_visibility: ValueVisibility::default(),
+            value_visibility: ValueVisibility {
+                encoding: settings.value_encoding,
+                ..ValueVisibility::default()
+            },
             heatmap: HeatmapState::new(),
             profile: ProfileState::new(),
             volume: VolumeState::new(settings),
@@ -451,6 +461,7 @@ impl PaneViewState {
         );
         std::mem::swap(&mut self.view_rect, &mut app.session.view_rect);
         std::mem::swap(&mut self.selection_key, &mut app.dataset.selection_key);
+        std::mem::swap(&mut self.numeric_packing, &mut app.dataset.numeric_packing);
         std::mem::swap(&mut self.axis_names, &mut app.dataset.axis_names);
         std::mem::swap(&mut self.draft_table, &mut app.dataset.draft_table);
         std::mem::swap(&mut self.applied_table, &mut app.dataset.applied_table);

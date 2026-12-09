@@ -278,6 +278,7 @@ impl App {
             .map(|(_, plane)| Arc::clone(plane));
         let generation = Arc::clone(&self.geo.map_load_generation);
         let expected_generation = generation.load(Ordering::Relaxed);
+        let encoding = self.workspace.value_visibility.encoding;
         self.geo
             .map_job
             .start(key.clone(), move |job_cancelled, progress| {
@@ -308,13 +309,14 @@ impl App {
                             spectral,
                             rows,
                             columns,
+                            encoding,
                         };
                         if plane.is_none() {
                             plane = load_map_plane(&disk_key).map(Arc::new);
                         }
                     }
                     if plane.is_none() && single_time && rows.saturating_mul(columns) > 100_000 {
-                        if let Ok(preview) = load_map_preview(
+                        if let Ok(preview) = load_map_preview_with_encoding(
                             &file,
                             &path,
                             &shape,
@@ -322,6 +324,7 @@ impl App {
                             time,
                             spectral,
                             preview_points,
+                            encoding,
                         ) {
                             if !progress(preview) {
                                 return Err("Map request cancelled".into());
@@ -336,9 +339,10 @@ impl App {
                             spectral,
                             rows,
                             columns,
+                            encoding,
                         };
                         let decoded = read_map_radiance_plane_with_cancel(
-                            &file, &path, &shape, time, spectral, &cancelled,
+                            &file, &path, &shape, time, spectral, encoding, &cancelled,
                         )?;
                         if cancelled() {
                             return Err("Map request cancelled".into());
@@ -350,7 +354,7 @@ impl App {
                         return Err("Map request cancelled".into());
                     }
                     let data = if let Some(decoded) = plane.as_deref() {
-                        load_map_data_with_radiance(
+                        load_map_data_with_radiance_and_encoding(
                             &file,
                             &path,
                             &shape,
@@ -359,9 +363,10 @@ impl App {
                             spectral,
                             max_points,
                             decoded,
+                            encoding,
                         )?
                     } else {
-                        load_map_data(
+                        load_map_data_with_encoding(
                             &file,
                             &path,
                             &shape,
@@ -369,6 +374,7 @@ impl App {
                             time,
                             spectral,
                             max_points,
+                            encoding,
                         )?
                     };
                     Ok((data, plane))
@@ -379,6 +385,13 @@ impl App {
 
     pub(crate) fn draw_world_map_view(&mut self, ui: &Ui, plot_ctx: &PlotContext) {
         let source = self.selected_geo_source();
+        let encoding_supported = source.as_ref().is_some_and(|source| {
+            self.session.files[source.selection.file]
+                .numeric_packing(&source.selection.path)
+                .ok()
+                .flatten()
+                .is_some()
+        });
         self.geo.map_controls.sync_source(
             source
                 .as_ref()
@@ -683,9 +696,12 @@ impl App {
                 plot_ctx,
                 [
                     cursor[0] + map_area[0] + legend_gap,
-                    cursor[1] + PLOT_NAV_HEIGHT,
+                    cursor[1] + plot_nav_height(encoding_supported),
                 ],
-                [legend_width, (map_area[1] - PLOT_NAV_HEIGHT).max(1.0)],
+                [
+                    legend_width,
+                    (map_area[1] - plot_nav_height(encoding_supported)).max(1.0),
+                ],
                 range,
                 false,
                 self.settings.heatmap_colormap_preset,
@@ -736,8 +752,12 @@ impl App {
             palette,
             self.settings.tutorial_tips,
             None,
+            encoding_supported,
         );
-        if visibility_changed {
+        if visibility_changed.encoding_changed {
+            self.invalidate_value_encoding_caches();
+        }
+        if visibility_changed.changed {
             self.profile.cache = None;
         }
         match nav {

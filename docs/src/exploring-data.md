@@ -52,6 +52,14 @@ controls. **All** shows every value class, then changes to **None** to hide them
 all. The data table always shows all values. The colored buttons also identify
 the special-value colors.
 
+Numeric datasets that declare `scale_factor` or `add_offset` also show a
+**Stored values** / **Physical values** switch. Physical mode displays
+`stored * scale_factor + add_offset`; fill and missing markers stay untouched.
+Plot views place the switch above the value buttons, while the data table places
+it beside **Update**. The initial mode comes from
+`viewer.data.value_encoding` (`physical` by default). Cell edits, Find, and
+Replace require Stored mode so writes remain exact.
+
 ## Views
 
 The layout toggle below the view buttons offers three modes. **Single** shows

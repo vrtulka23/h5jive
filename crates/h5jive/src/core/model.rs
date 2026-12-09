@@ -238,7 +238,7 @@ pub(crate) fn load_profile_preview_with_cancel(
             }
             let (start, count) = region_from_pins(&slice.pinned, &varying);
             let region = file
-                .masked_region(path, &start, &count)
+                .masked_region_with_encoding(path, &start, &count, visibility.encoding)
                 .map_err(|err| err.to_string())?;
             record_profile_value(
                 &mut bins[bin_index],
@@ -308,7 +308,7 @@ pub(crate) fn load_profile_with_cancel(
             }
             let (start, count) = region_from_pins(&slice.pinned, &varying);
             let region = file
-                .masked_region(path, &start, &count)
+                .masked_region_with_encoding(path, &start, &count, visibility.encoding)
                 .map_err(|err| err.to_string())?;
             for (offset, &value) in region.data.iter().enumerate() {
                 let x = first_x + offset;

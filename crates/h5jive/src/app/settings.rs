@@ -841,6 +841,7 @@ pub(super) struct Settings {
     pub(super) tree_max_depth: usize,
     pub(super) tree_max_objects: usize,
     pub(super) pinned_default: PinnedDefault,
+    pub(super) value_encoding: h5jive_data::ValueEncoding,
     pub(super) display_decimals: usize,
     pub(super) region_cache_entries: usize,
     pub(super) statistics_sample_values: usize,
@@ -1175,6 +1176,11 @@ impl Settings {
         let pinned_default = values.string("data.pinned_default")?;
         let pinned_default = PinnedDefault::from_key(&pinned_default)
             .expect("DIPL validates viewer.data.pinned_default");
+        let value_encoding = match values.string("data.value_encoding")?.as_str() {
+            "stored" => h5jive_data::ValueEncoding::Stored,
+            "physical" => h5jive_data::ValueEncoding::Physical,
+            _ => unreachable!("DIPL validates viewer.data.value_encoding"),
+        };
         let heatmap_value_min = values.decimal("views.slice_2d.value_min")?;
         let heatmap_value_max = values.decimal("views.slice_2d.value_max")?;
         let heatmap_auto_range = match values.string("views.slice_2d.range_mode")?.as_str() {
@@ -1280,6 +1286,7 @@ impl Settings {
                 compiled_limits::RESOURCE_LIMITS.tree_max_objects,
             )?,
             pinned_default,
+            value_encoding,
             display_decimals: values.count("format.decimals")?,
             region_cache_entries: values.count("data.region_cache_entries")?,
             statistics_sample_values: bounded_count(

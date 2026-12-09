@@ -119,6 +119,12 @@ data
     !condition ({.} == "start" || {.} == "middle" || {.} == "end")
     !setup
 
+  value_encoding str = "physical"
+    ?descr "Initial numeric value representation for packed datasets; the runtime switch can override it per view"
+    !options ["stored", "physical"]
+    !labels ["Stored values", "Physical values"]
+    !condition ({.} == "stored" || {.} == "physical")
+
   region_cache_entries int = 4
     !condition ({.} >= 1 && {.} <= 64)
 

@@ -232,8 +232,12 @@ impl App {
             self.profile.zoom,
             &mut self.workspace.value_visibility,
             self.settings.tutorial_tips,
+            self.dataset.numeric_packing.is_some(),
         );
-        if visibility_changed {
+        if visibility_changed.encoding_changed {
+            self.invalidate_value_encoding_caches();
+        }
+        if visibility_changed.changed {
             self.profile.cache = None;
         }
         self.profile.zoom = match nav {
@@ -257,11 +261,12 @@ pub(crate) fn draw_profile_plot(
     zoom: f32,
     visibility: &mut ValueVisibility,
     tutorial_tips: bool,
-) -> (PlotNavAction, bool) {
+    encoding_supported: bool,
+) -> (PlotNavAction, ValueVisibilityChange) {
     let available = ui.content_region_avail();
     if available[0] < 210.0 || available[1] < 160.0 {
         ui.text_wrapped("Enlarge this panel to see the profile plot.");
-        return (PlotNavAction::None, false);
+        return (PlotNavAction::None, ValueVisibilityChange::default());
     }
     let legend_width = (available[0] * 0.27).clamp(90.0, 150.0);
     let plot_width = (available[0] - legend_width - PANEL_GAP).max(1.0);
@@ -285,7 +290,7 @@ pub(crate) fn draw_profile_plot(
         panel_origin[1],
     ]);
     let mut nav = PlotNavAction::None;
-    let mut visibility_changed = false;
+    let mut visibility_changed = ValueVisibilityChange::default();
     ui.child_window("profile_line_legend")
         .size([legend_width, available[1]])
         .build(ui, || {
@@ -300,8 +305,9 @@ pub(crate) fn draw_profile_plot(
                 palette,
                 tutorial_tips,
                 None,
+                encoding_supported,
             );
-            ui.set_cursor_screen_pos([origin[0], origin[1] + PLOT_NAV_HEIGHT]);
+            ui.set_cursor_screen_pos([origin[0], origin[1] + plot_nav_height(encoding_supported)]);
             if !data.min.is_finite() || !data.max.is_finite() {
                 return;
             }

@@ -1,7 +1,9 @@
 use super::SpecialValue;
+use h5jive_data::ValueEncoding;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ValueVisibility {
+    pub(crate) encoding: ValueEncoding,
     pub(crate) positive: bool,
     pub(crate) zero: bool,
     pub(crate) negative: bool,
@@ -14,6 +16,7 @@ pub(crate) struct ValueVisibility {
 impl Default for ValueVisibility {
     fn default() -> Self {
         Self {
+            encoding: ValueEncoding::Physical,
             positive: true,
             zero: true,
             negative: true,

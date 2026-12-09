@@ -349,13 +349,17 @@ pub(super) fn draw_visibility_navigation(
     palette: &Palette,
     tutorial_tips: bool,
     center_available: Option<bool>,
-) -> (PlotNavAction, bool) {
+    encoding_supported: bool,
+) -> (PlotNavAction, ValueVisibilityChange) {
     ui.set_cursor_screen_pos(origin);
-    let changed = visibility.draw_panel(ui, palette, width, tutorial_tips);
+    let changed = visibility.draw_panel(ui, palette, width, tutorial_tips, encoding_supported);
     let nav = draw_plot_navigation(
         ui,
         id,
-        [origin[0], origin[1] + VALUE_GRID_HEIGHT + PANEL_GAP],
+        [
+            origin[0],
+            origin[1] + value_grid_height(encoding_supported) + PANEL_GAP,
+        ],
         width,
         zoom,
         tutorial_tips,
@@ -794,6 +798,7 @@ mod navigation_tests {
                                 &settings.palette,
                                 settings.tutorial_tips,
                                 None,
+                                false,
                             );
                             if frame == 1 {
                                 assert_eq!(ui.scroll_max_y(), 0.0);

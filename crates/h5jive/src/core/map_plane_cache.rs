@@ -1,5 +1,5 @@
 //! Optional, bounded cache for a decoded map radiance plane.
-use h5jive_data::Region;
+use h5jive_data::{Region, ValueEncoding};
 use std::{
     fs,
     io::{BufReader, BufWriter, Read, Write},
@@ -18,6 +18,7 @@ pub(crate) struct MapPlaneCacheKey<'a> {
     pub(crate) spectral: usize,
     pub(crate) rows: usize,
     pub(crate) columns: usize,
+    pub(crate) encoding: ValueEncoding,
 }
 
 impl MapPlaneCacheKey<'_> {
@@ -26,7 +27,7 @@ impl MapPlaneCacheKey<'_> {
         let modified = metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
         let source = fs::canonicalize(self.source).unwrap_or_else(|_| self.source.to_path_buf());
         let identity = format!(
-            "map-plane-v2\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}",
+            "map-plane-v2\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}",
             source.to_string_lossy(),
             metadata.len(),
             modified.as_nanos(),
@@ -35,6 +36,10 @@ impl MapPlaneCacheKey<'_> {
             self.spectral,
             self.rows,
             self.columns,
+            match self.encoding {
+                ValueEncoding::Stored => "stored",
+                ValueEncoding::Physical => "physical",
+            },
         );
         let hash = identity.bytes().fold(0xcbf29ce484222325_u64, |hash, byte| {
             (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
@@ -207,6 +212,7 @@ mod tests {
             spectral: 2,
             rows: 2,
             columns: 2,
+            encoding: ValueEncoding::Stored,
         };
         let plane = Region {
             data: vec![1.0, -999.0, f64::NAN, 4.0],
@@ -220,6 +226,48 @@ mod tests {
         assert_eq!(loaded.data[0], 1.0);
         fs::write(&source, b"source changed").unwrap();
         assert!(load_map_plane_at(&directory, &key).is_none());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn plane_cache_separates_stored_and_physical_planes() {
+        let directory =
+            std::env::temp_dir().join(format!("h5jive-map-cache-encoding-{}", std::process::id()));
+        fs::create_dir_all(&directory).unwrap();
+        let source = directory.join("source.nc");
+        fs::write(&source, b"source").unwrap();
+        let mut key = MapPlaneCacheKey {
+            source: &source,
+            dataset: "/radiance",
+            time: 0,
+            spectral: 2,
+            rows: 1,
+            columns: 1,
+            encoding: ValueEncoding::Stored,
+        };
+        let stored = Region {
+            data: vec![831.0],
+            shape: vec![1, 1],
+            fill_value: None,
+        };
+        store_map_plane_at(&directory, &key, &stored).unwrap();
+        key.encoding = ValueEncoding::Physical;
+        assert!(load_map_plane_at(&directory, &key).is_none());
+        let physical = Region {
+            data: vec![293.1],
+            shape: vec![1, 1],
+            fill_value: None,
+        };
+        store_map_plane_at(&directory, &key, &physical).unwrap();
+        assert_eq!(
+            load_map_plane_at(&directory, &key).unwrap().data,
+            vec![293.1]
+        );
+        key.encoding = ValueEncoding::Stored;
+        assert_eq!(
+            load_map_plane_at(&directory, &key).unwrap().data,
+            vec![831.0]
+        );
         fs::remove_dir_all(directory).unwrap();
     }
 }

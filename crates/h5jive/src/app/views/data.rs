@@ -140,7 +140,11 @@ impl App {
             ui.table_next_row();
             ui.table_next_column();
             if numeric {
-                let values = match self.session.files[selection.file].values(&selection.path, 1) {
+                let values = match self.session.files[selection.file].values_with_encoding(
+                    &selection.path,
+                    1,
+                    self.workspace.value_visibility.encoding,
+                ) {
                     Ok(values) => values,
                     Err(error) => {
                         ui.text(format!("Could not read scalar value: {error}"));
@@ -277,9 +281,31 @@ impl App {
 
     fn draw_region_controls(&mut self, ui: &Ui, selection: &Selection, shape: &[usize]) {
         let button_width = control_action_width(ui, &self.settings);
-        if let Some(_table) = begin_control_columns(ui, "view_controls", button_width) {
+        let encoding_supported =
+            self.workspace.view == ViewMode::Data && self.dataset.numeric_packing.is_some();
+        let encoding_width = (ui.calc_text_size("Physical values")[0] + 24.0)
+            .min(ui.content_region_avail()[0] * 0.35);
+        let controls = if encoding_supported {
+            begin_control_columns_with_special(ui, "view_controls", encoding_width, button_width)
+        } else {
+            begin_control_columns(ui, "view_controls", button_width)
+        };
+        if let Some(_table) = controls {
             self.draw_dimension_controls(ui, shape);
             ui.table_next_column();
+            if encoding_supported {
+                let encoding_changed = draw_value_encoding_toggle(
+                    ui,
+                    &mut self.workspace.value_visibility.encoding,
+                    encoding_width,
+                    self.settings.tutorial_tips,
+                    "value_encoding_table",
+                );
+                if encoding_changed {
+                    self.invalidate_value_encoding_caches();
+                }
+                ui.table_next_column();
+            }
             {
                 let pending = if self.workspace.view == ViewMode::Slice2d {
                     DraftPair::new(&self.heatmap.draft_slice, &mut self.heatmap.applied_slice)
@@ -413,7 +439,12 @@ impl App {
             .any(|(cached, _)| cached == key)
         {
             let result = self.session.files[key.file]
-                .masked_region(&key.path, &key.start, &key.count)
+                .masked_region_with_encoding(
+                    &key.path,
+                    &key.start,
+                    &key.count,
+                    self.workspace.value_visibility.encoding,
+                )
                 .map_err(|err| err.to_string());
             if let Err(error) = &result {
                 self.show_notice(

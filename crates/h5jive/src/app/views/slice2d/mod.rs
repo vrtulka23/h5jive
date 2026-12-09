@@ -264,6 +264,7 @@ impl App {
             .min(available[0] * self.settings.heatmap_legend_fraction);
         let plot_width = (available[0] - legend_width - PANEL_GAP).max(1.0);
         let panel_origin = ui.cursor_screen_pos();
+        let encoding_supported = self.dataset.numeric_packing.is_some();
         if plot_width < 180.0 || available[1] < 150.0 {
             ui.text_wrapped("Enlarge the plot panel to show the heatmap.");
             return;
@@ -849,8 +850,11 @@ impl App {
         draw_heatmap_legend(
             ui,
             plot_ctx,
-            [origin[0], origin[1] + PLOT_NAV_HEIGHT],
-            [legend_width, (available[1] - PLOT_NAV_HEIGHT).max(1.0)],
+            [origin[0], origin[1] + plot_nav_height(encoding_supported)],
+            [
+                legend_width,
+                (available[1] - plot_nav_height(encoding_supported)).max(1.0),
+            ],
             display_range,
             range_provisional,
             self.settings.heatmap_colormap_preset,
@@ -871,8 +875,12 @@ impl App {
             &self.settings.palette,
             self.settings.tutorial_tips,
             None,
+            encoding_supported,
         );
-        if visibility_changed {
+        if visibility_changed.encoding_changed {
+            self.invalidate_value_encoding_caches();
+        }
+        if visibility_changed.changed {
             self.profile.cache = None;
         }
         let current = [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max];

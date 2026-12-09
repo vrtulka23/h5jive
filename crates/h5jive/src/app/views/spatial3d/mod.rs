@@ -128,6 +128,7 @@ impl App {
             let shape = shape.to_vec();
             let slice = load_key.slice.clone();
             let preview_limit = self.settings.volume_preview_max_voxels;
+            let encoding = self.workspace.value_visibility.encoding;
             let generation = Arc::clone(&self.workspace.view_load_generation);
             let expected = generation.load(Ordering::Relaxed);
             let refinement = Arc::clone(&self.volume.refine_generation);
@@ -152,6 +153,7 @@ impl App {
                             &shape,
                             &slice,
                             preview_limit,
+                            encoding,
                             &cancelled,
                         )
                         .map(Arc::new)
@@ -180,6 +182,8 @@ impl App {
         let legend_width = 126.0_f32.min(available[0] * 0.26);
         let size = [available[0] - legend_width - PANEL_GAP, available[1] - 2.0];
         let origin = ui.cursor_screen_pos();
+        let encoding_supported = self.dataset.numeric_packing.is_some();
+        self.volume.visibility.encoding = self.workspace.value_visibility.encoding;
         ui.invisible_button_options(
             "##volume_orbit",
             size,
@@ -478,8 +482,14 @@ impl App {
         drop(clip);
         draw_volume_legend(
             &draw,
-            [origin[0] + size[0] + PANEL_GAP, origin[1] + PLOT_NAV_HEIGHT],
-            [legend_width, (size[1] - PLOT_NAV_HEIGHT).max(1.0)],
+            [
+                origin[0] + size[0] + PANEL_GAP,
+                origin[1] + plot_nav_height(encoding_supported),
+            ],
+            [
+                legend_width,
+                (size[1] - plot_nav_height(encoding_supported)).max(1.0),
+            ],
             displayed_range,
             self.volume.log_scale,
             &self.settings.palette,
@@ -498,8 +508,13 @@ impl App {
             &self.settings.palette,
             self.settings.tutorial_tips,
             None,
+            encoding_supported,
         );
-        if visibility_changed {
+        if visibility_changed.encoding_changed {
+            self.workspace.value_visibility.encoding = self.volume.visibility.encoding;
+            self.invalidate_value_encoding_caches();
+        }
+        if visibility_changed.changed {
             self.profile.cache = None;
         }
         match nav {

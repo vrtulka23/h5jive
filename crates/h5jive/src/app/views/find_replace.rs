@@ -47,8 +47,15 @@ impl App {
         _shape: &[usize],
     ) {
         let width = ui.content_region_avail()[0].max(1.0);
+        let physical_values = self.dataset.numeric_packing.is_some()
+            && self.workspace.value_visibility.encoding == h5jive_data::ValueEncoding::Physical;
         if ui.button_with_size("Find / Replace", [width, ui.frame_height()]) {
-            if self
+            if physical_values {
+                self.show_notice(
+                    NoticeKind::Info,
+                    "Switch to Stored values to search or replace exact stored samples.",
+                );
+            } else if self
                 .dataset
                 .find_replace_dialog
                 .as_ref()
@@ -80,12 +87,33 @@ impl App {
         item_tip(
             ui,
             self.settings.tutorial_tips,
-            "",
-            "Search every cell in the selected dataset, including pinned dimensions.",
+            if physical_values {
+                "Switch to Stored values to search exact stored samples."
+            } else {
+                ""
+            },
+            if physical_values {
+                "Find and replace operate on stored samples so replacements remain exact."
+            } else {
+                "Search every cell in the selected dataset, including pinned dimensions."
+            },
         );
     }
 
     fn start_numeric_search(&mut self) {
+        if self.dataset.numeric_packing.is_some()
+            && self.workspace.value_visibility.encoding == h5jive_data::ValueEncoding::Physical
+        {
+            self.show_notice(
+                NoticeKind::Info,
+                "Switch to Stored values to search exact stored samples.",
+            );
+            if let Some(dialog) = self.dataset.find_replace_dialog.as_mut() {
+                dialog.message =
+                    Some("Switch to Stored values to search exact stored samples.".into());
+            }
+            return;
+        }
         let Some(dialog) = self.dataset.find_replace_dialog.as_mut() else {
             return;
         };
@@ -452,6 +480,20 @@ impl App {
     }
 
     fn start_bulk_replace(&mut self, selection: &Selection) {
+        if self.dataset.numeric_packing.is_some()
+            && self.workspace.value_visibility.encoding == h5jive_data::ValueEncoding::Physical
+        {
+            self.show_notice(
+                NoticeKind::Info,
+                "Switch to Stored values to replace exact stored samples.",
+            );
+            if let Some(dialog) = self.dataset.find_replace_dialog.as_mut() {
+                dialog.message =
+                    Some("Switch to Stored values to replace exact stored samples.".into());
+                dialog.open_requested = true;
+            }
+            return;
+        }
         let Some(dialog) = self.dataset.find_replace_dialog.as_mut() else {
             return;
         };

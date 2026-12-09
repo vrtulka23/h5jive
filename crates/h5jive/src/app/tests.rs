@@ -418,6 +418,48 @@ fn dataset_formats_load_from_dipl() {
 }
 
 #[test]
+fn gridmet_sample_defaults_to_physical_values_when_available() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../mock_datasets/issue6_scale_offset/tmmn_2025.nc");
+    if !path.is_file() {
+        return;
+    }
+    assert_eq!(
+        test_settings().value_encoding,
+        h5jive_data::ValueEncoding::Physical
+    );
+    let file = File::open(&path).unwrap();
+    let packing = file.numeric_packing("/air_temperature").unwrap().unwrap();
+    assert!((packing.scale_factor - 0.1).abs() < 1e-6);
+    assert!((packing.add_offset - 210.0).abs() < 1e-6);
+    let start = [0, 0, 0];
+    let count = [1, 585, 1386];
+    let stored = file
+        .masked_region("/air_temperature", &start, &count)
+        .unwrap();
+    assert_eq!(stored.fill_value, Some(32767.0));
+    let physical = file
+        .masked_region_with_encoding(
+            "/air_temperature",
+            &start,
+            &count,
+            h5jive_data::ValueEncoding::Physical,
+        )
+        .unwrap();
+    let index = stored
+        .data
+        .iter()
+        .position(|&value| value.is_finite() && value != 32767.0)
+        .expect("GridMET example has a valid sample");
+    let expected = packing.decode(stored.data[index]);
+    assert!(
+        (physical.data[index] - expected).abs() < 1e-5,
+        "{} != {expected}",
+        physical.data[index]
+    );
+}
+
+#[test]
 fn settings_help_shows_dipl_descriptions_and_source_urls() {
     let source = settings_help("dataset_sources[gome].product_regex").unwrap();
     assert!(source.contains("Description: Regex matched against the relative path"));
@@ -862,6 +904,7 @@ fn theme_colors_pop_in_reverse_scope_order() {
                 1.0,
                 &mut visibility,
                 test_settings().tutorial_tips,
+                false,
             )
         });
 }
@@ -1178,6 +1221,10 @@ fn dipl_theme_collection_provides_distinct_profiles() {
     assert_eq!(settings.volume_default_opacity, 1.0);
     assert_eq!(settings.volume_max_zoom, 32.0);
     assert_eq!(settings.volume_back_brightness, 0.45);
+    assert_eq!(
+        settings.value_encoding,
+        h5jive_data::ValueEncoding::Physical
+    );
     assert_eq!(settings.heatmap_colormap_preset, ColormapPreset::Viridis);
     assert_eq!(settings.graphics_backend, None);
     assert_eq!(
@@ -1412,6 +1459,7 @@ fn full_heatmap_overview_samples_source_cells_without_averaging() {
         &slice,
         bounds,
         [8, 12],
+        h5jive_data::ValueEncoding::Stored,
         &|| false,
     )
     .unwrap();

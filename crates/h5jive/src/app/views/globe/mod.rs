@@ -152,6 +152,13 @@ impl App {
 
     pub(crate) fn draw_globe_view(&mut self, ui: &Ui, plot_ctx: &PlotContext) {
         let source = self.selected_geo_source();
+        let encoding_supported = source.as_ref().is_some_and(|source| {
+            self.session.files[source.selection.file]
+                .numeric_packing(&source.selection.path)
+                .ok()
+                .flatten()
+                .is_some()
+        });
         let source_id = source
             .as_ref()
             .map(|source| (source.selection.file, source.selection.path.clone()));
@@ -591,9 +598,12 @@ impl App {
                 plot_ctx,
                 [
                     cursor[0] + area[0] + legend_gap,
-                    cursor[1] + PLOT_NAV_HEIGHT,
+                    cursor[1] + plot_nav_height(encoding_supported),
                 ],
-                [legend_width, (area[1] - PLOT_NAV_HEIGHT).max(1.0)],
+                [
+                    legend_width,
+                    (area[1] - plot_nav_height(encoding_supported)).max(1.0),
+                ],
                 range,
                 false,
                 self.settings.heatmap_colormap_preset,
@@ -640,8 +650,12 @@ impl App {
             palette,
             self.settings.tutorial_tips,
             Some(source.is_some()),
+            encoding_supported,
         );
-        if visibility_changed {
+        if visibility_changed.encoding_changed {
+            self.invalidate_value_encoding_caches();
+        }
+        if visibility_changed.changed {
             self.profile.cache = None;
         }
         match nav {
