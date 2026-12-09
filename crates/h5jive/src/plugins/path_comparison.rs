@@ -2555,6 +2555,7 @@ mod tests {
                 .unwrap(),
             hdf5_metno::ReferencedObject::Dataset(_)
         ));
+        drop(references);
         drop(target);
         std::fs::remove_file(source_path).unwrap();
         std::fs::remove_file(target_path).unwrap();
