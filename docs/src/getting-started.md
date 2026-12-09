@@ -237,9 +237,9 @@ not transfer its contents.
 
 ## Try the examples
 
-Installed releases include the general, metadata, satellite, and Plugin Lab
-fixtures. Open them from **Files → Example files**; selecting an entry loads it
-in the active pane, or replaces file A in a single-pane layout.
+Installed releases include the general, metadata, satellite, climate, and
+Plugin Lab fixtures. Open them from **Files → Example files**; selecting an
+entry loads it in the active pane, or replaces file A in a single-pane layout.
 
 The bundled `examples/arrays/space_demo.hdf5` contains 1D–4D datasets.
 The bundled `examples/satellite/gome2_band3_20130106_gome.nc` contains a
@@ -248,3 +248,9 @@ sample extracted from a real GOME-2 Level 1B product. Select
 inspect its geolocated pixels. The sample retains all 625 scan lines, 32 ground
 pixels, four-corner bounds, scan direction, and 64 radiance channels. See its
 [data attribution and licence](../../examples/satellite/LICENSE.md).
+
+The bundled `examples/climate/gridmet_tmmn_2025-01-01_02.nc` contains two
+consecutive full-CONUS days of GridMET daily minimum temperature. It preserves
+the packed `ushort` storage, scale factor, offset, fill values, and descending
+latitude, so it exercises both physical/stored value switching and fill
+handling. See its [data licence and citation](../../examples/climate/LICENSE.md).

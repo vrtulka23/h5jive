@@ -291,6 +291,12 @@ const BUNDLED_EXAMPLES: &[BundledExample] = &[
         description: "A real satellite swath extract for world map and globe views.",
     },
     BundledExample {
+        group: "Geospatial",
+        label: "GridMET temperature (2 days)",
+        path: "climate/gridmet_tmmn_2025-01-01_02.nc",
+        description: "A packed full-CONUS grid with fill cells and descending latitude.",
+    },
+    BundledExample {
         group: "Plugin Lab",
         label: "Path comparison A",
         path: "plugins/path_comparison/plugin_demo_a.hdf5",
@@ -1554,25 +1560,31 @@ mod settings_tests {
                 .as_nanos()
         ));
         let cache_path = recent_files_cache_path(&root);
-        let first = Path::new("/tmp/h5jive-recent-a.h5");
-        let second = Path::new("/tmp/h5jive-recent-b.h5");
-        let third = Path::new("/tmp/h5jive-recent-c.h5");
-        let fourth = Path::new("/tmp/h5jive-recent-d.h5");
+        let first = root.join("h5jive-recent-a.h5");
+        let second = root.join("h5jive-recent-b.h5");
+        let third = root.join("h5jive-recent-c.h5");
+        let fourth = root.join("h5jive-recent-d.h5");
         let mut recent = Vec::new();
-        remember_recent_file(&mut recent, first, 3);
-        remember_recent_file(&mut recent, second, 3);
-        remember_recent_file(&mut recent, first, 3);
-        assert_eq!(recent, vec![first.to_path_buf(), second.to_path_buf()]);
+        remember_recent_file(&mut recent, &first, 3);
+        remember_recent_file(&mut recent, &second, 3);
+        remember_recent_file(&mut recent, &first, 3);
+        assert_eq!(
+            recent,
+            vec![
+                super::canonical_path(&first),
+                super::canonical_path(&second)
+            ]
+        );
 
-        remember_recent_file(&mut recent, third, 3);
-        remember_recent_file(&mut recent, fourth, 3);
+        remember_recent_file(&mut recent, &third, 3);
+        remember_recent_file(&mut recent, &fourth, 3);
         write_recent_files_cache(&cache_path, &recent).unwrap();
         assert_eq!(
             read_recent_files_cache(&cache_path, 3),
             vec![
-                super::canonical_path(fourth),
-                super::canonical_path(third),
-                super::canonical_path(first),
+                super::canonical_path(&fourth),
+                super::canonical_path(&third),
+                super::canonical_path(&first),
             ]
         );
         std::fs::remove_dir_all(root).unwrap();

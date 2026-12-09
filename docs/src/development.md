@@ -34,12 +34,12 @@
   override example. Existing user files stay intact. The release packaging
   smoke launch creates the same starter file; an untouched starter still
   permits migration of a legacy override file.
-- `examples/arrays/`, `examples/metadata/`, `examples/satellite/`, and
-  `examples/plugins/` keep the general, metadata-editor, geospatial, and
-  Plugin Lab fixtures separate. Release packaging copies this directory beside
-  the executable and settings tree; **Files → Example files** resolves that
-  copy so installed builds can open samples without embedding data in the
-  executable.
+- `examples/arrays/`, `examples/metadata/`, `examples/satellite/`,
+  `examples/climate/`, and `examples/plugins/` keep the general,
+  metadata-editor, geospatial, climate, and Plugin Lab fixtures separate.
+  Release packaging copies this directory beside the executable and settings
+  tree; **Files → Example files** resolves that copy so installed builds can
+  open samples without embedding data in the executable.
 - `website/` is the static Astro project page; `docs/` is this mdBook guide.
 
 General explanations for the active browser, inspector view, or plugin belong
@@ -194,6 +194,14 @@ The Band 3 sample is regenerated from a local Level 1B product with:
 cargo run -p h5jive --example generate_gome2_band3 -- \
   ../mock_datasets/GOME2/01/06/20130106101404Z_32260_gome.nc \
   examples/satellite/gome2_band3_20130106_gome.nc
+```
+
+The two-day GridMET sample is regenerated from an annual product with:
+
+```sh
+cargo run -p h5jive-data --example generate_gridmet_example -- \
+  ../mock_datasets/issue6_scale_offset/tmmn_2025.nc \
+  examples/climate/gridmet_tmmn_2025-01-01_02.nc
 ```
 
 ## Performance checks

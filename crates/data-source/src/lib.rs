@@ -1148,4 +1148,35 @@ mod dataset_info_tests {
         drop(file);
         std::fs::remove_file(path).unwrap();
     }
+
+    #[test]
+    fn bundled_gridmet_example_preserves_packing_and_coordinate_order() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/climate/gridmet_tmmn_2025-01-01_02.nc");
+        let file = File::open(&path).unwrap();
+
+        let info = file.dataset_info("/air_temperature").unwrap();
+        assert_eq!(info.shape, vec![2, 585, 1386]);
+        assert_eq!(info.compression, "Shuffle + GZIP (level 9)");
+        assert_eq!(
+            file.numeric_packing("/air_temperature").unwrap(),
+            Some(NumericPacking {
+                scale_factor: 0.1,
+                add_offset: 210.0,
+            })
+        );
+
+        let start = [0, 300, 700];
+        let count = [1, 1, 1];
+        let stored = file.region("/air_temperature", &start, &count).unwrap();
+        let physical = file
+            .region_with_encoding("/air_temperature", &start, &count, ValueEncoding::Physical)
+            .unwrap();
+        assert_eq!(physical.data[0], stored.data[0] * 0.1 + 210.0);
+
+        let latitude = file.values("/lat", 1000).unwrap();
+        let longitude = file.values("/lon", 2000).unwrap();
+        assert!(latitude.data[0] > latitude.data[1]);
+        assert!(longitude.data[0] < longitude.data[1]);
+    }
 }

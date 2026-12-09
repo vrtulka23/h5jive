@@ -7,6 +7,7 @@ Examples are grouped by their purpose:
 | [`arrays/`](arrays/) | General HDF5 arrays for inspector and visualization demos |
 | [`metadata/`](metadata/README.md) | HDF5 and NetCDF-4 fixtures covering ordinary and convention metadata |
 | [`satellite/`](satellite/README.md) | GOME-2 NetCDF sample with a [data licence](satellite/LICENSE.md) |
+| [`climate/`](climate/README.md) | GridMET two-day temperature extract with [CC0 provenance](climate/LICENSE.md) |
 | [`plugins/dipl_data_pattern/`](plugins/dipl_data_pattern/README.md) | A/B HDF5 files for data pattern export, comparison, and matching flags |
 | [`plugins/path_comparison/`](plugins/path_comparison/) | A/B structure and metadata comparison demo |
 | [`plugins/value_comparison/`](plugins/value_comparison/) | Numeric arrays with known differences and ratios |
