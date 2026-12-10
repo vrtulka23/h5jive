@@ -20,12 +20,7 @@ impl VolumeProjection {
 }
 
 impl App {
-    pub(crate) fn draw_volume_view(
-        &mut self,
-        ui: &Ui,
-        plot_ui: &PlotUi<'_>,
-        plot_ctx: &PlotContext,
-    ) {
+    pub(crate) fn draw_volume_view(&mut self, ui: &Ui, plot_ui: &PlotUi<'_>) {
         let Some(selection) = self.session.selection.clone() else {
             ui.text("Select a numeric dataset from the tree.");
             return;
@@ -56,7 +51,7 @@ impl App {
             .size([0.0, height])
             .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
             .build(ui, || {
-                self.draw_volume_canvas(ui, plot_ui, plot_ctx, &selection, &shape);
+                self.draw_volume_canvas(ui, plot_ui, &selection, &shape);
             });
         let footer_start = ui.cursor_pos_y();
         ui.separator();

@@ -1,4 +1,4 @@
-?descr "GUI and data palette for one appearance profile"
+?descr "GUI palette for one appearance profile; active data colors come from data color profiles"
 base str
   !options ["dark", "light", "classic"]
   !labels ["Dark", "Light", "Classic"]

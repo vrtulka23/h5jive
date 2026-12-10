@@ -11,8 +11,15 @@ Existing override files and edited switches are preserved across upgrades.
 
 - `overrides.dip` changes values in the bundled runtime defaults, such as
   dataset roots, source visibility, appearance choices, and file shortcuts.
+  The Appearance menu updates `viewer.appearance.profile` and
+  `viewer.data_colors.profile` here automatically. GUI colors and data colors
+  are independent selections.
 - `DIPfile` applies that override file and registers additional local DIPL
   resources under `code[]`.
+- `themes/` contains optional local GUI appearance profiles registered from
+  `DIPfile`.
+- `data_colors/` contains optional local data color profiles registered from
+  `DIPfile`.
 - `.cache/` contains generated Dataset Browser indexes.
 - `.cache/recent_files.json` contains the automatically maintained recent-file
   list used by **Files → Recent files**. It is application state, not a DIPL
@@ -73,8 +80,9 @@ dataset_sources[gome2].root = "/data/GOME2"
 # Hide sources that are not used in this installation.
 dataset_sources[s5p].enabled = false
 
-# Change appearance and tooltip guidance.
+# Change GUI colors, data colors, and tooltip guidance.
 viewer.appearance.profile = "light"
+viewer.data_colors.profile = "cividis_accessible"
 viewer.application.tutorial_tips = false
 
 # Add user-defined entries to Files > File shortcuts.

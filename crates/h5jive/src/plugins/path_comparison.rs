@@ -203,7 +203,7 @@ impl Status {
 fn status_color(status: Status, palette: &Palette) -> [f32; 4] {
     match status {
         Status::Same => palette.heatmap_mid,
-        Status::Different => palette.positive_inf,
+        Status::Different => palette.status_different,
         Status::OnlyA => palette.accent,
         Status::OnlyB => mix_color(palette.heatmap_low, palette.text, 0.38),
         Status::Unavailable => palette.muted,
@@ -540,7 +540,7 @@ fn path_icon_color(row: &Row, palette: &Palette) -> [f32; 4] {
         ContentState::NotCompared => unverified_check_color(palette),
         ContentState::Comparing => palette.accent,
         ContentState::Same { .. } => palette.heatmap_mid,
-        ContentState::Different { .. } => palette.positive_inf,
+        ContentState::Different { .. } => palette.status_different,
         ContentState::Unavailable { .. } => palette.muted,
     }
 }

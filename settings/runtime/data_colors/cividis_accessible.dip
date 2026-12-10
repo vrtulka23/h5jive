@@ -1,0 +1,10 @@
+data_color_profiles[cividis_accessible] : data_color_profile
+  colormap = "cividis"
+
+  nan = "#FFFFFF"
+
+  positive_inf = "#101010"
+
+  negative_inf = "#FF00D4"
+
+  fill = "#00E5FF"

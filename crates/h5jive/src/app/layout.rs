@@ -299,23 +299,59 @@ impl App {
                     }
                 }
                 if let Some(_menu) = ui.begin_menu("Appearance") {
-                    for index in 0..self.settings.profiles.len() {
-                        let selected = index == self.settings.active_profile;
-                        let name = &self.settings.profiles[index].name;
-                        let title = match name.as_str() {
-                            "dark" => "Dark",
-                            "light" => "Light",
-                            "high_contrast" => "High contrast",
-                            "soft_slate" => "Soft Slate",
-                            _ => name,
-                        };
-                        let label = format!("{} {title}", if selected { "->" } else { "  " });
-                        if ui.menu_item(&label) {
-                            self.settings.active_profile = index;
-                            self.settings.palette = self.settings.profiles[index].palette.clone();
-                            self.heatmap.cache = None;
+                    if let Some(_gui_menu) = ui.begin_menu("GUI colors") {
+                        for index in 0..self.settings.profiles.len() {
+                            let selected = index == self.settings.active_profile;
+                            let name = &self.settings.profiles[index].name;
+                            let title = match name.as_str() {
+                                "dark" => "Dark",
+                                "light" => "Light",
+                                "high_contrast" => "High contrast",
+                                "soft_slate" => "Soft Slate",
+                                _ => name,
+                            };
+                            let label = format!("{} {title}", if selected { "->" } else { "  " });
+                            if ui.menu_item(&label) {
+                                match self.settings.set_active_profile(index) {
+                                    Ok(()) => self.heatmap.cache = None,
+                                    Err(error) => self.show_notice(
+                                        NoticeKind::Error,
+                                        format!("Could not save appearance: {error}"),
+                                    ),
+                                }
+                            }
+                            item_tip(
+                                ui,
+                                tutorial_tips,
+                                "",
+                                "Choose a color theme for the interface.",
+                            );
                         }
-                        item_tip(ui, tutorial_tips, "", "Choose a color theme for the interface.");
+                    }
+                    if let Some(_data_menu) = ui.begin_menu("Data colors") {
+                        for index in 0..self.settings.data_color_profiles.len() {
+                            let selected = index == self.settings.active_data_colors;
+                            let label = format!(
+                                "{} {}",
+                                if selected { "->" } else { "  " },
+                                self.settings.data_color_profiles[index].label()
+                            );
+                            if ui.menu_item(&label) {
+                                match self.settings.set_data_color_profile(index) {
+                                    Ok(()) => self.heatmap.cache = None,
+                                    Err(error) => self.show_notice(
+                                        NoticeKind::Error,
+                                        format!("Could not save data colors: {error}"),
+                                    ),
+                                }
+                            }
+                            item_tip(
+                                ui,
+                                tutorial_tips,
+                                "",
+                                "Choose a colormap and contrasting special-value colors for data.",
+                            );
+                        }
                     }
                 }
                 if let Some(_menu) = ui.begin_menu("Help") {
@@ -337,6 +373,15 @@ impl App {
                         self.workspace.show_dip_override_help = true;
                     }
                     item_tip(ui, tutorial_tips, "", "See how to point registered datasets at local directories without editing bundled settings.");
+                    if ui.menu_item("Appearances...") {
+                        self.workspace.show_appearance_help = true;
+                    }
+                    item_tip(
+                        ui,
+                        tutorial_tips,
+                        "",
+                        "See how to create, override, and select GUI colors and data colors.",
+                    );
                     let user_directory = self.settings.user_settings_directory();
                     if ui.menu_item("Go to settings directory") {
                         if let Err(error) = open_directory_in_file_browser(&user_directory) {
@@ -792,7 +837,7 @@ impl App {
 
     fn draw_view_body(&mut self, ui: &Ui, plot_ui: &PlotUi<'_>, plot_ctx: &PlotContext) {
         if self.workspace.view == ViewMode::Spatial3d {
-            self.draw_volume_view(ui, plot_ui, plot_ctx);
+            self.draw_volume_view(ui, plot_ui);
             return;
         }
         if self.workspace.view == ViewMode::Profiles1d {
@@ -800,11 +845,11 @@ impl App {
             return;
         }
         if self.workspace.view == ViewMode::WorldMap {
-            self.draw_world_map_view(ui, plot_ctx);
+            self.draw_world_map_view(ui);
             return;
         }
         if self.workspace.view == ViewMode::Globe {
-            self.draw_globe_view(ui, plot_ctx);
+            self.draw_globe_view(ui);
             return;
         }
         if self.workspace.view == ViewMode::Metadata {
@@ -1657,6 +1702,7 @@ impl App {
         );
         self.draw_dataset_registration_help(ui);
         self.draw_dip_override_help(ui);
+        self.draw_appearance_help(ui);
         self.draw_about_dialog(ui);
     }
 
@@ -1799,12 +1845,17 @@ impl App {
                 help_paragraph(ui, palette,
                     "This shows date and orbit searches and columns. Use auto to infer all available captures, or select any combination in date,time,orbit,index order. The source regex must capture each explicitly requested field.");
 
-                help_heading(ui, palette, "Change appearance and guidance");
+                help_heading(ui, palette, "Choose appearances and guidance");
                 help_code_block(
                     ui,
                     palette,
                     "dip_override_viewer_example",
-                    "viewer.appearance.profile = \"light\"\nviewer.application.tutorial_tips = false",
+                    "viewer.appearance.profile = \"light\"\nviewer.data_colors.profile = \"cividis_accessible\"\nviewer.application.tutorial_tips = false",
+                );
+                help_paragraph(
+                    ui,
+                    palette,
+                    "GUI colors and data colors are independent. To create new profiles or override individual appearance colors, see Help -> Appearances... .",
                 );
 
                 help_heading(ui, palette, "Add file shortcuts");
@@ -1843,6 +1894,115 @@ impl App {
                     palette,
                     "dip_override_schema_example",
                     "h5jive --settings-help 'dataset_sources[s5p].root'",
+                );
+            },
+        );
+    }
+
+    fn draw_appearance_help(&mut self, ui: &Ui) {
+        const POPUP: &str = "Help###appearance_help";
+        let show = std::mem::take(&mut self.workspace.show_appearance_help);
+        self.draw_help_popup(
+            ui,
+            POPUP,
+            "appearance_help_content",
+            show,
+            "GUI and data appearances",
+            |ui, palette| {
+                help_heading(ui, palette, "Overview");
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Appearance has two independent categories. GUI colors control backgrounds, panels, text, borders, accents, and notices. Data colors control continuous colormaps and the NaN, +Inf, -Inf, and fill colors used by data views. Select either category from Appearance; the choice is saved in settings/user/overrides.dip and restored on the next start.",
+                );
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Bundled profiles live in settings/runtime/themes/ and settings/runtime/data_colors/. Do not edit settings/runtime/: it is replaced on upgrade. Put overrides and new profiles under settings/user/.",
+                );
+
+                help_heading(ui, palette, "Override a bundled appearance");
+                ui.text("settings/user/overrides.dip");
+                help_code_block(
+                    ui,
+                    palette,
+                    "appearance_help_override_example",
+                    "viewer.appearance.profile = \"light\"\nviewer.data_colors.profile = \"cividis_accessible\"\nthemes[light].accent = \"#C45C12\"\ndata_color_profiles[cividis_accessible].nan = \"#FF2AD4\"",
+                );
+                help_paragraph(
+                    ui,
+                    palette,
+                    "The first two lines choose whole profiles. The last two lines change individual fields in those profiles. Use the schema help commands below to find field names.",
+                );
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Data special colors are validated at startup against 256 samples of the selected colormap and against each other. If an override is too close to the colormap or to another special color, H5Jive reports an error instead of accepting it.",
+                );
+
+                help_heading(ui, palette, "Add a GUI appearance profile");
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Copy a bundled profile from settings/runtime/themes/, give it a new key, and edit the colors. Every field in schemas/appearance.dip is required. Keep the bundled runtime files unchanged.",
+                );
+                ui.text("settings/user/themes/my_theme.dip");
+                help_code_block(
+                    ui,
+                    palette,
+                    "appearance_help_gui_profile_example",
+                    "themes[my_theme] : appearance_profile\n  base = \"dark\"\n  rounding = 3.0\n  background = \"#111512\"\n  panel = \"#171F1B\"\n  text = \"#E6E8DF\"\n  border = \"#435148\"\n  table_row_alt = \"#151A16\"\n  muted = \"#929B91\"\n  accent = \"#B35A12\"\n  notice_info = \"#4E9BFF\"\n  notice_success = \"#5BD67D\"\n  notice_warning = \"#F4B13D\"\n  notice_error = \"#F16060\"\n  heatmap_low = \"#267C9A\"\n  heatmap_mid = \"#24C7D8\"\n  heatmap_high = \"#F3DD62\"\n  nan = \"#FF00D4\"\n  positive_inf = \"#FF9800\"\n  negative_inf = \"#125BFF\"\n  fill = \"#F2B49E\"",
+                );
+                help_paragraph(
+                    ui,
+                    palette,
+                    "Register the file in settings/user/DIPfile, restart H5Jive, then choose the profile from Appearance > GUI colors.",
+                );
+                ui.text("settings/user/DIPfile");
+                help_code_block(
+                    ui,
+                    palette,
+                    "appearance_help_gui_register_example",
+                    "code[]\n  file = \"themes/my_theme.dip\"",
+                );
+                help_paragraph(
+                    ui,
+                    palette,
+                    "The heatmap_* and special-value fields in a GUI profile remain fallback/status colors. The active data colormap and data special colors come from the selected data color profile.",
+                );
+
+                help_heading(ui, palette, "Add a data color profile");
+                ui.text("settings/user/data_colors/my_data_colors.dip");
+                help_code_block(
+                    ui,
+                    palette,
+                    "appearance_help_data_profile_example",
+                    "data_color_profiles[my_data_colors] : data_color_profile\n  colormap = \"viridis\"\n  nan = \"#FF00D4\"\n  positive_inf = \"#FF9800\"\n  negative_inf = \"#125BFF\"\n  fill = \"#FFB3A1\"",
+                );
+                help_paragraph(
+                    ui,
+                    palette,
+                    "colormap must be viridis, plasma, cividis, rdbu, spectral, or greys. Register the file in settings/user/DIPfile, restart, then choose it from Appearance > Data colors. Cividis is the colorblind-safe option.",
+                );
+                ui.text("settings/user/DIPfile");
+                help_code_block(
+                    ui,
+                    palette,
+                    "appearance_help_data_register_example",
+                    "code[]\n  file = \"data_colors/my_data_colors.dip\"",
+                );
+
+                help_heading(ui, palette, "Schema help");
+                help_code_block(
+                    ui,
+                    palette,
+                    "appearance_help_schema_example",
+                    "h5jive --settings-help 'themes[h5jive].accent'\nh5jive --settings-help 'data_color_profiles[viridis_high_contrast].nan'\nh5jive --settings-help 'viewer.data_colors.profile'",
+                );
+                help_paragraph(
+                    ui,
+                    palette,
+                    "The Appearance menu writes only the two profile selections to settings/user/overrides.dip. It does not rewrite profile definitions. Restart H5Jive after editing DIPL files.",
                 );
             },
         );
@@ -4522,7 +4682,6 @@ impl App {
         self.heatmap.range_cache = None;
         self.heatmap.tick_view = None;
         self.heatmap.range_job.reset();
-        self.heatmap.colormap = None;
         self.volume.draft_slice = None;
         self.volume.applied_slice = None;
         self.geo.map_controls = GeoViewControls::new(self.settings.map_show_pics)

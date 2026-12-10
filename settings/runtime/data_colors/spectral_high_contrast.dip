@@ -1,0 +1,10 @@
+data_color_profiles[spectral_high_contrast] : data_color_profile
+  colormap = "spectral"
+
+  nan = "#000000"
+
+  positive_inf = "#FFFFFF"
+
+  negative_inf = "#FF00FF"
+
+  fill = "#00FFFF"

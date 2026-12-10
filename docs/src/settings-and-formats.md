@@ -33,6 +33,10 @@ to turn them off or on; the choice is saved in `settings/user/overrides.dip`.
 Normal tooltips remain when tutorial tips are off. You can also set
 `viewer.application.tutorial_tips = false` in that override file.
 
+The **Appearance** menu also writes its selection to
+`settings/user/overrides.dip`, so the chosen profile is restored on the next
+launch.
+
 File pickers hide files and folders whose names start with a dot by default.
 Set `viewer.application.show_hidden_files = true` in the override file to show
 them.
@@ -106,9 +110,24 @@ provides DIPL `?example` metadata for product regexes and scan flag lists.
 
 The `h5jive` appearance profile matches the project's static page: deep
 charcoal backgrounds, sage text, and orange/copper accents. It is the
-startup default; other profiles remain available from the Appearance menu.
-The default data colormap is Viridis. Theme colors and grayscale remain
-available in the 2D slice settings.
+startup default; other profiles remain available from **Appearance > GUI
+colors**. GUI appearance profiles own interface colors only, so changing one
+never changes how data values are rendered.
+
+**Appearance > Data colors** selects an independent data color profile. Each
+profile bundles one continuous colormap with the four special-value colors for
+NaN, positive infinity, negative infinity, and fill values. Bundled profiles
+use Viridis, Plasma, RdBu, Spectral, Greys, and colorblind-safe Cividis.
+The selected profile is stored as `viewer.data_colors.profile` in
+`settings/user/overrides.dip`.
+
+Data color profiles are validated at startup. Every special-value color is
+compared against 256 samples of its colormap in CIELAB space and against the
+other three special colors. A bundled or user-provided profile whose colors
+are too close to the colormap or to each other fails to load with a clear
+error instead of silently producing low-contrast cells.
+Use **Help > Appearances...** for copy-ready examples of overriding bundled
+profiles and registering new GUI or data color profiles in `settings/user/`.
 
 ## Dataset browser
 

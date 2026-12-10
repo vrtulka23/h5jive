@@ -23,7 +23,8 @@
   transient state.
 
 - `settings/build/` contains compiled DIPL constants; `settings/runtime/`
-  contains release-owned DIPL defaults, schemas, and appearance profiles.
+  contains release-owned DIPL defaults, schemas, GUI appearance profiles, and
+  data color profiles.
   `settings/user/` is the persistent local project. Its `DIPfile` applies
   `overrides.dip` and registers local sources with `code[]`; it also owns the
   dataset cache. It is composed with the runtime project at startup and must be

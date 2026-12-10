@@ -29,6 +29,16 @@ changing a cross-cutting flow.
    and compose after the runtime project; do not apply them from the runtime
    `DIPfile`. Build-only constants live in `settings/build/`. Use palette colors
    and the shared UI helpers rather than hardcoded theme colors.
+   GUI appearance profiles own interface chrome and non-data status colors.
+   Data color profiles (`DataColorProfile`, `Settings::data_colors`, and
+   `Settings::data_colormap`) own every data-semantic color: continuous
+   colormaps, colorbars, heatmap/volume/geospatial data rendering, data-value
+   table and statistics tinting, and NaN, +Inf, -Inf, fill, and their
+   visibility controls. Never use GUI palette colors for data semantics, and
+   never use data special colors for chrome or plugin status. Give new
+   non-data statuses dedicated `Palette` fields. Special-value colors must
+   pass the CIELAB contrast validation in `settings.rs` against the sampled
+   active colormap and the other special colors.
    All buttons, including modal popup and dialog buttons, use the global button
    colors from `layout.rs`. Do not locally override `StyleColor::Button`,
    `ButtonHovered`, or `ButtonActive` for popup actions, and do not reintroduce

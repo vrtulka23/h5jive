@@ -166,6 +166,8 @@ pub(super) struct Palette {
     pub(super) muted: [f32; 4],
     pub(super) text: [f32; 4],
     pub(super) accent: [f32; 4],
+    pub(super) status_different: [f32; 4],
+    pub(super) pics_region: [f32; 4],
     pub(super) notice_info: [f32; 4],
     pub(super) notice_success: [f32; 4],
     pub(super) notice_warning: [f32; 4],
@@ -191,28 +193,208 @@ pub(super) struct Palette {
 pub(super) enum ColormapPreset {
     Theme,
     Viridis,
-    Grayscale,
+    Plasma,
+    Cividis,
+    RdBu,
+    Spectral,
+    Greys,
 }
 impl ColormapPreset {
     pub(super) fn from_key(key: &str) -> Option<Self> {
         match key {
             "theme" => Some(Self::Theme),
             "viridis" => Some(Self::Viridis),
-            "grayscale" => Some(Self::Grayscale),
+            "plasma" => Some(Self::Plasma),
+            "cividis" => Some(Self::Cividis),
+            "rdbu" => Some(Self::RdBu),
+            "spectral" => Some(Self::Spectral),
+            "greys" | "grayscale" => Some(Self::Greys),
             _ => None,
         }
     }
-    pub(super) fn apply(self, palette: &mut Palette) {
-        let rgb = |r: u8, g: u8, b: u8| [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0];
-        let stops = match self {
-            Self::Theme => return,
-            Self::Viridis => [rgb(68, 1, 84), rgb(33, 145, 140), rgb(253, 231, 37)],
-            Self::Grayscale => [rgb(32, 32, 32), rgb(136, 136, 136), rgb(240, 240, 240)],
-        };
-        palette.heatmap_low = stops[0];
-        palette.heatmap_mid = stops[1];
-        palette.heatmap_high = stops[2];
+
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            Self::Theme => "theme",
+            Self::Viridis => "viridis",
+            Self::Plasma => "plasma",
+            Self::Cividis => "cividis",
+            Self::RdBu => "rdbu",
+            Self::Spectral => "spectral",
+            Self::Greys => "greys",
+        }
     }
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Theme => "Theme colors",
+            Self::Viridis => "Viridis",
+            Self::Plasma => "Plasma",
+            Self::Cividis => "Cividis (colorblind-safe)",
+            Self::RdBu => "RdBu (diverging)",
+            Self::Spectral => "Spectral",
+            Self::Greys => "Greys",
+        }
+    }
+
+    fn stops(self) -> Option<&'static [[f32; 4]]> {
+        match self {
+            Self::Theme => None,
+            Self::Viridis => Some(&viridis_stops::COLORS),
+            Self::Plasma => Some(&plasma_stops::COLORS),
+            Self::Cividis => Some(&cividis_stops::COLORS),
+            Self::RdBu => Some(&rdbu_stops::COLORS),
+            Self::Spectral => Some(&spectral_stops::COLORS),
+            Self::Greys => Some(&greys_stops::COLORS),
+        }
+    }
+
+    pub(super) fn sample(self, fraction: f32, palette: &Palette) -> [f32; 4] {
+        match self.stops() {
+            Some(stops) => sample_stops(stops, fraction),
+            None => sample_stops(
+                &[
+                    palette.heatmap_low,
+                    palette.heatmap_mid,
+                    palette.heatmap_high,
+                ],
+                fraction,
+            ),
+        }
+    }
+
+    pub(super) fn table(self, palette: &Palette, count: usize) -> Vec<[f32; 4]> {
+        let count = count.max(2);
+        (0..count)
+            .map(|index| self.sample(index as f32 / (count - 1) as f32, palette))
+            .collect()
+    }
+}
+
+fn sample_stops(stops: &[[f32; 4]], fraction: f32) -> [f32; 4] {
+    let fraction = fraction.clamp(0.0, 1.0);
+    let position = fraction * (stops.len() - 1) as f32;
+    let index = (position as usize).min(stops.len() - 2);
+    mix_color(stops[index], stops[index + 1], position - index as f32)
+}
+
+mod viridis_stops {
+    pub(super) const COLORS: [[f32; 4]; 11] = [
+        super::rgb8(68, 1, 84),
+        super::rgb8(72, 36, 117),
+        super::rgb8(65, 68, 135),
+        super::rgb8(53, 95, 141),
+        super::rgb8(42, 120, 142),
+        super::rgb8(33, 145, 140),
+        super::rgb8(34, 168, 132),
+        super::rgb8(68, 191, 112),
+        super::rgb8(122, 209, 81),
+        super::rgb8(189, 223, 38),
+        super::rgb8(253, 231, 37),
+    ];
+}
+
+mod plasma_stops {
+    pub(super) const COLORS: [[f32; 4]; 11] = [
+        super::rgb8(13, 8, 135),
+        super::rgb8(65, 4, 157),
+        super::rgb8(106, 0, 168),
+        super::rgb8(143, 13, 164),
+        super::rgb8(177, 42, 144),
+        super::rgb8(204, 71, 120),
+        super::rgb8(225, 100, 98),
+        super::rgb8(242, 132, 75),
+        super::rgb8(252, 166, 54),
+        super::rgb8(252, 206, 37),
+        super::rgb8(240, 249, 33),
+    ];
+}
+
+mod cividis_stops {
+    pub(super) const COLORS: [[f32; 4]; 11] = [
+        super::rgb8(0, 32, 77),
+        super::rgb8(18, 53, 112),
+        super::rgb8(59, 73, 108),
+        super::rgb8(87, 93, 109),
+        super::rgb8(112, 113, 115),
+        super::rgb8(138, 134, 120),
+        super::rgb8(165, 156, 116),
+        super::rgb8(195, 179, 105),
+        super::rgb8(225, 204, 85),
+        super::rgb8(254, 232, 56),
+        super::rgb8(255, 234, 70),
+    ];
+}
+
+mod rdbu_stops {
+    pub(super) const COLORS: [[f32; 4]; 11] = [
+        super::rgb8(103, 0, 31),
+        super::rgb8(178, 24, 43),
+        super::rgb8(214, 96, 77),
+        super::rgb8(244, 165, 130),
+        super::rgb8(253, 219, 199),
+        super::rgb8(247, 247, 247),
+        super::rgb8(209, 229, 240),
+        super::rgb8(146, 197, 222),
+        super::rgb8(67, 147, 195),
+        super::rgb8(33, 102, 172),
+        super::rgb8(5, 48, 97),
+    ];
+}
+
+mod spectral_stops {
+    pub(super) const COLORS: [[f32; 4]; 11] = [
+        super::rgb8(158, 1, 66),
+        super::rgb8(213, 62, 79),
+        super::rgb8(244, 109, 67),
+        super::rgb8(253, 174, 97),
+        super::rgb8(254, 224, 139),
+        super::rgb8(255, 255, 191),
+        super::rgb8(230, 245, 152),
+        super::rgb8(171, 221, 164),
+        super::rgb8(102, 194, 165),
+        super::rgb8(50, 136, 189),
+        super::rgb8(94, 79, 162),
+    ];
+}
+
+mod greys_stops {
+    pub(super) const COLORS: [[f32; 4]; 2] = [super::rgb8(255, 255, 255), super::rgb8(0, 0, 0)];
+}
+
+const fn rgb8(r: u8, g: u8, b: u8) -> [f32; 4] {
+    [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0]
+}
+
+#[derive(Clone)]
+pub(super) struct DataColorProfile {
+    pub(super) name: String,
+    pub(super) colormap: ColormapPreset,
+    pub(super) nan: [f32; 4],
+    pub(super) positive_inf: [f32; 4],
+    pub(super) negative_inf: [f32; 4],
+    pub(super) fill: [f32; 4],
+}
+
+impl DataColorProfile {
+    pub(super) fn label(&self) -> &str {
+        match self.name.as_str() {
+            "viridis_high_contrast" => "Viridis (high contrast)",
+            "plasma_high_contrast" => "Plasma (high contrast)",
+            "cividis_accessible" => "Cividis (colorblind-safe)",
+            "rdbu_high_contrast" => "RdBu (diverging)",
+            "spectral_high_contrast" => "Spectral (high contrast)",
+            "greys_high_contrast" => "Greys (high contrast)",
+            _ => &self.name,
+        }
+    }
+}
+
+fn apply_data_colors(palette: &mut Palette, profile: &DataColorProfile) {
+    palette.nan = profile.nan;
+    palette.positive_inf = profile.positive_inf;
+    palette.negative_inf = profile.negative_inf;
+    palette.fill = profile.fill;
 }
 #[derive(Clone)]
 pub(super) struct ThemeProfile {
@@ -710,6 +892,8 @@ fn read_profile(dip: &Project, name: &str) -> Result<ThemeProfile, Box<dyn std::
             muted,
             text,
             accent,
+            status_different: read_color(dip, &key("positive_inf"))?,
+            pics_region: read_color(dip, &key("fill"))?,
             notice_info: read_color(dip, &key("notice_info"))?,
             notice_success: read_color(dip, &key("notice_success"))?,
             notice_warning: read_color(dip, &key("notice_warning"))?,
@@ -742,6 +926,134 @@ fn read_color(dip: &Project, path: &str) -> Result<[f32; 4], Box<dyn std::error:
         (rgb & 0xff) as f32 / 255.0,
         1.0,
     ])
+}
+
+fn read_data_color_profiles(
+    dip: &Project,
+) -> Result<Vec<DataColorProfile>, Box<dyn std::error::Error>> {
+    let mut profiles = dip
+        .node("data_color_profiles")?
+        .entries()?
+        .into_iter()
+        .map(|(name, _)| read_data_color_profile(dip, &name))
+        .collect::<Result<Vec<_>, _>>()?;
+    profiles.sort_by_key(|profile| data_color_profile_order(&profile.name));
+    for profile in &profiles {
+        validate_data_color_profile(profile).map_err(|error| {
+            std::io::Error::other(format!("Data color profile {}: {error}", profile.name))
+        })?;
+    }
+    Ok(profiles)
+}
+
+fn data_color_profile_order(name: &str) -> usize {
+    match name {
+        "viridis_high_contrast" => 0,
+        "plasma_high_contrast" => 1,
+        "cividis_accessible" => 2,
+        "rdbu_high_contrast" => 3,
+        "spectral_high_contrast" => 4,
+        "greys_high_contrast" => 5,
+        _ => usize::MAX,
+    }
+}
+
+fn read_data_color_profile(
+    dip: &Project,
+    name: &str,
+) -> Result<DataColorProfile, Box<dyn std::error::Error>> {
+    let key = |field: &str| format!("data_color_profiles[{name}].{field}");
+    let colormap = dip.node(&key("colormap"))?.as_string()?;
+    let colormap = ColormapPreset::from_key(&colormap)
+        .filter(|preset| *preset != ColormapPreset::Theme)
+        .ok_or_else(|| {
+            std::io::Error::other(format!(
+                "Data color profile {name} uses unsupported colormap {colormap}"
+            ))
+        })?;
+    Ok(DataColorProfile {
+        name: name.to_owned(),
+        colormap,
+        nan: read_color(dip, &key("nan"))?,
+        positive_inf: read_color(dip, &key("positive_inf"))?,
+        negative_inf: read_color(dip, &key("negative_inf"))?,
+        fill: read_color(dip, &key("fill"))?,
+    })
+}
+
+const MIN_DATA_COLOR_CONTRAST: f32 = 30.0;
+
+pub(super) fn validate_data_color_profile(profile: &DataColorProfile) -> Result<(), String> {
+    let stops = profile
+        .colormap
+        .stops()
+        .ok_or_else(|| "Theme colors are not a concrete colormap".to_owned())?;
+    let colormap_lab = (0..256)
+        .map(|index| color_lab(sample_stops(stops, index as f32 / 255.0)))
+        .collect::<Vec<_>>();
+    let specials = [
+        ("NaN", profile.nan),
+        ("+Inf", profile.positive_inf),
+        ("-Inf", profile.negative_inf),
+        ("Fill", profile.fill),
+    ];
+    for (name, color) in specials {
+        let lab = color_lab(color);
+        let minimum = colormap_lab
+            .iter()
+            .copied()
+            .map(|sample| lab_distance(lab, sample))
+            .fold(f32::INFINITY, f32::min);
+        if minimum < MIN_DATA_COLOR_CONTRAST {
+            return Err(format!(
+                "{name} color is only {minimum:.1} dE from the {} colormap",
+                profile.colormap.label()
+            ));
+        }
+    }
+    for (index, (name, color)) in specials.iter().enumerate() {
+        for (other_name, other) in &specials[index + 1..] {
+            let distance = lab_distance(color_lab(*color), color_lab(*other));
+            if distance < MIN_DATA_COLOR_CONTRAST {
+                return Err(format!(
+                    "{name} and {other_name} colors are only {distance:.1} dE apart"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn color_lab(color: [f32; 4]) -> [f32; 3] {
+    let linear = |channel: f32| {
+        if channel <= 0.04045 {
+            channel / 12.92
+        } else {
+            ((channel + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let r = linear(color[0]);
+    let g = linear(color[1]);
+    let b = linear(color[2]);
+    let x = 0.4124564 * r + 0.3575761 * g + 0.1804375 * b;
+    let y = 0.2126729 * r + 0.7151522 * g + 0.0721750 * b;
+    let z = 0.0193339 * r + 0.1191920 * g + 0.9503041 * b;
+    let f = |value: f32| {
+        if value > 0.008856 {
+            value.cbrt()
+        } else {
+            7.787 * value + 16.0 / 116.0
+        }
+    };
+    let fx = f(x / 0.95047);
+    let fy = f(y);
+    let fz = f(z / 1.08883);
+    [116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)]
+}
+
+fn lab_distance(left: [f32; 3], right: [f32; 3]) -> f32 {
+    ((left[0] - right[0]).powi(2) + (left[1] - right[1]).powi(2) + (left[2] - right[2]).powi(2))
+        .sqrt()
 }
 
 struct ViewerValues<'a>(&'a Project);
@@ -835,6 +1147,8 @@ pub(super) struct Settings {
     pub(super) dataset_sources: Vec<DatasetSource>,
     pub(super) profiles: Vec<ThemeProfile>,
     pub(super) active_profile: usize,
+    pub(super) data_color_profiles: Vec<DataColorProfile>,
+    pub(super) active_data_colors: usize,
     pub(super) default_view: ViewMode,
     pub(super) graphics_backend: Option<wgpu::Backends>,
     pub(super) forwarded_x11_backend: wgpu::Backends,
@@ -866,7 +1180,6 @@ pub(super) struct Settings {
     pub(super) table_value_column_width: f32,
     pub(super) table_scrollbar_padding: f32,
     pub(super) heatmap_cell_size: f32,
-    pub(super) heatmap_colormap_preset: ColormapPreset,
     pub(super) heatmap_default_log_scale: bool,
     pub(super) heatmap_auto_range: bool,
     pub(super) heatmap_value_min: f64,
@@ -1210,24 +1523,25 @@ impl Settings {
         let sidebar_min_width = values.pixels("layout.sidebar_min_width")?;
         let sidebar_max_width = values.pixels("layout.sidebar_max_width")?;
         let sidebar_width = values.pixels("layout.sidebar_width")?;
-        let colormap_key = values.string("views.slice_2d.colormap")?;
-        let colormap = ColormapPreset::from_key(&colormap_key)
-            .expect("DIPL validates viewer.views.slice_2d.colormap");
-        let mut profiles = dip
+        let profiles = dip
             .node("themes")?
             .entries()?
             .into_iter()
             .map(|(name, _)| read_profile(&dip, &name))
             .collect::<Result<Vec<_>, _>>()?;
-        for profile in &mut profiles {
-            colormap.apply(&mut profile.palette);
-        }
+        let data_color_profiles = read_data_color_profiles(&dip)?;
         let profile_name = values.string("appearance.profile")?;
         let active_profile = profiles
             .iter()
             .position(|profile| profile.name == profile_name)
             .ok_or_else(|| format!("Appearance profile {profile_name} is not loaded"))?;
-        let palette = profiles[active_profile].palette.clone();
+        let data_profile_name = values.string("data_colors.profile")?;
+        let active_data_colors = data_color_profiles
+            .iter()
+            .position(|profile| profile.name == data_profile_name)
+            .ok_or_else(|| format!("Data color profile {data_profile_name} is not loaded"))?;
+        let mut palette = profiles[active_profile].palette.clone();
+        apply_data_colors(&mut palette, &data_color_profiles[active_data_colors]);
         let settings_root = project.parent().unwrap_or(std::path::Path::new("."));
         let recent_files_cache_path = recent_files_cache_path(&user_directory);
         let recent_files = read_recent_files_cache(&recent_files_cache_path, RECENT_FILES_LIMIT);
@@ -1277,6 +1591,8 @@ impl Settings {
             )?,
             profiles,
             active_profile,
+            data_color_profiles,
+            active_data_colors,
             default_view,
             graphics_backend,
             forwarded_x11_backend,
@@ -1320,7 +1636,6 @@ impl Settings {
             table_value_column_width: values.pixels("views.data.table.value_column_width")?,
             table_scrollbar_padding: values.pixels("views.data.table.scrollbar_padding")?,
             heatmap_cell_size: values.pixels("views.slice_2d.cell_size")?,
-            heatmap_colormap_preset: colormap,
             heatmap_auto_range,
             heatmap_value_min,
             heatmap_value_max,
@@ -1381,6 +1696,40 @@ impl Settings {
         Ok(())
     }
 
+    pub(super) fn set_active_profile(&mut self, index: usize) -> std::io::Result<()> {
+        let Some(profile) = self.profiles.get(index) else {
+            return Ok(());
+        };
+        write_profile_override(&self.user_override_path, &profile.name)?;
+        self.active_profile = index;
+        self.palette = self.profiles[index].palette.clone();
+        self.apply_data_colors_to_palette();
+        Ok(())
+    }
+
+    pub(super) fn set_data_color_profile(&mut self, index: usize) -> std::io::Result<()> {
+        let Some(profile) = self.data_color_profiles.get(index) else {
+            return Ok(());
+        };
+        write_data_color_profile_override(&self.user_override_path, &profile.name)?;
+        self.active_data_colors = index;
+        self.apply_data_colors_to_palette();
+        Ok(())
+    }
+
+    pub(super) fn data_colors(&self) -> &DataColorProfile {
+        &self.data_color_profiles[self.active_data_colors]
+    }
+
+    pub(super) fn data_colormap(&self) -> ColormapPreset {
+        self.data_colors().colormap
+    }
+
+    fn apply_data_colors_to_palette(&mut self) {
+        let colors = self.data_colors().clone();
+        apply_data_colors(&mut self.palette, &colors);
+    }
+
     pub(super) fn record_recent_file(&mut self, path: &std::path::Path) -> std::io::Result<()> {
         self.record_recent_files(std::iter::once(path.to_path_buf()))
     }
@@ -1406,17 +1755,45 @@ impl Settings {
 
 fn write_tutorial_tip_override(path: &std::path::Path, enabled: bool) -> std::io::Result<()> {
     const KEY: &str = "viewer.application.tutorial_tips";
+    write_dipl_override(path, KEY, &enabled.to_string())
+}
+
+fn write_profile_override(path: &std::path::Path, name: &str) -> std::io::Result<()> {
+    write_dipl_override(path, "viewer.appearance.profile", &format!("\"{name}\""))
+}
+
+fn write_data_color_profile_override(path: &std::path::Path, name: &str) -> std::io::Result<()> {
+    write_dipl_override(path, "viewer.data_colors.profile", &format!("\"{name}\""))
+}
+
+fn write_dipl_override(path: &std::path::Path, key: &str, value: &str) -> std::io::Result<()> {
+    use std::io::Write;
+
     let existing = std::fs::read_to_string(path)?;
     let mut lines = existing
         .lines()
         .filter(|line| {
             line.split_once('=')
-                .is_none_or(|(name, _)| name.trim() != KEY)
+                .is_none_or(|(name, _)| name.trim() != key)
         })
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    lines.push(format!("{KEY} = {enabled}"));
-    std::fs::write(path, format!("{}\n", lines.join("\n")))
+    lines.push(format!("{key} = {value}"));
+    let contents = format!("{}\n", lines.join("\n"));
+
+    let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let temporary = parent.join(format!(".{name}.{}.tmp", std::process::id()));
+    let write_result = (|| {
+        let mut file = std::fs::File::create(&temporary)?;
+        file.write_all(contents.as_bytes())?;
+        file.sync_all()?;
+        std::fs::rename(&temporary, path)
+    })();
+    if write_result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    write_result
 }
 
 fn packaged_settings_project(
@@ -1935,7 +2312,10 @@ mod limit_tests {
 
 #[cfg(test)]
 mod package_tests {
-    use super::{copy_packaged_settings, write_tutorial_tip_override};
+    use super::{
+        copy_packaged_settings, write_data_color_profile_override, write_profile_override,
+        write_tutorial_tip_override,
+    };
 
     #[cfg(target_os = "macos")]
     #[test]
@@ -1977,6 +2357,85 @@ mod package_tests {
             1
         );
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn appearance_choice_preserves_other_dipl_overrides() {
+        let path = std::env::temp_dir().join(format!(
+            "h5jive-appearance-overrides-{}-{}.dip",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(
+            &path,
+            "# keep this\nviewer.appearance.profile = \"dark\"\nviewer.application.tutorial_tips = false\n",
+        )
+        .unwrap();
+        write_profile_override(&path, "dark").unwrap();
+        write_profile_override(&path, "light").unwrap();
+        write_tutorial_tip_override(&path, false).unwrap();
+        write_profile_override(&path, "soft_slate").unwrap();
+        let result = std::fs::read_to_string(&path).unwrap();
+        assert!(result.contains("# keep this"));
+        assert!(result.contains("viewer.application.tutorial_tips = false"));
+        assert_eq!(
+            result
+                .matches("viewer.appearance.profile = \"soft_slate\"")
+                .count(),
+            1
+        );
+        assert!(!result.contains("viewer.appearance.profile = \"light\""));
+        assert!(!result.contains("viewer.appearance.profile = \"dark\""));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn data_color_choice_preserves_other_dipl_overrides() {
+        let path = std::env::temp_dir().join(format!(
+            "h5jive-data-color-overrides-{}-{}.dip",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(
+            &path,
+            "# keep this\nviewer.appearance.profile = \"dark\"\nviewer.data_colors.profile = \"viridis_high_contrast\"\n",
+        )
+        .unwrap();
+        write_data_color_profile_override(&path, "plasma_high_contrast").unwrap();
+        write_data_color_profile_override(&path, "cividis_accessible").unwrap();
+        let result = std::fs::read_to_string(&path).unwrap();
+        assert!(result.contains("# keep this"));
+        assert!(result.contains("viewer.appearance.profile = \"dark\""));
+        assert_eq!(
+            result
+                .matches("viewer.data_colors.profile = \"cividis_accessible\"")
+                .count(),
+            1
+        );
+        assert!(!result.contains("viewer.data_colors.profile = \"viridis_high_contrast\""));
+        assert!(!result.contains("viewer.data_colors.profile = \"plasma_high_contrast\""));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn data_color_profile_override_is_accepted() {
+        use scinumtools3::Project;
+
+        let runtime =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile");
+        let parse = |override_text: &str| {
+            let mut project = Project::new().unwrap();
+            project.add_project(&runtime).unwrap();
+            project.add_override(override_text).unwrap();
+            project.parse()
+        };
+        assert!(parse("viewer.data_colors.profile = \"cividis_accessible\"\n").is_ok());
     }
 
     #[test]

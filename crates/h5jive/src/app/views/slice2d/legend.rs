@@ -2,7 +2,6 @@ use super::super::super::*;
 
 pub(crate) fn draw_heatmap_legend(
     ui: &Ui,
-    plot_ctx: &PlotContext,
     origin: [f32; 2],
     size: [f32; 2],
     range: Option<(f64, f64)>,
@@ -52,7 +51,7 @@ pub(crate) fn draw_heatmap_legend(
             draw.add_rect(
                 [bar_x, y],
                 [bar_x + bar_width, next_y + 0.5],
-                continuous_color(plot_ctx, fraction, preset, palette),
+                continuous_color(fraction, preset, palette),
             )
             .filled(true)
             .build();

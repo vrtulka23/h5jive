@@ -372,8 +372,8 @@ pub(crate) fn profile_line_color(palette: &Palette, index: usize) -> [f32; 4] {
         palette.accent,
         palette.heatmap_high,
         palette.heatmap_low,
-        palette.positive_inf,
-        palette.negative_inf,
+        palette.notice_info,
+        palette.notice_success,
         mix_color(palette.accent, palette.heatmap_high, 0.5),
     ];
     colors[index % colors.len()]

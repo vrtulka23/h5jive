@@ -1,0 +1,10 @@
+data_color_profiles[viridis_high_contrast] : data_color_profile
+  colormap = "viridis"
+
+  nan = "#FF00D4"
+
+  positive_inf = "#FF9800"
+
+  negative_inf = "#125BFF"
+
+  fill = "#FFB3A1"

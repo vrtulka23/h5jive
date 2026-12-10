@@ -125,7 +125,8 @@ the splitter is dragged.
   **Lin | Log** switch above the line legend changes the value-axis scaling;
   logarithmic mode uses positive finite values.
 - **2D slice:** choose the displayed axes and pinned dimensions; adjust the
-  colormap and value range. Large arrays first show a sampled overview; visible
+  value range, and select the colormap and special-value colors from
+  **Appearance > Data colors**. Large arrays first show a sampled overview; visible
   zoom tiles load in the background. Automatic colors use the overview range
   for these arrays, avoiding a second full-plane read. The **Lin | Log** switch
   above the colorbar changes the color scale; logarithmic mode uses positive

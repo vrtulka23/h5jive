@@ -1125,8 +1125,6 @@ mod tests {
         let base = 360.0 * 0.53;
         let scale = volume_axis_ratios(&slice, &shape).map(|ratio| base * ratio);
         let settings = Settings::load().unwrap();
-        let context = dear_app::imgui::Context::create();
-        let plot_ctx = PlotContext::create(&context);
         let palette = &settings.palette;
         let key = VolumeRasterKey {
             volume: VolumeKey {
@@ -1148,7 +1146,7 @@ mod tests {
                 fill: false,
                 ..ValueVisibility::default()
             },
-            preset: settings.heatmap_colormap_preset,
+            preset: settings.data_colormap(),
             color_stops: [
                 palette.heatmap_low,
                 palette.heatmap_mid,
@@ -1165,12 +1163,7 @@ mod tests {
             key,
             layers: vec![data],
             colors: std::array::from_fn(|index| {
-                continuous_color(
-                    &plot_ctx,
-                    index as f32 / 255.0,
-                    settings.heatmap_colormap_preset,
-                    palette,
-                )
+                continuous_color(index as f32 / 255.0, settings.data_colormap(), palette)
             }),
         };
         let rgba = render_exact_volume(&request);

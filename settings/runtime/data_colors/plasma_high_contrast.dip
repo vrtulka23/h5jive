@@ -1,0 +1,10 @@
+data_color_profiles[plasma_high_contrast] : data_color_profile
+  colormap = "plasma"
+
+  nan = "#00E5FF"
+
+  positive_inf = "#00FF88"
+
+  negative_inf = "#202020"
+
+  fill = "#FFFFFF"

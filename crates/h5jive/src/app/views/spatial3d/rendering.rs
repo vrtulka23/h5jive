@@ -369,7 +369,6 @@ pub(super) fn draw_volume_legend(
     fixed_log_range_invalid: bool,
     palette: &Palette,
     preset: ColormapPreset,
-    plot_ctx: &PlotContext,
     decimals: usize,
     tutorial_tips: bool,
 ) {
@@ -403,7 +402,7 @@ pub(super) fn draw_volume_legend(
         for step in 0..steps {
             let y = top + bar_height * step as f32 / steps as f32;
             let fraction = 1.0 - (step as f32 + 0.5) / steps as f32;
-            let color = continuous_color(plot_ctx, fraction, preset, palette);
+            let color = continuous_color(fraction, preset, palette);
             draw.add_rect(
                 [origin[0] + 2.0, y],
                 [origin[0] + 22.0, y + bar_height / steps as f32 + 0.5],

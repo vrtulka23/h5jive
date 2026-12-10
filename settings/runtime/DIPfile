@@ -9,6 +9,11 @@ schemas[]
   file = "schemas/appearance.dip"
 
 schemas[]
+  name = "data_color_profile"
+
+  file = "schemas/data_color_profile.dip"
+
+schemas[]
   name = "pics_site"
 
   file = "schemas/pics.dip"
@@ -253,3 +258,21 @@ code[]
 
 code[]
   file = "themes/h5jive.dip"
+
+code[]
+  file = "data_colors/viridis_high_contrast.dip"
+
+code[]
+  file = "data_colors/plasma_high_contrast.dip"
+
+code[]
+  file = "data_colors/cividis_accessible.dip"
+
+code[]
+  file = "data_colors/rdbu_high_contrast.dip"
+
+code[]
+  file = "data_colors/spectral_high_contrast.dip"
+
+code[]
+  file = "data_colors/greys_high_contrast.dip"

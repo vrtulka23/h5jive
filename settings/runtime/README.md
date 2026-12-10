@@ -10,7 +10,8 @@ evaluated project in `crates/h5jive/src/app/settings.rs`.
   supply defaults used by `viewer.dip`.
 - [Dataset metadata](dataset/README.md) connects product recognition to the
   Dataset Browser and geospatial export.
-- [Themes](themes/README.md) and [PICS sites](pics/README.md) provide catalogs.
+- [GUI themes](themes/README.md), [data colors](data_colors/README.md), and
+  [PICS sites](pics/README.md) provide catalogs.
 
 This directory is release-owned. It is replaced on upgrade so bundled defaults,
 schemas, dataset formats, and fixes stay current. The app loads the sibling

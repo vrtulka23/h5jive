@@ -126,6 +126,7 @@ pub(super) struct WorkspaceState {
     pub(super) section_help_details: Option<SectionHelpDetails>,
     pub(super) show_dataset_registration_help: bool,
     pub(super) show_dip_override_help: bool,
+    pub(super) show_appearance_help: bool,
 }
 
 impl WorkspaceState {
@@ -160,6 +161,7 @@ impl WorkspaceState {
             section_help_details: None,
             show_dataset_registration_help: false,
             show_dip_override_help: false,
+            show_appearance_help: false,
         }
     }
 }
@@ -242,7 +244,6 @@ pub(super) struct HeatmapState {
     pub(super) range_cache: Option<(HeatmapRangeKey, Result<ColorRanges, String>)>,
     pub(super) tick_view: Option<(HeatmapRangeKey, [f64; 4])>,
     pub(super) range_job: BackgroundJob<HeatmapRangeKey, ColorRanges>,
-    pub(super) colormap: Option<([[f32; 4]; 3], String)>,
     pub(super) nav_override: Option<(HeatmapRangeKey, [f64; 4])>,
     pub(super) draft_slice: Option<TableSlice>,
     pub(super) applied_slice: Option<TableSlice>,

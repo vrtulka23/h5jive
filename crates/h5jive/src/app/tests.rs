@@ -6,11 +6,11 @@ use super::{
     load_profile_preview_with_cancel, load_volume_data, overview_sample_index, parse_input_spec,
     parse_profile_indexes, parse_startup_args, present_mode_for_display, profile_needs_preview,
     redraw_interval_for_display, redraw_mode_for_display, resolve_startup_selection,
-    scan_heatmap_range, scan_heatmap_ranges, settings_help, AppNotice, AttributeValue,
-    ColormapPreset, File, GeoViewControls, MapViewport, NoticeCenter, NoticeKind, PinnedDefault,
-    ProfileBin, ProfileData, ProfileLine, ProfileSlice, ScanFilter, Selection, Settings,
-    SpecialValue, TableSlice, ThemeColors, ValueVisibility, ViewMode, VolumeSlice, WorkspaceMode,
-    NOTICE_DISPLAY,
+    scan_heatmap_range, scan_heatmap_ranges, settings_help, validate_data_color_profile, AppNotice,
+    AttributeValue, ColormapPreset, File, GeoViewControls, MapViewport, NoticeCenter, NoticeKind,
+    PinnedDefault, ProfileBin, ProfileData, ProfileLine, ProfileSlice, ScanFilter, Selection,
+    Settings, SpecialValue, TableSlice, ThemeColors, ValueVisibility, ViewMode, VolumeSlice,
+    WorkspaceMode, NOTICE_DISPLAY,
 };
 use dear_app::{wgpu, RedrawMode};
 use h5jive_data::ScanDirectionClass;
@@ -1323,7 +1323,7 @@ fn dipl_theme_collection_provides_distinct_profiles() {
         settings.value_encoding,
         h5jive_data::ValueEncoding::Physical
     );
-    assert_eq!(settings.heatmap_colormap_preset, ColormapPreset::Viridis);
+    assert_eq!(settings.data_colormap(), settings.data_colors().colormap);
     assert_eq!(settings.graphics_backend, None);
     assert_eq!(
         settings.forwarded_x11_backend,
@@ -1348,18 +1348,45 @@ fn dipl_theme_collection_provides_distinct_profiles() {
     assert!(dark.background[0] < light.background[0]);
     assert!(dark.text[0] > dark.background[0]);
     assert!(light.text[0] < light.background[0]);
-    assert_eq!(dark.heatmap_low, light.heatmap_low);
     let h5jive = &profile("h5jive").palette;
     assert!(h5jive.heatmap_low[2] > h5jive.heatmap_low[0]);
     assert!(h5jive.heatmap_high[0] > h5jive.heatmap_high[2]);
     assert!(profile("soft_slate").rounding > profile("dark").rounding);
-    let mut selected = dark.clone();
-    ColormapPreset::Grayscale.apply(&mut selected);
-    assert_ne!(selected.heatmap_low, dark.heatmap_low);
-    assert_eq!(selected.nan, dark.nan);
-    assert_eq!(selected.fill, dark.fill);
-    assert_eq!(selected.positive_inf, dark.positive_inf);
-    assert_eq!(selected.negative_inf, dark.negative_inf);
+    let data_profile = |name: &str| {
+        settings
+            .data_color_profiles
+            .iter()
+            .find(|profile| profile.name == name)
+            .unwrap()
+    };
+    for name in [
+        "viridis_high_contrast",
+        "plasma_high_contrast",
+        "cividis_accessible",
+        "rdbu_high_contrast",
+        "spectral_high_contrast",
+        "greys_high_contrast",
+    ] {
+        data_profile(name);
+    }
+    assert_eq!(
+        data_profile("cividis_accessible").colormap,
+        ColormapPreset::Cividis
+    );
+    assert_eq!(
+        data_profile("viridis_high_contrast").colormap,
+        ColormapPreset::Viridis
+    );
+    assert_eq!(settings.palette.nan, settings.data_colors().nan);
+    assert_eq!(
+        settings.palette.positive_inf,
+        settings.data_colors().positive_inf
+    );
+    assert_eq!(
+        settings.palette.negative_inf,
+        settings.data_colors().negative_inf
+    );
+    assert_eq!(settings.palette.fill, settings.data_colors().fill);
 }
 
 #[test]
@@ -1456,60 +1483,10 @@ fn heatmap_preserves_native_cells_and_special_values() {
 }
 
 #[test]
-fn special_colors_are_separate_from_each_other_and_viridis_stops() {
-    let distance = |a: [f32; 4], b: [f32; 4]| {
-        a[..3]
-            .iter()
-            .zip(&b[..3])
-            .map(|(x, y)| (x - y).powi(2))
-            .sum::<f32>()
-            .sqrt()
-    };
-    for profile in &test_settings().profiles {
-        let mut palette = profile.palette.clone();
-        ColormapPreset::Viridis.apply(&mut palette);
-        assert!(
-            palette.negative_inf[0] < palette.negative_inf[1].max(palette.negative_inf[2]),
-            "{}: -Inf is red",
-            profile.name
-        );
-        let fill_channels = &palette.fill[..3];
-        assert!(
-            fill_channels
-                .iter()
-                .copied()
-                .fold(f32::NEG_INFINITY, f32::max)
-                - fill_channels.iter().copied().fold(f32::INFINITY, f32::min)
-                > 0.25,
-            "{}: fill is grayish",
-            profile.name
-        );
-        let special = [
-            palette.nan,
-            palette.positive_inf,
-            palette.negative_inf,
-            palette.fill,
-        ];
-        for (index, color) in special.iter().enumerate() {
-            for other in &special[index + 1..] {
-                assert!(
-                    distance(*color, *other) > 0.3,
-                    "{}: special colors overlap",
-                    profile.name
-                );
-            }
-            for stop in [
-                palette.heatmap_low,
-                palette.heatmap_mid,
-                palette.heatmap_high,
-            ] {
-                assert!(
-                    distance(*color, stop) > 0.3,
-                    "{}: special color overlaps Viridis",
-                    profile.name
-                );
-            }
-        }
+fn bundled_data_colors_contrast_with_their_colormaps() {
+    for profile in &test_settings().data_color_profiles {
+        validate_data_color_profile(profile)
+            .unwrap_or_else(|error| panic!("{}: {error}", profile.name));
     }
 }
 

@@ -386,7 +386,7 @@ impl App {
         Some(key)
     }
 
-    pub(crate) fn draw_world_map_view(&mut self, ui: &Ui, plot_ctx: &PlotContext) {
+    pub(crate) fn draw_world_map_view(&mut self, ui: &Ui) {
         let source = self.selected_geo_source();
         let encoding_supported = source.as_ref().is_some_and(|source| {
             self.session.files[source.selection.file]
@@ -622,7 +622,6 @@ impl App {
                         range,
                         options.dummy_color,
                         options.dummy_rgb,
-                        plot_ctx,
                         &self.settings,
                         palette,
                         log_scale,
@@ -705,7 +704,6 @@ impl App {
                 !self.settings.heatmap_auto_range && log_scale && range.is_none();
             draw_heatmap_legend(
                 ui,
-                plot_ctx,
                 [
                     cursor[0] + map_area[0] + legend_gap,
                     cursor[1] + plot_nav_height(encoding_supported),
@@ -718,7 +716,7 @@ impl App {
                 &mut log_scale,
                 false,
                 fixed_log_range_invalid,
-                self.settings.heatmap_colormap_preset,
+                self.settings.data_colormap(),
                 palette,
                 self.settings.display_decimals,
                 self.settings.tutorial_tips,

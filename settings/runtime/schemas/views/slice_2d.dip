@@ -1,7 +1,7 @@
 ?descr "Two-dimensional array slice and color mapping settings."
 ?rationale "Controls the visible cells and numeric-to-color mapping for 2D slices."
 colormap str = "viridis"
-  ?descr "Continuous 2D data color map; theme uses colors from the active appearance profile."
+  ?descr "Deprecated compatibility setting; select the active data colormap from Appearance > Data colors."
   !options ["theme", "viridis", "grayscale"]
   !labels ["Theme colors", "Viridis", "Grayscale"]
   !condition ({.} == "theme" || {.} == "viridis" || {.} == "grayscale")

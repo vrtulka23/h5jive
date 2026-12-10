@@ -50,6 +50,17 @@ directions. Preserve them when adding code.
    hard-code behavior, limits, or presentation choices that users may
    reasonably need to adjust. Keep only internal invariants and deliberate
    compiled safety ceilings out of user settings.
+9. Data colors are a separate appearance category from GUI colors. GUI
+   appearance profiles own interface chrome and non-data status colors. Data
+   color profiles own every data-semantic color: continuous colormaps,
+   colorbars, heatmap/volume/geospatial data rendering, data-value table and
+   statistics tinting, and the NaN, positive-infinity, negative-infinity, and
+   fill colors used by data views and their visibility controls. Do not use
+   GUI palette colors for data semantics, and do not use data special colors
+   for chrome or plugin status. Add dedicated `Palette` fields for non-data
+   statuses. Special-value colors must be validated in CIELAB space against
+   the sampled active colormap and against each other before a data color
+   profile is accepted.
 
 Windows/MSYS2 builds have several recurring traps:
 

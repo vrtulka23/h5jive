@@ -734,7 +734,7 @@ fn draw_content_panel(ui: &Ui, state: &mut State, context: &PluginContext<'_>) {
             format!("Data pattern matches - {} object(s)", entries.len()),
         ),
         Some(report) => ui.text_colored(
-            palette.positive_inf,
+            palette.status_different,
             format!(
                 "{} difference(s){}",
                 report.differences.len(),
@@ -802,7 +802,7 @@ fn draw_content_panel(ui: &Ui, state: &mut State, context: &PluginContext<'_>) {
                     .iter()
                     .any(|detail| detail.difference.is_some());
             let background = if different {
-                mix_color(palette.panel, palette.positive_inf, 0.12)
+                mix_color(palette.panel, palette.status_different, 0.12)
             } else if row_index % 2 == 0 {
                 mix_color(palette.panel, palette.accent, 0.08)
             } else {
@@ -858,7 +858,7 @@ fn draw_content_panel(ui: &Ui, state: &mut State, context: &PluginContext<'_>) {
             }
             for detail in &entry.details {
                 let background = if detail.difference.is_some() {
-                    mix_color(palette.panel, palette.positive_inf, 0.10)
+                    mix_color(palette.panel, palette.status_different, 0.10)
                 } else {
                     mix_color(palette.panel, palette.muted, 0.06)
                 };
@@ -903,7 +903,7 @@ fn draw_status_cell(ui: &Ui, palette: &Palette, different: bool, has_result: boo
         return;
     }
     if different {
-        ui.text_colored(palette.positive_inf, "Different");
+        ui.text_colored(palette.status_different, "Different");
     } else {
         ui.text_colored(palette.heatmap_mid, "Same");
     }
@@ -925,7 +925,7 @@ fn pattern_row_color(kind: PatternRowKind, palette: &Palette) -> [f32; 4] {
         PatternRowKind::Group | PatternRowKind::Link | PatternRowKind::Dimension => palette.accent,
         PatternRowKind::Dataset => palette.text,
         PatternRowKind::Attribute | PatternRowKind::Flag => palette.muted,
-        PatternRowKind::Difference => palette.positive_inf,
+        PatternRowKind::Difference => palette.status_different,
     }
 }
 

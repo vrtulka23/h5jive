@@ -1,0 +1,10 @@
+data_color_profiles[greys_high_contrast] : data_color_profile
+  colormap = "greys"
+
+  nan = "#FF00D4"
+
+  positive_inf = "#00FF00"
+
+  negative_inf = "#0033FF"
+
+  fill = "#FF8000"

@@ -50,6 +50,13 @@ appearance
     !condition ({.} == "dark" || {.} == "light" || {.} == "high_contrast" || {.} == "soft_slate" || {.} == "h5jive")
     !setup
 
+data_colors
+  ?descr "Data colormap and special-value colors applied at startup"
+  ?rationale "Separate from GUI colors so an interface theme change never changes how data values are rendered."
+  profile str = "viridis_high_contrast"
+    ?descr "Data color profile selected in Appearance > Data colors"
+    !setup
+
 layout
   sidebar_min_width int = 180
     ?descr "Smallest draggable sidebar width in pixels"

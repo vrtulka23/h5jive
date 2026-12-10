@@ -1,0 +1,24 @@
+?descr "Colormap and special-value colors for one data appearance profile"
+?rationale "Special-value colors are validated against the sampled colormap so NaN, infinities, and fill values stay visible."
+colormap str
+  ?descr "Continuous colormap used for numeric data"
+  !options ["viridis", "plasma", "cividis", "rdbu", "spectral", "greys"]
+  !labels ["Viridis", "Plasma", "Cividis (colorblind-safe)", "RdBu (diverging)", "Spectral", "Greys"]
+  !condition ({.} == "viridis" || {.} == "plasma" || {.} == "cividis" || {.} == "rdbu" || {.} == "spectral" || {.} == "greys")
+  !setup
+
+nan str
+  ?descr "NaN values in tables, statistics, colorbars, and plots"
+  !format "#[0-9A-Fa-f]{6}"
+
+positive_inf str
+  ?descr "Positive infinity values in tables, statistics, colorbars, and plots"
+  !format "#[0-9A-Fa-f]{6}"
+
+negative_inf str
+  ?descr "Negative infinity values in tables, statistics, colorbars, and plots"
+  !format "#[0-9A-Fa-f]{6}"
+
+fill str
+  ?descr "Dataset fill values in tables, statistics, colorbars, and plots"
+  !format "#[0-9A-Fa-f]{6}"

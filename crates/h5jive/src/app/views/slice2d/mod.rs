@@ -290,36 +290,22 @@ impl App {
             ui.text_wrapped("Enlarge the plot panel to show the heatmap.");
             return;
         }
-        let colormap = if self.settings.heatmap_colormap_preset == ColormapPreset::Viridis {
-            Colormap::Viridis.index()
+        let preset = self.settings.data_colormap();
+        let colors = preset.table(&self.settings.palette, 256);
+        let name = if preset == ColormapPreset::Theme {
+            let signature = colors
+                .iter()
+                .flatten()
+                .fold(1469598103934665603_u64, |hash, channel| {
+                    (hash ^ u64::from(channel.to_bits())).wrapping_mul(1099511628211)
+                });
+            format!("h5jive_data_theme_{signature:016x}")
         } else {
-            let colors = [
-                self.settings.palette.heatmap_low,
-                self.settings.palette.heatmap_mid,
-                self.settings.palette.heatmap_high,
-            ];
-            if self
-                .heatmap
-                .colormap
-                .as_ref()
-                .is_none_or(|(old, _)| old != &colors)
-            {
-                let name = format!(
-                    "h5jive_map_{}",
-                    self.heatmap.colormap.as_ref().map_or(0, |(_, name)| name
-                        .rsplit('_')
-                        .next()
-                        .and_then(|n| n.parse::<usize>().ok())
-                        .unwrap_or(0)
-                        + 1)
-                );
-                plot_ctx.add_colormap(&name, &colors, false);
-                self.heatmap.colormap = Some((colors, name));
-            }
-            plot_ctx
-                .colormap_index_by_name(&self.heatmap.colormap.as_ref().unwrap().1)
-                .expect("heatmap colormap was registered above")
+            format!("h5jive_data_{}", preset.key())
         };
+        let colormap = plot_ctx
+            .colormap_index_by_name(&name)
+            .unwrap_or_else(|| plot_ctx.add_colormap(&name, &colors, false));
         if rows.saturating_mul(columns) > max_cells {
             let (_, grid) = heatmap_layout(
                 rows,
@@ -871,14 +857,13 @@ impl App {
             (plot_frame_bottom.unwrap_or(panel_origin[1] + available[1]) - legend_top).max(1.0);
         draw_heatmap_legend(
             ui,
-            plot_ctx,
             [origin[0], legend_top],
             [legend_width, legend_height],
             display_range,
             &mut self.heatmap.log_scale,
             range_provisional,
             fixed_log_range_invalid,
-            self.settings.heatmap_colormap_preset,
+            self.settings.data_colormap(),
             &self.settings.palette,
             self.settings.display_decimals,
             self.settings.tutorial_tips,
@@ -1119,10 +1104,13 @@ mod tests {
         let requested = [0.2, 2.8, 0.1, 1.9];
         for preset in [
             ColormapPreset::Viridis,
-            ColormapPreset::Theme,
-            ColormapPreset::Grayscale,
+            ColormapPreset::Plasma,
+            ColormapPreset::Cividis,
+            ColormapPreset::RdBu,
+            ColormapPreset::Spectral,
+            ColormapPreset::Greys,
         ] {
-            app.settings.heatmap_colormap_preset = preset;
+            app.settings.data_color_profiles[app.settings.active_data_colors].colormap = preset;
             app.heatmap.nav_override = Some((range_key.clone(), requested));
             let ui = context.frame();
             let plot_ui = plot_ctx.get_plot_ui(ui);

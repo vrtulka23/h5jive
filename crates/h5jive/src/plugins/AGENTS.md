@@ -69,6 +69,11 @@ state. Share stateless data and drawing helpers when behavior overlaps.
    existing normal tooltip visible when Tutorial tips are off. Follow the
    shared `app/tutorial_tips.rs` helpers for tutorial and plain tooltips.
    Keep claims about value comparison or visualization precise.
+6. Comparison and operation status colors come from dedicated `Palette`
+   status fields. Do not use data special-value colors (`palette.nan`,
+   `palette.positive_inf`, `palette.negative_inf`, or `palette.fill`) for
+   plugin status, and do not use GUI status colors for dataset value
+   semantics. Data-semantic colors come from the active data color profile.
 
 Use the plain ASCII `-` sign in plugin UI labels and buttons. The bundled font
 can render the typographic minus `−` as `?`.

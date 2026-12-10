@@ -166,7 +166,6 @@ impl App {
         &mut self,
         ui: &Ui,
         _plot_ui: &PlotUi<'_>,
-        plot_ctx: &PlotContext,
         selection: &Selection,
         shape: &[usize],
     ) {
@@ -364,7 +363,7 @@ impl App {
                     range,
                     logarithmic: log_scale,
                     visibility: self.volume.visibility,
-                    preset: self.settings.heatmap_colormap_preset,
+                    preset: self.settings.data_colormap(),
                     color_stops: [
                         palette.heatmap_low,
                         palette.heatmap_mid,
@@ -386,9 +385,8 @@ impl App {
                 if !raster_is_current {
                     let colors = std::array::from_fn(|index| {
                         continuous_color(
-                            plot_ctx,
                             index as f32 / 255.0,
-                            self.settings.heatmap_colormap_preset,
+                            self.settings.data_colormap(),
                             palette,
                         )
                     });
@@ -514,8 +512,7 @@ impl App {
             &mut self.volume.log_scale,
             fixed_log_range_invalid,
             &self.settings.palette,
-            self.settings.heatmap_colormap_preset,
-            plot_ctx,
+            self.settings.data_colormap(),
             self.settings.display_decimals,
             self.settings.tutorial_tips,
         );

@@ -627,7 +627,6 @@ pub(crate) fn observation_color(
     range: Option<(f64, f64)>,
     dummy_color: bool,
     dummy_rgb: [f32; 3],
-    plot_ctx: &PlotContext,
     settings: &Settings,
     palette: &Palette,
     logarithmic: bool,
@@ -638,12 +637,7 @@ pub(crate) fn observation_color(
                 return [dummy_rgb[0], dummy_rgb[1], dummy_rgb[2], 1.0];
             }
             let fraction = color_fraction(point.value, range, logarithmic);
-            continuous_color(
-                plot_ctx,
-                fraction,
-                settings.heatmap_colormap_preset,
-                palette,
-            )
+            continuous_color(fraction, settings.data_colormap(), palette)
         },
         |special| special.color(palette),
     )
