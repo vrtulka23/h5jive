@@ -33,6 +33,19 @@ jobs:
         with:
           ref: ${{ steps.release.outputs.tag }}
           fetch-depth: 0
+      - name: Check release tag matches workspace version
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
+          if [ -z "$version" ]; then
+            echo "::error::Could not read the workspace version from Cargo.toml."
+            exit 1
+          fi
+          if [ "$RELEASE_TAG" != "v$version" ]; then
+            echo "::error::Release tag $RELEASE_TAG points to Cargo.toml version $version. Create or move the tag to a commit with the matching workspace version."
+            exit 1
+          fi
       - name: Check Windows settings path fix is in the release tag
         env:
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
