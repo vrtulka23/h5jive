@@ -158,7 +158,16 @@ fi
 parent=$(dirname "$install_dir")
 mkdir -p "$parent" "$bin_dir"
 stage=$(mktemp -d "$parent/.h5jive-install.XXXXXX")
-trap 'rm -rf "$stage"' 0
+cleanup_stage() {
+    if [ -d "$stage" ]; then
+        rm -rf "$stage" 2>/dev/null || {
+            sleep 1
+            rm -rf "$stage" 2>/dev/null ||
+                echo "Warning: temporary files remain at $stage" >&2
+        }
+    fi
+}
+trap cleanup_stage 0
 trap 'exit 1' 1 2 3 15
 
 echo "Downloading $archive"
