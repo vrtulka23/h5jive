@@ -136,6 +136,12 @@ jobs:
           New-Item -ItemType Directory -Force -Path 'D:/c' | Out-Null
           'CARGO_HOME=D:/c' >> $env:GITHUB_ENV
 
+      - name: Cache Rust dependencies
+        if: runner.os != 'Windows'
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: |
@@ -215,7 +221,18 @@ jobs:
 
       - name: Install macOS build dependencies
         if: runner.os == 'macOS'
-        run: brew install hdf5 netcdf cmake pkg-config llvm dylibbundler
+        timeout-minutes: 12
+        run: |
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          export HOMEBREW_NO_INSTALL_CLEANUP=1
+          export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+          export HOMEBREW_NO_INSTALL_UPGRADE=1
+          if [ "${{ matrix.target }}" = "x86_64-apple-darwin" ]; then
+            # Homebrew no longer publishes Intel macOS bottles. The runner image
+            # pins a pre-cutoff homebrew-core tap; force it instead of the live API.
+            export HOMEBREW_NO_INSTALL_FROM_API=1
+          fi
+          brew install hdf5 netcdf cmake pkg-config llvm@18 dylibbundler
 
       - uses: msys2/setup-msys2@v2
         if: runner.os == 'Windows'
@@ -244,7 +261,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           source .github/scripts/build-hdf5-macos.sh
-          export LIBCLANG_PATH="$(brew --prefix llvm)/lib"
+          export LIBCLANG_PATH="$(brew --prefix llvm@18)/lib"
           cargo build --release --locked -p h5jive --target ${{ matrix.target }}
 
       - name: Build on Windows
