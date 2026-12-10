@@ -1,5 +1,12 @@
 use super::super::*;
 
+fn centered_input_padding(text_width: f32, cell_width: f32, frame_padding: [f32; 2]) -> [f32; 2] {
+    [
+        ((cell_width - text_width) * 0.5).max(frame_padding[0]),
+        frame_padding[1],
+    ]
+}
+
 impl App {
     pub(super) fn cell_edit_footer_height(&self, ui: &Ui) -> f32 {
         if self.dataset.pending_cell_edits.is_empty() {
@@ -113,15 +120,23 @@ impl App {
                 ui.set_keyboard_focus_here();
                 editor.focus = false;
             }
+            let frame_padding = ui.clone_style().frame_padding();
+            let input_padding = centered_input_padding(
+                ui.calc_text_size(&editor.text)[0],
+                cell_width,
+                frame_padding,
+            );
             ui.set_next_item_width(cell_width);
-            let submitted = ui
-                .input_text(
+            let submitted = {
+                let _padding = ui.push_style_var(StyleVar::FramePadding(input_padding));
+                ui.input_text(
                     format!("##edit_{:?}_{}_{}", key.coordinates, key.file, key.path),
                     &mut editor.text,
                 )
                 .auto_select_all(true)
                 .enter_returns_true(true)
-                .build();
+                .build()
+            };
             item_tip(
                 ui,
                 self.settings.tutorial_tips,
@@ -198,7 +213,7 @@ impl App {
         }
         let _button_color = ui.push_style_color(StyleColor::Button, [0.0, 0.0, 0.0, 0.0]);
         let _button_border = ui.push_style_var(StyleVar::FrameBorderSize(0.0));
-        let _left_align = ui.push_style_var(StyleVar::ButtonTextAlign([0.0, 0.5]));
+        let _center_align = ui.push_style_var(StyleVar::ButtonTextAlign([0.5, 0.5]));
         let clicked = ui.button_with_size(
             format!(
                 "{label}##cell_{:?}_{}_{}",
@@ -444,5 +459,29 @@ impl App {
             }
             None => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::centered_input_padding;
+
+    #[test]
+    fn centered_input_padding_matches_the_button_text_center() {
+        let text_width = 42.0;
+        let cell_width = 160.0;
+        let frame_padding = [4.0, 3.0];
+        let padding = centered_input_padding(text_width, cell_width, frame_padding);
+
+        assert_eq!(padding[1], frame_padding[1]);
+        assert!((padding[0] + text_width * 0.5 - cell_width * 0.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn centered_input_padding_keeps_overflowing_text_inside_the_frame() {
+        let frame_padding = [4.0, 3.0];
+        let padding = centered_input_padding(200.0, 160.0, frame_padding);
+
+        assert_eq!(padding, frame_padding);
     }
 }

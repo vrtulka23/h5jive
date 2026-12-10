@@ -698,7 +698,7 @@ mod navigation_tests {
                             ui.set_next_item_width(120.0);
                             ui.input_text("##cell", &mut value).build();
                         } else {
-                            let _align = ui.push_style_var(StyleVar::ButtonTextAlign([0.0, 0.5]));
+                            let _align = ui.push_style_var(StyleVar::ButtonTextAlign([0.5, 0.5]));
                             ui.button_with_size("42##cell", [120.0, ui.frame_height()]);
                         }
                         cell_bounds.push((ui.item_rect_min(), ui.item_rect_max()));
