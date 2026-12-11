@@ -28,6 +28,14 @@ x11rb = "0.13"
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
 
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+] }
+
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 xcap = "=0.9.8"
 

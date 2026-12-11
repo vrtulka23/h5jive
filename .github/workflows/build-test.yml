@@ -146,3 +146,17 @@ jobs:
           cp "$hdf5_dll" /ucrt64/bin/hdf5.dll
           cargo build --workspace --locked --target-dir target/${{ matrix.target }}
           cargo test --workspace --locked --target-dir target/${{ matrix.target }} -- --test-threads=1
+          exe="target/${{ matrix.target }}/debug/h5jive.exe"
+          subsystem=$(objdump -p "$exe" | awk '$1 == "Subsystem" { print $2 }')
+          if [ "$subsystem" != "00000002" ]; then
+            echo "Expected the Windows GUI subsystem, got: ${subsystem:-missing}" >&2
+            exit 1
+          fi
+          version_output=$("$exe" --version)
+          case "$version_output" in
+            H5Jive\ v*) ;;
+            *)
+              echo "Windows CLI stdout is unavailable: ${version_output:-empty}" >&2
+              exit 1
+              ;;
+          esac
