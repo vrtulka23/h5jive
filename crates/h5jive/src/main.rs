@@ -4,9 +4,11 @@ mod app;
 mod core;
 
 fn main() {
-    #[cfg(target_os = "windows")]
-    attach_to_parent_console();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(target_os = "windows")]
+    if app::uses_parent_console(&args) {
+        attach_to_parent_console();
+    }
     if let Some(result) = app::run_update_if_requested(&args) {
         if let Err(error) = result {
             eprintln!("H5Jive update failed: {error}");

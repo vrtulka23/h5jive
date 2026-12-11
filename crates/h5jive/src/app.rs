@@ -548,6 +548,39 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
 }
 
+/// Returns true for command-line invocations that write to stdout or stderr.
+///
+/// On Windows this decides whether to attach to the parent console. GUI
+/// launches stay detached so closing the launching terminal does not terminate
+/// the application.
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn uses_parent_console(args: &[String]) -> bool {
+    if args.first().is_some_and(|argument| argument == "update") {
+        return true;
+    }
+    if args
+        .iter()
+        .any(|argument| matches!(argument.as_str(), "--version" | "-v" | "--help" | "-h"))
+    {
+        return true;
+    }
+    if args
+        .first()
+        .is_some_and(|argument| argument == "--settings-help")
+    {
+        return true;
+    }
+    let mut literal_paths = false;
+    for argument in args {
+        if !literal_paths && argument == "--" {
+            literal_paths = true;
+        } else if !literal_paths && argument == "--inspect" {
+            return true;
+        }
+    }
+    false
+}
+
 pub(crate) fn run_update_if_requested(args: &[String]) -> Option<Result<(), String>> {
     args.first()
         .is_some_and(|argument| argument == "update")

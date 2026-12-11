@@ -6,11 +6,11 @@ use super::{
     load_profile_preview_with_cancel, load_volume_data, overview_sample_index, parse_input_spec,
     parse_profile_indexes, parse_startup_args, present_mode_for_display, profile_needs_preview,
     redraw_interval_for_display, redraw_mode_for_display, resolve_startup_selection,
-    scan_heatmap_range, scan_heatmap_ranges, settings_help, validate_data_color_profile, AppNotice,
-    AttributeValue, ColormapPreset, File, GeoViewControls, MapViewport, NoticeCenter, NoticeKind,
-    PinnedDefault, ProfileBin, ProfileData, ProfileLine, ProfileSlice, ScanFilter, Selection,
-    Settings, SpecialValue, TableSlice, ThemeColors, ValueVisibility, ViewMode, VolumeSlice,
-    WorkspaceMode, NOTICE_DISPLAY,
+    scan_heatmap_range, scan_heatmap_ranges, settings_help, uses_parent_console,
+    validate_data_color_profile, AppNotice, AttributeValue, ColormapPreset, File, GeoViewControls,
+    MapViewport, NoticeCenter, NoticeKind, PinnedDefault, ProfileBin, ProfileData, ProfileLine,
+    ProfileSlice, ScanFilter, Selection, Settings, SpecialValue, TableSlice, ThemeColors,
+    ValueVisibility, ViewMode, VolumeSlice, WorkspaceMode, NOTICE_DISPLAY,
 };
 use dear_app::{wgpu, RedrawMode};
 use h5jive_data::ScanDirectionClass;
@@ -306,6 +306,25 @@ fn startup_dataset_suffix_keeps_windows_drive_and_plain_paths() {
     );
     assert_eq!(parse_input_spec("/tmp/orbit.nc").unwrap().1, None);
     assert!(parse_input_spec("orbit.nc:/").is_err());
+}
+
+#[test]
+fn parent_console_is_used_only_for_cli_invocations() {
+    let console = |args: &[&str]| {
+        let args = args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
+        uses_parent_console(&args)
+    };
+    assert!(console(&["update"]));
+    assert!(console(&["update", "--version", "v0.3.0"]));
+    assert!(console(&["--version"]));
+    assert!(console(&["-v"]));
+    assert!(console(&["--help"]));
+    assert!(console(&["--settings-help", "DIPfile"]));
+    assert!(console(&["--inspect", "file.h5"]));
+    assert!(!console(&[]));
+    assert!(!console(&["file.h5"]));
+    assert!(!console(&["--", "--inspect"]));
+    assert!(!console(&["--view-data", "file.h5:/data"]));
 }
 
 #[test]

@@ -61,6 +61,14 @@ directions. Preserve them when adding code.
    statuses. Special-value colors must be validated in CIELAB space against
    the sampled active colormap and against each other before a data color
    profile is accepted.
+10. H5Jive must launch as a normal desktop executable. Double-clicking the
+    binary and using Start-menu or desktop shortcuts must open the GUI with no
+    attached or visible terminal, and the app must keep running after the
+    launching terminal closes. Attach to a parent console only for explicit
+    CLI modes (`update`, `--version`/`-v`, `--help`/`-h`, `--settings-help`,
+    `--inspect`); never make a GUI launch depend on, block on, or stay attached
+    to a terminal. This launch behavior is a product requirement and takes
+    precedence over convenience in CLI output or diagnostics.
 
 Windows/MSYS2 builds have several recurring traps:
 
