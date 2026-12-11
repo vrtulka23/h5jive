@@ -10,12 +10,19 @@ application
     ?descr "View selected at startup"
     !options ["spatial_3d", "slice_2d", "profiles_1d", "world_map", "globe", "data", "metadata"]
     !labels ["3D projection", "2D slice", "1D profiles", "Flat world map", "Globe", "Data table", "Metadata"]
-    !condition ({.} == "spatial_3d" || {.} == "slice_2d" || {.} == "profiles_1d" || {.} == "world_map" || {.} == "globe" || {.} == "data" || {.} == "metadata")
     ?rationale "Selects the viewer panel opened when the application starts."
     !setup
 
   tutorial_tips bool = true
     ?descr "Show extra guidance in control tooltips; turn off from Help or local overrides"
+    !setup
+
+  update_check_on_startup bool = true
+    ?descr "Check the configured GitHub release repository for a newer H5Jive version at startup"
+    !setup
+
+  update_repository str = "vrtulka23/h5jive"
+    ?descr "GitHub owner/repository or URL used for update checks and native installer downloads"
     !setup
 
   show_hidden_files bool = false
@@ -29,14 +36,12 @@ graphics
     ?descr "WGPU backend: auto selects a native backend, or OpenGL for forwarded X11"
     !options ["auto", "metal", "vulkan", "gl", "vulkan,gl"]
     !labels ["Automatic", "Metal", "Vulkan", "OpenGL", "Vulkan + OpenGL"]
-    !condition ({.} == "auto" || {.} == "metal" || {.} == "vulkan" || {.} == "gl" || {.} == "vulkan,gl")
     !setup
 
   forwarded_x11_backend str = "vulkan,gl"
     ?descr "WGPU backends for SSH X11 forwarding on Linux when backend is auto"
     !options ["gl", "vulkan", "vulkan,gl"]
     !labels ["OpenGL", "Vulkan", "Vulkan + OpenGL"]
-    !condition ({.} == "gl" || {.} == "vulkan" || {.} == "vulkan,gl")
 
   forwarded_x11_redraw_hz int = 10
     ?descr "Maximum continuous redraw rate for SSH X11 forwarding on Linux; lower values reduce remote display traffic"
@@ -47,7 +52,6 @@ appearance
     ?descr "Appearance profile applied at startup"
     !options ["dark", "light", "high_contrast", "soft_slate", "h5jive"]
     !labels ["Dark", "Light", "High contrast", "Soft slate", "H5Jive"]
-    !condition ({.} == "dark" || {.} == "light" || {.} == "high_contrast" || {.} == "soft_slate" || {.} == "h5jive")
     !setup
 
 data_colors
@@ -123,14 +127,12 @@ data
     ?descr "Initial index of dimensions pinned outside a table or slice"
     !options ["start", "middle", "end"]
     !labels ["First index", "Middle index", "Last index"]
-    !condition ({.} == "start" || {.} == "middle" || {.} == "end")
     !setup
 
   value_encoding str = "physical"
     ?descr "Initial numeric value representation for packed datasets; the runtime switch can override it per view"
     !options ["stored", "physical"]
     !labels ["Stored values", "Physical values"]
-    !condition ({.} == "stored" || {.} == "physical")
 
   region_cache_entries int = 4
     !condition ({.} >= 1 && {.} <= 64)

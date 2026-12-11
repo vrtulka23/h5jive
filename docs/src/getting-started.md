@@ -61,6 +61,19 @@ replacing the program files. The complete `settings/user/` directory is
 preserved. On Windows, the running executable starts a deferred update that
 completes after H5Jive exits.
 
+The **H5Jive** menu offers **Check for updates...** and installs an available
+release through the same installer. It also contains **About H5Jive**. H5Jive
+checks for updates once at startup by default and shows an available release at
+the top of the welcome page with an **Update now** button. Change the startup
+check or repository in `settings/user/overrides.dip`:
+
+```text
+viewer.application.update_check_on_startup = false
+viewer.application.update_repository = "owner/repository"
+```
+
+The repository may be a GitHub `owner/repository` or URL.
+
 The self-updater supports native installations only. To update an AppImage,
 download the latest AppImage from the
 [releases page](https://github.com/vrtulka23/h5jive/releases/latest). Source

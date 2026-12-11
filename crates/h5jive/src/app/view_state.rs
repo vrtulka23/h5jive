@@ -1,4 +1,5 @@
 //! State groups owned by the application shell.
+use super::update::{InstallOutcome, ReleaseInfo, UpdateCheckRequest, UpdateInstallRequest};
 use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,6 +128,7 @@ pub(super) struct WorkspaceState {
     pub(super) show_dataset_registration_help: bool,
     pub(super) show_dip_override_help: bool,
     pub(super) show_appearance_help: bool,
+    pub(super) updater: UpdaterState,
 }
 
 impl WorkspaceState {
@@ -162,8 +164,41 @@ impl WorkspaceState {
             show_dataset_registration_help: false,
             show_dip_override_help: false,
             show_appearance_help: false,
+            updater: UpdaterState::default(),
         }
     }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) enum UpdateStatus {
+    #[default]
+    Idle,
+    Checking,
+    UpToDate {
+        version: String,
+    },
+    Available {
+        tag: String,
+        version: String,
+    },
+    Installing {
+        version: String,
+    },
+    Installed {
+        version: String,
+    },
+    Deferred {
+        version: String,
+    },
+    Failed,
+}
+
+#[derive(Default)]
+pub(super) struct UpdaterState {
+    pub(super) status: UpdateStatus,
+    pub(super) check_job: BackgroundJob<UpdateCheckRequest, ReleaseInfo>,
+    pub(super) install_job: BackgroundJob<UpdateInstallRequest, InstallOutcome>,
+    pub(super) startup_check_started: bool,
 }
 
 /// Selected dataset metadata, inspector caches, edits, and search state.

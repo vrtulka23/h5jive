@@ -4,7 +4,6 @@ colormap str
   ?descr "Continuous colormap used for numeric data"
   !options ["viridis", "plasma", "cividis", "rdbu", "spectral", "greys"]
   !labels ["Viridis", "Plasma", "Cividis (colorblind-safe)", "RdBu (diverging)", "Spectral", "Greys"]
-  !condition ({.} == "viridis" || {.} == "plasma" || {.} == "cividis" || {.} == "rdbu" || {.} == "spectral" || {.} == "greys")
   !setup
 
 nan str

@@ -23,4 +23,3 @@ path_fields str = "auto"
   ?descr "Product search fields and columns: auto infers named captures; date uses year with optional month/day, time uses hour with optional minute/second, orbit uses orbit, and index uses index. Explicit fields must have matching captures."
   ?example "orbit,index"
   !options ["auto", "none", "date", "time", "orbit", "index", "date,time", "date,orbit", "date,index", "time,orbit", "time,index", "orbit,index", "date,time,orbit", "date,time,index", "date,orbit,index", "time,orbit,index", "date,time,orbit,index"]
-  !condition ({.} == "auto" || {.} == "none" || {.} == "date" || {.} == "time" || {.} == "orbit" || {.} == "index" || {.} == "date,time" || {.} == "date,orbit" || {.} == "date,index" || {.} == "time,orbit" || {.} == "time,index" || {.} == "orbit,index" || {.} == "date,time,orbit" || {.} == "date,time,index" || {.} == "date,orbit,index" || {.} == "time,orbit,index" || {.} == "date,time,orbit,index")

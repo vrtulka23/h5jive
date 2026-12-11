@@ -4,7 +4,6 @@ colormap str = "viridis"
   ?descr "Deprecated compatibility setting; select the active data colormap from Appearance > Data colors."
   !options ["theme", "viridis", "grayscale"]
   !labels ["Theme colors", "Viridis", "Grayscale"]
-  !condition ({.} == "theme" || {.} == "viridis" || {.} == "grayscale")
   ?recommended_range "theme, viridis, grayscale"
   !setup
 
@@ -16,7 +15,6 @@ range_mode str = "auto"
   ?descr "Choose the data-derived or fixed numeric color range."
   !options ["auto", "fixed"]
   !labels ["Automatic data range", "Fixed numeric range"]
-  !condition ({.} == "auto" || {.} == "fixed")
   !setup
 
 cell_size int = 2

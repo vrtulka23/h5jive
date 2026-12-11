@@ -1147,6 +1147,8 @@ impl ViewerValues<'_> {
 pub(super) struct Settings {
     pub(super) tutorial_tips: bool,
     pub(super) show_hidden_files: bool,
+    pub(super) update_check_on_startup: bool,
+    pub(super) update_repository: String,
     user_override_path: PathBuf,
     user_directory: PathBuf,
     pub(super) recent_files: Vec<PathBuf>,
@@ -1550,6 +1552,9 @@ impl Settings {
         let sidebar_min_width = values.pixels("layout.sidebar_min_width")?;
         let sidebar_max_width = values.pixels("layout.sidebar_max_width")?;
         let sidebar_width = values.pixels("layout.sidebar_width")?;
+        let update_repository =
+            super::update::normalize_repository(&values.string("application.update_repository")?)
+                .map_err(|error| format!("viewer.application.update_repository: {error}"))?;
         let profiles = dip
             .node("themes")?
             .entries()?
@@ -1578,6 +1583,8 @@ impl Settings {
         let settings = Self {
             tutorial_tips: values.boolean("application.tutorial_tips")?,
             show_hidden_files: values.boolean("application.show_hidden_files")?,
+            update_check_on_startup: values.boolean("application.update_check_on_startup")?,
+            update_repository,
             user_override_path: user_directory.join(USER_OVERRIDE),
             user_directory: canonical_path(&user_directory),
             recent_files,
@@ -1725,6 +1732,12 @@ impl Settings {
         Ok(())
     }
 
+    pub(super) fn set_update_check_on_startup(&mut self, enabled: bool) -> std::io::Result<()> {
+        write_update_check_override(&self.user_override_path, enabled)?;
+        self.update_check_on_startup = enabled;
+        Ok(())
+    }
+
     pub(super) fn set_active_profile(&mut self, index: usize) -> std::io::Result<()> {
         let Some(profile) = self.profiles.get(index) else {
             return Ok(());
@@ -1784,6 +1797,11 @@ impl Settings {
 
 fn write_tutorial_tip_override(path: &std::path::Path, enabled: bool) -> std::io::Result<()> {
     const KEY: &str = "viewer.application.tutorial_tips";
+    write_dipl_override(path, KEY, &enabled.to_string())
+}
+
+fn write_update_check_override(path: &std::path::Path, enabled: bool) -> std::io::Result<()> {
+    const KEY: &str = "viewer.application.update_check_on_startup";
     write_dipl_override(path, KEY, &enabled.to_string())
 }
 
@@ -1946,6 +1964,13 @@ mod settings_tests {
     #[test]
     fn file_picker_hides_dot_prefixed_entries_by_default() {
         assert!(!Settings::load().unwrap().show_hidden_files);
+    }
+
+    #[test]
+    fn update_defaults_are_loaded_from_dipl() {
+        let settings = Settings::load().unwrap();
+        assert!(settings.update_check_on_startup);
+        assert_eq!(settings.update_repository, "vrtulka23/h5jive");
     }
 
     #[test]

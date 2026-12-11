@@ -105,6 +105,19 @@ executable starts a deferred update that finishes after it exits. AppImage
 users should download the latest AppImage, and source checkouts should be
 updated with Git and Cargo rather than the self-updater.
 
+The **H5Jive** menu also provides **Check for updates...**, installs an
+available release through the same installer, and moves **About H5Jive** there
+from the Help menu. Automatic startup checks are enabled by default; an
+available release is shown at the top of the welcome page with an **Update
+now** button. Configure this in `settings/user/overrides.dip`:
+
+```text
+viewer.application.update_check_on_startup = false
+viewer.application.update_repository = "owner/repository"
+```
+
+The repository value accepts a GitHub `owner/repository` or URL.
+
 For version selection and other options, see the
 [getting started guide](docs/src/getting-started.md).
 

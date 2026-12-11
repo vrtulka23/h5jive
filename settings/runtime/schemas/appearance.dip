@@ -2,7 +2,6 @@
 base str
   !options ["dark", "light", "classic"]
   !labels ["Dark", "Light", "Classic"]
-  !condition ({.} == "dark" || {.} == "light" || {.} == "classic")
   !setup
 
 rounding float

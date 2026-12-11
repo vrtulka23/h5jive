@@ -69,6 +69,11 @@ directions. Preserve them when adding code.
     `--inspect`); never make a GUI launch depend on, block on, or stay attached
     to a terminal. This launch behavior is a product requirement and takes
     precedence over convenience in CLI output or diagnostics.
+11. In DIP schemas, `!options` already rejects values outside its list. Do not
+    duplicate enum membership with an `!condition` made only of `==`
+    comparisons against the same options. Reserve `!condition` for ranges,
+    cross-field invariants, and other constraints that `!options` cannot
+    express.
 
 Windows/MSYS2 builds have several recurring traps:
 

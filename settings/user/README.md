@@ -85,6 +85,10 @@ viewer.appearance.profile = "light"
 viewer.data_colors.profile = "cividis_accessible"
 viewer.application.tutorial_tips = false
 
+# Configure startup update checks and the release repository.
+viewer.application.update_check_on_startup = false
+viewer.application.update_repository = "owner/repository"
+
 # Add user-defined entries to Files > File shortcuts.
 # Paths may be absolute or relative to settings/runtime/.
 viewer.application.file_shortcuts[example_product]

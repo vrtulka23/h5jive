@@ -200,6 +200,7 @@ impl Application for App {
         self.gpu_initialized.store(true, Ordering::Relaxed);
         self.resource_monitor
             .set_graphics_adapter(gpu.gpu().device().adapter_info());
+        self.start_automatic_update_check();
         Ok(())
     }
 
@@ -253,6 +254,7 @@ impl Application for App {
         }
         self.advance_export();
         self.expire_notices(Instant::now());
+        self.poll_update_jobs();
         self.ensure_earth_texture(frame.gpu());
         if self.workspace.dual_view.is_some() {
             let _ = self.with_inactive_view_state(|app| app.ensure_earth_texture(frame.gpu()));
@@ -319,6 +321,8 @@ impl Application for App {
             || self.profile.job.is_busy()
             || self.volume.raster_job.is_some()
             || self.geo.map_job.is_busy()
+            || self.workspace.updater.check_job.is_busy()
+            || self.workspace.updater.install_job.is_busy()
             || inactive_busy
         {
             self.request_periodic_redraw(frame, Duration::from_millis(80));

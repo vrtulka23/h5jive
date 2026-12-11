@@ -74,4 +74,3 @@ scan_direction
   default_filter str = "forward"
     ?descr "Initial map/globe pixel selection: forward, backward, or both."
     !options ["both", "forward", "backward"]
-    !condition ({.} == "both" || {.} == "forward" || {.} == "backward")

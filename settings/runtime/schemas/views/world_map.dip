@@ -35,5 +35,4 @@ point_radius float = 2.0
 pinned_default str = "middle"
   ?descr "Initial index for the fourth dimension of a geolocated 4D dataset."
   !options ["start", "middle", "end"]
-  !condition ({.} == "start" || {.} == "middle" || {.} == "end")
   !setup

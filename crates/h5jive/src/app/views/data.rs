@@ -1,3 +1,4 @@
+use super::super::view_state::UpdateStatus;
 use super::super::*;
 
 impl App {
@@ -111,6 +112,7 @@ impl App {
     }
 
     fn draw_inspector_welcome(&mut self, ui: &Ui) {
+        self.draw_home_update_banner(ui);
         ui.text_colored(self.settings.palette.accent, "Welcome to H5Jive");
         ui.spacing();
         ui.text_wrapped("H5Jive inspects HDF5 and NetCDF files. Start in three steps:");
@@ -179,6 +181,59 @@ impl App {
             self.load_file_pair(pair[0].clone(), pair[1].clone());
             self.session.tree_tab_request = Some(0);
         }
+    }
+
+    fn draw_home_update_banner(&mut self, ui: &Ui) {
+        let (title, detail, action) = match self.workspace.updater.status.clone() {
+            UpdateStatus::Available { tag, version } => (
+                format!("H5Jive v{version} is available."),
+                "A newer release was found in the configured repository. Install it and restart H5Jive to use it.".to_owned(),
+                Some((tag, version)),
+            ),
+            UpdateStatus::Installing { version } => (
+                format!("Installing H5Jive v{version}..."),
+                "The updater is downloading and installing the release.".to_owned(),
+                None,
+            ),
+            UpdateStatus::Installed { version } => (
+                format!("H5Jive v{version} is installed."),
+                "Restart H5Jive to use the new version.".to_owned(),
+                None,
+            ),
+            UpdateStatus::Deferred { version } => (
+                format!("H5Jive v{version} is ready to install."),
+                "Close H5Jive to let the updater finish, then reopen H5Jive.".to_owned(),
+                None,
+            ),
+            _ => return,
+        };
+
+        let palette = self.settings.palette.clone();
+        let background = mix_color(palette.panel, palette.accent, 0.12);
+        let _background = ui.push_style_color(StyleColor::ChildBg, background);
+        let _border = ui.push_style_color(StyleColor::Border, palette.accent);
+        let _padding = ui.push_style_var(StyleVar::WindowPadding([12.0, 10.0]));
+        let _rounding = ui.push_style_var(StyleVar::ChildRounding(4.0));
+        let _border_size = ui.push_style_var(StyleVar::ChildBorderSize(1.0));
+        let height = ui.text_line_height() * 4.0 + 22.0;
+        let mut install = None;
+        ui.child_window("home_update_banner")
+            .size([0.0, height])
+            .child_flags(ChildFlags::BORDERS | ChildFlags::ALWAYS_USE_WINDOW_PADDING)
+            .build(ui, || {
+                ui.text_colored(palette.accent, &title);
+                ui.text_wrapped(&detail);
+                if let Some((tag, version)) = action {
+                    if ui.button("Update now##home_update") {
+                        install = Some((tag, version));
+                    }
+                }
+            });
+        if let Some((tag, version)) = install {
+            self.start_update_install(tag, version);
+        }
+        ui.spacing();
+        ui.separator();
     }
 
     fn draw_text_table_with_footer(&mut self, ui: &Ui, selection: &Selection, shape: &[usize]) {
