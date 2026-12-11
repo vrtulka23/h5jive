@@ -16,6 +16,9 @@ After trying to open the app once, go to **System Settings → Privacy & Securit
 and select **Open Anyway**. This allows this app without disabling Gatekeeper
 system-wide. See [Apple's instructions](https://support.apple.com/en-us/102445).
 
+macOS releases require Apple Silicon. `v0.2.5` is the final release with Intel
+macOS binaries; newer releases do not include Intel builds.
+
 On macOS or Linux:
 
 ```sh

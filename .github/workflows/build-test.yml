@@ -23,8 +23,6 @@ jobs:
         include:
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-          - os: macos-15-intel
-            target: x86_64-apple-darwin
           - os: macos-15
             target: aarch64-apple-darwin
           - os: windows-2022
@@ -78,11 +76,6 @@ jobs:
           export HOMEBREW_NO_INSTALL_CLEANUP=1
           export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
           export HOMEBREW_NO_INSTALL_UPGRADE=1
-          if [ "${{ matrix.target }}" = "x86_64-apple-darwin" ]; then
-            # Homebrew no longer publishes Intel macOS bottles. The runner image
-            # pins a pre-cutoff homebrew-core tap; force it instead of the live API.
-            export HOMEBREW_NO_INSTALL_FROM_API=1
-          fi
           brew install hdf5 netcdf cmake pkg-config llvm@18
 
       - uses: msys2/setup-msys2@v2

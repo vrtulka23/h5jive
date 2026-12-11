@@ -1,4 +1,4 @@
-/* Exercise the native Intel crash without depending on the Rust build. */
+/* Exercise the native metadata-cache crash without depending on the Rust build. */
 #include <netcdf.h>
 #include <stdio.h>
 

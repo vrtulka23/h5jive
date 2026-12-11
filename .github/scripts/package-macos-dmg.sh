@@ -1,7 +1,10 @@
 #!/bin/sh
 set -eu
 
-arch=$1
+if [ "$#" -ne 0 ]; then
+    echo 'Usage: package-macos-dmg.sh' >&2
+    exit 2
+fi
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 app="$stage/H5Jive.app"
@@ -42,7 +45,7 @@ image="$stage/image"
 mkdir "$image"
 ditto "$app" "$image/H5Jive.app"
 ln -s /Applications "$image/Applications"
-output="dist/h5jive-macos-$arch.dmg"
+output="dist/h5jive-macos-aarch64.dmg"
 hdiutil create -volname H5Jive -srcfolder "$image" -ov -format UDZO "$output"
 hdiutil verify "$output"
 

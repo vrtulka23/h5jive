@@ -111,12 +111,14 @@ Prefer to install manually? Download a package from the same release:
 | Windows x86-64 | [Setup .exe](https://github.com/vrtulka23/h5jive/releases/latest/download/h5jive-windows-x86_64-setup.exe) | [ZIP](https://github.com/vrtulka23/h5jive/releases/latest/download/h5jive-windows-x86_64.zip) |
 | Linux x86-64 | [AppImage](https://github.com/vrtulka23/h5jive/releases/latest/download/h5jive-linux-x86_64.AppImage) | [tar.gz](https://github.com/vrtulka23/h5jive/releases/latest/download/h5jive-linux-x86_64.tar.gz) |
 | macOS Apple Silicon | [DMG](https://github.com/vrtulka23/h5jive/releases/latest/download/h5jive-macos-aarch64.dmg) | [tar.gz](https://github.com/vrtulka23/h5jive/releases/latest/download/h5jive-macos-aarch64.tar.gz) |
-| macOS Intel | [DMG](https://github.com/vrtulka23/h5jive/releases/latest/download/h5jive-macos-x86_64.dmg) | [tar.gz](https://github.com/vrtulka23/h5jive/releases/latest/download/h5jive-macos-x86_64.tar.gz) |
 
 Use [SHA256SUMS](https://github.com/vrtulka23/h5jive/releases/latest/download/SHA256SUMS)
 to check a manual download. On macOS, drag `H5Jive.app` from the DMG into
 `~/Applications`. On Linux, mark the AppImage executable before running it;
 if FUSE is unavailable, use `--appimage-extract-and-run`.
+
+macOS releases require Apple Silicon. `v0.2.5` is the final release with Intel
+macOS binaries; newer releases do not include Intel builds.
 
 **First launch and signing:** The Windows installer and executable and the
 Linux AppImage are currently unsigned. The macOS builds have ad hoc signatures

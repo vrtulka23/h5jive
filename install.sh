@@ -126,8 +126,11 @@ platform_os=$(uname -s)
 platform_arch=$(uname -m)
 case "$platform_os:$platform_arch" in
     Linux:x86_64|Linux:amd64) archive=h5jive-linux-x86_64.tar.gz ;;
-    Darwin:x86_64) archive=h5jive-macos-x86_64.tar.gz ;;
     Darwin:arm64|Darwin:aarch64) archive=h5jive-macos-aarch64.tar.gz ;;
+    Darwin:x86_64)
+        echo 'Intel macOS is no longer supported. v0.2.5 is the final Intel release; newer releases require Apple Silicon.' >&2
+        exit 1
+        ;;
     *) echo 'Unsupported platform; use the Windows PowerShell installer on Windows.' >&2; exit 1 ;;
 esac
 

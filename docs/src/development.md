@@ -158,7 +158,7 @@ It builds checksum-verified HDF5 2.2.0 with the small
 `hdf5-btree-modify.patch`: `H5B2_modify` must initialize the internal-node
 callback's `changed` flag, just as it does for leaf nodes. Dense attribute
 writes can leave that flag untouched; reading its uninitialized value causes
-metadata-cache flush failures and a subsequent NetCDF close crash on Intel.
+metadata-cache flush failures and a subsequent NetCDF close crash.
 The script redirects a local copy of Homebrew NetCDF to the patched HDF5 so
 Cargo, SNT3, and packaged releases use the same library. A native smoke check
 updates a fresh copy of the metadata example ten times before Rust compilation.
