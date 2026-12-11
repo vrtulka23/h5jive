@@ -222,7 +222,8 @@ extracted from a real Level 1B product, and a
 full-CONUS 1/24-degree grid. Their [GOME-2](examples/satellite/LICENSE.md) and
 [GridMET](examples/climate/LICENSE.md) attribution and licence files are
 separate from the software's MIT licence. Installed releases list these and
-the metadata and Plugin Lab fixtures under **Files → Example files**. You can
+the metadata and Plugin Lab fixtures under **Files → Example files**; the
+empty inspector also offers them as one-click start buttons. You can
 inspect a file tree without opening a window:
 
 ```sh

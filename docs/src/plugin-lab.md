@@ -28,6 +28,9 @@ cargo run -p h5jive --example generate_plugin_demo
 cargo run -p h5jive -- examples/plugins/path_comparison/plugin_demo_a.hdf5 examples/plugins/path_comparison/plugin_demo_b.hdf5
 ```
 
+When fewer than two files are loaded, the path comparison panel's **Load
+example files A and B** button loads both demo files into the A and B slots.
+
 Open **Plugin Lab** in the top mode bar. Both files are loaded through H5Jive's
 normal file slots, so plugins use the same file trees and dataset access as the
 inspector. Choose a plugin using its icon in the vertical tab rail on the left.
@@ -106,6 +109,9 @@ a 3D array for pinning, and an incompatible shape. Generate it with:
 cargo run -p h5jive --example generate_value_comparison_demo
 cargo run -p h5jive -- examples/plugins/value_comparison/value_demo_a.hdf5 examples/plugins/value_comparison/value_demo_b.hdf5
 ```
+
+When fewer than two files are loaded, the value comparison panel's **Load
+example files A and B** button loads both demo files into the A and B slots.
 
 ## Export a DIPL data pattern
 

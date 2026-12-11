@@ -1622,9 +1622,22 @@ impl State {
 }
 
 pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> Option<Selection> {
-    if context.files.len() < 2 {
+    let has_example = super::draw_example_pair_button(
+        ui,
+        lab,
+        context.settings,
+        context.file_paths,
+        "Path comparison A + B",
+    );
+    if has_example {
         ui.spacing();
-        ui.text_wrapped("Load files A and B from the Files menu to compare their paths.");
+    }
+    if context.files.len() < 2 {
+        ui.text_wrapped(if has_example {
+            "Load files A and B from the Files menu, or use the example button above."
+        } else {
+            "Load files A and B from the Files menu to compare their paths."
+        });
         return None;
     }
     let a = context.files.first().expect("checked A is loaded");

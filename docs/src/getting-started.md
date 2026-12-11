@@ -218,8 +218,10 @@ From the repository root:
 ./h5jive.sh --run path/to/data.nc:/group/radiance
 ```
 
-Pass file paths to open them at launch. Append `:/dataset/path` to select a
-dataset immediately; with two files, the first specified dataset is selected.
+With no files, `./h5jive.sh --run` starts the viewer with file slots A and B
+unassigned. Pass file paths to open them at launch. Append `:/dataset/path` to
+select a dataset immediately; with two files, the first specified dataset is
+selected.
 `./h5jive.sh --help` lists the
 available options. `SNT3_PREFIX` and `SNT3_BUILD_DIR` can select an external
 native SNT3 build. On Windows, source `scripts/stage-snt3-sdk.sh` from an MSYS2
@@ -241,8 +243,8 @@ not transfer its contents.
 ## Try the examples
 
 Installed releases include the general, metadata, satellite, climate, and
-Plugin Lab fixtures. Open them from **Files → Example files**; selecting an
-entry loads it in the active pane, or replaces file A in a single-pane layout.
+Plugin Lab fixtures. Open them from **Files → Example files**. Single-file
+examples load into A and clear B; comparison examples fill both A and B.
 
 The bundled `examples/arrays/space_demo.hdf5` contains 1D–4D datasets.
 The bundled `examples/satellite/gome2_band3_20130106_gome.nc` contains a

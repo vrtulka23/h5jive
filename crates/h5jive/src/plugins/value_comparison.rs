@@ -575,6 +575,16 @@ pub(super) fn draw(
     plot_ui: &PlotUi<'_>,
     context: PluginContext<'_>,
 ) -> Option<Selection> {
+    let has_example = super::draw_example_pair_button(
+        ui,
+        lab,
+        context.settings,
+        context.file_paths,
+        "Value comparison A + B",
+    );
+    if has_example {
+        ui.spacing();
+    }
     let state = &mut lab.value_comparison;
     let choices = Arc::clone(
         state
@@ -582,7 +592,11 @@ pub(super) fn draw(
             .get_or_insert_with(|| Arc::new(numeric_datasets(context.files, 2))),
     );
     if choices.is_empty() {
-        ui.text_wrapped("Load a file with a numeric dataset of at least two dimensions.");
+        ui.text_wrapped(if has_example {
+            "Load a file with a numeric dataset of at least two dimensions, or use the example button above."
+        } else {
+            "Load a file with a numeric dataset of at least two dimensions."
+        });
         return None;
     }
     default_pair(

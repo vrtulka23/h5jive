@@ -7,6 +7,9 @@ cargo run -p h5jive --example generate_plugin_demo
 cargo run -p h5jive -- examples/plugins/path_comparison/plugin_demo_a.hdf5 examples/plugins/path_comparison/plugin_demo_b.hdf5
 ```
 
+When fewer than two files are loaded, the panel's **Load example files A and
+B** button loads both demo files into the A and B slots in one step.
+
 Open **Plugin Lab → A/B path comparison**. The files include matching paths,
 shape and datatype changes, changed and missing attributes, an empty text
 attribute, many per-dataset attributes, a group whose attributes changed,

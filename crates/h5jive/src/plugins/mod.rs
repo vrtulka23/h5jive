@@ -202,6 +202,7 @@ const PLUGINS: &[PluginDefinition] = &[
 #[derive(Default)]
 pub(super) struct PluginLab {
     selected: usize,
+    pending_file_pair: Option<(PathBuf, PathBuf)>,
     comparison: path_comparison::State,
     value_comparison: value_comparison::State,
     dataset_manipulation: dataset_manipulation::State,
@@ -210,6 +211,14 @@ pub(super) struct PluginLab {
 }
 
 impl PluginLab {
+    fn request_file_pair(&mut self, a: PathBuf, b: PathBuf) {
+        self.pending_file_pair = Some((a, b));
+    }
+
+    pub(super) fn take_file_pair(&mut self) -> Option<(PathBuf, PathBuf)> {
+        self.pending_file_pair.take()
+    }
+
     pub fn set_picker_path(&mut self, target: FilePickerTarget, path: String) {
         match target {
             FilePickerTarget::ManipulationOutput => self.dataset_manipulation.new_file = path,
@@ -419,6 +428,44 @@ impl PluginLab {
     }
 }
 
+fn example_pair(settings: &Settings, label: &str) -> Option<(PathBuf, PathBuf)> {
+    settings
+        .example_pairs
+        .iter()
+        .find(|pair| pair.label == label)
+        .map(|pair| (pair.paths[0].clone(), pair.paths[1].clone()))
+}
+
+fn needs_example_pair_button(file_paths: &[PathBuf]) -> bool {
+    file_paths.first().is_none() || file_paths.get(1).is_none()
+}
+
+pub(super) fn draw_example_pair_button(
+    ui: &Ui,
+    lab: &mut PluginLab,
+    settings: &Settings,
+    file_paths: &[PathBuf],
+    label: &str,
+) -> bool {
+    if !needs_example_pair_button(file_paths) {
+        return false;
+    }
+    let Some((a, b)) = example_pair(settings, label) else {
+        return false;
+    };
+    let clicked = ui.button(format!("Load example files A and B##example_pair_{label}"));
+    item_tip(
+        ui,
+        settings.tutorial_tips,
+        &format!("A: {}\nB: {}", display_path(&a), display_path(&b)),
+        "Load both bundled example files into file slots A and B.",
+    );
+    if clicked {
+        lab.request_file_pair(a, b);
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -433,5 +480,31 @@ mod tests {
         lab.selected = 1;
         assert_eq!(lab.help_topic(&settings).0, "Dataset value comparison");
         assert_eq!(lab.help_plugin_key(&settings), Some("value_comparison"));
+    }
+
+    #[test]
+    fn comparison_example_pairs_resolve_and_queue() {
+        let settings = Settings::load().unwrap();
+        for label in ["Path comparison A + B", "Value comparison A + B"] {
+            let pair = example_pair(&settings, label).unwrap();
+            assert!(pair.0.is_file());
+            assert!(pair.1.is_file());
+        }
+
+        let pair = example_pair(&settings, "Path comparison A + B").unwrap();
+        let mut lab = PluginLab::default();
+        lab.request_file_pair(pair.0.clone(), pair.1.clone());
+        assert_eq!(lab.take_file_pair(), Some(pair));
+        assert!(lab.take_file_pair().is_none());
+    }
+
+    #[test]
+    fn example_pair_button_only_appears_until_both_slots_are_selected() {
+        assert!(needs_example_pair_button(&[]));
+        assert!(needs_example_pair_button(&[PathBuf::from("a.h5")]));
+        assert!(!needs_example_pair_button(&[
+            PathBuf::from("a.h5"),
+            PathBuf::from("b.h5"),
+        ]));
     }
 }

@@ -440,10 +440,24 @@ pub(super) struct ExampleFile {
     pub(super) description: &'static str,
 }
 
+pub(super) struct ExamplePair {
+    pub(super) group: &'static str,
+    pub(super) label: &'static str,
+    pub(super) paths: [PathBuf; 2],
+    pub(super) description: &'static str,
+}
+
 struct BundledExample {
     group: &'static str,
     label: &'static str,
     path: &'static str,
+    description: &'static str,
+}
+
+struct BundledExamplePair {
+    group: &'static str,
+    label: &'static str,
+    paths: [&'static str; 2],
     description: &'static str,
 }
 
@@ -485,29 +499,26 @@ const BUNDLED_EXAMPLES: &[BundledExample] = &[
         path: "climate/tmmn_2025.nc",
         description: "A packed full-CONUS grid with fill cells and descending latitude.",
     },
-    BundledExample {
+];
+
+const BUNDLED_EXAMPLE_PAIRS: &[BundledExamplePair] = &[
+    BundledExamplePair {
         group: "Plugin Lab",
-        label: "Path comparison A",
-        path: "plugins/path_comparison/plugin_demo_a.hdf5",
-        description: "Structure and metadata comparison example A.",
+        label: "Path comparison A + B",
+        paths: [
+            "plugins/path_comparison/plugin_demo_a.hdf5",
+            "plugins/path_comparison/plugin_demo_b.hdf5",
+        ],
+        description: "Load both structure and metadata comparison examples into files A and B.",
     },
-    BundledExample {
+    BundledExamplePair {
         group: "Plugin Lab",
-        label: "Path comparison B",
-        path: "plugins/path_comparison/plugin_demo_b.hdf5",
-        description: "Structure and metadata comparison example B.",
-    },
-    BundledExample {
-        group: "Plugin Lab",
-        label: "Value comparison A",
-        path: "plugins/value_comparison/value_demo_a.hdf5",
-        description: "Numeric differences and ratios example A.",
-    },
-    BundledExample {
-        group: "Plugin Lab",
-        label: "Value comparison B",
-        path: "plugins/value_comparison/value_demo_b.hdf5",
-        description: "Numeric differences and ratios example B.",
+        label: "Value comparison A + B",
+        paths: [
+            "plugins/value_comparison/value_demo_a.hdf5",
+            "plugins/value_comparison/value_demo_b.hdf5",
+        ],
+        description: "Load both numeric difference and ratio examples into files A and B.",
     },
 ];
 
@@ -558,6 +569,21 @@ fn read_example_files(project: &std::path::Path) -> Vec<ExampleFile> {
             label: example.label,
             path: canonical_path(&root.join(example.path)),
             description: example.description,
+        })
+        .collect()
+}
+
+fn read_example_pairs(project: &std::path::Path) -> Vec<ExamplePair> {
+    let Some(root) = bundled_examples_root(project) else {
+        return Vec::new();
+    };
+    BUNDLED_EXAMPLE_PAIRS
+        .iter()
+        .map(|pair| ExamplePair {
+            group: pair.group,
+            label: pair.label,
+            paths: pair.paths.map(|path| canonical_path(&root.join(path))),
+            description: pair.description,
         })
         .collect()
 }
@@ -1127,6 +1153,7 @@ pub(super) struct Settings {
     recent_files_cache_path: PathBuf,
     pub(super) file_shortcuts: Vec<FileShortcut>,
     pub(super) example_files: Vec<ExampleFile>,
+    pub(super) example_pairs: Vec<ExamplePair>,
     pub(super) path_comparison_enabled: bool,
     pub(super) path_comparison_show_groups: bool,
     pub(super) value_comparison_enabled: bool,
@@ -1547,6 +1574,7 @@ impl Settings {
         let recent_files = read_recent_files_cache(&recent_files_cache_path, RECENT_FILES_LIMIT);
         let file_shortcuts = read_file_shortcuts(&dip, settings_root)?;
         let example_files = read_example_files(&project);
+        let example_pairs = read_example_pairs(&project);
         let settings = Self {
             tutorial_tips: values.boolean("application.tutorial_tips")?,
             show_hidden_files: values.boolean("application.show_hidden_files")?,
@@ -1556,6 +1584,7 @@ impl Settings {
             recent_files_cache_path,
             file_shortcuts,
             example_files,
+            example_pairs,
             path_comparison_enabled: values.boolean("plugins.path_comparison_enabled")?,
             path_comparison_show_groups: values.boolean("plugins.path_comparison.show_groups")?,
             value_comparison_enabled: values.boolean("plugins.value_comparison_enabled")?,
@@ -1866,9 +1895,9 @@ fn copy_packaged_settings(
 mod settings_tests {
     use super::{
         default_wgpu_backends, ensure_user_project, forwarded_x11_from_env, initial_user_overrides,
-        load_project_with_user_resources, read_example_files, read_file_shortcuts,
-        read_recent_files_cache, recent_files_cache_path, remember_recent_file,
-        user_settings_directory, write_recent_files_cache, Settings,
+        load_project_with_user_resources, read_example_files, read_example_pairs,
+        read_file_shortcuts, read_recent_files_cache, recent_files_cache_path,
+        remember_recent_file, user_settings_directory, write_recent_files_cache, Settings,
     };
     use dear_app::wgpu;
     use scinumtools3::Project;
@@ -2032,7 +2061,22 @@ mod settings_tests {
             assert!(!example.description.is_empty());
         }
         assert_eq!(examples.first().unwrap().group, "Arrays and views");
-        assert_eq!(examples.last().unwrap().group, "Plugin Lab");
+        assert_eq!(examples.last().unwrap().group, "Geospatial");
+
+        let pairs = read_example_pairs(&runtime);
+        assert_eq!(pairs.len(), 2);
+        for pair in &pairs {
+            assert_eq!(pair.group, "Plugin Lab");
+            for path in &pair.paths {
+                assert!(
+                    path.is_file(),
+                    "missing bundled example pair {} path {}",
+                    pair.label,
+                    path.display()
+                );
+            }
+            assert!(!pair.description.is_empty());
+        }
     }
 
     #[test]

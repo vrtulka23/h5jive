@@ -141,6 +141,8 @@ impl App {
         let size = ui.io().display_size();
         let tutorial_tips = self.settings.tutorial_tips;
         let mut navigation_path = None;
+        let mut navigation_pair = None;
+        let mut navigation_example = None;
         let menu_height = ui
             .main_menu_bar(|| {
                 if let Some(_menu) = ui.begin_menu("Files") {
@@ -271,7 +273,7 @@ impl App {
                                 false,
                                 exists,
                             ) {
-                                navigation_path = Some(example.path.clone());
+                                navigation_example = Some(example.path.clone());
                             }
                             let path_text = if exists {
                                 display_path(&example.path)
@@ -282,7 +284,41 @@ impl App {
                                 ui,
                                 tutorial_tips,
                                 &format!("{path_text}\n{}", example.description),
-                                "Open this bundled example in the active pane; otherwise replace file A.",
+                                "Load this single-file example into file A and clear file B.",
+                            );
+                        }
+                        for (index, pair) in self.settings.example_pairs.iter().enumerate() {
+                            if previous_group.is_some_and(|group| group != pair.group) {
+                                ui.separator();
+                            }
+                            previous_group = Some(pair.group);
+                            let exists = pair.paths.iter().all(|path| path.is_file());
+                            let item_label = format!("{}##example_pair_{index}", pair.label);
+                            if ui.menu_item_enabled_selected_no_shortcut(
+                                &item_label,
+                                false,
+                                exists,
+                            ) {
+                                navigation_pair = Some(pair.paths.clone());
+                            }
+                            let path_text = if exists {
+                                format!(
+                                    "A: {}\nB: {}",
+                                    display_path(&pair.paths[0]),
+                                    display_path(&pair.paths[1])
+                                )
+                            } else {
+                                format!(
+                                    "Missing:\nA: {}\nB: {}",
+                                    display_path(&pair.paths[0]),
+                                    display_path(&pair.paths[1])
+                                )
+                            };
+                            item_tip(
+                                ui,
+                                tutorial_tips,
+                                &format!("{path_text}\n{}", pair.description),
+                                "Load both bundled example files into slots A and B.",
                             );
                         }
                     }
@@ -428,7 +464,11 @@ impl App {
                 ui.window_size()[1]
             })
             .unwrap_or(0.0);
-        if let Some(path) = navigation_path {
+        if let Some(pair) = navigation_pair {
+            self.load_file_pair(pair[0].clone(), pair[1].clone());
+        } else if let Some(path) = navigation_example {
+            self.load_example_a_only(path);
+        } else if let Some(path) = navigation_path {
             self.open_navigation_file(path);
         }
         let flags = WindowFlags::NO_MOVE
@@ -1556,6 +1596,9 @@ impl App {
                     }
                     self.workspace.workspace_mode = WorkspaceMode::DataInspector;
                     self.switch_view(ViewMode::Data);
+                }
+                if let Some((a, b)) = self.workspace.plugins.take_file_pair() {
+                    self.load_file_pair(a, b);
                 }
                 if let Some((target, path)) = picker_request {
                     self.open_file_picker_for(target, path);
@@ -3103,6 +3146,65 @@ mod dual_view_tests {
     }
 
     #[test]
+    fn loading_an_example_pair_fills_both_file_slots() {
+        let mut app = test_app_with_file_count(None, 0);
+        let examples =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plugins/path_comparison");
+        let a = examples.join("plugin_demo_a.hdf5");
+        let b = examples.join("plugin_demo_b.hdf5");
+        app.load_file_pair(a.clone(), b.clone());
+        let a_path = canonical_path(&a);
+        let b_path = canonical_path(&b);
+        assert!(app.session.file_open_jobs[0].is_busy());
+        assert_eq!(app.session.file_path_inputs[0], display_path(&a_path));
+        assert_eq!(app.session.file_path_inputs[1], display_path(&b_path));
+        assert_eq!(
+            app.session.pending_browser_b.as_deref(),
+            Some(b_path.as_path())
+        );
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            app.poll_file_open_jobs();
+            if app.session.files.len() == 2
+                && app.session.file_open_jobs.iter().all(|job| !job.is_busy())
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        assert_eq!(app.session.files.len(), 2);
+        assert_eq!(app.session.file_paths[0], a_path);
+        assert_eq!(app.session.file_paths[1], b_path);
+    }
+
+    #[test]
+    fn loading_a_single_example_clears_file_b() {
+        let mut app = test_app(None);
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/arrays/space_demo.hdf5");
+        app.load_example_a_only(path.clone());
+
+        assert_eq!(app.session.files.len(), 1);
+        assert!(app.session.file_path_inputs[1].is_empty());
+        assert!(app.session.pending_browser_b.is_none());
+        assert_eq!(app.session.tree_tab_request, Some(0));
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            app.poll_file_open_jobs();
+            if app.session.files.len() == 1 && !app.session.file_open_jobs[0].is_busy() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        assert_eq!(app.session.files.len(), 1);
+        assert_eq!(app.session.file_paths, vec![canonical_path(&path)]);
+    }
+
+    #[test]
     fn dual_pane_dataset_path_only_matches_the_selected_pane() {
         let selection = Selection {
             file: 1,
@@ -4370,6 +4472,60 @@ impl App {
         } else {
             self.load_file_slot(slot);
         }
+    }
+
+    pub(super) fn load_file_pair(&mut self, a: PathBuf, b: PathBuf) {
+        let a = canonical_path(&a);
+        let b = canonical_path(&b);
+        self.session.file_path_inputs[0] = display_path(&a);
+        self.session.file_path_inputs[1] = display_path(&b);
+        self.session.pending_browser_b = Some(b);
+        self.load_file_slot(0);
+        if !self.session.file_open_jobs[0].is_busy() {
+            self.session.pending_browser_b = None;
+        }
+    }
+
+    pub(super) fn load_example_a_only(&mut self, path: PathBuf) {
+        if self.dataset.cell_edit_job.is_some()
+            || self.dataset.bulk_replace_job.is_some()
+            || self.metadata.edit_job.is_some()
+            || self
+                .dataset
+                .pending_cell_edits
+                .keys()
+                .any(|key| key.file < 2)
+            || self.workspace.plugins.is_syncing()
+        {
+            self.show_notice(
+                NoticeKind::Warning,
+                "Apply or discard pending edits and wait for synchronization before loading a single-file example.",
+            );
+            return;
+        }
+        self.set_view_layout(None);
+        self.session.file_open_jobs[1].reset();
+        self.session.files.truncate(1);
+        self.session.file_paths.truncate(1);
+        self.session.file_path_inputs[1].clear();
+        self.session.pending_browser_b = None;
+        self.dataset
+            .tree_geolocation_cache
+            .retain(|(file, _), _| *file != 1);
+        self.workspace.plugins.invalidate();
+        self.workspace.dual_selections[1] = None;
+        self.workspace.mirror_selections[1] = [None, None];
+        if self
+            .session
+            .selection
+            .as_ref()
+            .is_some_and(|selection| selection.file == 1)
+        {
+            self.session.selection = None;
+            self.reset_file_selection();
+        }
+        self.session.tree_tab_request = Some(0);
+        self.open_dropped_file(0, path);
     }
 
     fn open_navigation_file(&mut self, path: PathBuf) {

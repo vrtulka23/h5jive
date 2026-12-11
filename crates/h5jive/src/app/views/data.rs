@@ -6,7 +6,11 @@ impl App {
             if self.dataset.cell_edit_job.is_some() || self.dataset.bulk_replace_job.is_some() {
                 return;
             }
-            ui.text("Select a dataset from the tree.");
+            if self.session.files.is_empty() {
+                self.draw_inspector_welcome(ui);
+            } else {
+                ui.text("Select a dataset from the tree.");
+            }
             if !self.dataset.pending_cell_edits.is_empty() {
                 ui.text(format!(
                     "{} staged changes remain in memory.",
@@ -103,6 +107,77 @@ impl App {
             self.heatmap.slice_footer_height = measured;
         } else {
             self.dataset.table_footer_height = measured;
+        }
+    }
+
+    fn draw_inspector_welcome(&mut self, ui: &Ui) {
+        ui.text_colored(self.settings.palette.accent, "Welcome to H5Jive");
+        ui.spacing();
+        ui.text_wrapped("H5Jive inspects HDF5 and NetCDF files. Start in three steps:");
+        ui.text_wrapped("1. Load file A from the Files menu, or drag a file onto the window.");
+        ui.text_wrapped("2. Add file B for Plugin Lab or side-by-side comparisons.");
+        ui.text_wrapped("3. Select a dataset in the file tree to inspect it.");
+        ui.separator();
+        ui.text_colored(self.settings.palette.accent, "Bundled examples");
+        ui.text_wrapped(
+            "Single-file examples load into A and clear B. Comparison examples load both A and B.",
+        );
+        ui.spacing();
+
+        let mut load_example = None;
+        let mut load_pair = None;
+        if let Some(_table) = ui.begin_table("inspector_examples", 3) {
+            ui.table_setup_column_stretch_weight("Example", TableColumnFlags::NONE, 1.0);
+            ui.table_setup_column_stretch_weight("Contents", TableColumnFlags::NONE, 2.0);
+            ui.table_setup_column_fixed_width("Load", TableColumnFlags::NONE, 82.0);
+            ui.table_headers_row();
+
+            for (index, example) in self.settings.example_files.iter().enumerate() {
+                ui.table_next_row();
+                ui.table_next_column();
+                ui.text_wrapped(example.label);
+                ui.table_next_column();
+                ui.text_wrapped(example.description);
+                ui.table_next_column();
+                if ui.button(format!("Load A##inspector_example_{index}")) {
+                    load_example = Some(example.path.clone());
+                }
+                item_tip(
+                    ui,
+                    self.settings.tutorial_tips,
+                    &display_path(&example.path),
+                    "Load this example into file A.",
+                );
+            }
+
+            for (index, pair) in self.settings.example_pairs.iter().enumerate() {
+                ui.table_next_row();
+                ui.table_next_column();
+                ui.text_wrapped(pair.label);
+                ui.table_next_column();
+                ui.text_wrapped(pair.description);
+                ui.table_next_column();
+                if ui.button(format!("Load A+B##inspector_example_pair_{index}")) {
+                    load_pair = Some(pair.paths.clone());
+                }
+                item_tip(
+                    ui,
+                    self.settings.tutorial_tips,
+                    &format!(
+                        "A: {}\nB: {}",
+                        display_path(&pair.paths[0]),
+                        display_path(&pair.paths[1])
+                    ),
+                    "Load both example files into files A and B.",
+                );
+            }
+        }
+
+        if let Some(path) = load_example {
+            self.load_example_a_only(path);
+        } else if let Some(pair) = load_pair {
+            self.load_file_pair(pair[0].clone(), pair[1].clone());
+            self.session.tree_tab_request = Some(0);
         }
     }
 
