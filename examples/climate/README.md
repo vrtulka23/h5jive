@@ -1,10 +1,9 @@
 # GridMET two-day sample
 
-`gridmet_tmmn_2025-01-01_02.nc` contains the first two days of GridMET daily
-minimum 2 m temperature from the annual `tmmn_2025.nc` product: 1 January and
-2 January 2025. The full contiguous-US 1/24-degree grid is retained at
-585 latitudes by 1386 longitudes, so the sample keeps the original CONUS
-coverage and the surrounding fill cells.
+`tmmn_2025.nc` contains the first two days of GridMET daily minimum 2 m
+temperature from the annual product: 1 January and 2 January 2025. The full
+contiguous-US 1/24-degree grid is retained at 585 latitudes by 1386 longitudes,
+so the sample keeps the original CONUS coverage and the surrounding fill cells.
 
 The extract preserves the source CF packing and presentation:
 
@@ -26,5 +25,5 @@ Regenerate the extract from the annual product with:
 ```sh
 cargo run -p h5jive-data --example generate_gridmet_example -- \
   ../mock_datasets/issue6_scale_offset/tmmn_2025.nc \
-  examples/climate/gridmet_tmmn_2025-01-01_02.nc
+  examples/climate/tmmn_2025.nc
 ```

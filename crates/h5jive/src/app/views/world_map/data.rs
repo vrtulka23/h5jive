@@ -200,6 +200,24 @@ mod tests {
     }
 
     #[test]
+    fn bundled_gridmet_example_uses_deduced_grid_footprints() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/climate/tmmn_2025.nc");
+        let file = File::open(&path).unwrap();
+        let dataset = "/air_temperature";
+        let geolocation = file
+            .geolocation_with_rules(dataset, &Settings::load().unwrap().dataset_rules)
+            .unwrap()
+            .unwrap();
+        assert!(geolocation.deduce_bounds);
+        let shape = file.dataset_info(dataset).unwrap().shape;
+        assert!(super::super::regular_grid_axes(&file, &shape, &geolocation));
+        let map = load_map_data(&file, dataset, &shape, &geolocation, Some(0), 0, 500).unwrap();
+        assert!(!map.points.is_empty());
+        assert!(map.points.iter().all(|point| point.footprint.is_some()));
+    }
+
+    #[test]
     fn sampling_includes_both_ends_without_duplicates() {
         assert_eq!(sampled_indexes(48, 5), [0, 11, 23, 35, 47]);
         assert_eq!(sampled_indexes(3, 20), [0, 1, 2]);

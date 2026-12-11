@@ -252,8 +252,8 @@ inspect its geolocated pixels. The sample retains all 625 scan lines, 32 ground
 pixels, four-corner bounds, scan direction, and 64 radiance channels. See its
 [data attribution and licence](../../examples/satellite/LICENSE.md).
 
-The bundled `examples/climate/gridmet_tmmn_2025-01-01_02.nc` contains two
-consecutive full-CONUS days of GridMET daily minimum temperature. It preserves
-the packed `ushort` storage, scale factor, offset, fill values, and descending
-latitude, so it exercises both physical/stored value switching and fill
-handling. See its [data licence and citation](../../examples/climate/LICENSE.md).
+The bundled `examples/climate/tmmn_2025.nc` contains two consecutive full-CONUS
+days of GridMET daily minimum temperature. It preserves the packed `ushort`
+storage, scale factor, offset, fill values, and descending latitude, so it
+exercises both physical/stored value switching and fill handling. See its
+[data licence and citation](../../examples/climate/LICENSE.md).

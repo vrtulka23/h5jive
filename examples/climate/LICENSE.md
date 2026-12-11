@@ -1,6 +1,6 @@
 # Data licence and citation for the GridMET sample
 
-The file `gridmet_tmmn_2025-01-01_02.nc` is a modified extract of GridMET data.
+The file `tmmn_2025.nc` is a modified extract of GridMET data.
 It is separate from H5Jive's MIT-licensed software.
 
 John Abatzoglou publishes GridMET under the

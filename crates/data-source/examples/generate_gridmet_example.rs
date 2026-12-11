@@ -74,7 +74,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     );
     let output = PathBuf::from(
         args.next()
-            .unwrap_or_else(|| "examples/climate/gridmet_tmmn_2025-01-01_02.nc".into()),
+            .unwrap_or_else(|| "examples/climate/tmmn_2025.nc".into()),
     );
     if args.next().is_some() {
         return Err("expected at most a source path and output path".into());

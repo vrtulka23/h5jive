@@ -203,7 +203,7 @@ The two-day GridMET sample is regenerated from an annual product with:
 ```sh
 cargo run -p h5jive-data --example generate_gridmet_example -- \
   ../mock_datasets/issue6_scale_offset/tmmn_2025.nc \
-  examples/climate/gridmet_tmmn_2025-01-01_02.nc
+  examples/climate/tmmn_2025.nc
 ```
 
 The linear/logarithmic scaling fixture is regenerated with:

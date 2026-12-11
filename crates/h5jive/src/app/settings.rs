@@ -482,7 +482,7 @@ const BUNDLED_EXAMPLES: &[BundledExample] = &[
     BundledExample {
         group: "Geospatial",
         label: "GridMET temperature (2 days)",
-        path: "climate/gridmet_tmmn_2025-01-01_02.nc",
+        path: "climate/tmmn_2025.nc",
         description: "A packed full-CONUS grid with fill cells and descending latitude.",
     },
     BundledExample {

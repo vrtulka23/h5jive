@@ -1153,8 +1153,8 @@ mod dataset_info_tests {
 
     #[test]
     fn bundled_gridmet_example_preserves_packing_and_coordinate_order() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../examples/climate/gridmet_tmmn_2025-01-01_02.nc");
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/climate/tmmn_2025.nc");
         let file = File::open(&path).unwrap();
 
         let info = file.dataset_info("/air_temperature").unwrap();

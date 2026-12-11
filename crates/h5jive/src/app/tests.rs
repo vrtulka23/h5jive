@@ -498,6 +498,18 @@ fn gridmet_sample_defaults_to_physical_values_when_available() {
 }
 
 #[test]
+fn bundled_gridmet_example_deduces_grid_bounds() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/climate/tmmn_2025.nc");
+    let file = File::open(&path).unwrap();
+    let geolocation = file
+        .geolocation_with_rules("/air_temperature", &test_settings().dataset_rules)
+        .unwrap()
+        .expect("GridMET example should provide geolocation");
+    assert!(geolocation.deduce_bounds);
+    assert_eq!(geolocation.default_time, 1);
+}
+
+#[test]
 fn settings_help_shows_dipl_descriptions_and_source_urls() {
     let source = settings_help("dataset_sources[gome].product_regex").unwrap();
     assert!(source.contains("Description: Regex matched against the relative path"));
