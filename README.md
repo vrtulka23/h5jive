@@ -72,7 +72,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\h5jive-install.ps
 ```
 
 This installs to `%LOCALAPPDATA%\Programs\H5Jive` and adds that directory to
-your user `PATH`. Open a new terminal after installing.
+your user `PATH`. Open a new terminal after installing. To start H5Jive
+without a terminal, open `%LOCALAPPDATA%\Programs\H5Jive` in File Explorer and
+double-click `h5jive.exe`. The running icon can be pinned for later launches;
+see [Run](#run).
 
 To uninstall later:
 
@@ -89,15 +92,18 @@ Uninstall removes the executable and bundled libraries while keeping
 Native installs can update in place with the same checksum-verifying installer:
 
 ```sh
-h5jive update
+h5jive update          # macOS and Linux
+./h5jive.exe update    # Windows PowerShell, from the install directory
 ```
 
-Use `h5jive update --version vX.Y.Z` to select a specific release. The update
-streams the installer directly into the shell without staging a temporary
-script, keeps `settings/user/`, and replaces the program files. On Windows the
-current executable starts a deferred update that finishes after it exits.
-AppImage users should download the latest AppImage, and source checkouts should
-be updated with Git and Cargo rather than the self-updater.
+Use `h5jive update --version vX.Y.Z` (or
+`./h5jive.exe update --version vX.Y.Z` on Windows PowerShell from the install
+directory) to select a specific release. The update streams the installer
+directly into the shell without staging a temporary script, keeps
+`settings/user/`, and replaces the program files. On Windows the current
+executable starts a deferred update that finishes after it exits. AppImage
+users should download the latest AppImage, and source checkouts should be
+updated with Git and Cargo rather than the self-updater.
 
 For version selection and other options, see the
 [getting started guide](docs/src/getting-started.md).
@@ -120,11 +126,19 @@ if FUSE is unavailable, use `--appimage-extract-and-run`.
 macOS releases require Apple Silicon. `v0.2.5` is the final release with Intel
 macOS binaries; newer releases do not include Intel builds.
 
+The Windows Setup creates a Start Menu shortcut and an optional desktop
+shortcut; the portable ZIP does not. For the ZIP, extract the complete archive
+and run `h5jive.exe` with `settings\` kept beside it.
+
 **First launch and signing:** The Windows installer and executable and the
 Linux AppImage are currently unsigned. The macOS builds have ad hoc signatures
 but are not Developer ID signed or notarized. Windows may show SmartScreen or
 "Unknown publisher"; macOS may require **Open Anyway** in Privacy & Security on
 first launch. Download only from the official release linked above.
+
+Windows and macOS publisher registration, code signing, and notarization are
+not currently supported: H5Jive has no budget for the required annual developer
+and signing fees. Support to cover these fees is welcome.
 
 ## Run
 
@@ -135,6 +149,13 @@ Launch `h5jive` (or `h5jive.exe` on Windows). Choose files from the
 h5jive path/to/product_A.h5 path/to/product_B.nc
 h5jive path/to/product.nc:/group/radiance
 ```
+
+Once H5Jive is running, pin it for one-click launches: right-click the taskbar
+icon and choose **Pin to taskbar** on Windows; right-click the Dock icon and
+choose **Options > Keep in Dock** on macOS; on Linux, use your desktop
+environment's pin action (for example **Add to Favorites** in GNOME/Ubuntu or
+**Pin to Task Manager** in KDE Plasma). AppImage launchers may need desktop
+integration before the pin persists.
 
 Append `:/dataset/path` to a file path to select that dataset when the viewer
 opens. With two files, the first specified dataset is selected initially. To
