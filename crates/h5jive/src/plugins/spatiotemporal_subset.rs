@@ -1,9 +1,10 @@
 use super::*;
 use crate::app::coastlines;
 use h5jive_data::{
-    export_subset_with_options, inspect_subset_product_with_rules, preview_subset_coverage,
-    CoveragePreview, MosaicChannelRange, MosaicLimits, MosaicMethod, SubsetBounds, SubsetMode,
-    SubsetRequest, SubsetVariable,
+    export_subset_with_options, inspect_subset_product_with_rules,
+    preview_subset_coverage_with_filter, CoveragePreview, MosaicChannelRange, MosaicLimits,
+    MosaicMethod, MosaicSampling, ScanFilter, SubsetBounds, SubsetMode, SubsetRequest,
+    SubsetVariable,
 };
 use std::{path::PathBuf, sync::Arc};
 
@@ -30,6 +31,8 @@ pub(super) struct State {
     series_group: String,
     series_dimension: String,
     mosaic_method: MosaicMethod,
+    mosaic_sampling: MosaicSampling,
+    scan_filter: ScanFilter,
     resolution: String,
     channel_range: String,
     pub(super) output: String,
@@ -60,6 +63,8 @@ impl Default for State {
             series_group: String::new(),
             series_dimension: "product".into(),
             mosaic_method: MosaicMethod::Mean,
+            mosaic_sampling: MosaicSampling::FootprintOverlap,
+            scan_filter: ScanFilter::Forward,
             resolution: "1".into(),
             channel_range: String::new(),
             output: default_output_path(user_home_directory()),
@@ -78,6 +83,7 @@ impl State {
         self.coverage = None;
         self.coverage_job.cancel();
         self.coverage_error = None;
+        self.scan_filter = ScanFilter::Forward;
     }
     pub fn poll(&mut self, notices: &mut NoticeCenter) -> bool {
         let mut changed = false;
@@ -89,6 +95,10 @@ impl State {
                         if vars[0].shape.len() == 4 {
                             self.mode = SubsetMode::Native;
                         }
+                        self.scan_filter = vars
+                            .iter()
+                            .find_map(|variable| variable.scan.as_ref())
+                            .map_or(ScanFilter::Forward, |scan| scan.default_filter);
                     }
                     self.variables = vars;
                     changed = true;
@@ -765,7 +775,7 @@ pub(super) fn draw_help_details(ui: &Ui, palette: &Palette) {
     help_paragraph(
         ui,
         palette,
-        "Native products keeps each product in its own NetCDF group with cropped dimensions, coordinates, attributes, and an optional time subset. Combined time series joins grids or swaths along one leading dimension; swaths keep coordinates, bounds, and scan direction, and unequal lengths are padded with missing values. Gridded mosaic combines valid samples per cell using Mean, Newest, Oldest, Minimum, or Maximum, with a companion valid-sample count. The Channels field can restrict a 4D variable to one channel or an inclusive 1-based range before mosaicking.",
+        "Native products keeps each product in its own NetCDF group with cropped dimensions, coordinates, attributes, and an optional time subset. Combined time series joins grids or swaths along one leading dimension; swaths keep coordinates, bounds, and scan direction, and unequal lengths are padded with missing values. Gridded mosaic combines valid samples per cell using Mean, Newest, Oldest, Minimum, or Maximum, with a companion valid-sample count. Pixel mapping defaults to Footprint overlap, which uses explicit pixel corner bounds or deduced half-cell edges for regular grids and weights overlapping cells by area; Pixel centers assigns each sample to one cell. If no footprint is usable, the exporter falls back to centers. The Channels field can restrict a 4D variable to one channel or an inclusive 1-based range before mosaicking. Where the format provides a scan flag, the Scan direction selector filters forward and backward pixels in the coverage preview and in all three export modes. The initial value follows the format default, usually Forward; mixing forward and backward pixels can bias statistics and aggregated quantities.",
     );
     help_heading(ui, palette, "Validation and export");
     help_paragraph(
@@ -866,6 +876,34 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
             }
         }
         editable_bounds(ui, state, context.settings.tutorial_tips);
+        if selected_variables(state)
+            .iter()
+            .any(|variable| variable.scan.is_some())
+        {
+            let filters = [ScanFilter::Both, ScanFilter::Forward, ScanFilter::Backward];
+            let mut selected = filters
+                .iter()
+                .position(|&filter| filter == state.scan_filter)
+                .unwrap_or(0);
+            ui.text("Scan direction");
+            ui.set_next_item_width(ui.content_region_avail()[0].max(1.0));
+            if ui.combo_simple_string(
+                "##subset_scan_filter",
+                &mut selected,
+                &["Both", "Forward", "Backward"],
+            ) {
+                state.scan_filter = filters[selected];
+                state.coverage = None;
+                state.coverage_job.cancel();
+                state.coverage_error = None;
+            }
+            item_tip(
+                ui,
+                context.settings.tutorial_tips,
+                "Choose which scan-direction pixels enter the export and coverage preview.",
+                "Both includes forward and backward pixels. Forward or Backward keeps only matching pixels. Products without a scan flag are unchanged. Prefer one direction for statistics; mixing directions can bias means and counts.",
+            );
+        }
         show_preview = ui.button("Preview selected coverage");
         item_tip(
             ui,
@@ -919,8 +957,9 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
             } else if let Some(choice) = selected_variables(state).first().cloned() {
                 let paths = products.as_ref().clone();
                 let max_points = context.settings.spatiotemporal_subset_preview_max_points;
+                let scan_filter = state.scan_filter;
                 state.coverage_job.start((), move |_| {
-                    preview_subset_coverage(&paths, &choice, max_points)
+                    preview_subset_coverage_with_filter(&paths, &choice, max_points, scan_filter)
                 });
             } else {
                 state.coverage_error = Some("Select at least one variable".into());
@@ -1023,6 +1062,24 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
             item_tip(ui, context.settings.tutorial_tips,
                 "Choose how overlapping valid samples become one cell value.",
                 "Mean averages all valid samples. Newest and Oldest use indexed product order and CF time within a product. Minimum and Maximum choose value extremes. Counts always show all valid samples.");
+            let samplings = [MosaicSampling::FootprintOverlap, MosaicSampling::Center];
+            let mut selected = samplings
+                .iter()
+                .position(|&sampling| sampling == state.mosaic_sampling)
+                .unwrap_or(0);
+            if ui.combo_simple_string(
+                "Pixel mapping",
+                &mut selected,
+                &["Footprint overlap", "Pixel centers"],
+            ) {
+                state.mosaic_sampling = samplings[selected];
+            }
+            item_tip(
+                ui,
+                context.settings.tutorial_tips,
+                "Assign source pixels to target cells by overlap or by center.",
+                "Footprint overlap is the default. It uses per-pixel corner bounds when the format provides them, otherwise half-cell edges deduced for regular grids, and weights each overlap by area. This fills coarse-swath cells that a center-only assignment would leave empty. Pixel centers maps each sample to exactly one cell and is faster, but can leave NaNs in fine target grids. If no usable footprint exists, the exporter falls back to pixel centers.",
+            );
         }
         if state.mode == SubsetMode::TimeSeries {
             ui.input_text("Group name (optional)", &mut state.series_group)
@@ -1146,6 +1203,8 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
                         series_group: state.series_group.trim().to_owned(),
                         series_dimension: state.series_dimension.trim().to_owned(),
                         mosaic_method: state.mosaic_method,
+                        mosaic_sampling: state.mosaic_sampling,
+                        scan_filter: state.scan_filter,
                         resolution,
                         output,
                         geolocation_rules: context.settings.dataset_rules.clone(),
@@ -1229,8 +1288,12 @@ mod tests {
             shape: vec![1, 625, 32, 64],
             latitude: "latitude".into(),
             longitude: "longitude".into(),
+            latitude_bounds: None,
+            longitude_bounds: None,
             regular_grid: false,
+            deduce_bounds: false,
             time: None,
+            scan: None,
         };
         let budget = mosaic_budget(
             bounds,
@@ -1284,8 +1347,12 @@ mod tests {
             shape: vec![1, 2, 2, 1],
             latitude: "latitude".into(),
             longitude: "longitude".into(),
+            latitude_bounds: None,
+            longitude_bounds: None,
             regular_grid: false,
+            deduce_bounds: false,
             time: None,
+            scan: None,
         };
         let budget = mosaic_budget(
             bounds,
@@ -1322,8 +1389,12 @@ mod tests {
             shape: vec![1, 2, 2, 64],
             latitude: "latitude".into(),
             longitude: "longitude".into(),
+            latitude_bounds: None,
+            longitude_bounds: None,
             regular_grid: false,
+            deduce_bounds: false,
             time: None,
+            scan: None,
         };
         let variables = std::slice::from_ref(&variable);
         assert_eq!(parse_channel_range("", variables).unwrap(), None);

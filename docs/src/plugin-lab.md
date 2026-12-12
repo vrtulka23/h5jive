@@ -214,8 +214,28 @@ and CF time within each product. The companion count records all valid samples,
 and the output includes grid cell bounds. For 4D variables such as radiance,
 the **Channels** field accepts one 1-based channel (`12`) or an inclusive range
 (`480-543`); leaving it empty exports every channel. Only selected channels are
-read, mosaicked, counted, and written. All three modes read spatial rows in
-bounded chunks and create a new file without overwriting an existing one.
+read, mosaicked, counted, and written. Where the product format defines a
+per-pixel scan flag, the **Scan direction** selector applies to the coverage
+preview and all three export modes. **Both** includes forward and backward
+pixels; **Forward** or **Backward** masks pixels whose flag does not match.
+The initial value follows the format default, usually **Forward**. Products
+without a scan flag are unchanged. Prefer one scan direction for statistics and
+aggregated quantities; mixing forward and backward pixels can bias means and
+counts. All three modes read spatial rows in bounded chunks and create a new
+file without overwriting an existing one.
+
+**Pixel mapping** controls how source samples reach target cells. The default,
+**Footprint overlap**, uses per-pixel corner bounds when the format provides
+them and otherwise deduces half-cell edges from 1D regular latitude and
+longitude axes. Each overlapping target cell receives the sample weighted by
+overlap area, with a cosine latitude factor, so finer grids are not left empty
+between coarse pixel centers. **Pixel centers** assigns each sample to exactly
+one cell and is faster but can produce NaNs in fine target grids. If no usable
+footprint is available, or a footprint would span an excessive number of cells,
+the exporter falls back to pixel-center mapping for that sample.
+
+See [Methodologies](methodologies.md#sampling-and-aggregation) for the shared
+sampling, aggregation, and interpolation policy behind these choices.
 
 The mosaic methods do not apply quality flags or uncertainty weights. For
 satellite radiance, use scientifically comparable channels and observation
@@ -229,8 +249,10 @@ lowered or raised in `settings/user/overrides.dip` when a machine has less or
 more memory. GOME-2 radiance with 64 channels therefore needs a coarser grid or
 narrower bounds than a single-channel variable. While Gridded mosaic is
 selected, the plugin shows a live width × height, cell, and per-variable value
-budget using the current bounds, resolution, variables, channels, and limits;
-values that exceed a limit are highlighted before export.
+budget using the current bounds, resolution, variables, channels, and limits. It
+shows the gridded mosaic shape, the per-variable final-array shape, and the
+used/available value count. A count at or above its limit is highlighted before
+export.
 
 The first version supports NetCDF products with 2D swath coordinates or 1D
 regular latitude and longitude axes, numeric 2D fields, and 3D fields with a
@@ -240,8 +262,9 @@ output is published. Native export keeps every channel of 4D
 geolocated fields such as GOME-2 radiance, while mosaic export averages each
 channel separately. Native and mosaic outputs can be reopened in World map and
 Globe view.
-Mosaic cells have new footprints and do not carry source scan direction. The
-plugin does not reproject curvilinear grids, preserve source numeric
+Mosaic cells have new footprints and do not carry source scan direction; the
+scan selector only masks source pixels before they are accumulated. The plugin
+does not reproject curvilinear grids, preserve source numeric
 storage types, or write into existing A/B files. See the
 [subset demo](../../examples/plugins/spatiotemporal_subset/README.md) for a
 reproducible source and export.

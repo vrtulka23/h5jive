@@ -401,7 +401,11 @@ The flag must share the observation's spatial dimensions. GOME-2 uses
 `OBSERVATIONS/backscan_flag` (0 forward, 1 backward). The world map and globe
 then offer icon buttons for both, forward, and backward scans. They filter the
 loaded pixels immediately; the both-directions setting also includes pixels
-with unknown flag codes.
+with unknown flag codes. The Spatiotemporal subset plugin uses the same format
+metadata for its **Scan direction** selector and applies the selected filter to
+its coverage preview and to Native products, Combined time series, and Gridded
+mosaic exports. Use one direction for statistics and aggregated quantities;
+mixing forward and backward pixels can bias means and counts.
 
 When direction is encoded by the surrounding group instead of a pixel flag,
 list its ancestor names in `forward_groups` and `backward_groups`. GOME-1 uses

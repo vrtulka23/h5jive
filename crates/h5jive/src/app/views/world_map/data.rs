@@ -5,8 +5,8 @@ mod tests {
     use super::super::geospatial_point_budget;
     use super::*;
     use h5jive_data::{
-        export_subset, inspect_subset_product_with_rules, MosaicMethod, SubsetBounds, SubsetMode,
-        SubsetRequest,
+        export_subset, inspect_subset_product_with_rules, MosaicMethod, MosaicSampling,
+        SubsetBounds, SubsetMode, SubsetRequest,
     };
 
     #[test]
@@ -47,6 +47,8 @@ mod tests {
                 through_date: "2013-01-06".into(),
                 mode,
                 mosaic_method: MosaicMethod::Mean,
+                mosaic_sampling: MosaicSampling::FootprintOverlap,
+                scan_filter: ScanFilter::Both,
                 series_group: String::new(),
                 series_dimension: "product".into(),
                 resolution: 5.0,
@@ -125,6 +127,8 @@ mod tests {
                 through_date: "2026-04-02".into(),
                 mode,
                 mosaic_method: MosaicMethod::Mean,
+                mosaic_sampling: MosaicSampling::FootprintOverlap,
+                scan_filter: ScanFilter::Both,
                 series_group: String::new(),
                 series_dimension: "product".into(),
                 resolution: 0.25,

@@ -74,6 +74,16 @@ directions. Preserve them when adding code.
     comparisons against the same options. Reserve `!condition` for ranges,
     cross-field invariants, and other constraints that `!options` cannot
     express.
+12. User-visible scientific and presentation methods are collected in
+    `docs/src/methodologies.md`. Any change to coordinate or footprint
+    handling, sampling, aggregation, interpolation (or its deliberate absence),
+    map/globe/3D previews, color mapping, or figure export must update that
+    page in the same change. Record the actual default, selectable
+    alternatives, relevant DIP settings, effect on derived statistics,
+    limitations, and main implementation location. Do not leave methodology
+    only in plugin-specific documentation or help text; link those pages to
+    the central reference. If a method is not implemented, state that
+    explicitly instead of implying that it exists.
 
 Windows/MSYS2 builds have several recurring traps:
 

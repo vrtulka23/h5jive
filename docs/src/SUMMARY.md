@@ -4,6 +4,7 @@
 
 - [Getting started](getting-started.md)
 - [Exploring data](exploring-data.md)
+- [Methodologies](methodologies.md)
 - [Settings and data formats](settings-and-formats.md)
 - [Architecture](development.md)
 - [Plugin Lab](plugin-lab.md)

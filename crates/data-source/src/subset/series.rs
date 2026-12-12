@@ -759,6 +759,10 @@ pub(super) fn write_time_series(
                     }
                 }
             }
+            let scan = plan
+                .geolocation
+                .as_ref()
+                .and_then(|geo| geo.scan_direction.as_ref());
             for selected in &request.variables {
                 let choice = same_choice(&file, selected)?;
                 let source = file.variable(&selected.path).ok_or("Variable missing")?;
@@ -778,9 +782,19 @@ pub(super) fn write_time_series(
                                 series_row_coords(&file, &choice, source_time, row, column, len)?;
                             let mut values =
                                 data_row(&source, &choice, source_time, row, column, len)?;
+                            let allowed = scan_row_allowed(
+                                &file,
+                                scan,
+                                request.scan_filter,
+                                source_time,
+                                row,
+                                column,
+                                len,
+                            )?;
                             for i in 0..len {
                                 for value in &mut values[i * channels..(i + 1) * channels] {
                                     if !request.bounds.contains(lats[i], lons[i])
+                                        || allowed.as_ref().is_some_and(|allowed| !allowed[i])
                                         || !value.is_finite()
                                         || fill == Some(*value)
                                         || missing == Some(*value)

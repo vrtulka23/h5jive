@@ -7,6 +7,7 @@ pub(super) fn write_native_product(
     source_path: &Path,
     choices: &[SubsetVariable],
     geolocation_rules: &[GeolocationRule],
+    scan_filter: ScanFilter,
     bounds: SubsetBounds,
     from: &str,
     through: &str,
@@ -17,6 +18,9 @@ pub(super) fn write_native_product(
         .map_err(err)?
         .geolocation_with_rules(&first.path, geolocation_rules)
         .map_err(err)?;
+    let scan = source_geolocation
+        .as_ref()
+        .and_then(|geo| geo.scan_direction.as_ref());
     let Some(window) = spatial_window(source, &first, bounds)? else {
         return Ok(false);
     };
@@ -312,9 +316,11 @@ pub(super) fn write_native_product(
                         let len = (run.count - offset).min(chunk_columns);
                         let (lats, lons) = row_coords(source, &choice, r, c, len)?;
                         let mut row = data_row(&src, &choice, t, r, c, len)?;
+                        let allowed = scan_row_allowed(source, scan, scan_filter, t, r, c, len)?;
                         for i in 0..len {
                             for value in &mut row[i * channels..(i + 1) * channels] {
                                 if !bounds.contains(lats[i], lons[i])
+                                    || allowed.as_ref().is_some_and(|allowed| !allowed[i])
                                     || !value.is_finite()
                                     || fill == Some(*value)
                                     || missing == Some(*value)

@@ -62,6 +62,9 @@ Replace require Stored mode so writes remain exact.
 
 ## Views
 
+The sampling, aggregation, interpolation, and rendering methods behind the
+views are summarized in [Methodologies](methodologies.md).
+
 The layout toggle below the view buttons offers three modes. **Single** shows
 one pane. **Mirror** shows two panes that both use the active File A or File B
 tree, while each pane keeps its own selected dataset, view, and controls.
