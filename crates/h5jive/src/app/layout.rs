@@ -234,7 +234,7 @@ impl App {
                     if file_path_field(ui,"input_a",&mut self.session.file_path_inputs[0],360.0) {
                         self.open_file_picker(0);
                     }
-                    item_tip(ui, tutorial_tips, "Browse for file A", "Type a path or click the folder icon to browse for file A.");
+                    item_tip(ui, tutorial_tips, "Path to file A", "Click the folder icon to browse, or type or paste a path directly.");
                     if ui.button("Load A") {
                         self.load_file_slot(0);
                     }
@@ -244,7 +244,7 @@ impl App {
                     if file_path_field(ui,"input_b",&mut self.session.file_path_inputs[1],360.0) {
                         self.open_file_picker(1);
                     }
-                    item_tip(ui, tutorial_tips, "Browse for file B", "Type a path or click the folder icon to browse for file B.");
+                    item_tip(ui, tutorial_tips, "Path to file B", "Click the folder icon to browse, or type or paste a path directly.");
                     if ui.button("Load B") {
                         self.load_file_slot(1);
                     }
@@ -536,7 +536,7 @@ impl App {
                             );
                         }
                     }
-                    item_tip(ui, tutorial_tips, "Show extra guidance when hovering controls. This choice is saved in DIPL overrides.", "Uncheck this to keep only normal tooltips.");
+                    item_tip(ui, tutorial_tips, "Extra guidance on hover", "Adds methodology and consequences to the short tooltip. Saved in DIPL overrides; uncheck to keep only normal tooltips.");
                 }
                 ui.same_line();
                 self.resource_monitor.draw(ui, &palette, self.display_backend);
@@ -800,8 +800,8 @@ impl App {
                                                     picker_slot = Some(index);
                                                 }
                                                 item_tip(ui, self.settings.tutorial_tips,
-                                                    "Choose a file",
-                                                    "Open the file picker for this tab.");
+                                                    "Choose a file for this tab",
+                                                    "Loads the chosen file into this tree; the other file tab is unaffected.");
                                             }
                                         });
                                 }

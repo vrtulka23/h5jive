@@ -132,7 +132,7 @@ impl App {
                     draft.y_indexes = draft.pinned[axis].to_string();
                 }
             }
-            item_tip(ui, tutorial_tips, "Single plots one line with every other axis pinned. Compare plots lines at the selected indexes of another axis.", "Choose Single or compare several profiles along another dimension.");
+            item_tip(ui, tutorial_tips, "Choose Single or Compare.", "Single plots one line with every other axis pinned. Compare plots lines at the selected indexes of another axis.");
         }
         if draft.y_axis.is_some() {
             ui.set_next_item_width((available * 0.65).max(60.0).min(available.max(1.0)));

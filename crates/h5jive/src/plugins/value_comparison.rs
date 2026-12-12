@@ -454,6 +454,10 @@ fn draw_preview(
                     AxisFlags::NONE,
                 );
                 setup.setup_axes_limits(0.0, columns as f64, 0.0, rows as f64, PlotCond::Once);
+                setup.setup_axis_limits_constraints(Axis::X1, 0.0, columns as f64);
+                setup.setup_axis_limits_constraints(Axis::Y1, 0.0, rows as f64);
+                setup.setup_axis_zoom_constraints(Axis::X1, 1.0, columns as f64);
+                setup.setup_axis_zoom_constraints(Axis::Y1, 1.0, rows as f64);
             },
             |plot_ui| {
                 if visibility.any_enabled() {

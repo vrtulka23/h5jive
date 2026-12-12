@@ -349,58 +349,57 @@ impl PluginLab {
         }
         self.selected = self.selected.min(available.len() - 1);
         let palette = &settings.palette;
-        {
-            let _rail_background = ui.push_style_color(StyleColor::ChildBg, palette.panel);
-            ui.child_window("plugin_icon_tabs")
-                .size([compiled_settings::PLUGIN_LAYOUT.rail_width, 0.0])
-                .build(ui, || {
-                    for (position, (_, plugin)) in available.iter().enumerate() {
-                        let clicked = ui.invisible_button(
-                            format!("##plugin_{}", plugin.key),
-                            [
-                                ui.content_region_avail()[0],
-                                compiled_settings::PLUGIN_LAYOUT.button_height,
-                            ],
-                        );
-                        let hovered = ui.is_item_hovered();
-                        if clicked {
-                            self.selected = position;
-                        }
-                        let min = ui.item_rect_min();
-                        let max = ui.item_rect_max();
-                        let active = self.selected == position;
-                        let background = if active {
-                            palette.view_selected
-                        } else if hovered {
-                            palette.view_hover
-                        } else {
-                            palette.view_idle
-                        };
-                        let border = if active {
-                            palette.view_border_selected
-                        } else {
-                            palette.view_border_idle
-                        };
-                        let draw = ui.get_window_draw_list();
-                        draw_control_surface(
-                            &draw,
-                            min,
-                            max,
-                            background,
-                            border,
-                            ui.clone_style().frame_rounding(),
-                        );
-                        (plugin.icon)(&draw, min, max, palette.view_stroke);
-                        item_tip(
-                            ui,
-                            settings.tutorial_tips,
-                            &format!("{} - {}", plugin.title, plugin.description),
-                            "Click to open this tool.",
-                        );
+        ui.child_window("plugin_icon_tabs")
+            .size([compiled_settings::PLUGIN_LAYOUT.rail_width, 0.0])
+            .build(ui, || {
+                for (position, (_, plugin)) in available.iter().enumerate() {
+                    let clicked = ui.invisible_button(
+                        format!("##plugin_{}", plugin.key),
+                        [
+                            ui.content_region_avail()[0],
+                            compiled_settings::PLUGIN_LAYOUT.button_height,
+                        ],
+                    );
+                    let hovered = ui.is_item_hovered();
+                    if clicked {
+                        self.selected = position;
                     }
-                });
-        }
-        ui.same_line_with_spacing(0.0, PANEL_GAP);
+                    let min = ui.item_rect_min();
+                    let max = ui.item_rect_max();
+                    let active = self.selected == position;
+                    let background = if active {
+                        palette.view_selected
+                    } else if hovered {
+                        palette.view_hover
+                    } else {
+                        palette.view_idle
+                    };
+                    let border = if active {
+                        palette.view_border_selected
+                    } else {
+                        palette.view_border_idle
+                    };
+                    let draw = ui.get_window_draw_list();
+                    draw_control_surface(
+                        &draw,
+                        min,
+                        max,
+                        background,
+                        border,
+                        ui.clone_style().frame_rounding(),
+                    );
+                    (plugin.icon)(&draw, min, max, palette.view_stroke);
+                    item_tip(
+                        ui,
+                        settings.tutorial_tips,
+                        &format!("{} - {}", plugin.title, plugin.description),
+                        "Click to open this tool.",
+                    );
+                }
+            });
+        let rail_max = ui.item_rect_max();
+        let separator_padding = 8.0;
+        ui.same_line_with_spacing(0.0, separator_padding * 2.0);
         let plugin = available[self.selected].1;
         let mut result = None;
         ui.child_window("plugin_tab_content")
@@ -424,6 +423,16 @@ impl PluginLab {
                     },
                 );
             });
+        let separator_x = rail_max[0] + separator_padding;
+        let window_top = ui.window_pos()[1];
+        let window_bottom = window_top + ui.window_size()[1];
+        draw_vertical_divider(
+            &ui.get_window_draw_list(),
+            separator_x,
+            window_top,
+            window_bottom,
+            palette.splitter_idle,
+        );
         result
     }
 }

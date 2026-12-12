@@ -333,7 +333,7 @@ pub(super) fn segmented_control<T: Copy + PartialEq>(
         }
         group_max = max;
         draw_segment_icon(ui, icon, ui.style_color(StyleColor::Text));
-        item_tip(ui, tutorial_tips, tip, tip);
+        item_tip(ui, tutorial_tips, tip, "");
     }
     ui.get_window_draw_list()
         .add_rect(group_min, group_max, border)

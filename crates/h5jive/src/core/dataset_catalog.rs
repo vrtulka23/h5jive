@@ -1,5 +1,6 @@
 //! A reusable index of numeric datasets in the loaded file slots.
 use h5jive_data::{Entry, File, Kind};
+use std::fmt::Write;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct DatasetChoice {
@@ -10,12 +11,20 @@ pub(crate) struct DatasetChoice {
 
 impl DatasetChoice {
     pub(crate) fn label(&self) -> String {
-        format!(
+        let mut label = String::new();
+        self.write_label(&mut label);
+        label
+    }
+
+    pub(crate) fn write_label(&self, output: &mut String) {
+        output.clear();
+        let _ = write!(
+            output,
             "{} · {}  {:?}",
             if self.file == 0 { "A" } else { "B" },
             self.path,
             self.shape
-        )
+        );
     }
 }
 

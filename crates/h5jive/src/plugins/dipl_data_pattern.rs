@@ -1113,21 +1113,33 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
     state.sync_preview(context.file_paths.get(state.source).map(PathBuf::as_path));
     let available = ui.content_region_avail();
     let available_width = available[0];
-    let panel_gap = 8.0;
+    let separator_padding = 8.0;
+    let panel_gap = separator_padding * 2.0;
     let usable_width = (available_width - panel_gap).max(2.0);
     let content_panel_width = (usable_width * 0.62).max(1.0);
     let controls_panel_width = (usable_width - content_panel_width).max(1.0);
     let panel_height = available[1].max(1.0);
+    let panel_origin = ui.cursor_screen_pos();
+    let separator_color = context.settings.palette.border;
     let _compact_spacing = ui.push_style_var(StyleVar::ItemSpacing([6.0, 4.0]));
     ui.child_window("dipl_data_pattern_content_panel")
         .size([content_panel_width, panel_height])
-        .child_flags(ChildFlags::BORDERS)
         .build(ui, || draw_content_panel(ui, state, &context));
     ui.same_line_with_spacing(0.0, panel_gap);
     ui.child_window("dipl_data_pattern_controls_panel")
         .size([controls_panel_width, panel_height])
-        .child_flags(ChildFlags::BORDERS)
         .build(ui, || draw_controls_panel(ui, state, &mut context));
+    let separator_x = panel_origin[0] + content_panel_width + separator_padding;
+    let separator_top = panel_origin[1] + separator_padding;
+    let separator_bottom = panel_origin[1] + panel_height - separator_padding;
+    ui.get_window_draw_list()
+        .add_line(
+            [separator_x, separator_top],
+            [separator_x, separator_bottom],
+            separator_color,
+        )
+        .thickness(1.0)
+        .build();
     state.sync_preview(context.file_paths.get(state.source).map(PathBuf::as_path));
     None
 }

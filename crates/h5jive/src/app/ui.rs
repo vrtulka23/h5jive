@@ -2013,9 +2013,7 @@ pub(super) fn draw_splitter(
     let draw = ui.get_window_draw_list();
     if vertical {
         let x = (min[0] + max[0]) * 0.5;
-        draw.add_line([x, min[1]], [x, max[1]], color)
-            .thickness(2.0)
-            .build();
+        draw_vertical_divider(&draw, x, min[1], max[1], color);
     } else {
         let y = (min[1] + max[1]) * 0.5;
         draw.add_line([min[0], y], [max[0], y], color)
@@ -2028,6 +2026,19 @@ pub(super) fn draw_splitter(
         0.0
     }
 }
+
+pub(super) fn draw_vertical_divider(
+    draw: &DrawListMut<'_>,
+    x: f32,
+    min_y: f32,
+    max_y: f32,
+    color: [f32; 4],
+) {
+    draw.add_line([x, min_y], [x, max_y], color)
+        .thickness(2.0)
+        .build();
+}
+
 pub(super) fn table_extent_with_row_height(
     ui: &Ui,
     content_width: f32,

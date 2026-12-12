@@ -51,6 +51,11 @@ pub(super) fn item_plain_tip(ui: &Ui, text: &str) {
     }
 }
 
+fn same_tip_text(normal: &str, tutorial: &str) -> bool {
+    let normal = normal.trim();
+    !normal.is_empty() && normal == tutorial.trim()
+}
+
 /// Shared tooltip behavior for the app and built-in plugins.
 pub(super) fn item_tip(ui: &Ui, tutorial_tips: bool, normal: &str, tutorial: &str) {
     if tooltips_suppressed() {
@@ -62,9 +67,13 @@ pub(super) fn item_tip(ui: &Ui, tutorial_tips: bool, normal: &str, tutorial: &st
             ui.tooltip(|| {
                 if !normal.is_empty() {
                     ui.text(normal);
-                    gap(ui);
+                    if !same_tip_text(normal, tutorial) {
+                        gap(ui);
+                        ui.text(tutorial);
+                    }
+                } else {
+                    ui.text(tutorial);
                 }
-                ui.text(tutorial);
                 gap(ui);
                 ui.text_colored(
                     ui.style_color(StyleColor::TextDisabled),
@@ -74,5 +83,21 @@ pub(super) fn item_tip(ui: &Ui, tutorial_tips: bool, normal: &str, tutorial: &st
         }
     } else if !normal.is_empty() {
         item_plain_tip(ui, normal);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_tip_text;
+
+    #[test]
+    fn identical_normal_and_tutorial_text_is_not_repeated() {
+        assert!(same_tip_text("Browse for file A", "Browse for file A"));
+        assert!(same_tip_text("  Browse for file A\n", "Browse for file A"));
+        assert!(!same_tip_text("", "Tutorial only"));
+        assert!(!same_tip_text(
+            "Browse for file A",
+            "Type a path or click the folder icon."
+        ));
     }
 }

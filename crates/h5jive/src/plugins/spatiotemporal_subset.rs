@@ -22,6 +22,7 @@ pub(super) struct State {
     north: String,
     variables: Vec<SubsetVariable>,
     enabled: Vec<bool>,
+    variable_search: String,
     inspected: Option<PathBuf>,
     inspection: BackgroundJob<PathBuf, Vec<SubsetVariable>>,
     coverage: Option<CoveragePreview>,
@@ -54,6 +55,7 @@ impl Default for State {
             north: "90".into(),
             variables: Vec::new(),
             enabled: Vec::new(),
+            variable_search: String::new(),
             inspected: None,
             inspection: BackgroundJob::default(),
             coverage: None,
@@ -80,6 +82,7 @@ impl State {
         self.inspection.cancel();
         self.variables.clear();
         self.enabled.clear();
+        self.variable_search.clear();
         self.coverage = None;
         self.coverage_job.cancel();
         self.coverage_error = None;
@@ -215,6 +218,7 @@ fn selected_products(context: &PluginContext<'_>, state: &mut State) -> Arc<Vec<
         state.inspection.cancel();
         state.variables.clear();
         state.enabled.clear();
+        state.variable_search.clear();
     }
     state.product_selection = Some((state.source, revision, range, Arc::clone(&paths)));
     paths
@@ -809,11 +813,10 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
         ui.table_next_column();
         let left_top = ui.cursor_screen_pos()[1];
         ui.text("Dataset source");
-        ui.set_next_item_width(ui.content_region_avail()[0].max(1.0));
-        if ui.combo_simple_string("##subset_source", &mut state.source, &labels) {
+        if fit_combo(ui, "##subset_source", &mut state.source, &labels) {
             state.invalidate();
         }
-        item_tip(ui,context.settings.tutorial_tips,"Use products already indexed by Dataset Browser.","Choose a registered Dataset Browser source. Product discovery and coordinates are shared with the Browser.");
+        item_tip(ui,context.settings.tutorial_tips,"Choose an indexed Dataset Browser source.","Product registration, discovery, and coordinates come from Dataset Browser; this plugin reuses that index.");
         let revision = context.browser.products_revision();
         if state
             .available
@@ -866,6 +869,7 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
                 state.inspected = Some(first.clone());
                 state.variables.clear();
                 state.enabled.clear();
+                state.variable_search.clear();
                 state.coverage = None;
                 state.coverage_error = None;
                 let path = first.clone();
@@ -915,6 +919,10 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
         ui.table_next_column();
         let right_top = ui.cursor_screen_pos()[1];
         ui.text("Variables");
+        ui.set_next_item_width(ui.content_region_avail()[0].max(1.0));
+        ui.input_text("##subset_variable_search", &mut state.variable_search)
+            .hint("Search variable paths...")
+            .build();
         let header_height = ui.cursor_screen_pos()[1] - right_top;
         ui.child_window("subset_variable_panel")
             .size([0.0, (left_height - header_height).max(230.0)])
@@ -926,10 +934,22 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
                 } else if state.variables.is_empty() {
                     ui.text_wrapped("No supported geographic numeric fields found. The source needs numeric fields with identifiable latitude and longitude coordinates.");
                 } else {
-                    let mut clipper = ListClipper::new(state.variables.len()).begin(ui);
+                    let query = state.variable_search.trim().to_lowercase();
+                    let visible = state
+                        .variables
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, variable)| {
+                            query.is_empty() || variable.path.to_lowercase().contains(&query)
+                        })
+                        .collect::<Vec<_>>();
+                    if visible.is_empty() {
+                        ui.text_disabled("No variables match this search.");
+                    }
+                    let mut clipper = ListClipper::new(visible.len()).begin(ui);
                     while clipper.step() {
-                        for i in clipper.display_start()..clipper.display_end() {
-                            let variable = &state.variables[i];
+                        for index in clipper.display_start()..clipper.display_end() {
+                            let (i, variable) = visible[index];
                             let label = format!(
                                 "{}  {:?}##subset_variable_{i}",
                                 variable.path, variable.shape
@@ -939,7 +959,7 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
                                 state.coverage_job.cancel();
                                 state.coverage_error = None;
                             }
-                            item_tip(ui,context.settings.tutorial_tips,"Include this variable in the export.","Select fields sharing the same spatial coordinates and shape. The export checks each selected product for compatible fields.");
+                            item_tip(ui,context.settings.tutorial_tips,"Include this variable in the export.","Selected fields must share spatial coordinates and shape; the exporter checks compatibility for every selected product.");
                         }
                     }
                 }
@@ -1117,7 +1137,7 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
         ) {
             *context.picker_request = Some((FilePickerTarget::SubsetOutput, state.output.clone()));
         }
-        item_tip(ui,context.settings.tutorial_tips,"Existing output files are protected.","Enter an output .nc filename or absolute path. Relative names are saved in your home folder. The exporter writes a new NetCDF-4 file and preserves existing files.");
+        item_tip(ui,context.settings.tutorial_tips,"Existing output files are protected.","Enter a .nc filename or absolute path. Relative names are saved in your home folder; the exporter never overwrites an existing file.");
         if state.mode == SubsetMode::Mosaic {
             draw_mosaic_budget(ui, state, context.settings);
         }

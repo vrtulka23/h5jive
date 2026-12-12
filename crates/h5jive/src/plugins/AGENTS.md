@@ -25,7 +25,12 @@ state. Share stateless data and drawing helpers when behavior overlaps.
    For numeric A/B choices, use `core::numeric_datasets` and
    `core::compatible_datasets`, then `app::dataset_choice_picker`. Filter the
    shared catalog for a plugin's required rank or shape instead of walking
-   each file tree and rebuilding a searchable picker.
+   each file tree and rebuilding a searchable picker. Use the shared
+   `app::fit_combo` helper for text dataset or source selectors instead of a
+   raw `combo_simple_string`. These helpers fit the popup width to the longest
+   item, cap it to the remaining panel width, use the large popup height, and
+   keep consistent popup padding. Do not add a plugin-specific scrolling child
+   window around a dataset selector.
    Use `app::BackgroundJob` for keyed worker tasks: start them outside the
    frame loop, poll results during frames, and cancel stale previews when
    selection or input changes. Keep write jobs alive until they finish.
