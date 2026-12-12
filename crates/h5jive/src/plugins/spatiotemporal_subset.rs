@@ -1,8 +1,9 @@
 use super::*;
 use crate::app::coastlines;
 use h5jive_data::{
-    export_subset, inspect_subset_product_with_rules, preview_subset_coverage, CoveragePreview,
-    MosaicMethod, SubsetBounds, SubsetMode, SubsetRequest, SubsetVariable,
+    export_subset_with_options, inspect_subset_product_with_rules, preview_subset_coverage,
+    CoveragePreview, MosaicChannelRange, MosaicLimits, MosaicMethod, SubsetBounds, SubsetMode,
+    SubsetRequest, SubsetVariable,
 };
 use std::{path::PathBuf, sync::Arc};
 
@@ -30,6 +31,7 @@ pub(super) struct State {
     series_dimension: String,
     mosaic_method: MosaicMethod,
     resolution: String,
+    channel_range: String,
     pub(super) output: String,
     export_job: BackgroundJob<(), String>,
 }
@@ -59,7 +61,8 @@ impl Default for State {
             series_dimension: "product".into(),
             mosaic_method: MosaicMethod::Mean,
             resolution: "1".into(),
-            output: "subset.nc".into(),
+            channel_range: String::new(),
+            output: default_output_path(user_home_directory()),
             export_job: BackgroundJob::default(),
         }
     }
@@ -213,6 +216,241 @@ fn selected_variables(state: &State) -> Vec<SubsetVariable> {
         .zip(&state.enabled)
         .filter_map(|(v, &enabled)| enabled.then_some(v.clone()))
         .collect()
+}
+fn default_output_path(home: Option<PathBuf>) -> String {
+    home.map(|home| {
+        let pictures = home.join("Pictures");
+        let directory = if pictures.is_dir() { pictures } else { home };
+        display_path(&directory.join("subset.nc"))
+    })
+    .unwrap_or_else(|| "subset.nc".into())
+}
+fn resolve_output_path(output: &str, home: Option<PathBuf>) -> PathBuf {
+    let output = PathBuf::from(output.trim());
+    if output.is_absolute() {
+        canonical_path(&output)
+    } else {
+        match home {
+            Some(home) => canonical_path(&home.join(output)),
+            None => canonical_path(&output),
+        }
+    }
+}
+#[derive(Debug, PartialEq, Eq)]
+struct MosaicVariableBudget {
+    label: String,
+    channeled: bool,
+    channels: usize,
+    values: usize,
+}
+#[derive(Debug, PartialEq, Eq)]
+struct MosaicBudget {
+    width: usize,
+    height: usize,
+    cells: usize,
+    variables: Vec<MosaicVariableBudget>,
+    limits: MosaicLimits,
+}
+impl MosaicBudget {
+    fn cells_limit_reached(&self) -> bool {
+        self.cells >= self.limits.max_cells
+    }
+    fn variable_limit_reached(&self, variable: &MosaicVariableBudget) -> bool {
+        variable.values >= self.limits.max_values
+    }
+    fn limit_reached(&self) -> bool {
+        self.cells_limit_reached()
+            || self
+                .variables
+                .iter()
+                .any(|variable| self.variable_limit_reached(variable))
+    }
+}
+fn selected_channel_limit(variables: &[SubsetVariable]) -> Option<usize> {
+    variables
+        .iter()
+        .filter(|variable| variable.shape.len() == 4)
+        .map(|variable| variable.shape[3])
+        .min()
+}
+fn parse_channel_range(
+    text: &str,
+    variables: &[SubsetVariable],
+) -> Result<Option<MosaicChannelRange>, String> {
+    if selected_channel_limit(variables).is_none() {
+        return Ok(None);
+    }
+    let text = text.trim();
+    if text.is_empty() || text.eq_ignore_ascii_case("all") {
+        return Ok(None);
+    }
+    let parse = |value: &str| {
+        value
+            .trim()
+            .parse::<usize>()
+            .ok()
+            .filter(|value| *value > 0)
+    };
+    let (start, end) = if let Some((start, end)) = text.split_once('-') {
+        (
+            parse(start).ok_or("Use 1-based channels such as 1 or 3-8.")?,
+            parse(end).ok_or("Use 1-based channels such as 1 or 3-8.")?,
+        )
+    } else {
+        let channel = parse(text).ok_or("Use 1-based channels such as 1 or 3-8.")?;
+        (channel, channel)
+    };
+    if end < start {
+        return Err("The last channel must be greater than or equal to the first.".into());
+    }
+    for variable in variables
+        .iter()
+        .filter(|variable| variable.shape.len() == 4)
+    {
+        let channels = variable.shape[3];
+        if end > channels {
+            let name = variable.path.rsplit('/').next().unwrap_or(&variable.path);
+            return Err(format!(
+                "{name} has {channels} channels; channel {end} is outside the range."
+            ));
+        }
+    }
+    Ok(Some(MosaicChannelRange {
+        start: start - 1,
+        count: end - start + 1,
+    }))
+}
+fn mosaic_budget(
+    bounds: SubsetBounds,
+    resolution: f64,
+    variables: &[SubsetVariable],
+    channel_range: Option<MosaicChannelRange>,
+    limits: MosaicLimits,
+) -> Result<MosaicBudget, String> {
+    if !bounds.valid() {
+        return Err("Enter valid geographic bounds.".into());
+    }
+    if !resolution.is_finite() || !(0.05..=10.0).contains(&resolution) {
+        return Err("Grid resolution must be between 0.05 and 10 degrees.".into());
+    }
+    let longitude_span = if bounds.west == -180.0 && bounds.east == 180.0 {
+        360.0
+    } else {
+        (bounds.east - bounds.west).rem_euclid(360.0)
+    };
+    let width = (longitude_span / resolution).ceil() as usize;
+    let height = ((bounds.north - bounds.south) / resolution).ceil() as usize;
+    let cells = width.checked_mul(height).ok_or("Grid size overflow")?;
+    if cells == 0 {
+        return Err("The grid has no cells; check the bounds and resolution.".into());
+    }
+    let variables = variables
+        .iter()
+        .map(|variable| {
+            let channels = if variable.shape.len() == 4 {
+                channel_range.map_or(variable.shape[3], |range| range.count)
+            } else {
+                1
+            };
+            let values = cells
+                .checked_mul(channels)
+                .ok_or("Grid value count overflow")?;
+            Ok(MosaicVariableBudget {
+                label: variable
+                    .path
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(&variable.path)
+                    .to_owned(),
+                channeled: variable.shape.len() == 4,
+                channels,
+                values,
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(MosaicBudget {
+        width,
+        height,
+        cells,
+        variables,
+        limits,
+    })
+}
+fn current_mosaic_budget(state: &State, settings: &Settings) -> Result<MosaicBudget, String> {
+    let bounds = state.bounds()?;
+    let resolution = state
+        .resolution
+        .trim()
+        .parse::<f64>()
+        .map_err(|_| "Enter a numeric grid resolution.".to_owned())?;
+    let variables = selected_variables(state);
+    let channel_range = parse_channel_range(&state.channel_range, &variables)?;
+    mosaic_budget(
+        bounds,
+        resolution,
+        &variables,
+        channel_range,
+        MosaicLimits {
+            max_cells: settings.spatiotemporal_subset_mosaic_max_cells,
+            max_values: settings.spatiotemporal_subset_mosaic_max_values,
+        },
+    )
+}
+fn draw_mosaic_budget(ui: &Ui, state: &State, settings: &Settings) {
+    let palette = &settings.palette;
+    let limit_help = "Raise plugins.spatiotemporal_subset.mosaic_max_cells or mosaic_max_values in Settings, or use a coarser resolution, narrower bounds, or fewer channels.";
+    let budget = match current_mosaic_budget(state, settings) {
+        Ok(budget) => budget,
+        Err(error) => {
+            ui.text_colored(palette.notice_warning, format!("Mosaic budget: {error}"));
+            return;
+        }
+    };
+    let mut hint_drawn = false;
+    if budget.variables.is_empty() {
+        ui.text_colored(palette.muted, "Values: select at least one variable.");
+        return;
+    }
+    for variable in &budget.variables {
+        let reached = budget.variable_limit_reached(variable);
+        let color = if reached {
+            palette.notice_error
+        } else {
+            palette.muted
+        };
+        let final_shape = if variable.channeled {
+            format!(
+                "[1, {}, {}, {}]",
+                budget.height, budget.width, variable.channels
+            )
+        } else {
+            format!("[{}, {}]", budget.height, budget.width)
+        };
+        let label = if budget.variables.len() > 1 {
+            format!("{}: ", variable.label)
+        } else {
+            String::new()
+        };
+        ui.text_colored(
+            color,
+            format!(
+                "{label}Gridded mosaic shape [{}, {}]",
+                budget.height, budget.width
+            ),
+        );
+        ui.text_colored(
+            color,
+            format!(
+                "Final array shape {final_shape} = {} / {}",
+                variable.values, budget.limits.max_values
+            ),
+        );
+        if budget.limit_reached() && settings.tutorial_tips && !hint_drawn {
+            ui.same_line_with_spacing(0.0, 6.0);
+            tutorial_hint(ui, palette, true, limit_help);
+            hint_drawn = true;
+        }
+    }
 }
 fn editable_bounds(ui: &Ui, state: &mut State, tutorial_tips: bool) {
     ui.text("Spatial bounds (degrees)");
@@ -527,7 +765,7 @@ pub(super) fn draw_help_details(ui: &Ui, palette: &Palette) {
     help_paragraph(
         ui,
         palette,
-        "Native products keeps each product in its own NetCDF group with cropped dimensions, coordinates, attributes, and an optional time subset. Combined time series joins grids or swaths along one leading dimension; swaths keep coordinates, bounds, and scan direction, and unequal lengths are padded with missing values. Gridded mosaic combines valid samples per cell using Mean, Newest, Oldest, Minimum, or Maximum, with a companion valid-sample count.",
+        "Native products keeps each product in its own NetCDF group with cropped dimensions, coordinates, attributes, and an optional time subset. Combined time series joins grids or swaths along one leading dimension; swaths keep coordinates, bounds, and scan direction, and unequal lengths are padded with missing values. Gridded mosaic combines valid samples per cell using Mean, Newest, Oldest, Minimum, or Maximum, with a companion valid-sample count. The Channels field can restrict a 4D variable to one channel or an inclusive 1-based range before mosaicking.",
     );
     help_heading(ui, palette, "Validation and export");
     help_paragraph(
@@ -749,6 +987,21 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
         if state.mode == SubsetMode::Mosaic {
             ui.input_text("Grid resolution (degrees)", &mut state.resolution)
                 .build();
+            if let Some(channels) = selected_channel_limit(&selected_variables(state)) {
+                ui.input_text(
+                    "Channels (1-based; empty = all)##subset_channels",
+                    &mut state.channel_range,
+                )
+                .build();
+                ui.same_line();
+                ui.text_disabled(format!("available 1-{channels}"));
+                item_tip(
+                    ui,
+                    context.settings.tutorial_tips,
+                    "Limit spectral channels in 4D variables.",
+                    "Enter one channel such as 12, or a range such as 480-543. Leave the field empty or enter all to export every channel. The selected range must fit every selected 4D variable.",
+                );
+            }
             let methods = [
                 MosaicMethod::Mean,
                 MosaicMethod::Newest,
@@ -807,7 +1060,10 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
         ) {
             *context.picker_request = Some((FilePickerTarget::SubsetOutput, state.output.clone()));
         }
-        item_tip(ui,context.settings.tutorial_tips,"Existing output files are protected.","Enter an output .nc filename or absolute path. The exporter writes a new NetCDF-4 file and preserves existing files.");
+        item_tip(ui,context.settings.tutorial_tips,"Existing output files are protected.","Enter an output .nc filename or absolute path. Relative names are saved in your home folder. The exporter writes a new NetCDF-4 file and preserves existing files.");
+        if state.mode == SubsetMode::Mosaic {
+            draw_mosaic_budget(ui, state, context.settings);
+        }
         ui.spacing();
         let exporting = state.export_job.is_busy();
         let export_clicked = {
@@ -835,7 +1091,7 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
             "The output file is created at the path above. Existing files are protected.",
         );
         if export_clicked {
-            let result: Result<SubsetRequest, String> = (|| {
+            let result: Result<(SubsetRequest, Option<MosaicChannelRange>), String> = (|| {
                 let parse_date = |text: &str| -> Result<Option<String>, String> {
                     if text.trim().is_empty() {
                         return Ok(None);
@@ -863,7 +1119,7 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
                 if variables.is_empty() {
                     return Err("Select at least one variable from the Variables list".into());
                 }
-                let output = PathBuf::from(state.output.trim());
+                let output = resolve_output_path(&state.output, user_home_directory());
                 if output.as_os_str().is_empty()
                     || output.extension().and_then(|s| s.to_str()) != Some("nc")
                 {
@@ -874,24 +1130,39 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
                     .trim()
                     .parse::<f64>()
                     .map_err(|_| "Invalid grid resolution")?;
-                Ok(SubsetRequest {
-                    products: (*products).clone(),
-                    variables,
-                    bounds,
-                    from_date: state.from_date.clone(),
-                    through_date: state.through_date.clone(),
-                    mode: state.mode,
-                    series_group: state.series_group.trim().to_owned(),
-                    series_dimension: state.series_dimension.trim().to_owned(),
-                    mosaic_method: state.mosaic_method,
-                    resolution,
-                    output,
-                    geolocation_rules: context.settings.dataset_rules.clone(),
-                })
-            })();
+                let channel_range = if state.mode == SubsetMode::Mosaic {
+                    parse_channel_range(&state.channel_range, &variables)?
+                } else {
+                    None
+                };
+                Ok((
+                    SubsetRequest {
+                        products: (*products).clone(),
+                        variables,
+                        bounds,
+                        from_date: state.from_date.clone(),
+                        through_date: state.through_date.clone(),
+                        mode: state.mode,
+                        series_group: state.series_group.trim().to_owned(),
+                        series_dimension: state.series_dimension.trim().to_owned(),
+                        mosaic_method: state.mosaic_method,
+                        resolution,
+                        output,
+                        geolocation_rules: context.settings.dataset_rules.clone(),
+                    },
+                    channel_range,
+                ))
+            })(
+            );
             match result {
-                Ok(request) => {
-                    state.export_job.start((), move |_| export_subset(&request));
+                Ok((request, channel_range)) => {
+                    let limits = MosaicLimits {
+                        max_cells: context.settings.spatiotemporal_subset_mosaic_max_cells,
+                        max_values: context.settings.spatiotemporal_subset_mosaic_max_values,
+                    };
+                    state.export_job.start((), move |_| {
+                        export_subset_with_options(&request, limits, channel_range)
+                    });
                 }
                 Err(e) => context.notices.error(format!("Could not export: {e}")),
             }
@@ -904,6 +1175,170 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
 mod tests {
     use super::*;
     use dear_app::imgui::{Condition, Context};
+
+    #[test]
+    fn default_output_path_prefers_pictures_then_home() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-subset-output-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let home = root.join("home");
+        let pictures = home.join("Pictures");
+        std::fs::create_dir_all(&pictures).unwrap();
+        assert_eq!(
+            default_output_path(Some(home.clone())),
+            display_path(&pictures.join("subset.nc"))
+        );
+        std::fs::remove_dir_all(&pictures).unwrap();
+        assert_eq!(
+            default_output_path(Some(home.clone())),
+            display_path(&home.join("subset.nc"))
+        );
+        assert_eq!(default_output_path(None), "subset.nc");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn relative_output_path_resolves_against_the_user_home_directory() {
+        let home = std::env::temp_dir();
+        assert_eq!(
+            resolve_output_path("mosaic.nc", Some(home.clone())),
+            canonical_path(&home.join("mosaic.nc"))
+        );
+        let absolute = home.join("absolute.nc");
+        assert_eq!(
+            resolve_output_path(&absolute.to_string_lossy(), Some(home)),
+            canonical_path(&absolute)
+        );
+    }
+
+    #[test]
+    fn mosaic_budget_tracks_cells_values_and_channels() {
+        let bounds = SubsetBounds {
+            west: -180.0,
+            south: -90.0,
+            east: 180.0,
+            north: 90.0,
+        };
+        let variable = SubsetVariable {
+            path: "/MODE_NADIR/BAND_3/OBSERVATIONS/radiance".into(),
+            shape: vec![1, 625, 32, 64],
+            latitude: "latitude".into(),
+            longitude: "longitude".into(),
+            regular_grid: false,
+            time: None,
+        };
+        let budget = mosaic_budget(
+            bounds,
+            1.0,
+            std::slice::from_ref(&variable),
+            None,
+            MosaicLimits::default(),
+        )
+        .unwrap();
+        assert_eq!((budget.width, budget.height), (360, 180));
+        assert_eq!(budget.cells, 64_800);
+        assert_eq!(budget.variables[0].channels, 64);
+        assert_eq!(budget.variables[0].values, 4_147_200);
+        assert!(!budget.limit_reached());
+
+        let finer = mosaic_budget(
+            bounds,
+            0.25,
+            std::slice::from_ref(&variable),
+            None,
+            MosaicLimits::default(),
+        )
+        .unwrap();
+        assert_eq!((finer.width, finer.height), (1_440, 720));
+        assert_eq!(finer.variables[0].values, 66_355_200);
+        assert!(finer.limit_reached());
+
+        let selected = mosaic_budget(
+            bounds,
+            0.25,
+            std::slice::from_ref(&variable),
+            Some(MosaicChannelRange { start: 7, count: 8 }),
+            MosaicLimits::default(),
+        )
+        .unwrap();
+        assert_eq!(selected.variables[0].channels, 8);
+        assert_eq!(selected.variables[0].values, 8_294_400);
+        assert!(!selected.limit_reached());
+    }
+
+    #[test]
+    fn mosaic_budget_marks_exhausted_limits_as_reached() {
+        let bounds = SubsetBounds {
+            west: 0.0,
+            south: 0.0,
+            east: 10.0,
+            north: 10.0,
+        };
+        let variable = SubsetVariable {
+            path: "/BAND_3/OBSERVATIONS/radiance".into(),
+            shape: vec![1, 2, 2, 1],
+            latitude: "latitude".into(),
+            longitude: "longitude".into(),
+            regular_grid: false,
+            time: None,
+        };
+        let budget = mosaic_budget(
+            bounds,
+            1.0,
+            std::slice::from_ref(&variable),
+            None,
+            MosaicLimits {
+                max_cells: 100,
+                max_values: 100,
+            },
+        )
+        .unwrap();
+        assert_eq!(budget.cells, 100);
+        assert_eq!(budget.variables[0].values, 100);
+        assert!(budget.limit_reached());
+    }
+
+    #[test]
+    fn mosaic_budget_rejects_invalid_resolution() {
+        let bounds = SubsetBounds {
+            west: -10.0,
+            south: -10.0,
+            east: 10.0,
+            north: 10.0,
+        };
+        assert!(mosaic_budget(bounds, 0.0, &[], None, MosaicLimits::default()).is_err());
+        assert!(mosaic_budget(bounds, f64::NAN, &[], None, MosaicLimits::default()).is_err());
+    }
+
+    #[test]
+    fn channel_range_parsing_is_validated_against_selected_variables() {
+        let variable = SubsetVariable {
+            path: "/BAND_3/OBSERVATIONS/radiance".into(),
+            shape: vec![1, 2, 2, 64],
+            latitude: "latitude".into(),
+            longitude: "longitude".into(),
+            regular_grid: false,
+            time: None,
+        };
+        let variables = std::slice::from_ref(&variable);
+        assert_eq!(parse_channel_range("", variables).unwrap(), None);
+        assert_eq!(
+            parse_channel_range("3", variables).unwrap(),
+            Some(MosaicChannelRange { start: 2, count: 1 })
+        );
+        assert_eq!(
+            parse_channel_range("3-8", variables).unwrap(),
+            Some(MosaicChannelRange { start: 2, count: 6 })
+        );
+        assert!(parse_channel_range("0", variables).is_err());
+        assert!(parse_channel_range("8-3", variables).is_err());
+        assert!(parse_channel_range("65", variables).is_err());
+    }
 
     #[test]
     fn coverage_popup_content_fits_without_scrolling() {

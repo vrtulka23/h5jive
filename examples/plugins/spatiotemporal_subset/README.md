@@ -38,6 +38,9 @@ calendars, and overlapping timestamps.
 The mosaic method selector also offers Newest, Oldest, Minimum, and Maximum.
 Newest and Oldest use the indexed product order and CF time within a product;
 `_count` always reports all valid samples considered for each cell.
+For four-dimensional radiance fields, enter a 1-based channel or inclusive
+channel range in **Channels** to export only that part of the spectral axis.
+Leave it empty to keep every channel.
 The output is a new NetCDF-4 `.nc` file. Existing files are protected.
 
 This first version supports numeric 2D swaths and regular latitude/longitude

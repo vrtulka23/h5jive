@@ -62,9 +62,10 @@ pub use metadata::{
 pub use model::*;
 pub use statistics::{DatasetAnalysis, DatasetDistribution, DatasetStatistics};
 pub use subset::{
-    export_subset, inspect_subset_product, inspect_subset_product_with_rules,
-    preview_subset_coverage, CoveragePreview, MosaicMethod, SubsetBounds, SubsetMode,
-    SubsetRequest, SubsetVariable,
+    export_subset, export_subset_with_limits, export_subset_with_options, inspect_subset_product,
+    inspect_subset_product_with_rules, preview_subset_coverage, CoveragePreview,
+    MosaicChannelRange, MosaicLimits, MosaicMethod, SubsetBounds, SubsetMode, SubsetRequest,
+    SubsetVariable,
 };
 
 #[derive(Debug)]

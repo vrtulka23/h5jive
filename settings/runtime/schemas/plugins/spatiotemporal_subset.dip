@@ -2,3 +2,11 @@
 preview_max_points int = 1000000
   ?descr "Approximate maximum coordinate samples across all selected products in the coverage preview. Every product is included."
   !condition ({.} >= 10000 && {.} <= 10000000)
+
+mosaic_max_cells int = 8000000
+  ?descr "Maximum number of latitude x longitude cells in a gridded mosaic. Raise this only when the machine has enough memory for the requested grid."
+  !condition ({.} >= 100000 && {.} <= 32000000)
+
+mosaic_max_values int = 32000000
+  ?descr "Maximum number of grid cells multiplied by spectral channels for each selected mosaic variable. GOME-2 radiance with 64 channels uses 64 values per cell."
+  !condition ({.} >= 100000 && {.} <= 128000000)

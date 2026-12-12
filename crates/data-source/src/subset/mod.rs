@@ -124,6 +124,24 @@ impl MosaicMethod {
         }
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MosaicLimits {
+    pub max_cells: usize,
+    pub max_values: usize,
+}
+impl Default for MosaicLimits {
+    fn default() -> Self {
+        Self {
+            max_cells: 8_000_000,
+            max_values: 32_000_000,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MosaicChannelRange {
+    pub start: usize,
+    pub count: usize,
+}
 #[derive(Clone, Debug)]
 pub struct SubsetRequest {
     pub products: Vec<PathBuf>,
@@ -394,8 +412,32 @@ fn data_row(
     col: usize,
     len: usize,
 ) -> Result<Vec<f64>, String> {
+    data_row_channels(
+        v,
+        choice,
+        time,
+        row,
+        col,
+        len,
+        0,
+        choice.shape.get(3).copied().unwrap_or(1),
+    )
+}
+fn data_row_channels(
+    v: &Variable<'_>,
+    choice: &SubsetVariable,
+    time: usize,
+    row: usize,
+    col: usize,
+    len: usize,
+    channel_start: usize,
+    channel_count: usize,
+) -> Result<Vec<f64>, String> {
     let (start, count) = if choice.shape.len() == 4 {
-        (vec![time, row, col, 0], vec![1, 1, len, choice.shape[3]])
+        (
+            vec![time, row, col, channel_start],
+            vec![1, 1, len, channel_count],
+        )
     } else if choice.shape.len() == 3 {
         (vec![time, row, col], vec![1, 1, len])
     } else {
@@ -734,6 +776,23 @@ fn netcdf_name(name: &str) -> bool {
 }
 /// Write a new NetCDF-4 file using a temporary sibling, leaving existing files untouched.
 pub fn export_subset(request: &SubsetRequest) -> Result<String, String> {
+    export_subset_with_limits(request, MosaicLimits::default())
+}
+
+/// Export with explicit gridded-mosaic memory ceilings.
+pub fn export_subset_with_limits(
+    request: &SubsetRequest,
+    limits: MosaicLimits,
+) -> Result<String, String> {
+    export_subset_with_options(request, limits, None)
+}
+
+/// Export with explicit mosaic limits and an optional spectral-channel window.
+pub fn export_subset_with_options(
+    request: &SubsetRequest,
+    limits: MosaicLimits,
+    channels: Option<MosaicChannelRange>,
+) -> Result<String, String> {
     if !request.bounds.valid() {
         return Err("Invalid geographic bounds".into());
     }
@@ -802,6 +861,8 @@ pub fn export_subset(request: &SubsetRequest) -> Result<String, String> {
                     &request.through_date,
                     request.resolution,
                     request.mosaic_method,
+                    limits,
+                    channels,
                 )?
             }
         }
@@ -1298,6 +1359,32 @@ mod tests {
             .unwrap();
         assert!(means.iter().any(|&x| x == 4.0));
         assert!(counts.iter().any(|&x| x == 2));
+    }
+    #[test]
+    fn mosaic_limits_are_configurable() {
+        let dir = directory();
+        let input = dir.join("input.nc");
+        swath(&input, 2, 50.0, 2.0);
+        let request = request(vec![input], dir.join("limited.nc"), SubsetMode::Mosaic);
+        let cells_error = export_subset_with_limits(
+            &request,
+            MosaicLimits {
+                max_cells: 1,
+                max_values: 100,
+            },
+        )
+        .unwrap_err();
+        assert!(cells_error.contains("mosaic_max_cells"), "{cells_error}");
+        let values_error = export_subset_with_limits(
+            &request,
+            MosaicLimits {
+                max_cells: 100,
+                max_values: 1,
+            },
+        )
+        .unwrap_err();
+        assert!(values_error.contains("mosaic_max_values"), "{values_error}");
+        assert!(!request.output.exists());
     }
     #[test]
     fn mosaic_methods_choose_expected_overlapping_values() {
@@ -1813,6 +1900,97 @@ mod tests {
             .iter()
             .zip(counts)
             .all(|(&value, count)| count == 0 || value.is_finite()));
+        result.close().unwrap();
+        std::fs::remove_file(output).unwrap();
+        std::fs::remove_dir(output_dir).unwrap();
+    }
+    #[test]
+    fn gome2_mosaic_exports_only_the_selected_channel_range() {
+        let input = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/satellite/gome2_band3_20130106_gome.nc");
+        let source = netcdf::open(&input).unwrap();
+        let variable = inspect_subset_product(&input)
+            .unwrap()
+            .into_iter()
+            .find(|choice| choice.path.ends_with("/OBSERVATIONS/radiance"))
+            .unwrap();
+        let (latitude, longitude) = (0..625)
+            .find_map(|row| {
+                let (latitudes, longitudes) = row_coords(&source, &variable, row, 0, 32).ok()?;
+                let radiance = source.variable(&variable.path)?;
+                let values = data_row(&radiance, &variable, 0, row, 0, 32).ok()?;
+                latitudes.into_iter().zip(longitudes).enumerate().find_map(
+                    |(column, (lat, lon))| {
+                        let values = &values[column * 64..(column + 1) * 64];
+                        (lat.is_finite()
+                            && lon.is_finite()
+                            && lat.abs() < 85.0
+                            && lon.abs() < 175.0
+                            && values[3].is_finite()
+                            && values[4].is_finite()
+                            && values[3] < 1.0e30
+                            && values[4] < 1.0e30)
+                            .then_some((lat, lon))
+                    },
+                )
+            })
+            .unwrap();
+        let output_dir = directory();
+        let output = output_dir.join("gome2_channel_range.nc");
+        let request = SubsetRequest {
+            products: vec![input],
+            variables: vec![variable],
+            bounds: SubsetBounds {
+                west: longitude - 1.0,
+                south: latitude - 1.0,
+                east: longitude + 1.0,
+                north: latitude + 1.0,
+            },
+            from_date: "2013-01-06".into(),
+            through_date: "2013-01-06".into(),
+            mode: SubsetMode::Mosaic,
+            mosaic_method: MosaicMethod::Mean,
+            series_group: String::new(),
+            series_dimension: "product".into(),
+            resolution: 0.5,
+            output: output.clone(),
+            geolocation_rules: Vec::new(),
+        };
+        let error = export_subset_with_options(
+            &request,
+            MosaicLimits::default(),
+            Some(MosaicChannelRange {
+                start: 63,
+                count: 2,
+            }),
+        )
+        .unwrap_err();
+        assert!(error.contains("has 64 channels"), "{error}");
+        export_subset_with_options(
+            &request,
+            MosaicLimits::default(),
+            Some(MosaicChannelRange { start: 3, count: 2 }),
+        )
+        .unwrap();
+        let result = netcdf::open(&output).unwrap();
+        assert_eq!(
+            result
+                .variable("radiance")
+                .unwrap()
+                .dimensions()
+                .last()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(
+            result
+                .variable("channel_0")
+                .unwrap()
+                .get_values::<i64, _>(..)
+                .unwrap(),
+            vec![3, 4]
+        );
         result.close().unwrap();
         std::fs::remove_file(output).unwrap();
         std::fs::remove_dir(output_dir).unwrap();

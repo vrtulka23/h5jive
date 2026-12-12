@@ -1168,6 +1168,8 @@ pub(super) struct Settings {
     pub(super) dataset_manipulation_chunk_elements: usize,
     pub(super) spatiotemporal_subset_enabled: bool,
     pub(super) spatiotemporal_subset_preview_max_points: usize,
+    pub(super) spatiotemporal_subset_mosaic_max_cells: usize,
+    pub(super) spatiotemporal_subset_mosaic_max_values: usize,
     pub(super) dipl_data_pattern_enabled: bool,
     pub(super) dipl_data_pattern_include_dataset_values: bool,
     pub(super) dipl_data_pattern_include_attributes: bool,
@@ -1702,6 +1704,10 @@ impl Settings {
                 .boolean("plugins.spatiotemporal_subset_enabled")?,
             spatiotemporal_subset_preview_max_points: values
                 .count("plugins.spatiotemporal_subset.preview_max_points")?,
+            spatiotemporal_subset_mosaic_max_cells: values
+                .count("plugins.spatiotemporal_subset.mosaic_max_cells")?,
+            spatiotemporal_subset_mosaic_max_values: values
+                .count("plugins.spatiotemporal_subset.mosaic_max_values")?,
             dipl_data_pattern_enabled: values.boolean("plugins.dipl_data_pattern_enabled")?,
             dipl_data_pattern_include_dataset_values: values
                 .boolean("plugins.dipl_data_pattern.include_dataset_values")?,

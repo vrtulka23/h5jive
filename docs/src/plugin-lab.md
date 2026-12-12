@@ -211,12 +211,26 @@ combines valid samples on one regular grid using Mean, Newest, Oldest, Minimum,
 or Maximum. Mean gives every valid
 sample equal weight. Newest and Oldest follow Dataset Browser date/orbit order
 and CF time within each product. The companion count records all valid samples,
-and the output includes grid cell bounds. All three modes read spatial rows in
+and the output includes grid cell bounds. For 4D variables such as radiance,
+the **Channels** field accepts one 1-based channel (`12`) or an inclusive range
+(`480-543`); leaving it empty exports every channel. Only selected channels are
+read, mosaicked, counted, and written. All three modes read spatial rows in
 bounded chunks and create a new file without overwriting an existing one.
 
 The mosaic methods do not apply quality flags or uncertainty weights. For
 satellite radiance, use scientifically comparable channels and observation
 conditions; a quality-based pixel choice is a separate method.
+
+Gridded mosaics have two memory safety ceilings under
+`plugins.spatiotemporal_subset`: `mosaic_max_cells` limits latitude × longitude
+cells (default 8,000,000), and `mosaic_max_values` limits cells × spectral
+channels for each selected variable (default 32,000,000). The defaults can be
+lowered or raised in `settings/user/overrides.dip` when a machine has less or
+more memory. GOME-2 radiance with 64 channels therefore needs a coarser grid or
+narrower bounds than a single-channel variable. While Gridded mosaic is
+selected, the plugin shows a live width × height, cell, and per-variable value
+budget using the current bounds, resolution, variables, channels, and limits;
+values that exceed a limit are highlighted before export.
 
 The first version supports NetCDF products with 2D swath coordinates or 1D
 regular latitude and longitude axes, numeric 2D fields, and 3D fields with a

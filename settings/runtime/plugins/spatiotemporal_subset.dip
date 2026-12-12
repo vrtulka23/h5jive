@@ -1,1 +1,5 @@
 preview_max_points int = 1000000
+
+mosaic_max_cells int = 8000000
+
+mosaic_max_values int = 32000000

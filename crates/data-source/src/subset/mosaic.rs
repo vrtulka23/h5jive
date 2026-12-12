@@ -10,6 +10,8 @@ pub(super) fn write_mosaic(
     through: &str,
     resolution: f64,
     method: MosaicMethod,
+    limits: MosaicLimits,
+    channel_range: Option<MosaicChannelRange>,
 ) -> Result<usize, String> {
     if !resolution.is_finite() || !(0.05..=10.0).contains(&resolution) {
         return Err("Grid resolution must be between 0.05 and 10 degrees".into());
@@ -17,8 +19,14 @@ pub(super) fn write_mosaic(
     let width = (bounds.width() / resolution).ceil() as usize;
     let height = ((bounds.north - bounds.south) / resolution).ceil() as usize;
     let cells = width.checked_mul(height).ok_or("Grid size overflow")?;
-    if cells == 0 || cells > 2_000_000 {
-        return Err("Grid exceeds two million cells; increase resolution or narrow bounds".into());
+    if cells == 0 {
+        return Err("Grid has no cells; check the bounds and resolution".into());
+    }
+    if cells > limits.max_cells {
+        return Err(format!(
+            "Grid has {cells} cells, but the limit is {}. Use a coarser resolution (larger degree value) or narrow the bounds. The limit is plugins.spatiotemporal_subset.mosaic_max_cells.",
+            limits.max_cells
+        ));
     }
     out.add_attribute("mosaic_method", method.label())
         .map_err(err)?;
@@ -139,24 +147,46 @@ pub(super) fn write_mosaic(
     }
     let mut used = std::collections::HashSet::new();
     for (variable_index, choice) in choices.iter().enumerate() {
-        let channels = if choice.shape.len() == 4 {
+        let total_channels = if choice.shape.len() == 4 {
             choice.shape[3]
         } else {
             1
         };
-        let value_cells = cells.checked_mul(channels).ok_or("Grid size overflow")?;
-        if value_cells > 8_000_000 {
-            return Err(
-                "Grid has too many cells across all channels; increase resolution or narrow bounds"
-                    .into(),
-            );
+        let channel_window = if choice.shape.len() == 4 {
+            let window = channel_range.unwrap_or(MosaicChannelRange {
+                start: 0,
+                count: total_channels,
+            });
+            let end = window
+                .start
+                .checked_add(window.count)
+                .ok_or("Channel range overflow")?;
+            if window.count == 0 || end > total_channels {
+                return Err(format!(
+                    "{} has {total_channels} channels; select a range from 1 to {total_channels}",
+                    choice.path
+                ));
+            }
+            window
+        } else {
+            MosaicChannelRange { start: 0, count: 1 }
+        };
+        let selected_channels = channel_window.count;
+        let value_cells = cells
+            .checked_mul(selected_channels)
+            .ok_or("Grid size overflow")?;
+        if value_cells > limits.max_values {
+            return Err(format!(
+                "Grid needs {value_cells} cell values ({cells} cells x {selected_channels} channels), but the limit is {}. Use a coarser resolution or narrow the bounds. The limit is plugins.spatiotemporal_subset.mosaic_max_values.",
+                limits.max_values
+            ));
         }
         let mut accumulated = vec![0.0; value_cells];
         let mut counts = vec![0_u32; value_cells];
         for path in products {
             let source = netcdf::open(path).map_err(err)?;
             let choice = same_choice(&source, choice)?;
-            if choice.shape.len() == 4 && choice.shape[3] != channels {
+            if choice.shape.len() == 4 && choice.shape[3] != total_channels {
                 return Err("Products have different channel counts".into());
             }
             let (t0, t1) = time_window(&source, &choice, from, through)?;
@@ -197,11 +227,20 @@ pub(super) fn write_mosaic(
             let missing = attr_number(&src, "missing_value");
             for &t in &time_indices {
                 for r in 0..rows {
-                    let chunk_columns = (4096 / channels).max(1);
+                    let chunk_columns = (4096 / selected_channels).max(1);
                     for c in (0..cols).step_by(chunk_columns) {
                         let len = (cols - c).min(chunk_columns);
                         let (lats, lons) = row_coords(&source, &choice, r, c, len)?;
-                        let values = data_row(&src, &choice, t, r, c, len)?;
+                        let values = data_row_channels(
+                            &src,
+                            &choice,
+                            t,
+                            r,
+                            c,
+                            len,
+                            channel_window.start,
+                            selected_channels,
+                        )?;
                         for i in 0..len {
                             let la = lats[i];
                             let lo = lons[i];
@@ -216,14 +255,14 @@ pub(super) fn write_mosaic(
                                 .floor()
                                 .clamp(0.0, (width - 1) as f64)
                                 as usize;
-                            for channel in 0..channels {
-                                let raw = values[i * channels + channel];
+                            for channel in 0..selected_channels {
+                                let raw = values[i * selected_channels + channel];
                                 if !raw.is_finite() || fill == Some(raw) || missing == Some(raw) {
                                     continue;
                                 }
                                 let v = raw * scale + offset;
                                 if v.is_finite() {
-                                    let cell = (y * width + x) * channels + channel;
+                                    let cell = (y * width + x) * selected_channels + channel;
                                     match method {
                                         MosaicMethod::Mean => accumulated[cell] += v,
                                         MosaicMethod::Newest => accumulated[cell] = v,
@@ -273,8 +312,11 @@ pub(super) fn write_mosaic(
             if out.dimension("time").is_none() {
                 out.add_dimension("time", 1).map_err(err)?;
             }
-            out.add_dimension(&channel_name, channels).map_err(err)?;
-            let indexes = (0..channels).map(|i| i as i64).collect::<Vec<_>>();
+            out.add_dimension(&channel_name, selected_channels)
+                .map_err(err)?;
+            let indexes = (channel_window.start..channel_window.start + selected_channels)
+                .map(|i| i as i64)
+                .collect::<Vec<_>>();
             out.add_variable::<i64>(&channel_name, &[&channel_name])
                 .map_err(err)?
                 .put_values(&indexes, ..)
