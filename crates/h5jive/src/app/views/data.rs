@@ -75,6 +75,9 @@ impl App {
             (ui.content_region_avail()[1] - footer_height).max(self.settings.panel_min_height);
         let origin = ui.cursor_screen_pos();
         self.session.view_rect = [origin[0], origin[1], ui.content_region_avail()[0], height];
+        if self.workspace.view == ViewMode::Data {
+            self.session.figure_rect = self.session.view_rect;
+        }
         let panel_id = if self.workspace.view == ViewMode::Slice2d {
             "heatmap_panel"
         } else {

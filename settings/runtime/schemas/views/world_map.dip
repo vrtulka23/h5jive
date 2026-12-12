@@ -19,6 +19,10 @@ show_pics bool = true
   ?descr "Show PICS region markers when the flat map opens."
   !setup
 
+grid_labels bool = true
+  ?descr "Label latitude and longitude grid lines on the flat map and globe."
+  !setup
+
 max_points int = 30000
   ?descr "Geolocated display cells at whole-world zoom for map and globe; higher zoom uses more cells."
   !condition ({.} >= 1000 && {.} <= 2000000)

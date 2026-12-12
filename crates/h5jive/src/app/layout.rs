@@ -46,6 +46,7 @@ struct LoadingBubble {
 
 impl App {
     pub(super) fn draw(&mut self, ui: &Ui, plot_ui: &PlotUi<'_>, plot_ctx: &PlotContext) {
+        let _tooltip_suppression = suppress_tooltips(self.session.pending_export.is_some());
         self.poll_cell_edit_job();
         self.poll_bulk_replace_job();
         self.poll_metadata_jobs();
@@ -143,6 +144,9 @@ impl App {
         let mut navigation_path = None;
         let mut navigation_pair = None;
         let mut navigation_example = None;
+        if self.session.pending_export.is_some() {
+            ui.close_current_popup();
+        }
         let menu_height = ui
             .main_menu_bar(|| {
                 if let Some(_menu) = ui.begin_menu("H5Jive") {
@@ -941,16 +945,20 @@ impl App {
             });
         drop(inspector_rounding);
         drop(inspector_border);
-        self.draw_help_dialogs(ui);
-        self.draw_pending_selection_dialog(ui);
-        self.draw_metadata_delete_dialog(ui);
-        self.draw_file_picker(ui);
-        self.draw_export_dialog(ui);
-        self.draw_global_status_overlays(ui, size);
-        self.draw_file_drop_overlay(ui, size);
+        if self.session.pending_export.is_none() {
+            self.draw_help_dialogs(ui);
+            self.draw_pending_selection_dialog(ui);
+            self.draw_metadata_delete_dialog(ui);
+            self.draw_file_picker(ui);
+            self.draw_export_dialog(ui);
+            self.draw_global_status_overlays(ui, size);
+            self.draw_file_drop_overlay(ui, size);
+        }
     }
 
     fn draw_view_body(&mut self, ui: &Ui, plot_ui: &PlotUi<'_>, plot_ctx: &PlotContext) {
+        self.session.figure_rect = [0.0; 4];
+        self.session.figure_legend_rect = None;
         if self.workspace.view == ViewMode::Spatial3d {
             self.draw_volume_view(ui, plot_ui);
             return;
@@ -2972,6 +2980,7 @@ mod file_picker_tests {
     #[test]
     fn shared_picker_uses_the_destination_file_type() {
         assert!(FilePickerTarget::ViewExport.accepts(Path::new("figure.JPEG")));
+        assert!(FilePickerTarget::ViewExport.accepts(Path::new("figure.pdf")));
         assert!(!FilePickerTarget::ViewExport.accepts(Path::new("figure.nc")));
         assert!(FilePickerTarget::ManipulationOutput.accepts(Path::new("derived.hdf5")));
         assert!(!FilePickerTarget::ManipulationOutput.accepts(Path::new("derived.png")));

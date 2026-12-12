@@ -318,24 +318,21 @@ impl App {
         }
         let x_name = axis_name(&self.dataset.axis_names, slice.column_axis);
         let y_name = axis_name(&self.dataset.axis_names, row_axis);
-        let (x_inverted, y_inverted) =
-            self.coordinate_axes_for(selection)
-                .map_or((false, false), |axes| {
-                    (
-                        coordinate_is_descending(axes.get(slice.column_axis)),
-                        coordinate_is_descending(axes.get(row_axis)),
-                    )
-                });
+        let x_inverted = self
+            .coordinate_axes_for(selection)
+            .is_some_and(|axes| coordinate_is_descending(axes.get(slice.column_axis)));
+        let passive_axis_flags =
+            AxisFlags::NO_MENUS | AxisFlags::NO_HIGHLIGHT | AxisFlags::NO_SIDE_SWITCH;
         let x_flags = if x_inverted {
             AxisFlags::INVERT
         } else {
             AxisFlags::NONE
-        };
-        let y_flags = if y_inverted {
+        } | passive_axis_flags;
+        let y_flags = if self.settings.heatmap_invert_row_axis {
             AxisFlags::INVERT
         } else {
             AxisFlags::NONE
-        };
+        } | passive_axis_flags;
         let tick_key = HeatmapRangeKey {
             file: selection.file,
             path: selection.path.clone(),
@@ -360,11 +357,17 @@ impl App {
             .collect::<Vec<_>>();
         let x_labels = x_indices
             .iter()
-            .map(|&index| self.coordinate_label(selection, slice.column_axis, index))
+            .map(|&index| {
+                let label = self.coordinate_label(selection, slice.column_axis, index);
+                AxisTickLabel::new(index, &label).centered(ui)
+            })
             .collect::<Vec<_>>();
         let y_labels = y_indices
             .iter()
-            .map(|&index| self.coordinate_label(selection, row_axis, index))
+            .map(|&index| {
+                let label = self.coordinate_label(selection, row_axis, index);
+                AxisTickLabel::new(index, &label).centered(ui)
+            })
             .collect::<Vec<_>>();
         let x_label_refs = x_labels.iter().map(String::as_str).collect::<Vec<_>>();
         let y_label_refs = y_labels.iter().map(String::as_str).collect::<Vec<_>>();
@@ -383,6 +386,10 @@ impl App {
                 [plot_width, available[1] - 2.0],
                 |setup| {
                     setup.setup_axes(Some(&x_name), Some(&y_name), x_flags, y_flags);
+                    setup.setup_axis_limits_constraints(Axis::X1, 0.0, columns as f64);
+                    setup.setup_axis_limits_constraints(Axis::Y1, 0.0, rows as f64);
+                    setup.setup_axis_zoom_constraints(Axis::X1, 1.0, columns as f64);
+                    setup.setup_axis_zoom_constraints(Axis::Y1, 1.0, rows as f64);
                     setup.setup_x_axis_ticks_positions(
                         XAxis::X1,
                         &x_positions,
@@ -777,7 +784,7 @@ impl App {
                             log_scale,
                         );
                     }
-                    if visible_count > 0 {
+                    if visible_count > 0 && self.session.pending_export.is_none() {
                         let overview = overview_for_visible(
                             &self.heatmap.view_overview_cache,
                             &self.heatmap.overview_cache,
@@ -835,6 +842,12 @@ impl App {
                         );
                     }
 
+                    self.session.figure_rect = [
+                        panel_origin[0],
+                        panel_origin[1],
+                        plot_width,
+                        available[1] - 2.0,
+                    ];
                     plot_frame_bottom = Some(plot_ui.plot_pos()[1] + plot_ui.plot_size()[1]);
                     limits
                 },
@@ -852,13 +865,30 @@ impl App {
         let origin = ui.cursor_screen_pos();
         let fixed_log_range_invalid =
             !self.settings.heatmap_auto_range && log_scale && display_range.is_none();
+        let exporting = self.session.pending_export.is_some();
         let legend_top = origin[1] + plot_nav_height(encoding_supported);
         let legend_height =
             (plot_frame_bottom.unwrap_or(panel_origin[1] + available[1]) - legend_top).max(1.0);
+        let legend_origin = if exporting {
+            origin
+        } else {
+            [origin[0], legend_top]
+        };
+        let legend_size = if exporting {
+            [legend_width, (available[1] - 2.0).max(1.0)]
+        } else {
+            [legend_width, legend_height]
+        };
+        self.session.figure_legend_rect = Some([
+            origin[0],
+            origin[1],
+            legend_width,
+            (available[1] - 2.0).max(1.0),
+        ]);
         draw_heatmap_legend(
             ui,
-            [origin[0], legend_top],
-            [legend_width, legend_height],
+            legend_origin,
+            legend_size,
             display_range,
             &mut self.heatmap.log_scale,
             range_provisional,
@@ -867,23 +897,28 @@ impl App {
             &self.settings.palette,
             self.settings.display_decimals,
             self.settings.tutorial_tips,
+            !exporting,
         );
         ui.dummy([legend_width, available[1] - 2.0]);
         let x_span = (limits.X.Max - limits.X.Min).max(1.0);
         let y_span = (limits.Y.Max - limits.Y.Min).max(1.0);
         let zoom = ((columns as f64 / x_span) * (rows as f64 / y_span)).sqrt() as f32;
-        let (nav, visibility_changed) = draw_visibility_navigation(
-            ui,
-            "heatmap",
-            origin,
-            legend_width,
-            zoom,
-            &mut self.workspace.value_visibility,
-            &self.settings.palette,
-            self.settings.tutorial_tips,
-            None,
-            encoding_supported,
-        );
+        let (nav, visibility_changed) = if exporting {
+            (PlotNavAction::None, ValueVisibilityChange::default())
+        } else {
+            draw_visibility_navigation(
+                ui,
+                "heatmap",
+                origin,
+                legend_width,
+                zoom,
+                &mut self.workspace.value_visibility,
+                &self.settings.palette,
+                self.settings.tutorial_tips,
+                None,
+                encoding_supported,
+            )
+        };
         if visibility_changed.encoding_changed {
             self.invalidate_value_encoding_caches();
         }

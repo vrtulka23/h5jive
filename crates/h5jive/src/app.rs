@@ -58,8 +58,8 @@ use dear_app::{
     PrepareFrameContext, RedrawMode, RunError, Theme,
 };
 use dear_implot::{
-    AxisFlags, Colormap, HeatmapPlot, ImPlotExt, ImPlotPoint, ItemFlags, Plot, PlotColorElement,
-    PlotCond, PlotContext, PlotScope, PlotUi, XAxis, YAxis,
+    Axis, AxisFlags, Colormap, HeatmapPlot, ImPlotExt, ImPlotPoint, ItemFlags, Plot,
+    PlotColorElement, PlotCond, PlotContext, PlotScope, PlotUi, XAxis, YAxis,
 };
 use h5jive_data::{
     apply_metadata_delete, apply_metadata_edit, canonical_path, display_path, inspect_metadata,
@@ -382,7 +382,7 @@ impl FilePickerTarget {
         match self {
             Self::Input(0) => "Open File A",
             Self::Input(_) => "Open File B",
-            Self::ViewExport => "Choose image path",
+            Self::ViewExport => "Choose figure path",
             Self::ManipulationOutput => "Choose HDF5 path",
             Self::SubsetOutput => "Choose NetCDF path",
             Self::DataPatternInput => "Open DIPL data pattern",
@@ -399,7 +399,7 @@ impl FilePickerTarget {
             .map(str::to_ascii_lowercase)
             .as_deref()
         {
-            Some("png" | "jpg" | "jpeg") if self == Self::ViewExport => true,
+            Some("png" | "jpg" | "jpeg" | "pdf") if self == Self::ViewExport => true,
             Some("h5" | "hdf5") if self == Self::ManipulationOutput => true,
             Some("nc") if self == Self::SubsetOutput => true,
             Some("dip") if matches!(self, Self::DataPatternInput | Self::DataPatternOutput) => true,

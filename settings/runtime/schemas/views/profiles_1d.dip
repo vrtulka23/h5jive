@@ -3,6 +3,10 @@ default_log_scale bool = false
   ?descr "Start the profile value axis in logarithmic mode using positive finite values."
   !setup
 
+invert_value_axis bool = false
+  ?descr "Draw profile values from top to bottom instead of the default left-bottom origin."
+  !setup
+
 min_width int = 150
   ?descr "Minimum plot width in pixels."
   !condition ({.} >= 80)

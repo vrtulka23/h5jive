@@ -1,6 +1,77 @@
 use super::*;
 
 #[test]
+fn axis_tick_labels_stay_outside_the_projected_tick() {
+    let hull = [[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]];
+    let screen = [150.0, 50.0];
+    let size = [60.0, 20.0];
+
+    let right = axis_text_position(screen, size, [1.0, 0.0], &hull, 2.0);
+    assert!(right[0] >= screen[0] + 2.0);
+    assert!((right[1] + size[1] * 0.5 - screen[1]).abs() < 0.001);
+
+    let screen = [-50.0, 50.0];
+    let left = axis_text_position(screen, size, [-1.0, 0.0], &hull, 2.0);
+    assert!(left[0] + size[0] <= screen[0] - 2.0 + 0.001);
+
+    let screen = [50.0, -50.0];
+    let up = axis_text_position(screen, size, [0.0, -1.0], &hull, 2.0);
+    assert!(up[1] + size[1] <= screen[1] - 2.0 + 0.001);
+}
+
+#[test]
+fn axis_tick_labels_clear_the_volume_hull() {
+    let hull = [[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]];
+    let position = axis_text_position([50.0, 50.0], [20.0, 10.0], [1.0, 0.0], &hull, 2.0);
+    assert!(position[0] >= 102.0);
+    assert!(position[1] >= 0.0 && position[1] + 10.0 <= 100.0);
+}
+
+#[test]
+fn axis_label_direction_points_away_from_the_volume_center() {
+    let from = [100.0, 50.0];
+    let to = [100.0, 90.0];
+    assert_eq!(axis_label_direction(from, to, [0.0, 50.0]), [1.0, 0.0]);
+    assert_eq!(axis_label_direction(from, to, [200.0, 50.0]), [-1.0, 0.0]);
+}
+
+#[test]
+fn z_axis_labels_clear_the_rotated_volume_hull() {
+    let bounds = [[-0.5, 0.5]; 3];
+    let scale = [200.0; 3];
+    let center = [200.0, 150.0];
+    let rotation = VolumeRotation::from_angles(0.65, 0.45);
+    let origin = front_axis_corner(rotation, [0.5; 3], bounds);
+    let mut end = origin;
+    end[2] = if origin[2] == bounds[2][0] {
+        bounds[2][1]
+    } else {
+        bounds[2][0]
+    };
+    let from_screen = project_rotated(origin, center, scale, rotation).0;
+    let to_screen = project_rotated(end, center, scale, rotation).0;
+    let outward = axis_label_direction(from_screen, to_screen, center);
+
+    let mut tip = origin;
+    tip[2] = 0.0;
+    let direction = if origin[0] == bounds[0][1] { 1.0 } else { -1.0 };
+    tip[0] += direction * 18.0 / scale[0].max(1.0);
+    let screen = project_rotated(tip, center, scale, rotation).0;
+    let size = [40.0, 20.0];
+    let hull = projected_volume_hull(bounds, center, scale, rotation);
+    let position = axis_text_position(screen, size, outward, &hull, 2.0);
+
+    for corner in [
+        position,
+        [position[0] + size[0], position[1]],
+        [position[0], position[1] + size[1]],
+        [position[0] + size[0], position[1] + size[1]],
+    ] {
+        assert!(!point_in_convex_polygon(&hull, corner));
+    }
+}
+
+#[test]
 fn zoomed_volume_requests_only_visible_indices_and_pan_moves_the_request() {
     let shape = [512, 512, 512];
     let slice = VolumeSlice::new(&shape, false, PinnedDefault::Start);

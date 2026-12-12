@@ -54,7 +54,6 @@ impl App {
                 self.draw_volume_canvas(ui, plot_ui, &selection, &shape);
             });
         let footer_start = ui.cursor_pos_y();
-        ui.separator();
         let width = ui.content_region_avail()[0];
         let button_width = self.settings.update_button_width.min(width * 0.23);
         let special_width = (width * 0.15).clamp(110.0, 150.0);

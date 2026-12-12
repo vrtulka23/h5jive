@@ -182,6 +182,7 @@ pub(super) fn draw_axis_mark(
     center: [f32; 2],
     scale: [f32; 3],
     rotation: VolumeRotation,
+    hull: &[[f32; 2]],
     color: [f32; 4],
 ) {
     match mark {
@@ -196,34 +197,168 @@ pub(super) fn draw_axis_mark(
                 .thickness(*thickness)
                 .build();
         }
-        AxisMark::Text { point, label } => {
+        AxisMark::Text {
+            point,
+            outward,
+            label,
+        } => {
             let screen = project_rotated(*point, center, scale, rotation).0;
             let size = ui.calc_text_size(label);
-            let position = [
-                if screen[0] >= center[0] {
-                    screen[0] + 4.0
-                } else {
-                    screen[0] - size[0] - 4.0
-                },
-                if screen[1] >= center[1] {
-                    screen[1] + 2.0
-                } else {
-                    screen[1] - size[1] - 2.0
-                },
-            ];
+            let position = axis_text_position(screen, size, *outward, hull, 2.0);
             draw.add_text(position, color, label);
         }
-        AxisMark::AxisName { point, label } => {
+        AxisMark::AxisName {
+            point,
+            outward,
+            label,
+        } => {
             let screen = project_rotated(*point, center, scale, rotation).0;
-            let width = ui.calc_text_size(label)[0];
-            let x = if screen[0] >= center[0] {
-                screen[0] + 5.0
-            } else {
-                screen[0] - width - 5.0
-            };
-            draw.add_text([x, screen[1]], color, label);
+            let size = ui.calc_text_size(label);
+            let position = axis_text_position(screen, size, *outward, hull, 2.0);
+            draw.add_text(position, color, label);
         }
     }
+}
+
+pub(super) fn axis_label_direction(from: [f32; 2], to: [f32; 2], center: [f32; 2]) -> [f32; 2] {
+    let edge = [to[0] - from[0], to[1] - from[1]];
+    let midpoint = [(from[0] + to[0]) * 0.5, (from[1] + to[1]) * 0.5];
+    let mut direction = [-edge[1], edge[0]];
+    let mut length = direction[0].hypot(direction[1]);
+    let perpendicular = length >= 0.5;
+    if !perpendicular {
+        direction = [midpoint[0] - center[0], midpoint[1] - center[1]];
+        length = direction[0].hypot(direction[1]);
+    }
+    if length < 0.5 {
+        return [1.0, 0.0];
+    }
+    direction = [direction[0] / length, direction[1] / length];
+    if perpendicular
+        && direction[0] * (midpoint[0] - center[0]) + direction[1] * (midpoint[1] - center[1]) < 0.0
+    {
+        direction = [-direction[0], -direction[1]];
+    }
+    direction
+}
+
+pub(super) fn axis_text_position(
+    screen: [f32; 2],
+    size: [f32; 2],
+    outward: [f32; 2],
+    hull: &[[f32; 2]],
+    padding: f32,
+) -> [f32; 2] {
+    let mut direction = outward;
+    let length = direction[0].hypot(direction[1]);
+    if length < 0.5 {
+        direction = [1.0, 0.0];
+    } else {
+        direction = [direction[0] / length, direction[1] / length];
+    }
+    let clearance = if point_in_convex_polygon(hull, screen) {
+        ray_exit_distance(hull, screen, direction).max(0.0)
+    } else {
+        0.0
+    };
+    let anchor = [
+        screen[0] + direction[0] * clearance,
+        screen[1] + direction[1] * clearance,
+    ];
+    let half_extent = size[0] * 0.5 * direction[0].abs() + size[1] * 0.5 * direction[1].abs();
+    let distance = half_extent + padding;
+    [
+        anchor[0] + direction[0] * distance - size[0] * 0.5,
+        anchor[1] + direction[1] * distance - size[1] * 0.5,
+    ]
+}
+
+pub(super) fn projected_volume_hull(
+    bounds: [[f32; 2]; 3],
+    center: [f32; 2],
+    scale: [f32; 3],
+    rotation: VolumeRotation,
+) -> Vec<[f32; 2]> {
+    let mut points = Vec::with_capacity(8);
+    for mask in 0..8 {
+        let point = std::array::from_fn(|axis| bounds[axis][(mask >> axis) & 1]);
+        points.push(project_rotated(point, center, scale, rotation).0);
+    }
+    convex_hull(points)
+}
+
+fn convex_hull(mut points: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
+    points.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    points.dedup_by(|a, b| a[0] == b[0] && a[1] == b[1]);
+    if points.len() <= 2 {
+        return points;
+    }
+    let cross = |origin: [f32; 2], a: [f32; 2], b: [f32; 2]| {
+        (a[0] - origin[0]) * (b[1] - origin[1]) - (a[1] - origin[1]) * (b[0] - origin[0])
+    };
+    let mut lower = Vec::new();
+    for &point in &points {
+        while lower.len() >= 2
+            && cross(lower[lower.len() - 2], lower[lower.len() - 1], point) <= 0.0
+        {
+            lower.pop();
+        }
+        lower.push(point);
+    }
+    let mut upper = Vec::new();
+    for &point in points.iter().rev() {
+        while upper.len() >= 2
+            && cross(upper[upper.len() - 2], upper[upper.len() - 1], point) <= 0.0
+        {
+            upper.pop();
+        }
+        upper.push(point);
+    }
+    lower.pop();
+    upper.pop();
+    lower.extend(upper);
+    lower
+}
+
+pub(super) fn point_in_convex_polygon(hull: &[[f32; 2]], point: [f32; 2]) -> bool {
+    if hull.len() < 3 {
+        return false;
+    }
+    let mut sign = 0.0_f32;
+    for index in 0..hull.len() {
+        let a = hull[index];
+        let b = hull[(index + 1) % hull.len()];
+        let cross = (b[0] - a[0]) * (point[1] - a[1]) - (b[1] - a[1]) * (point[0] - a[0]);
+        if cross.abs() < 1e-4 {
+            continue;
+        }
+        if sign == 0.0 {
+            sign = cross;
+        } else if sign * cross < 0.0 {
+            return false;
+        }
+    }
+    true
+}
+
+fn ray_exit_distance(hull: &[[f32; 2]], origin: [f32; 2], direction: [f32; 2]) -> f32 {
+    let mut exit = 0.0_f32;
+    for index in 0..hull.len() {
+        let a = hull[index];
+        let b = hull[(index + 1) % hull.len()];
+        let edge = [b[0] - a[0], b[1] - a[1]];
+        let denominator = direction[0] * edge[1] - direction[1] * edge[0];
+        if denominator.abs() < 1e-6 {
+            continue;
+        }
+        let offset = [a[0] - origin[0], a[1] - origin[1]];
+        let distance = (offset[0] * edge[1] - offset[1] * edge[0]) / denominator;
+        let edge_fraction = (offset[0] * direction[1] - offset[1] * direction[0]) / denominator;
+        if distance >= 0.0 && (-1e-4..=1.0 + 1e-4).contains(&edge_fraction) {
+            exit = exit.max(distance);
+        }
+    }
+    exit
 }
 
 #[cfg(test)]
@@ -371,20 +506,27 @@ pub(super) fn draw_volume_legend(
     preset: ColormapPreset,
     decimals: usize,
     tutorial_tips: bool,
+    show_toggle: bool,
 ) {
-    draw_color_scale_toggle(
-        ui,
-        "volume_color_scale",
-        [origin[0], origin[1] + 4.0],
-        size[0],
-        logarithmic,
-        palette,
-        tutorial_tips,
-    );
+    if show_toggle {
+        draw_color_scale_toggle(
+            ui,
+            "volume_color_scale",
+            [origin[0], origin[1] + 4.0],
+            size[0],
+            logarithmic,
+            palette,
+            tutorial_tips,
+        );
+    }
     let draw = ui.get_window_draw_list();
     let logarithmic = *logarithmic;
     let range = sanitize_color_range(range, logarithmic);
-    let title_y = origin[1] + COLOR_SCALE_TOGGLE_HEIGHT + COLOR_SCALE_TOGGLE_GAP;
+    let title_y = if show_toggle {
+        origin[1] + COLOR_SCALE_TOGGLE_HEIGHT + COLOR_SCALE_TOGGLE_GAP
+    } else {
+        origin[1]
+    };
     draw.add_text(
         [origin[0], title_y],
         palette.text,

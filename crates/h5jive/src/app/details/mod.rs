@@ -72,7 +72,8 @@ fn draw_wrapped_details_tabs(
         (ui.calc_text_size(tab.title())[0] + 2.0 * DETAILS_TAB_HORIZONTAL_PADDING)
             .max(DETAILS_TAB_MIN_WIDTH)
     });
-    let rows = wrap_tab_rows(&natural_widths, available_width);
+    let tab_gap = ui.clone_style().item_inner_spacing()[0];
+    let rows = wrap_tab_rows(&natural_widths, available_width, tab_gap);
     let row_height = ui.frame_height();
     let tab_rounding = ui.clone_style().tab_rounding();
     let spacing = ui.push_style_var(StyleVar::ItemSpacing([0.0, DETAILS_TAB_ROW_GAP]));
@@ -84,10 +85,10 @@ fn draw_wrapped_details_tabs(
             .iter()
             .map(|&index| natural_widths[index])
             .collect::<Vec<_>>();
-        let widths = justified_tab_widths(&row_natural, available_width);
+        let widths = justified_tab_widths(&row_natural, available_width, tab_gap);
         for (position, (&index, width)) in row.iter().zip(widths).enumerate() {
             if position > 0 {
-                ui.same_line_with_spacing(0.0, 0.0);
+                ui.same_line_with_spacing(0.0, tab_gap);
             }
             let tab = DetailsTab::ALL[index];
             let hit = ui.invisible_button(
@@ -147,19 +148,24 @@ fn details_tab_background(active: bool, hovered: bool, palette: &Palette) -> [f3
     }
 }
 
-fn wrap_tab_rows(natural_widths: &[f32], available_width: f32) -> Vec<Vec<usize>> {
+fn wrap_tab_rows(natural_widths: &[f32], available_width: f32, tab_gap: f32) -> Vec<Vec<usize>> {
     let available_width = available_width.max(1.0);
     let mut rows = Vec::new();
     let mut row = Vec::new();
     let mut used_width = 0.0;
     for (index, width) in natural_widths.iter().enumerate() {
         let width = width.max(1.0);
-        if !row.is_empty() && used_width + width > available_width + 0.5 {
+        let gap = if row.is_empty() { 0.0 } else { tab_gap };
+        if !row.is_empty() && used_width + gap + width > available_width + 0.5 {
             rows.push(std::mem::take(&mut row));
             used_width = 0.0;
         }
         row.push(index);
-        used_width += width;
+        used_width += if row.len() == 1 {
+            width
+        } else {
+            tab_gap + width
+        };
     }
     if !row.is_empty() {
         rows.push(row);
@@ -167,11 +173,12 @@ fn wrap_tab_rows(natural_widths: &[f32], available_width: f32) -> Vec<Vec<usize>
     rows
 }
 
-fn justified_tab_widths(natural_widths: &[f32], available_width: f32) -> Vec<f32> {
+fn justified_tab_widths(natural_widths: &[f32], available_width: f32, tab_gap: f32) -> Vec<f32> {
     if natural_widths.is_empty() {
         return Vec::new();
     }
-    let available_width = available_width.max(1.0);
+    let total_gap = tab_gap * natural_widths.len().saturating_sub(1) as f32;
+    let available_width = (available_width.max(1.0) - total_gap).max(1.0);
     let total = natural_widths
         .iter()
         .map(|width| width.max(1.0))
@@ -216,7 +223,7 @@ mod tests {
     #[test]
     fn tabs_wrap_when_natural_widths_exceed_the_panel() {
         assert_eq!(
-            wrap_tab_rows(&[90.0, 90.0, 110.0, 110.0], 220.0),
+            wrap_tab_rows(&[90.0, 90.0, 110.0, 110.0], 230.0, 6.0),
             vec![vec![0, 1], vec![2, 3]]
         );
     }
@@ -224,7 +231,7 @@ mod tests {
     #[test]
     fn tabs_stay_on_one_row_when_they_fit() {
         assert_eq!(
-            wrap_tab_rows(&[90.0, 90.0, 110.0, 110.0], 500.0),
+            wrap_tab_rows(&[90.0, 90.0, 110.0, 110.0], 500.0, 6.0),
             vec![vec![0, 1, 2, 3]]
         );
     }
@@ -232,17 +239,25 @@ mod tests {
     #[test]
     fn each_tab_gets_its_own_row_in_a_very_narrow_panel() {
         assert_eq!(
-            wrap_tab_rows(&[90.0, 90.0, 110.0, 110.0], 80.0),
+            wrap_tab_rows(&[90.0, 90.0, 110.0, 110.0], 80.0, 6.0),
             vec![vec![0], vec![1], vec![2], vec![3]]
         );
     }
 
     #[test]
     fn justified_widths_fill_the_panel_without_shrinking_labels() {
-        let widths = justified_tab_widths(&[90.0, 110.0], 300.0);
-        assert!((widths.iter().sum::<f32>() - 300.0).abs() < 0.01);
+        let widths = justified_tab_widths(&[90.0, 110.0], 300.0, 6.0);
+        assert!((widths.iter().sum::<f32>() + 6.0 - 300.0).abs() < 0.01);
         assert!(widths[0] >= 90.0);
         assert!(widths[1] >= 110.0);
+    }
+
+    #[test]
+    fn tab_gap_can_force_a_wrap() {
+        assert_eq!(
+            wrap_tab_rows(&[100.0, 100.0], 205.0, 6.0),
+            vec![vec![0], vec![1]]
+        );
     }
 
     fn tab_block_height(width: f32) -> f32 {

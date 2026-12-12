@@ -31,6 +31,26 @@ application
   file_shortcuts map : file_shortcut
     ?descr "User-defined file shortcuts shown in Files > File shortcuts. Add items in settings/user/overrides.dip."
 
+export
+  ?descr "Exported figure settings."
+  figure_directory str = ""
+    ?descr "Default folder for saved figures; empty uses the system Pictures folder, then the user home folder. Relative values resolve from the user home folder."
+    !setup
+
+  format str = "png"
+    ?descr "Default figure export format."
+    !options ["png", "jpeg", "pdf"]
+    !labels ["PNG", "JPEG", "PDF"]
+    !setup
+
+  white_background bool = false
+    ?descr "Use a white figure-export background instead of matching the rendered figure background."
+    !setup
+
+  include_title bool = true
+    ?descr "Include the view title in exported figures."
+    !setup
+
 graphics
   backend str = "auto"
     ?descr "WGPU backend: auto selects a native backend, or OpenGL for forwarded X11"

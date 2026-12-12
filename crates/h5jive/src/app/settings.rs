@@ -1149,6 +1149,10 @@ pub(super) struct Settings {
     pub(super) show_hidden_files: bool,
     pub(super) update_check_on_startup: bool,
     pub(super) update_repository: String,
+    pub(super) figure_export_directory: PathBuf,
+    pub(super) figure_export_format: String,
+    pub(super) figure_export_white_background: bool,
+    pub(super) figure_export_include_title: bool,
     user_override_path: PathBuf,
     user_directory: PathBuf,
     pub(super) recent_files: Vec<PathBuf>,
@@ -1210,6 +1214,7 @@ pub(super) struct Settings {
     pub(super) table_scrollbar_padding: f32,
     pub(super) heatmap_cell_size: f32,
     pub(super) heatmap_default_log_scale: bool,
+    pub(super) heatmap_invert_row_axis: bool,
     pub(super) heatmap_auto_range: bool,
     pub(super) heatmap_value_min: f64,
     pub(super) heatmap_value_max: f64,
@@ -1221,6 +1226,7 @@ pub(super) struct Settings {
     pub(super) distribution_x_tick_spacing: f32,
     pub(super) distribution_y_tick_intervals: usize,
     pub(super) profile_default_log_scale: bool,
+    pub(super) profile_invert_value_axis: bool,
     pub(super) volume_default_opacity: f32,
     pub(super) volume_default_log_scale: bool,
     pub(super) volume_max_zoom: f32,
@@ -1232,6 +1238,7 @@ pub(super) struct Settings {
     pub(super) map_zoom_detail_factor: f32,
     pub(super) map_point_radius: f32,
     pub(super) map_show_pics: bool,
+    pub(super) map_grid_labels: bool,
     pub(super) map_pinned_default: PinnedDefault,
     pub(super) globe_pinned_default: PinnedDefault,
     pub(super) globe_default_log_scale: bool,
@@ -1245,6 +1252,86 @@ pub(super) struct Settings {
     pub(super) show_dataset_shape: bool,
     pub(super) title: String,
     pub(super) palette: Palette,
+}
+
+fn expand_home_prefix(value: &str, home: Option<&std::path::Path>) -> PathBuf {
+    let Some(home) = home else {
+        return PathBuf::from(value);
+    };
+    if matches!(value, "~" | "$HOME" | "${HOME}") {
+        return home.to_path_buf();
+    }
+    for prefix in ["~/", "~\\", "$HOME/", "$HOME\\", "${HOME}/", "${HOME}\\"] {
+        if let Some(remainder) = value.strip_prefix(prefix) {
+            return home.join(remainder);
+        }
+    }
+    PathBuf::from(value)
+}
+
+fn resolve_configured_directory(value: &str, home: Option<&std::path::Path>) -> PathBuf {
+    let path = expand_home_prefix(value, home);
+    match home {
+        Some(home) if !path.is_absolute() => home.join(path),
+        _ => path,
+    }
+}
+
+fn resolve_export_directory(
+    configured: &str,
+    home: Option<&std::path::Path>,
+    pictures: Option<&std::path::Path>,
+) -> PathBuf {
+    let configured = configured.trim();
+    if !configured.is_empty() {
+        return canonical_path(&resolve_configured_directory(configured, home));
+    }
+    pictures
+        .filter(|path| path.is_dir())
+        .or_else(|| home.filter(|path| path.is_dir()))
+        .map(canonical_path)
+        .unwrap_or_else(|| canonical_path(std::path::Path::new(".")))
+}
+
+#[cfg(target_os = "linux")]
+fn system_pictures_directory(home: Option<&std::path::Path>) -> Option<PathBuf> {
+    let home = home?;
+    if let Some(value) = std::env::var_os("XDG_PICTURES_DIR").filter(|value| !value.is_empty()) {
+        let path = resolve_configured_directory(&value.to_string_lossy(), Some(home));
+        if path.is_dir() {
+            return Some(canonical_path(&path));
+        }
+    }
+    let config_root = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(".config"));
+    let user_dirs = std::fs::read_to_string(config_root.join("user-dirs.dirs")).ok()?;
+    user_dirs.lines().find_map(|line| {
+        let value = line
+            .trim()
+            .strip_prefix("XDG_PICTURES_DIR=")?
+            .trim()
+            .trim_matches('"');
+        let path = resolve_configured_directory(value, Some(home));
+        path.is_dir().then(|| canonical_path(&path))
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn system_pictures_directory(home: Option<&std::path::Path>) -> Option<PathBuf> {
+    let home = std::env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .or_else(|| home.map(std::path::Path::to_path_buf))?;
+    let pictures = home.join("Pictures");
+    pictures.is_dir().then(|| canonical_path(&pictures))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+fn system_pictures_directory(home: Option<&std::path::Path>) -> Option<PathBuf> {
+    let pictures = home?.join("Pictures");
+    pictures.is_dir().then(|| canonical_path(&pictures))
 }
 fn load_runtime_project() -> Result<(Project, PathBuf), Box<dyn std::error::Error>> {
     let local_project = std::path::Path::new("settings/runtime/DIPfile");
@@ -1580,11 +1667,22 @@ impl Settings {
         let file_shortcuts = read_file_shortcuts(&dip, settings_root)?;
         let example_files = read_example_files(&project);
         let example_pairs = read_example_pairs(&project);
+        let home_directory = super::user_home_directory();
+        let pictures_directory = system_pictures_directory(home_directory.as_deref());
+        let figure_export_directory = resolve_export_directory(
+            &values.string("export.figure_directory")?,
+            home_directory.as_deref(),
+            pictures_directory.as_deref(),
+        );
         let settings = Self {
             tutorial_tips: values.boolean("application.tutorial_tips")?,
             show_hidden_files: values.boolean("application.show_hidden_files")?,
             update_check_on_startup: values.boolean("application.update_check_on_startup")?,
             update_repository,
+            figure_export_directory,
+            figure_export_format: values.string("export.format")?,
+            figure_export_white_background: values.boolean("export.white_background")?,
+            figure_export_include_title: values.boolean("export.include_title")?,
             user_override_path: user_directory.join(USER_OVERRIDE),
             user_directory: canonical_path(&user_directory),
             recent_files,
@@ -1676,6 +1774,7 @@ impl Settings {
             heatmap_value_min,
             heatmap_value_max,
             heatmap_default_log_scale: values.boolean("views.slice_2d.default_log_scale")?,
+            heatmap_invert_row_axis: values.boolean("views.slice_2d.invert_row_axis")?,
             heatmap_legend_width: values.pixels("views.slice_2d.legend_width")?,
             heatmap_legend_fraction: values.fraction("views.slice_2d.legend_fraction")?,
             heatmap_max_cells: bounded_count(
@@ -1688,6 +1787,7 @@ impl Settings {
             distribution_x_tick_spacing: values.pixels("views.profiles_1d.x_tick_spacing")?,
             distribution_y_tick_intervals: values.count("views.profiles_1d.y_tick_intervals")?,
             profile_default_log_scale: values.boolean("views.profiles_1d.default_log_scale")?,
+            profile_invert_value_axis: values.boolean("views.profiles_1d.invert_value_axis")?,
             volume_default_opacity: values.fraction("views.spatial_3d.default_opacity")?,
             volume_default_log_scale: values.boolean("views.spatial_3d.default_log_scale")?,
             volume_max_zoom: values.fraction("views.spatial_3d.max_zoom")?,
@@ -1703,6 +1803,7 @@ impl Settings {
             map_zoom_detail_factor: values.fraction("views.world_map.zoom_detail_factor")?,
             map_point_radius: values.fraction("views.world_map.point_radius")?,
             map_show_pics: values.boolean("views.world_map.show_pics")?,
+            map_grid_labels: values.boolean("views.world_map.grid_labels")?,
             map_pinned_default: PinnedDefault::from_key(
                 &values.string("views.world_map.pinned_default")?,
             )
@@ -1915,11 +2016,19 @@ mod settings_tests {
         default_wgpu_backends, ensure_user_project, forwarded_x11_from_env, initial_user_overrides,
         load_project_with_user_resources, read_example_files, read_example_pairs,
         read_file_shortcuts, read_recent_files_cache, recent_files_cache_path,
-        remember_recent_file, user_settings_directory, write_recent_files_cache, Settings,
+        remember_recent_file, resolve_export_directory, user_settings_directory,
+        write_recent_files_cache, Settings,
     };
     use dear_app::wgpu;
     use scinumtools3::Project;
     use std::path::Path;
+
+    #[test]
+    fn profile_and_slice_origin_defaults_match_conventions() {
+        let settings = Settings::load().unwrap();
+        assert!(!settings.profile_invert_value_axis);
+        assert!(settings.heatmap_invert_row_axis);
+    }
 
     #[test]
     fn forwarded_x11_detection_uses_loopback_displays_and_ssh_sessions() {
@@ -1971,6 +2080,44 @@ mod settings_tests {
         let settings = Settings::load().unwrap();
         assert!(settings.update_check_on_startup);
         assert_eq!(settings.update_repository, "vrtulka23/h5jive");
+    }
+
+    #[test]
+    fn figure_export_defaults_are_loaded_from_dipl() {
+        let settings = Settings::load().unwrap();
+        assert_eq!(settings.figure_export_format, "png");
+        assert!(!settings.figure_export_white_background);
+        assert!(settings.figure_export_include_title);
+    }
+
+    #[test]
+    fn figure_export_directory_prefers_pictures_then_home() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-export-directory-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let home = root.join("home");
+        let pictures = home.join("Pictures");
+        std::fs::create_dir_all(&pictures).unwrap();
+
+        assert_eq!(
+            resolve_export_directory("", Some(&home), Some(&pictures)),
+            super::canonical_path(&pictures)
+        );
+        assert_eq!(
+            resolve_export_directory("", Some(&home), Some(&root.join("missing"))),
+            super::canonical_path(&home)
+        );
+        assert_eq!(
+            resolve_export_directory("figures/exports", Some(&home), Some(&pictures)),
+            super::canonical_path(&home.join("figures/exports"))
+        );
+
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

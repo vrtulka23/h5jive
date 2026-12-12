@@ -123,14 +123,21 @@ the splitter is dragged.
   full line loads. The plot badge shows the sample count per line and changes
   from **Overview** to **Settled** when the full read finishes. The
   **Lin | Log** switch above the line legend changes the value-axis scaling;
-  logarithmic mode uses positive finite values.
+  logarithmic mode uses positive finite values. The value origin is at the
+  bottom-left by default; set `viewer.views.profiles_1d.invert_value_axis` to
+  `true` in DIPL to draw values from top to bottom instead. Descending
+  coordinate axes are still drawn in increasing coordinate order.
 - **2D slice:** choose the displayed axes and pinned dimensions; adjust the
   value range, and select the colormap and special-value colors from
   **Appearance > Data colors**. Large arrays first show a sampled overview; visible
   zoom tiles load in the background. Automatic colors use the overview range
   for these arrays, avoiding a second full-plane read. The **Lin | Log** switch
   above the colorbar changes the color scale; logarithmic mode uses positive
-  finite values and limits.
+  finite values and limits. Row 0 is shown at the top by default so the image
+  matches the data table; set `viewer.views.slice_2d.invert_row_axis` to
+  `false` in DIPL for a conventional bottom-left origin. Tick labels show the
+  index first and the coordinate value below it. Zooming out stops at the full
+  slice extent; zoom in further to inspect individual cells.
 - **3D projection:** view voxel data with axis remapping, index ranges, opacity,
   logarithmic coloring, and preset orientations. Left drag rotates the object;
   right or middle drag, or Shift+left drag, moves it. Use **Center object** to
@@ -157,15 +164,20 @@ the splitter is dragged.
   are available. Icon buttons to the left of **Update** switch pixel styles
   immediately, and **Dummy color** offers a color picker. Wheel zoom is centered
   on the pointer; drag to pan. Use the zoom arrows or select a PICS site to zoom
-  in. **Data opacity** lets the Earth image show through the observations. The
-  **Lin | Log** switch above the colorbar changes the color scale; logarithmic
-  mode uses positive finite values. Press **Update** to apply color, opacity,
-  and PICS visibility. For 4D data it also loads the chosen pinned fourth-axis
-  plane.
+  in. Latitude and longitude labels mark the visible grid lines in both the flat
+  map and globe, with crowded labels omitted automatically; disable them with
+  `viewer.views.world_map.grid_labels`. **Data opacity** lets the Earth image
+  show through the observations. The **Lin | Log** switch above the colorbar
+  changes the color scale; logarithmic mode uses positive finite values. Press
+  **Update** to apply color, opacity, and PICS visibility. For 4D data it also
+  loads the chosen pinned fourth-axis plane.
 - **Globe:** rotate the geolocated samples and PICS regions on a sphere by
   dragging, and zoom with the wheel or zoom arrows. Select a PICS site to center
   it. Filled footprints and 50% opacity are the initial settings when bounds
   are available. **Data opacity** controls the transparency of the observations.
+  Latitude and longitude labels follow the visible graticule; when zoomed in
+  beyond the globe edge, they snap to the viewport border at the grid crossings.
+  Grid lines outside the visible viewport are not labeled.
   Pixel style buttons apply immediately; color, opacity, PICS, and data
   controls apply when **Update** is clicked. The **Lin | Log** switch above the
   colorbar changes the color scale; logarithmic mode uses positive finite
@@ -185,10 +197,22 @@ Each plot view has Reset and zoom controls below the value buttons and above
 its legend. They act immediately. Reset restores the initial plot limits or
 camera position and orientation.
 
-Choose **Files > Save current view...** to save the displayed view as a PNG or
-JPEG image. The export includes a caption with the view, source file, dataset
-path, dataset shape, and relevant axes or map settings. Enter a filename ending
-in `.png`, `.jpg`, or `.jpeg`.
+Choose **Files > Save current view...** to save the displayed view as PNG, JPEG,
+or PDF. The dialog also chooses a background that matches the rendered figure
+or is white, and whether to include the title. These defaults come from
+`viewer.export.format`, `viewer.export.white_background`, and
+`viewer.export.include_title`. The exported figure is composed separately from
+the application chrome: it contains the plot, its colorbar or legend, an
+optional title, and a caption with the source file and dataset path on their
+own lines, followed by one consolidated line containing the dataset shape,
+relevant axes or map settings, and the UTC export time. Menus, navigation
+buttons, visibility switches, and other controls are omitted.
+
+Figures are saved in `viewer.export.figure_directory`. When that setting is
+empty, H5Jive uses the system Pictures folder, falling back to your home folder
+if Pictures is unavailable. Relative setting values and relative filenames in
+the save dialog resolve from your home folder and the configured export folder,
+respectively.
 
 Special values such as NaN, infinities, and fill values use the colors shared
 with the 2D view. In the bundled Band 3 sample, select

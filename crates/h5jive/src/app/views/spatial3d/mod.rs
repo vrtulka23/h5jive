@@ -181,6 +181,7 @@ impl App {
         let legend_width = 126.0_f32.min(available[0] * 0.26);
         let size = [available[0] - legend_width - PANEL_GAP, available[1] - 2.0];
         let origin = ui.cursor_screen_pos();
+        self.session.figure_rect = [origin[0], origin[1], size[0], size[1]];
         let encoding_supported = self.dataset.numeric_packing.is_some();
         self.volume.visibility.encoding = self.workspace.value_visibility.encoding;
         ui.invisible_button_options(
@@ -232,12 +233,6 @@ impl App {
             self.volume.navigation_at = Some(Instant::now());
         }
         let draw = ui.get_window_draw_list();
-        draw.add_rect(
-            origin,
-            [origin[0] + size[0], origin[1] + size[1]],
-            self.settings.palette.border,
-        )
-        .build();
         let clip = draw.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
         let base_scale = size[0].min(size[1]) * 0.53 * self.volume.zoom;
         let ratios = volume_axis_ratios(&slice, shape);
@@ -436,7 +431,9 @@ impl App {
             }
             None => {}
         }
-        let axis_marks = self.volume_axis_marks(selection, &slice, shape, bounds, center, scale);
+        let axis_marks =
+            self.volume_axis_marks(ui, selection, &slice, shape, bounds, center, scale);
+        let hull = projected_volume_hull(bounds, center, scale, self.volume.rotation);
         for mark in &axis_marks {
             draw_axis_mark(
                 ui,
@@ -445,52 +442,56 @@ impl App {
                 center,
                 scale,
                 self.volume.rotation,
+                &hull,
                 self.settings.palette.text,
             );
         }
-        if let Some((status, render_size, source_sampled)) = render_status {
-            let detail = format!("{} × {} px", render_size[0], render_size[1]);
-            let source = if source_sampled {
-                "Sampled voxel detail"
-            } else {
-                "Native voxel detail"
-            };
-            let status_size = ui.calc_text_size(status);
-            let detail_size = ui.calc_text_size(&detail);
-            let source_size = ui.calc_text_size(source);
-            let badge_width = (status_size[0] + detail_size[0] + 29.0).max(source_size[0] + 20.0);
-            let badge_height = status_size[1] + source_size[1] + 17.0;
-            if badge_width + 24.0 <= size[0] && badge_height + 24.0 <= size[1] {
-                let badge_min = [origin[0] + size[0] - badge_width - 12.0, origin[1] + 12.0];
-                let badge_max = [badge_min[0] + badge_width, badge_min[1] + badge_height];
-                let mut background = self.settings.palette.panel;
-                background[3] = 1.0;
-                draw_control_surface(
-                    &draw,
-                    badge_min,
-                    badge_max,
-                    background,
-                    self.settings.palette.border,
-                    4.0,
-                );
-                let text_y = badge_min[1] + 5.0;
-                draw.add_text(
-                    [badge_min[0] + 10.0, text_y],
-                    self.settings.palette.accent,
-                    status,
-                );
-                draw.add_text(
-                    [badge_min[0] + 19.0 + status_size[0], text_y],
-                    self.settings.palette.text,
-                    detail,
-                );
-                let mut source_color = self.settings.palette.text;
-                source_color[3] *= 0.7;
-                draw.add_text(
-                    [badge_min[0] + 10.0, text_y + status_size[1] + 3.0],
-                    source_color,
-                    source,
-                );
+        if self.session.pending_export.is_none() {
+            if let Some((status, render_size, source_sampled)) = render_status {
+                let detail = format!("{} × {} px", render_size[0], render_size[1]);
+                let source = if source_sampled {
+                    "Sampled voxel detail"
+                } else {
+                    "Native voxel detail"
+                };
+                let status_size = ui.calc_text_size(status);
+                let detail_size = ui.calc_text_size(&detail);
+                let source_size = ui.calc_text_size(source);
+                let badge_width =
+                    (status_size[0] + detail_size[0] + 29.0).max(source_size[0] + 20.0);
+                let badge_height = status_size[1] + source_size[1] + 17.0;
+                if badge_width + 24.0 <= size[0] && badge_height + 24.0 <= size[1] {
+                    let badge_min = [origin[0] + size[0] - badge_width - 12.0, origin[1] + 12.0];
+                    let badge_max = [badge_min[0] + badge_width, badge_min[1] + badge_height];
+                    let mut background = self.settings.palette.panel;
+                    background[3] = 1.0;
+                    draw_control_surface(
+                        &draw,
+                        badge_min,
+                        badge_max,
+                        background,
+                        self.settings.palette.border,
+                        4.0,
+                    );
+                    let text_y = badge_min[1] + 5.0;
+                    draw.add_text(
+                        [badge_min[0] + 10.0, text_y],
+                        self.settings.palette.accent,
+                        status,
+                    );
+                    draw.add_text(
+                        [badge_min[0] + 19.0 + status_size[0], text_y],
+                        self.settings.palette.text,
+                        detail,
+                    );
+                    let mut source_color = self.settings.palette.text;
+                    source_color[3] *= 0.7;
+                    draw.add_text(
+                        [badge_min[0] + 10.0, text_y + status_size[1] + 3.0],
+                        source_color,
+                        source,
+                    );
+                }
             }
         }
         drop(clip);
@@ -498,16 +499,26 @@ impl App {
         drop(draw);
         let fixed_log_range_invalid =
             !self.settings.heatmap_auto_range && self.volume.log_scale && displayed_range.is_none();
-        draw_volume_legend(
-            ui,
-            [
-                origin[0] + size[0] + PANEL_GAP,
-                origin[1] + plot_nav_height(encoding_supported),
-            ],
+        let exporting = self.session.pending_export.is_some();
+        let legend_x = origin[0] + size[0] + PANEL_GAP;
+        let legend_origin = if exporting {
+            [legend_x, origin[1]]
+        } else {
+            [legend_x, origin[1] + plot_nav_height(encoding_supported)]
+        };
+        let legend_size = if exporting {
+            [legend_width, size[1]]
+        } else {
             [
                 legend_width,
                 (size[1] - plot_nav_height(encoding_supported)).max(1.0),
-            ],
+            ]
+        };
+        self.session.figure_legend_rect = Some([legend_x, origin[1], legend_width, size[1]]);
+        draw_volume_legend(
+            ui,
+            legend_origin,
+            legend_size,
             displayed_range,
             &mut self.volume.log_scale,
             fixed_log_range_invalid,
@@ -515,19 +526,24 @@ impl App {
             self.settings.data_colormap(),
             self.settings.display_decimals,
             self.settings.tutorial_tips,
+            !exporting,
         );
-        let (nav, visibility_changed) = draw_visibility_navigation(
-            ui,
-            "volume",
-            [origin[0] + available[0] - legend_width, origin[1]],
-            legend_width,
-            self.volume.zoom,
-            &mut self.volume.visibility,
-            &self.settings.palette,
-            self.settings.tutorial_tips,
-            None,
-            encoding_supported,
-        );
+        let (nav, visibility_changed) = if exporting {
+            (PlotNavAction::None, ValueVisibilityChange::default())
+        } else {
+            draw_visibility_navigation(
+                ui,
+                "volume",
+                [origin[0] + available[0] - legend_width, origin[1]],
+                legend_width,
+                self.volume.zoom,
+                &mut self.volume.visibility,
+                &self.settings.palette,
+                self.settings.tutorial_tips,
+                None,
+                encoding_supported,
+            )
+        };
         if visibility_changed.encoding_changed {
             self.workspace.value_visibility.encoding = self.volume.visibility.encoding;
             self.invalidate_value_encoding_caches();
@@ -564,6 +580,7 @@ impl App {
 
     fn volume_axis_marks(
         &mut self,
+        ui: &Ui,
         selection: &Selection,
         slice: &VolumeSlice,
         shape: &[usize],
@@ -586,6 +603,7 @@ impl App {
             let from_screen = project_rotated(origin, center, scale, self.volume.rotation).0;
             let to_screen = project_rotated(end, center, scale, self.volume.rotation).0;
             let pixels = (to_screen[0] - from_screen[0]).hypot(to_screen[1] - from_screen[1]);
+            let label_outward = axis_label_direction(from_screen, to_screen, center);
             // Short segments let each part of an axis take its own place in depth order.
             for segment in 0..16 {
                 let mut from = origin;
@@ -609,6 +627,7 @@ impl App {
             far[outward] += outward_direction * offset(outward, 18.0);
             marks.push(AxisMark::AxisName {
                 point: far,
+                outward: label_outward,
                 label: format!(
                     "{}: {}",
                     ["X", "Y", "Z"][slot],
@@ -644,9 +663,11 @@ impl App {
                     thickness: 1.3,
                 });
                 tip[outward] += outward_direction * offset(outward, 11.0);
+                let label = self.coordinate_label(selection, axis, index);
                 marks.push(AxisMark::Text {
                     point: tip,
-                    label: self.coordinate_label(selection, axis, index),
+                    outward: label_outward,
+                    label: super::AxisTickLabel::new(index, &label).centered(ui),
                 });
             }
         }
@@ -662,10 +683,12 @@ enum AxisMark {
     },
     Text {
         point: [f32; 3],
+        outward: [f32; 2],
         label: String,
     },
     AxisName {
         point: [f32; 3],
+        outward: [f32; 2],
         label: String,
     },
 }

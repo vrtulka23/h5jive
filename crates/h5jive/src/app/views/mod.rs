@@ -10,6 +10,9 @@ mod slice2d;
 mod spatial3d;
 mod world_map;
 
+use crate::core::tick_coordinate;
+use dear_app::imgui::Ui;
+
 pub(super) use color::continuous_color;
 pub(super) use geospatial::{
     draw_geo_controls, draw_geo_point, geo_controls_height, geo_point_stride, observation_color,
@@ -23,3 +26,87 @@ pub(super) use slice2d::*;
 #[cfg(test)]
 pub(super) use spatial3d::project_rotated;
 pub(super) use spatial3d::DepthShading;
+
+pub(super) struct AxisTickLabel<'a> {
+    index: String,
+    coordinate: Option<&'a str>,
+}
+
+impl<'a> AxisTickLabel<'a> {
+    pub(super) fn new(index: usize, label: &'a str) -> Self {
+        Self {
+            index: index.to_string(),
+            coordinate: tick_coordinate(index, label),
+        }
+    }
+
+    pub(super) fn index(&self) -> &str {
+        &self.index
+    }
+
+    pub(super) fn coordinate(&self) -> Option<&'a str> {
+        self.coordinate
+    }
+
+    pub(super) fn width(&self, ui: &Ui) -> f32 {
+        let index_width = ui.calc_text_size(&self.index)[0];
+        let coordinate_width = self
+            .coordinate
+            .map_or(0.0, |coordinate| ui.calc_text_size(coordinate)[0]);
+        index_width.max(coordinate_width)
+    }
+
+    pub(super) fn centered(&self, ui: &Ui) -> String {
+        let Some(coordinate) = self.coordinate else {
+            return self.index.clone();
+        };
+        let index_width = ui.calc_text_size(&self.index)[0];
+        let coordinate_width = ui.calc_text_size(coordinate)[0];
+        let space_width = ui.calc_text_size(" ")[0].max(1.0);
+        let index_padding =
+            (((coordinate_width - index_width).max(0.0) * 0.5) / space_width).round() as usize;
+        let coordinate_padding =
+            (((index_width - coordinate_width).max(0.0) * 0.5) / space_width).round() as usize;
+        format!(
+            "{}{}\n{}{coordinate}",
+            " ".repeat(index_padding),
+            self.index,
+            " ".repeat(coordinate_padding)
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn axis_tick_labels_center_the_coordinate_below_the_index() {
+        let mut context = dear_app::imgui::Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([800.0, 600.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let ui = context.frame();
+
+        let tick = AxisTickLabel::new(3, "3 (12.5)");
+        assert_eq!(tick.index(), "3");
+        assert_eq!(tick.coordinate(), Some("12.5"));
+        let centered = tick.centered(&ui);
+        let lines = centered.lines().collect::<Vec<_>>();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].trim(), "3");
+        assert_eq!(lines[1].trim(), "12.5");
+        let first_width = ui.calc_text_size(lines[0])[0];
+        let second_width = ui.calc_text_size(lines[1])[0];
+        assert!((first_width - second_width).abs() <= ui.calc_text_size(" ")[0] + 0.5);
+
+        let tick = AxisTickLabel::new(3, "3");
+        assert_eq!(tick.coordinate(), None);
+        assert_eq!(tick.centered(&ui), "3");
+    }
+}

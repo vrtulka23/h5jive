@@ -11,6 +11,10 @@ default_log_scale bool = false
   ?descr "Start the 2D color scale in logarithmic mode using positive finite values."
   !setup
 
+invert_row_axis bool = true
+  ?descr "Put row 0 at the top so the slice matches table row order; disable for the conventional bottom-left origin."
+  !setup
+
 range_mode str = "auto"
   ?descr "Choose the data-derived or fixed numeric color range."
   !options ["auto", "fixed"]

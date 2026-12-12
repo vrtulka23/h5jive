@@ -1,5 +1,8 @@
 use super::super::*;
-use super::world_map::geospatial_point_budget;
+use super::world_map::{
+    draw_grid_label, format_latitude, format_longitude, geospatial_point_budget, grid_label_colors,
+    GRID_LABEL_FONT_SIZE, LATITUDE_LABEL_GAP, LONGITUDE_LABEL_GAP,
+};
 use super::{coastlines, draw_geo_controls, observation_color, pixel_hover_distance};
 
 type Projected = GlobePoint;
@@ -90,6 +93,438 @@ fn project(lon: f32, lat: f32, center: [f32; 2], radius: f32, yaw: f32, pitch: f
     .project(lon, lat)
 }
 
+fn visible_equator_marks(
+    center: [f32; 2],
+    radius: f32,
+    yaw: f32,
+    pitch: f32,
+    step: usize,
+) -> Vec<([f32; 2], i32)> {
+    let mut marks = Vec::new();
+    for longitude in (-180_i32..180).step_by(step) {
+        if longitude.abs() == 180 {
+            continue;
+        }
+        let point = project(longitude as f32, 0.0, center, radius, yaw, pitch);
+        if point.depth >= 0.0 {
+            marks.push((point.point, longitude));
+        }
+    }
+    marks.sort_by(|a, b| a.0[0].total_cmp(&b.0[0]));
+    marks
+}
+
+fn visible_latitude_edge_marks(
+    center: [f32; 2],
+    radius: f32,
+    pitch: f32,
+    step: usize,
+) -> Vec<(f32, i32)> {
+    let cos_pitch = pitch.cos();
+    if cos_pitch.abs() < 1e-4 {
+        return Vec::new();
+    }
+    let mut marks = Vec::new();
+    for latitude in (-90_i32..=90).step_by(step) {
+        if latitude.abs() == 90 {
+            continue;
+        }
+        let normalized_y = (latitude as f32).to_radians().sin() / cos_pitch;
+        if normalized_y.abs() > 1.0 + 1e-4 {
+            continue;
+        }
+        let normalized_y = normalized_y.clamp(-1.0, 1.0);
+        marks.push((center[1] - radius * normalized_y, latitude));
+    }
+    marks.sort_by(|a, b| b.0.total_cmp(&a.0));
+    marks
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ViewBorder {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+const LONGITUDE_BORDERS: [ViewBorder; 4] = [
+    ViewBorder::Bottom,
+    ViewBorder::Top,
+    ViewBorder::Left,
+    ViewBorder::Right,
+];
+const LATITUDE_BORDERS: [ViewBorder; 4] = [
+    ViewBorder::Left,
+    ViewBorder::Right,
+    ViewBorder::Top,
+    ViewBorder::Bottom,
+];
+
+fn meridian_samples(
+    longitude: f32,
+    center: [f32; 2],
+    radius: f32,
+    yaw: f32,
+    pitch: f32,
+) -> Vec<([f32; 2], f32)> {
+    (-90..=90)
+        .step_by(2)
+        .map(|latitude| {
+            let point = project(longitude, latitude as f32, center, radius, yaw, pitch);
+            (point.point, point.depth)
+        })
+        .collect()
+}
+
+fn parallel_samples(
+    latitude: f32,
+    center: [f32; 2],
+    radius: f32,
+    yaw: f32,
+    pitch: f32,
+) -> Vec<([f32; 2], f32)> {
+    (-180..=180)
+        .step_by(2)
+        .map(|longitude| {
+            let point = project(longitude as f32, latitude, center, radius, yaw, pitch);
+            (point.point, point.depth)
+        })
+        .collect()
+}
+
+fn segment_border_intersection(
+    start: [f32; 2],
+    end: [f32; 2],
+    min: [f32; 2],
+    max: [f32; 2],
+) -> Option<[f32; 2]> {
+    let delta = [end[0] - start[0], end[1] - start[1]];
+    let mut enter = 0.0_f32;
+    let mut exit = 1.0_f32;
+    for (direction, distance) in [
+        (-delta[0], start[0] - min[0]),
+        (delta[0], max[0] - start[0]),
+        (-delta[1], start[1] - min[1]),
+        (delta[1], max[1] - start[1]),
+    ] {
+        if direction.abs() < 1e-6 {
+            if distance < 0.0 {
+                return None;
+            }
+            continue;
+        }
+        let fraction = distance / direction;
+        if direction < 0.0 {
+            enter = enter.max(fraction);
+        } else {
+            exit = exit.min(fraction);
+        }
+        if enter > exit {
+            return None;
+        }
+    }
+    let fraction = if enter > 1e-5 {
+        enter
+    } else if exit < 1.0 - 1e-5 {
+        exit
+    } else {
+        return None;
+    };
+    if !(0.0..=1.0).contains(&fraction) {
+        return None;
+    }
+    Some([
+        start[0] + delta[0] * fraction,
+        start[1] + delta[1] * fraction,
+    ])
+}
+
+fn border_side(point: [f32; 2], min: [f32; 2], max: [f32; 2]) -> ViewBorder {
+    let epsilon = 0.5;
+    if (point[0] - min[0]).abs() <= epsilon {
+        ViewBorder::Left
+    } else if (point[0] - max[0]).abs() <= epsilon {
+        ViewBorder::Right
+    } else if (point[1] - min[1]).abs() <= epsilon {
+        ViewBorder::Top
+    } else {
+        ViewBorder::Bottom
+    }
+}
+
+fn border_crossings(
+    points: &[([f32; 2], f32)],
+    min: [f32; 2],
+    max: [f32; 2],
+) -> Vec<([f32; 2], ViewBorder)> {
+    let mut crossings = Vec::new();
+    for pair in points.windows(2) {
+        if pair[0].1 < 0.0 || pair[1].1 < 0.0 {
+            continue;
+        }
+        let Some(point) = segment_border_intersection(pair[0].0, pair[1].0, min, max) else {
+            continue;
+        };
+        let delta = [pair[1].0[0] - pair[0].0[0], pair[1].0[1] - pair[0].0[1]];
+        let fraction = if delta[0].abs() >= delta[1].abs() && delta[0].abs() > 1e-6 {
+            (point[0] - pair[0].0[0]) / delta[0]
+        } else if delta[1].abs() > 1e-6 {
+            (point[1] - pair[0].0[1]) / delta[1]
+        } else {
+            0.0
+        };
+        let depth = pair[0].1 + (pair[1].1 - pair[0].1) * fraction;
+        if depth < 0.0 {
+            continue;
+        }
+        if crossings
+            .last()
+            .is_some_and(|(previous, _): &([f32; 2], ViewBorder)| {
+                (previous[0] - point[0]).hypot(previous[1] - point[1]) < 0.5
+            })
+        {
+            continue;
+        }
+        crossings.push((point, border_side(point, min, max)));
+    }
+    crossings
+}
+
+fn crosses_visible_interior(points: &[([f32; 2], f32)], min: [f32; 2], max: [f32; 2]) -> bool {
+    let margin = 1.5;
+    points.iter().any(|(point, depth)| {
+        *depth >= 0.0
+            && point[0] > min[0] + margin
+            && point[0] < max[0] - margin
+            && point[1] > min[1] + margin
+            && point[1] < max[1] - margin
+    })
+}
+
+fn choose_border(
+    crossings: &[([f32; 2], ViewBorder)],
+    order: [ViewBorder; 4],
+) -> Option<([f32; 2], ViewBorder)> {
+    order.iter().find_map(|side| {
+        crossings
+            .iter()
+            .find(|(_, crossing)| crossing == side)
+            .copied()
+    })
+}
+
+fn border_coordinate(point: [f32; 2], side: ViewBorder) -> f32 {
+    match side {
+        ViewBorder::Left | ViewBorder::Right => point[1],
+        ViewBorder::Top | ViewBorder::Bottom => point[0],
+    }
+}
+
+fn border_index(side: ViewBorder) -> usize {
+    match side {
+        ViewBorder::Left => 0,
+        ViewBorder::Right => 1,
+        ViewBorder::Top => 2,
+        ViewBorder::Bottom => 3,
+    }
+}
+
+fn border_rank(side: ViewBorder, order: [ViewBorder; 4]) -> usize {
+    order
+        .iter()
+        .position(|candidate| *candidate == side)
+        .unwrap_or(order.len())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_globe_border_labels(
+    ui: &Ui,
+    draw: &dear_app::imgui::DrawListMut<'_>,
+    cursor: [f32; 2],
+    area: [f32; 2],
+    center: [f32; 2],
+    radius: f32,
+    yaw: f32,
+    pitch: f32,
+    palette: &Palette,
+) {
+    let min = cursor;
+    let max = [cursor[0] + area[0], cursor[1] + area[1]];
+    let (text_color, background) = grid_label_colors(palette);
+    ui.with_font_and_size(Some(ui.current_font()), GRID_LABEL_FONT_SIZE, || {
+        let mut longitude_marks = Vec::new();
+        for longitude in (-180_i32..180).step_by(30) {
+            if longitude.abs() == 180 {
+                continue;
+            }
+            let points = meridian_samples(longitude as f32, center, radius, yaw, pitch);
+            if !crosses_visible_interior(&points, min, max) {
+                continue;
+            }
+            let crossings = border_crossings(&points, min, max);
+            if let Some(mark) = choose_border(&crossings, LONGITUDE_BORDERS) {
+                longitude_marks.push((mark, longitude));
+            }
+        }
+        longitude_marks.sort_by(|a, b| {
+            let (a_point, a_side) = a.0;
+            let (b_point, b_side) = b.0;
+            border_rank(a_side, LONGITUDE_BORDERS)
+                .cmp(&border_rank(b_side, LONGITUDE_BORDERS))
+                .then(
+                    border_coordinate(a_point, a_side)
+                        .total_cmp(&border_coordinate(b_point, b_side)),
+                )
+        });
+        let mut last_longitude = [f32::NEG_INFINITY; 4];
+        for ((point, side), longitude) in longitude_marks {
+            let coordinate = border_coordinate(point, side);
+            let slot = border_index(side);
+            if coordinate - last_longitude[slot] < LONGITUDE_LABEL_GAP {
+                continue;
+            }
+            last_longitude[slot] = coordinate;
+            let label = format_longitude(longitude);
+            let text_size = ui.calc_text_size(&label);
+            let position = border_label_position(point, side, text_size, min, max);
+            draw_grid_label(draw, position, text_size, &label, text_color, background);
+        }
+
+        let mut latitude_marks = Vec::new();
+        for latitude in (-90_i32..=90).step_by(30) {
+            if latitude.abs() == 90 {
+                continue;
+            }
+            let points = parallel_samples(latitude as f32, center, radius, yaw, pitch);
+            if !crosses_visible_interior(&points, min, max) {
+                continue;
+            }
+            let crossings = border_crossings(&points, min, max);
+            if let Some(mark) = choose_border(&crossings, LATITUDE_BORDERS) {
+                latitude_marks.push((mark, latitude));
+            }
+        }
+        latitude_marks.sort_by(|a, b| {
+            let (a_point, a_side) = a.0;
+            let (b_point, b_side) = b.0;
+            border_rank(a_side, LATITUDE_BORDERS)
+                .cmp(&border_rank(b_side, LATITUDE_BORDERS))
+                .then(
+                    border_coordinate(a_point, a_side)
+                        .total_cmp(&border_coordinate(b_point, b_side)),
+                )
+        });
+        let mut last_latitude = [f32::NEG_INFINITY; 4];
+        for ((point, side), latitude) in latitude_marks {
+            let coordinate = border_coordinate(point, side);
+            let slot = border_index(side);
+            if coordinate - last_latitude[slot] < LATITUDE_LABEL_GAP {
+                continue;
+            }
+            last_latitude[slot] = coordinate;
+            let label = format_latitude(latitude);
+            let text_size = ui.calc_text_size(&label);
+            let position = border_label_position(point, side, text_size, min, max);
+            draw_grid_label(draw, position, text_size, &label, text_color, background);
+        }
+    });
+}
+
+fn border_label_position(
+    point: [f32; 2],
+    side: ViewBorder,
+    size: [f32; 2],
+    min: [f32; 2],
+    max: [f32; 2],
+) -> [f32; 2] {
+    let x_min = min[0] + 4.0;
+    let x_max = (max[0] - size[0] - 4.0).max(x_min);
+    let y_min = min[1] + 2.0;
+    let y_max = (max[1] - size[1] - 2.0).max(y_min);
+    match side {
+        ViewBorder::Left => [x_min, (point[1] - size[1] * 0.5).clamp(y_min, y_max)],
+        ViewBorder::Right => [x_max, (point[1] - size[1] * 0.5).clamp(y_min, y_max)],
+        ViewBorder::Top => [(point[0] - size[0] * 0.5).clamp(x_min, x_max), y_min],
+        ViewBorder::Bottom => [(point[0] - size[0] * 0.5).clamp(x_min, x_max), y_max],
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_globe_grid_labels(
+    ui: &Ui,
+    draw: &dear_app::imgui::DrawListMut<'_>,
+    cursor: [f32; 2],
+    area: [f32; 2],
+    center: [f32; 2],
+    radius: f32,
+    yaw: f32,
+    pitch: f32,
+    palette: &Palette,
+) {
+    let (text_color, background) = grid_label_colors(palette);
+    let right = cursor[0] + area[0];
+    let bottom = cursor[1] + area[1];
+    let globe_fits = center[0] - radius >= cursor[0]
+        && center[0] + radius <= right
+        && center[1] - radius >= cursor[1]
+        && center[1] + radius <= bottom;
+    if !globe_fits {
+        draw_globe_border_labels(ui, draw, cursor, area, center, radius, yaw, pitch, palette);
+        return;
+    }
+    ui.with_font_and_size(Some(ui.current_font()), GRID_LABEL_FONT_SIZE, || {
+        let mut last_x = f32::NEG_INFINITY;
+        for (equator, longitude) in visible_equator_marks(center, radius, yaw, pitch, 30) {
+            let label = format_longitude(longitude);
+            let text_size = ui.calc_text_size(&label);
+            let position_x = (equator[0] - text_size[0] * 0.5).clamp(
+                cursor[0] + 4.0,
+                (right - text_size[0] - 4.0).max(cursor[0] + 4.0),
+            );
+            let position_y = (equator[1] + 4.0).clamp(
+                cursor[1] + 2.0,
+                (bottom - text_size[1] - 2.0).max(cursor[1] + 2.0),
+            );
+            if position_x - last_x < LONGITUDE_LABEL_GAP {
+                continue;
+            }
+            last_x = position_x;
+            draw_grid_label(
+                draw,
+                [position_x, position_y],
+                text_size,
+                &label,
+                text_color,
+                background,
+            );
+        }
+
+        let mut last_y = f32::INFINITY;
+        for (y, latitude) in visible_latitude_edge_marks(center, radius, pitch, 30) {
+            let label = format_latitude(latitude);
+            let text_size = ui.calc_text_size(&label);
+            let dy = y - center[1];
+            let left = center[0] - (radius * radius - dy * dy).max(0.0).sqrt() - 8.0;
+            let position = [
+                (left - text_size[0]).clamp(
+                    cursor[0] + 4.0,
+                    (right - text_size[0] - 4.0).max(cursor[0] + 4.0),
+                ),
+                (y - text_size[1] * 0.5).clamp(
+                    cursor[1] + 2.0,
+                    (bottom - text_size[1] - 2.0).max(cursor[1] + 2.0),
+                ),
+            ];
+            if last_y - y < LATITUDE_LABEL_GAP {
+                continue;
+            }
+            last_y = y;
+            draw_grid_label(draw, position, text_size, &label, text_color, background);
+        }
+    });
+}
+
 const AUTO_CENTER_DURATION: Duration = Duration::from_millis(500);
 
 impl GlobeRotation {
@@ -151,6 +586,7 @@ impl App {
     }
 
     pub(crate) fn draw_globe_view(&mut self, ui: &Ui) {
+        let exporting = self.session.pending_export.is_some();
         let source = self.selected_geo_source();
         let encoding_supported = source.as_ref().is_some_and(|source| {
             self.session.files[source.selection.file]
@@ -220,6 +656,7 @@ impl App {
         ];
         let cursor = ui.cursor_screen_pos();
         self.session.view_rect = [cursor[0], cursor[1], available[0], area[1]];
+        self.session.figure_rect = [cursor[0], cursor[1], area[0], area[1]];
         let center = [cursor[0] + area[0] * 0.5, cursor[1] + area[1] * 0.5];
         let radius = (area[0].min(area[1]) * 0.43 * self.geo.globe_zoom).max(10.0);
         ui.invisible_button("##globe_canvas", area);
@@ -413,6 +850,7 @@ impl App {
         let fixed_log_range_invalid =
             !self.settings.heatmap_auto_range && log_scale && range.is_none();
         let mut nearest: Option<(&MapPoint, f32)> = None;
+        let mut export_legend_rect = None;
         if let Some(Ok(data)) = map_data {
             let stride = geo_point_stride(data.points.len(), max_points);
             let dense = data.points.len().div_ceil(stride) > DENSE_GEO_POINT_THRESHOLD;
@@ -507,22 +945,24 @@ impl App {
                 }
             }
         }
-        if let Some(Ok(data)) = map_data {
-            let current = self
-                .geo
-                .map_cache
-                .as_ref()
-                .is_some_and(|(cached, _)| key.as_ref() == Some(cached));
-            let (status, detail) = geo_render_badge(data, current);
-            draw_render_badge(
-                ui,
-                &draw,
-                cursor,
-                [cursor[0] + area[0], cursor[1] + area[1]],
-                status,
-                &detail,
-                palette,
-            );
+        if self.session.pending_export.is_none() {
+            if let Some(Ok(data)) = map_data {
+                let current = self
+                    .geo
+                    .map_cache
+                    .as_ref()
+                    .is_some_and(|(cached, _)| key.as_ref() == Some(cached));
+                let (status, detail) = geo_render_badge(data, current);
+                draw_render_badge(
+                    ui,
+                    &draw,
+                    cursor,
+                    [cursor[0] + area[0], cursor[1] + area[1]],
+                    status,
+                    &detail,
+                    palette,
+                );
+            }
         }
         let mut hovered_pics = false;
         if options.show_pics {
@@ -600,19 +1040,41 @@ impl App {
                 }
             }
         }
+        if self.settings.map_grid_labels {
+            draw_globe_grid_labels(
+                ui,
+                &draw,
+                cursor,
+                area,
+                center,
+                radius,
+                self.geo.globe_yaw,
+                self.geo.globe_pitch,
+                palette,
+            );
+        }
         drop(clip);
         drop(draw);
         if let Some(Ok(data)) = map_data {
-            draw_heatmap_legend(
-                ui,
-                [
-                    cursor[0] + area[0] + legend_gap,
-                    cursor[1] + plot_nav_height(encoding_supported),
-                ],
+            let legend_x = cursor[0] + area[0] + legend_gap;
+            let legend_origin = if exporting {
+                [legend_x, cursor[1]]
+            } else {
+                [legend_x, cursor[1] + plot_nav_height(encoding_supported)]
+            };
+            let legend_size = if exporting {
+                [legend_width, area[1]]
+            } else {
                 [
                     legend_width,
                     (area[1] - plot_nav_height(encoding_supported)).max(1.0),
-                ],
+                ]
+            };
+            export_legend_rect = Some([legend_x, cursor[1], legend_width, area[1]]);
+            draw_heatmap_legend(
+                ui,
+                legend_origin,
+                legend_size,
                 range,
                 &mut log_scale,
                 false,
@@ -621,6 +1083,7 @@ impl App {
                 palette,
                 self.settings.display_decimals,
                 self.settings.tutorial_tips,
+                !exporting,
             );
             if let Some((p, _)) = nearest.filter(|_| !hovered_pics) {
                 show_plain_tip(
@@ -646,24 +1109,29 @@ impl App {
         } else if source.is_none() {
             ui.text("Select a geolocated dataset to display it on the globe.");
         }
+        self.session.figure_legend_rect = export_legend_rect;
         self.geo.globe_log_scale = log_scale;
         let nav_width = if legend_width > 0.0 {
             legend_width
         } else {
             110.0_f32.min(available[0])
         };
-        let (nav, visibility_changed) = draw_visibility_navigation(
-            ui,
-            "globe",
-            [cursor[0] + available[0] - nav_width, cursor[1]],
-            nav_width,
-            self.geo.globe_zoom,
-            &mut self.workspace.value_visibility,
-            palette,
-            self.settings.tutorial_tips,
-            Some(source.is_some()),
-            encoding_supported,
-        );
+        let (nav, visibility_changed) = if exporting {
+            (PlotNavAction::None, ValueVisibilityChange::default())
+        } else {
+            draw_visibility_navigation(
+                ui,
+                "globe",
+                [cursor[0] + available[0] - nav_width, cursor[1]],
+                nav_width,
+                self.geo.globe_zoom,
+                &mut self.workspace.value_visibility,
+                palette,
+                self.settings.tutorial_tips,
+                Some(source.is_some()),
+                encoding_supported,
+            )
+        };
         if visibility_changed.encoding_changed {
             self.invalidate_value_encoding_caches();
         }
@@ -793,5 +1261,105 @@ mod centering_tests {
         assert!(finished);
         assert!((yaw - (start_yaw + rotation.yaw_delta)).abs() < 1e-5);
         assert!((pitch - 30.0_f32.to_radians()).abs() < 1e-5);
+    }
+}
+
+#[cfg(test)]
+mod grid_label_tests {
+    use super::*;
+
+    #[test]
+    fn longitude_labels_follow_the_visible_equator() {
+        let marks = visible_equator_marks([100.0, 100.0], 80.0, 0.0, 0.0, 60);
+        assert_eq!(
+            marks
+                .iter()
+                .map(|(_, longitude)| *longitude)
+                .collect::<Vec<_>>(),
+            vec![-60, 0, 60]
+        );
+        assert!(marks.windows(2).all(|pair| pair[0].0[0] <= pair[1].0[0]));
+        assert!(marks
+            .iter()
+            .all(|(point, _)| (point[1] - 100.0).abs() < 0.001));
+    }
+
+    #[test]
+    fn latitude_labels_use_the_limb_height_of_each_parallel() {
+        let level = visible_latitude_edge_marks([100.0, 100.0], 80.0, 0.0, 30);
+        assert_eq!(
+            level
+                .iter()
+                .map(|(_, latitude)| *latitude)
+                .collect::<Vec<_>>(),
+            vec![-60, -30, 0, 30, 60]
+        );
+        assert!(level.windows(2).all(|pair| pair[0].0 >= pair[1].0));
+
+        let pitched = visible_latitude_edge_marks([100.0, 100.0], 80.0, 30.0_f32.to_radians(), 30);
+        let north_60 = pitched
+            .iter()
+            .find(|(_, latitude)| *latitude == 60)
+            .unwrap()
+            .0;
+        assert!((north_60 - 20.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn latitude_labels_skip_parallels_that_miss_the_limb() {
+        let marks = visible_latitude_edge_marks([100.0, 100.0], 80.0, 45.0_f32.to_radians(), 30);
+        assert_eq!(
+            marks
+                .iter()
+                .map(|(_, latitude)| *latitude)
+                .collect::<Vec<_>>(),
+            vec![-30, 0, 30]
+        );
+    }
+
+    #[test]
+    fn zoomed_longitude_ticks_snap_to_the_border_intersection() {
+        let min = [-100.0, -50.0];
+        let max = [100.0, 50.0];
+        let points = meridian_samples(0.0, [0.0, 0.0], 1000.0, 0.0, 0.0);
+        let crossings = border_crossings(&points, min, max);
+        let (point, side) = choose_border(&crossings, LONGITUDE_BORDERS).unwrap();
+        assert_eq!(side, ViewBorder::Bottom);
+        assert!(point[0].abs() < 0.1);
+        assert!((point[1] - 50.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn zoomed_latitude_ticks_snap_to_the_border_intersection() {
+        let min = [-100.0, -50.0];
+        let max = [100.0, 50.0];
+        let points = parallel_samples(0.0, [0.0, 0.0], 1000.0, 0.0, 0.0);
+        let crossings = border_crossings(&points, min, max);
+        let (point, side) = choose_border(&crossings, LATITUDE_BORDERS).unwrap();
+        assert_eq!(side, ViewBorder::Left);
+        assert!((point[0] + 100.0).abs() < 0.1);
+        assert!(point[1].abs() < 0.1);
+    }
+
+    #[test]
+    fn border_labels_sit_just_inside_the_viewport() {
+        let min = [-100.0, -50.0];
+        let max = [100.0, 50.0];
+        let bottom = border_label_position([0.0, 50.0], ViewBorder::Bottom, [20.0, 10.0], min, max);
+        assert!((bottom[0] + 10.0).abs() < 0.1);
+        assert!((bottom[1] - 38.0).abs() < 0.1);
+        let left = border_label_position([-100.0, 0.0], ViewBorder::Left, [20.0, 10.0], min, max);
+        assert!((left[0] + 96.0).abs() < 0.1);
+        assert!((left[1] + 5.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn grid_lines_tangent_to_the_border_are_not_labeled() {
+        let min = [-100.0, -50.0];
+        let max = [100.0, 50.0];
+        let tangent = [([0.0, -50.0], 1.0), ([100.0, -50.0], 1.0)];
+        assert!(!crosses_visible_interior(&tangent, min, max));
+        let through = [([0.0, -50.0], 1.0), ([0.0, 0.0], 1.0)];
+        assert!(crosses_visible_interior(&through, min, max));
     }
 }

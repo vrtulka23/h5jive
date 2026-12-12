@@ -58,6 +58,8 @@ pub(super) struct SessionState {
     pub(super) export_dialog: Option<ExportDialog>,
     pub(super) pending_export: Option<PendingExport>,
     pub(super) view_rect: [f32; 4],
+    pub(super) figure_rect: [f32; 4],
+    pub(super) figure_legend_rect: Option<[f32; 4]>,
     pub(super) selection: Option<Selection>,
     pub(super) sync_restore_selection: Option<Selection>,
     pub(super) tree_tab_request: Option<usize>,
@@ -95,6 +97,8 @@ impl SessionState {
             export_dialog: None,
             pending_export: None,
             view_rect: [0.0; 4],
+            figure_rect: [0.0; 4],
+            figure_legend_rect: None,
             selection,
             sync_restore_selection: None,
             tree_tab_request,
@@ -445,6 +449,8 @@ pub(super) struct PaneViewState {
     pub(super) selection: Option<Selection>,
     pub(super) view: ViewMode,
     view_rect: [f32; 4],
+    figure_rect: [f32; 4],
+    figure_legend_rect: Option<[f32; 4]>,
     view_load_generation: Arc<AtomicU64>,
     selection_key: Option<Selection>,
     numeric_packing: Option<h5jive_data::NumericPacking>,
@@ -471,6 +477,8 @@ impl PaneViewState {
             selection: None,
             view,
             view_rect: [0.0; 4],
+            figure_rect: [0.0; 4],
+            figure_legend_rect: None,
             view_load_generation: Arc::new(AtomicU64::new(0)),
             selection_key: None,
             numeric_packing: None,
@@ -502,6 +510,11 @@ impl PaneViewState {
             &mut app.workspace.view_load_generation,
         );
         std::mem::swap(&mut self.view_rect, &mut app.session.view_rect);
+        std::mem::swap(&mut self.figure_rect, &mut app.session.figure_rect);
+        std::mem::swap(
+            &mut self.figure_legend_rect,
+            &mut app.session.figure_legend_rect,
+        );
         std::mem::swap(&mut self.selection_key, &mut app.dataset.selection_key);
         std::mem::swap(&mut self.numeric_packing, &mut app.dataset.numeric_packing);
         std::mem::swap(&mut self.axis_names, &mut app.dataset.axis_names);

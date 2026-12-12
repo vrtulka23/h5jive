@@ -294,6 +294,13 @@ impl App {
             + 16.0;
         let name_width =
             name_width.min((ui.content_region_avail()[0] - 28.0 - type_width - 100.0).max(70.0));
+        let origin = ui.cursor_screen_pos();
+        self.session.figure_rect = [
+            origin[0],
+            origin[1],
+            ui.content_region_avail()[0],
+            table_height,
+        ];
         ui.child_window("##metadata_attribute_list")
             .size([0.0, table_height])
             .build(ui, || {

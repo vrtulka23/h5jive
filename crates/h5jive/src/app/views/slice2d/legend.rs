@@ -12,21 +12,28 @@ pub(crate) fn draw_heatmap_legend(
     palette: &Palette,
     decimals: usize,
     tutorial_tips: bool,
+    show_toggle: bool,
 ) {
-    draw_color_scale_toggle(
-        ui,
-        "heatmap_color_scale",
-        [origin[0], origin[1] + 4.0],
-        size[0],
-        logarithmic,
-        palette,
-        tutorial_tips,
-    );
+    if show_toggle {
+        draw_color_scale_toggle(
+            ui,
+            "heatmap_color_scale",
+            [origin[0], origin[1] + 4.0],
+            size[0],
+            logarithmic,
+            palette,
+            tutorial_tips,
+        );
+    }
     let logarithmic = *logarithmic;
     let range = sanitize_color_range(range, logarithmic);
     let draw = ui.get_window_draw_list();
     let text_color = palette.text;
-    let title_y = origin[1] + COLOR_SCALE_TOGGLE_HEIGHT + COLOR_SCALE_TOGGLE_GAP;
+    let title_y = if show_toggle {
+        origin[1] + COLOR_SCALE_TOGGLE_HEIGHT + COLOR_SCALE_TOGGLE_GAP
+    } else {
+        origin[1]
+    };
     draw.add_text(
         [origin[0], title_y],
         text_color,

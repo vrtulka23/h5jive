@@ -941,6 +941,8 @@ fn theme_colors_pop_in_reverse_scope_order() {
     let slice = ProfileSlice::new(&[2], false, PinnedDefault::Start);
     let mut visibility = ValueVisibility::default();
     let mut log_scale = false;
+    let mut figure_rect = [0.0; 4];
+    let mut figure_legend_rect = None;
     ui.window("Profile smoke")
         .size([500.0, 350.0], dear_app::imgui::Condition::Always)
         .build(|| {
@@ -954,10 +956,15 @@ fn theme_colors_pop_in_reverse_scope_order() {
                 &["Value".into()],
                 test_settings().display_decimals,
                 1.0,
+                false,
+                true,
                 &mut visibility,
                 &mut log_scale,
                 test_settings().tutorial_tips,
                 false,
+                true,
+                &mut figure_rect,
+                &mut figure_legend_rect,
             )
         });
 }
