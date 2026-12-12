@@ -285,34 +285,10 @@ pub(super) fn draw_value_encoding_toggle(
 
 impl App {
     pub(super) fn invalidate_value_encoding_caches(&mut self) {
-        self.workspace
-            .view_load_generation
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.dataset.statistics_cache = None;
         self.dataset.distribution_cache = None;
         self.dataset.statistics_job.reset();
-        self.dataset.region_cache.clear();
-        self.profile.cache = None;
-        self.profile.job.reset();
-        self.heatmap.cache = None;
-        self.heatmap.tiles.clear();
-        self.heatmap.overview_cache = None;
-        self.heatmap.view_overview_cache = None;
-        self.heatmap.range_cache = None;
-        self.heatmap.tick_view = None;
-        self.heatmap.overview_job.reset();
-        self.heatmap.view_overview_job.reset();
-        self.heatmap.range_job.reset();
-        self.volume.cache = None;
-        self.volume.overview_cache = None;
-        self.volume.refined_cache.clear();
-        self.volume.raster = None;
-        self.volume.overview_raster = None;
-        self.volume.raster_job = None;
-        self.volume.job.reset();
-        self.geo.map_cache = None;
-        self.geo.map_plane = None;
-        self.geo.map_job.reset();
+        self.clear_selected_dataset_views();
     }
 }
 

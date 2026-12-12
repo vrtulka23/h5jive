@@ -119,27 +119,11 @@ impl App {
         let finished = self.metadata.edit_job.as_mut().and_then(|job| {
             job.poll("Metadata writer stopped unexpectedly. Reload the file before retrying.")
         });
-        if let Some((selection, result)) = finished {
+        if let Some((_, result)) = finished {
             self.metadata.edit_job = None;
-            let slot = selection.file;
             match result {
                 Ok((outcome, reopened)) => {
-                    match reopened {
-                        Ok(file) => {
-                            self.session.files[slot] = file;
-                            self.reset_file_selection();
-                            if find_entry(&self.session.files[slot].tree, &selection.path).is_some()
-                            {
-                                self.session.selection = Some(selection);
-                                self.refresh_selection();
-                            }
-                            self.workspace.plugins.invalidate();
-                        }
-                        Err(error) => self.show_notice(
-                            NoticeKind::Error,
-                            format!("Could not reopen file after editing metadata: {error}"),
-                        ),
-                    }
+                    self.finish_file_mutation(reopened);
                     match outcome {
                         Ok(()) => self.show_notice(NoticeKind::Success, "Metadata saved."),
                         Err(error) => self.show_notice(
@@ -180,56 +164,30 @@ impl App {
         V: FnOnce(&std::path::Path, &str) -> Result<(), String>,
         W: FnOnce(&std::path::Path, &str) -> Result<(), String> + Send + 'static,
     {
-        if self.metadata.edit_job.is_some()
-            || self.dataset.cell_edit_job.is_some()
-            || self.dataset.bulk_replace_job.is_some()
-            || !self.dataset.pending_cell_edits.is_empty()
-            || self.workspace.plugins.is_busy()
-            || self
-                .session
-                .file_open_jobs
-                .iter()
-                .any(BackgroundJob::is_busy)
-        {
-            self.metadata.validation =
-                Some("Finish other file operations and pending cell edits first.".into());
+        if let Err(error) = self.file_mutation_admission(Some(selection.file), false) {
+            self.metadata.validation = Some(error);
             return;
         }
         let file_path = self.session.file_paths[selection.file].clone();
-        if self
-            .session
-            .file_paths
-            .iter()
-            .enumerate()
-            .any(|(slot, path)| slot != selection.file && same_file(path, &file_path))
-        {
-            self.metadata.validation = Some("The same file is open in both slots. Replace the other slot before editing metadata.".into());
-            return;
-        }
         if let Err(error) = validate(&file_path, &selection.path) {
             self.metadata.validation = Some(error);
             return;
         }
-        if let Err(error) = self.session.files[selection.file].release_for_metadata_edit() {
-            self.metadata.validation = Some(error.to_string());
-            return;
-        }
+        let mutation = match self.prepare_file_mutation(selection.file, true, false) {
+            Ok(mutation) => mutation,
+            Err(error) => {
+                self.metadata.validation = Some(error);
+                return;
+            }
+        };
         let object_path = selection.path.clone();
         let selection = selection.clone();
-        let options = OpenOptions {
-            max_depth: self.settings.tree_max_depth,
-            max_objects: self.settings.tree_max_objects,
-        };
         let mut job = BackgroundJob::default();
         job.start(selection, move |_| {
-            let outcome = write(&file_path, &object_path);
-            let reopened =
-                File::open_with_options(&file_path, options).map_err(|error| error.to_string());
-            Ok((outcome, reopened))
+            Ok(mutation.run(|file_path| write(file_path, &object_path)))
         });
         self.metadata.edit_job = Some(job);
         self.metadata.validation = None;
-        self.reset_file_selection();
     }
 
     pub(crate) fn draw_metadata_view(&mut self, ui: &Ui) {

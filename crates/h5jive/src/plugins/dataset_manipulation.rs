@@ -26,8 +26,7 @@ pub(super) struct State {
     ranges: Vec<[String; 3]>,
     output_path: String,
     pub(super) new_file: String,
-    job: BackgroundJob<Destination, String>,
-    reload: bool,
+    request: Option<DatasetOperationRequest>,
 }
 
 impl Default for State {
@@ -45,8 +44,7 @@ impl Default for State {
             ranges: Vec::new(),
             output_path: "/result".into(),
             new_file: String::new(),
-            job: BackgroundJob::default(),
-            reload: false,
+            request: None,
         }
     }
 }
@@ -64,35 +62,20 @@ impl State {
                 .map(|choice| (choice.file, choice.path.clone()));
         }
         self.choices.clear();
+        self.request = None;
     }
-    pub fn poll(&mut self, notices: &mut NoticeCenter) -> bool {
-        let mut updated = false;
-        if let Some((destination, result)) = self.job.poll("Dataset operation worker stopped") {
-            self.reload = destination != Destination::NewFile;
-            match result {
-                Ok(message) => notices.success(message),
-                Err(error) => notices.error(format!("Could not save dataset: {error}")),
-            }
-            updated = true;
-        }
-        self.job.is_busy() || updated
-    }
-
-    pub fn is_busy(&self) -> bool {
-        self.job.is_busy()
-    }
-
-    pub fn active_tasks(&self) -> Vec<PluginLoadingTask> {
-        if self.job.is_busy() {
-            vec![PluginLoadingTask::DatasetWrite]
-        } else {
-            Vec::new()
-        }
-    }
-
-    pub fn cancel_task(&mut self, _task: PluginLoadingTask) {}
-    pub fn take_reload(&mut self) -> bool {
-        std::mem::take(&mut self.reload)
+    pub(super) fn take_mutation_request(&mut self) -> Option<PluginMutationRequest> {
+        let request = self.request.take()?;
+        let target = match self.destination {
+            Destination::A => Some(0),
+            Destination::B => Some(1),
+            Destination::NewFile => None,
+        };
+        Some(PluginMutationRequest {
+            target,
+            task: PluginLoadingTask::DatasetWrite,
+            work: Box::new(move || execute_dataset_operation(&request)),
+        })
     }
 }
 
@@ -556,7 +539,12 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
         ui.text_disabled("Source attributes are not copied to the result.");
         ui.spacing();
         let create_clicked = {
-            let _disabled = ui.begin_disabled_with_cond(state.job.is_busy());
+            let allowed = match state.destination {
+                Destination::A => context.write_allowed[0],
+                Destination::B => context.write_allowed[1],
+                Destination::NewFile => true,
+            };
+            let _disabled = ui.begin_disabled_with_cond(!allowed);
             let palette = &context.settings.palette;
             let _button = ui.push_style_color(StyleColor::Button, palette.accent);
             let _hover = ui.push_style_color(
@@ -629,28 +617,7 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
             });
             match spec {
                 Ok(spec) => {
-                    let destination = state.destination;
-                    let release = match destination {
-                        Destination::A | Destination::B => {
-                            let slot = if destination == Destination::A { 0 } else { 1 };
-                            if !context.write_allowed[slot] {
-                                Err("Finish file loading or synchronization and apply or discard pending inspector edits before writing to A/B".into())
-                            } else {
-                                context.files[slot]
-                                    .release_for_edit()
-                                    .map_err(|error| error.to_string())
-                            }
-                        }
-                        Destination::NewFile => Ok(()),
-                    };
-                    match release {
-                        Ok(()) => {
-                            state
-                                .job
-                                .start(destination, move |_| execute_dataset_operation(&spec));
-                        }
-                        Err(error) => context.notices.error(error),
-                    }
+                    state.request = Some(spec);
                 }
                 Err(error) => context.notices.error(error),
             }

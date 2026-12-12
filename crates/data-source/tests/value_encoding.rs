@@ -170,3 +170,106 @@ fn classic_netcdf_packing_is_discovered_and_decoded() {
     drop(file);
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn mosaic_and_masked_reads_share_vector_missing_markers_and_packing() {
+    use h5jive_data::{
+        export_subset, inspect_subset_product, MosaicMethod, MosaicSampling, ScanFilter,
+        SubsetBounds, SubsetMode, SubsetRequest,
+    };
+    let directory =
+        std::env::temp_dir().join(format!("h5jive-mosaic-encoding-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let source = directory.join("source.nc");
+    {
+        let mut file = netcdf::create(&source).unwrap();
+        file.add_dimension("latitude", 1).unwrap();
+        file.add_dimension("longitude", 6).unwrap();
+        let mut lat = file.add_variable::<f64>("latitude", &["latitude"]).unwrap();
+        lat.put_attribute("units", "degrees_north").unwrap();
+        lat.put_values(&[0.0], ..).unwrap();
+        let mut lon = file
+            .add_variable::<f64>("longitude", &["longitude"])
+            .unwrap();
+        lon.put_attribute("units", "degrees_east").unwrap();
+        lon.put_values(&[0.0; 6], ..).unwrap();
+        let mut values = file
+            .add_variable::<f64>("values", &["latitude", "longitude"])
+            .unwrap();
+        values
+            .put_attribute("coordinates", "latitude longitude")
+            .unwrap();
+        values.put_attribute("_FillValue", -999.0).unwrap();
+        values
+            .put_attribute("missing_value", vec![-9.0, -8.0])
+            .unwrap();
+        values.put_attribute("scale_factor", -2.0).unwrap();
+        values.put_attribute("add_offset", 20.0).unwrap();
+        values
+            .put_values(&[1.0, 3.0, -999.0, -9.0, -8.0, f64::INFINITY], ..)
+            .unwrap();
+    }
+    let reader = File::open(&source).unwrap();
+    let region = reader
+        .masked_region_with_encoding("/values", &[0, 0], &[1, 6], ValueEncoding::Physical)
+        .unwrap();
+    assert_eq!(&region.data[..5], &[18.0, 14.0, -999.0, -999.0, -999.0]);
+    let statistics = reader
+        .statistics_with_encoding("/values", 100, ValueEncoding::Physical)
+        .unwrap();
+    drop(reader);
+    let variable = inspect_subset_product(&source)
+        .unwrap()
+        .into_iter()
+        .find(|variable| variable.path == "values")
+        .unwrap();
+    for (method, expected) in [
+        (MosaicMethod::Mean, 16.0),
+        (MosaicMethod::Minimum, 14.0),
+        (MosaicMethod::Maximum, 18.0),
+    ] {
+        let output = directory.join(format!("{method:?}.nc"));
+        export_subset(&SubsetRequest {
+            products: vec![source.clone()],
+            variables: vec![variable.clone()],
+            bounds: SubsetBounds {
+                west: -0.5,
+                east: 0.5,
+                south: -0.5,
+                north: 0.5,
+            },
+            from_date: String::new(),
+            through_date: String::new(),
+            mode: SubsetMode::Mosaic,
+            series_group: String::new(),
+            series_dimension: "product".into(),
+            mosaic_method: method,
+            mosaic_sampling: MosaicSampling::Center,
+            scan_filter: ScanFilter::Both,
+            resolution: 1.0,
+            output: output.clone(),
+            geolocation_rules: Vec::new(),
+        })
+        .unwrap();
+        let result = netcdf::open(&output).unwrap();
+        let values = result
+            .variable("values")
+            .unwrap()
+            .get_values::<f64, _>(..)
+            .unwrap();
+        assert_eq!(values, [expected]);
+        assert_eq!(
+            result
+                .variable("values_count")
+                .unwrap()
+                .get_values::<u32, _>(..)
+                .unwrap(),
+            [2]
+        );
+        if method == MosaicMethod::Mean {
+            assert_eq!(statistics.mean, Some(expected));
+        }
+        drop(result);
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}

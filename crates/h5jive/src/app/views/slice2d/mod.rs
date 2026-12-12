@@ -25,11 +25,13 @@ fn overview_for_visible<'a>(
     view: &'a Option<(HeatmapOverviewKey, Result<HeatmapImage, String>)>,
     full: &'a Option<(HeatmapOverviewKey, Result<HeatmapImage, String>)>,
     selection: &Selection,
+    version: DatasetVersion,
     slice: &TableSlice,
     visible: [usize; 4],
 ) -> Option<&'a HeatmapImage> {
     let matches = |key: &HeatmapOverviewKey| {
-        key.file == selection.file
+        key.version == version
+            && key.file == selection.file
             && key.path == selection.path
             && key.slice == *slice
             && key.bounds[0] <= visible[0]
@@ -158,7 +160,8 @@ impl App {
     ) {
         for (key, image) in &self.heatmap.tiles {
             let [r0, r1, c0, c1] = key.bounds;
-            if key.file == selection.file
+            if key.version == self.dataset_version(selection.file)
+                && key.file == selection.file
                 && key.path == selection.path
                 && &key.slice == slice
                 && r0 < visible[1]
@@ -185,7 +188,8 @@ impl App {
                 let column = mouse.x.floor() as usize;
                 let row = mouse.y.floor() as usize;
                 if let Some((key, image)) = self.heatmap.tiles.iter().rev().find(|(key, _)| {
-                    key.file == selection.file
+                    key.version == self.dataset_version(selection.file)
+                        && key.file == selection.file
                         && key.path == selection.path
                         && &key.slice == slice
                         && row >= key.bounds[0]
@@ -290,22 +294,7 @@ impl App {
             ui.text_wrapped("Enlarge the plot panel to show the heatmap.");
             return;
         }
-        let preset = self.settings.data_colormap();
-        let colors = preset.table(&self.settings.palette, 256);
-        let name = if preset == ColormapPreset::Theme {
-            let signature = colors
-                .iter()
-                .flatten()
-                .fold(1469598103934665603_u64, |hash, channel| {
-                    (hash ^ u64::from(channel.to_bits())).wrapping_mul(1099511628211)
-                });
-            format!("h5jive_data_theme_{signature:016x}")
-        } else {
-            format!("h5jive_data_{}", preset.key())
-        };
-        let colormap = plot_ctx
-            .colormap_index_by_name(&name)
-            .unwrap_or_else(|| plot_ctx.add_colormap(&name, &colors, false));
+        let colormap = registered_data_colormap(&self.settings, plot_ctx);
         if rows.saturating_mul(columns) > max_cells {
             let (_, grid) = heatmap_layout(
                 rows,
@@ -334,6 +323,7 @@ impl App {
             AxisFlags::NONE
         } | passive_axis_flags;
         let tick_key = HeatmapRangeKey {
+            version: self.dataset_version(selection.file),
             file: selection.file,
             path: selection.path.clone(),
             slice: slice.clone(),
@@ -472,7 +462,8 @@ impl App {
                         display_range =
                             self.heatmap.tiles.iter().rev().find_map(|(cached, image)| {
                                 let [r0, r1, c0, c1] = cached.bounds;
-                                (cached.file == selection.file
+                                (cached.version == self.dataset_version(selection.file)
+                                    && cached.file == selection.file
                                     && cached.path == selection.path
                                     && cached.slice == slice
                                     && r0 < visible[1]
@@ -486,6 +477,7 @@ impl App {
                     if visible_count > 0 && visible_count <= max_cells {
                         let bounds = heatmap_tile_bounds(rows, columns, visible, max_cells);
                         let key = HeatmapKey {
+                            version: self.dataset_version(selection.file),
                             file: selection.file,
                             path: selection.path.clone(),
                             slice: slice.clone(),
@@ -567,6 +559,7 @@ impl App {
                                 &self.heatmap.view_overview_cache,
                                 &self.heatmap.overview_cache,
                                 selection,
+                                self.dataset_version(selection.file),
                                 &slice,
                                 visible,
                             ) {
@@ -616,6 +609,7 @@ impl App {
                             &self.heatmap.view_overview_cache,
                             &self.heatmap.overview_cache,
                             selection,
+                            self.dataset_version(selection.file),
                             &slice,
                             visible,
                         )
@@ -789,6 +783,7 @@ impl App {
                             &self.heatmap.view_overview_cache,
                             &self.heatmap.overview_cache,
                             selection,
+                            self.dataset_version(selection.file),
                             &slice,
                             visible,
                         );
@@ -803,7 +798,8 @@ impl App {
                             let bounds = heatmap_tile_bounds(rows, columns, visible, max_cells);
                             let native_ready =
                                 self.heatmap.cache.as_ref().is_some_and(|(cached, result)| {
-                                    cached.file == selection.file
+                                    cached.version == self.dataset_version(selection.file)
+                                        && cached.file == selection.file
                                         && cached.path == selection.path
                                         && cached.slice == slice
                                         && cached.bounds == bounds
@@ -1082,6 +1078,10 @@ mod tests {
         };
         let slice = TableSlice::new(&[2, 3], PinnedDefault::Start);
         let range_key = HeatmapRangeKey {
+            version: DatasetVersion {
+                revision: 0,
+                encoding: settings.value_encoding,
+            },
             file: 0,
             path: selection.path.clone(),
             slice: slice.clone(),
@@ -1109,6 +1109,7 @@ mod tests {
         app.heatmap.applied_slice = Some(slice.clone());
         app.heatmap.cache = Some((
             HeatmapKey {
+                version: app.dataset_version(0),
                 file: 0,
                 path: selection.path.clone(),
                 slice,

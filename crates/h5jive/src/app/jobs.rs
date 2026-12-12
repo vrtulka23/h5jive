@@ -133,7 +133,7 @@ impl App {
         let slice = key.slice.clone();
         let bounds = key.bounds;
         let shape = shape.to_vec();
-        let encoding = self.workspace.value_visibility.encoding;
+        let encoding = key.version.encoding;
         let generation = Arc::clone(&self.workspace.view_load_generation);
         let expected = generation.load(Ordering::Relaxed);
         let refinement = Arc::clone(&self.heatmap.refine_generation);
@@ -171,6 +171,7 @@ impl App {
     ) {
         let bounds = [0, slice.rows(shape), 0, slice.columns(shape)];
         let key = HeatmapOverviewKey {
+            version: self.dataset_version(selection.file),
             file: selection.file,
             path: selection.path.clone(),
             slice: slice.clone(),
@@ -206,7 +207,7 @@ impl App {
         let path = selection.path.clone();
         let shape = shape.to_vec();
         let slice = slice.clone();
-        let encoding = self.workspace.value_visibility.encoding;
+        let encoding = key.version.encoding;
         let generation = Arc::clone(&self.workspace.view_load_generation);
         let expected = generation.load(Ordering::Relaxed);
         self.heatmap.overview_job.start(key, move |job_cancelled| {
@@ -232,6 +233,7 @@ impl App {
         allow_start: bool,
     ) {
         let key = HeatmapOverviewKey {
+            version: self.dataset_version(selection.file),
             file: selection.file,
             path: selection.path.clone(),
             slice: slice.clone(),
@@ -273,7 +275,7 @@ impl App {
         let path = selection.path.clone();
         let shape = shape.to_vec();
         let slice = slice.clone();
-        let encoding = self.workspace.value_visibility.encoding;
+        let encoding = key.version.encoding;
         let generation = Arc::clone(&self.workspace.view_load_generation);
         let expected = generation.load(Ordering::Relaxed);
         let refinement = Arc::clone(&self.heatmap.refine_generation);
@@ -307,6 +309,7 @@ impl App {
             return;
         }
         let key = HeatmapRangeKey {
+            version: self.dataset_version(selection.file),
             file: selection.file,
             path: selection.path.clone(),
             slice: slice.clone(),
@@ -340,7 +343,7 @@ impl App {
         let path = selection.path.clone();
         let shape = shape.to_vec();
         let slice = slice.clone();
-        let encoding = self.workspace.value_visibility.encoding;
+        let encoding = key.version.encoding;
         let generation = Arc::clone(&self.workspace.view_load_generation);
         let expected = generation.load(Ordering::Relaxed);
         self.heatmap.range_job.start(key, move |job_cancelled| {
@@ -363,6 +366,7 @@ impl App {
         slice: &ProfileSlice,
     ) {
         let key = ProfileKey {
+            version: self.dataset_version(selection.file),
             selection: selection.clone(),
             slice: slice.clone(),
             visibility: self.workspace.value_visibility,
@@ -451,12 +455,13 @@ impl App {
     }
 
     pub(super) fn poll_statistics(&mut self, selection: &Selection) {
+        let requested = (selection.clone(), self.dataset_version(selection.file));
         if let Some((key, result)) = self
             .dataset
             .statistics_job
             .poll("Statistics worker stopped")
         {
-            if &key == selection {
+            if key == requested {
                 match result {
                     Ok(analysis) => {
                         self.dataset.statistics_cache = Some(Ok(analysis.statistics));
@@ -474,7 +479,7 @@ impl App {
         }
         if self.dataset.statistics_cache.is_none()
             && !self.dataset.statistics_job.is_busy()
-            && !self.dataset.statistics_job.is_cancelled_for(selection)
+            && !self.dataset.statistics_job.is_cancelled_for(&requested)
         {
             let file_path = self.session.file_paths[selection.file].clone();
             let dataset_path = selection.path.clone();
@@ -483,13 +488,14 @@ impl App {
             let encoding = self.workspace.value_visibility.encoding;
             self.dataset
                 .statistics_job
-                .start(selection.clone(), move |_| {
+                .start(requested, move |cancelled| {
                     open_dataset_reader(&file_path).and_then(|file| {
-                        file.statistics_and_distribution_with_encoding(
+                        file.statistics_and_distribution_with_cancel(
                             &dataset_path,
                             sample_limit,
                             bin_count,
                             encoding,
+                            cancelled,
                         )
                         .map_err(|err| err.to_string())
                     })

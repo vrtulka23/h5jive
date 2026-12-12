@@ -3,6 +3,7 @@ website/node_modules/
 website/dist/
 website/.astro/
 docs/book/
+docs/audits/
 settings/.cache/
 settings/overrides.dip
 settings/runtime/.cache/

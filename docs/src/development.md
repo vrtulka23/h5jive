@@ -129,6 +129,22 @@ cargo doc --workspace --no-deps
 `check-layering.sh` verifies the crate dependency directions and rejects new
 backend imports in the UI or raw channel polling outside the shared job layer.
 
+Numeric cache keys include `DatasetVersion` (the file slot's revision and
+Stored/Physical encoding). File opens and completed mutations advance the
+revision, including writes that report a partial failure. Encoding changes
+use the same view-cache invalidation path as selection changes, cancelling
+native tile jobs as well as overviews and refinements.
+
+`app/mutations.rs` owns shared write admission, reader suspension, reopening,
+and completion. Cell, bulk, and metadata jobs reuse `FileMutation`; Plugin Lab
+submits `PluginMutationRequest` values to the app-owned write job. Plugins
+never release loaded file handles themselves. Writes remain active across
+plugin invalidation and cannot be cancelled by navigation. The inspector is
+suspended while a loaded file is being written. Completion refreshes only the
+affected slot and its dependent panes, preserves valid selections, and reports
+reopen errors independently of operation errors. A failed operation still
+reopens and invalidates the destination because it may have partially changed.
+
 The H5Jive build script uses `scinumtools3::format_dip_file` to check and,
 when needed, format the build and runtime settings before generating compiled
 settings. Formatting uses the nearest DIPfile's style options and requires no

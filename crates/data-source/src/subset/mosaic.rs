@@ -665,12 +665,10 @@ pub(super) fn write_mosaic(
                 });
             }
             let src = source.variable(&choice.path).ok_or("Variable missing")?;
-            let scale = attr_number(&src, "scale_factor").unwrap_or(1.0);
-            let offset = attr_number(&src, "add_offset").unwrap_or(0.0);
+            let numeric =
+                crate::numeric::NumericMetadata::read(|name| numeric_attribute(&src, name));
             let (rows, cols) = spatial_shape(&choice);
             let mut hit = false;
-            let fill = attr_number(&src, "_FillValue");
-            let missing = attr_number(&src, "missing_value");
             let footprints = if sampling == MosaicSampling::FootprintOverlap {
                 FootprintSource::from_variable(&source, &choice)?
             } else {
@@ -738,11 +736,7 @@ pub(super) fn write_mosaic(
                             }
                             for channel in 0..selected_channels {
                                 let raw = values[i * selected_channels + channel];
-                                if !raw.is_finite() || fill == Some(raw) || missing == Some(raw) {
-                                    continue;
-                                }
-                                let v = raw * scale + offset;
-                                if v.is_finite() {
+                                if let Some(v) = numeric.physical_value(raw) {
                                     for &(base, weight) in &contributions {
                                         let cell = base * selected_channels + channel;
                                         accumulate_sample(

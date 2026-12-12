@@ -219,3 +219,39 @@ fn exact_quartiles_outlier_and_group_attribute() {
     drop(file);
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn statistics_cancellation_stops_between_bounded_reads() {
+    use h5jive_data::ValueEncoding;
+    use std::cell::Cell;
+    let path = std::env::temp_dir().join(format!(
+        "h5jive-statistics-cancel-{}.h5",
+        std::process::id()
+    ));
+    let file = hdf5_metno::File::create(&path).unwrap();
+    file.new_dataset::<f64>()
+        .shape([1_000_001])
+        .create("values")
+        .unwrap();
+    drop(file);
+    let reader = File::open(&path).unwrap();
+    let checkpoints = Cell::new(0);
+    let cancelled = || {
+        let n = checkpoints.get();
+        checkpoints.set(n + 1);
+        n >= 3
+    };
+    let error = reader
+        .statistics_and_distribution_with_cancel(
+            "/values",
+            100,
+            8,
+            ValueEncoding::Stored,
+            &cancelled,
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("cancelled"));
+    assert_eq!(checkpoints.get(), 4);
+    drop(reader);
+    std::fs::remove_file(path).unwrap();
+}

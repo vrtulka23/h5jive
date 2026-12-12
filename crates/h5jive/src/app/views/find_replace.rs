@@ -494,6 +494,7 @@ impl App {
             }
             return;
         }
+        let admission = self.file_mutation_admission(Some(selection.file), false);
         let Some(dialog) = self.dataset.find_replace_dialog.as_mut() else {
             return;
         };
@@ -508,30 +509,9 @@ impl App {
                 return;
             }
         };
-        if self.dataset.cell_edit_job.is_some()
-            || self.dataset.bulk_replace_job.is_some()
-            || self.workspace.plugins.is_busy()
-            || self
-                .session
-                .file_open_jobs
-                .iter()
-                .any(BackgroundJob::is_busy)
-        {
-            dialog.message = Some("Wait for file operations to finish.".into());
-            dialog.open_requested = true;
-            return;
-        }
         let slot = selection.file;
-        let path = self.session.file_paths[slot].clone();
-        if self
-            .session
-            .file_paths
-            .iter()
-            .enumerate()
-            .any(|(other, candidate)| other != slot && same_file(candidate, &path))
-        {
-            dialog.message =
-                Some("The same file is open in both slots. Close the other copy first.".into());
+        if let Err(error) = admission {
+            dialog.message = Some(error);
             dialog.open_requested = true;
             return;
         }
@@ -542,43 +522,38 @@ impl App {
             dialog.open_requested = true;
             return;
         }
-        if let Err(error) = self.session.files[slot].release_for_edit() {
-            dialog.message = Some(error.to_string());
-            dialog.open_requested = true;
-            return;
-        }
         let dataset = selection.path.clone();
         let needle = dialog.needle.clone();
         let replacement = dialog.replacement.clone();
         let expected = summary.matches;
+        let mutation = match self.prepare_file_mutation(slot, false, false) {
+            Ok(mutation) => mutation,
+            Err(error) => {
+                if let Some(dialog) = self.dataset.find_replace_dialog.as_mut() {
+                    dialog.message = Some(error);
+                    dialog.open_requested = true;
+                }
+                return;
+            }
+        };
         let progress = Arc::new(AtomicU64::new(0));
         let worker_progress = Arc::clone(&progress);
-        let options = OpenOptions {
-            max_depth: self.settings.tree_max_depth,
-            max_objects: self.settings.tree_max_objects,
-        };
         let mut job = BackgroundJob::default();
         job.start((), move |_| {
-            let outcome = File::replace_numeric_matches(
-                &path,
-                &dataset,
-                &needle,
-                &replacement,
-                rule,
-                expected,
-                &worker_progress,
-            );
-            let reopened =
-                File::open_with_options(&path, options).map_err(|error| error.to_string());
-            Ok((outcome, reopened))
+            Ok(mutation.run(|path| {
+                File::replace_numeric_matches(
+                    path,
+                    &dataset,
+                    &needle,
+                    &replacement,
+                    rule,
+                    expected,
+                    &worker_progress,
+                )
+            }))
         });
-        self.dataset.bulk_replace_job = Some(BulkReplaceJob {
-            selection: selection.clone(),
-            progress,
-            job,
-        });
+        self.dataset.bulk_replace_job = Some(BulkReplaceJob { progress, job });
         self.dataset.find_replace_dialog = None;
-        self.reset_file_selection();
     }
 
     pub(crate) fn poll_bulk_replace_job(&mut self) {
@@ -589,24 +564,8 @@ impl App {
             .and_then(|job| job.job.poll("Replace worker stopped unexpectedly."));
         match result {
             Some((_, Ok((outcome, reopened)))) => {
-                let job = self.dataset.bulk_replace_job.take().unwrap();
-                let slot = job.selection.file;
-                match reopened {
-                    Ok(file) => {
-                        self.session.files[slot] = file;
-                        self.reset_file_selection();
-                        self.session.selection = Some(job.selection);
-                        self.refresh_selection();
-                        self.dataset.region_cache.clear();
-                        self.workspace.plugins.invalidate();
-                    }
-                    Err(error) => {
-                        self.show_notice(
-                            NoticeKind::Error,
-                            format!("Could not reopen file after replacing values: {error}"),
-                        );
-                    }
-                }
+                self.dataset.bulk_replace_job = None;
+                self.finish_file_mutation(reopened);
                 match outcome.error {
                     Some(error) => {
                         self.show_notice(NoticeKind::Error, format!("Replace stopped: {error}"))

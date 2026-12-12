@@ -200,21 +200,39 @@ fn attr_string(v: &Variable<'_>, name: &str) -> String {
         _ => String::new(),
     }
 }
-fn attr_number(v: &Variable<'_>, name: &str) -> Option<f64> {
+fn numeric_attribute(v: &Variable<'_>, name: &str) -> Vec<f64> {
     use Attr::*;
-    match v.attribute_value(name).and_then(Result::ok)? {
-        Double(x) => Some(x),
-        Float(x) => Some(x as f64),
-        Int(x) => Some(x as f64),
-        Short(x) => Some(x as f64),
-        Schar(x) => Some(x as f64),
-        Uint(x) => Some(x as f64),
-        Ushort(x) => Some(x as f64),
-        Uchar(x) => Some(x as f64),
-        Longlong(x) => Some(x as f64),
-        Ulonglong(x) => Some(x as f64),
-        _ => None,
+    macro_rules! numbers {
+        ($values:expr) => {
+            $values.into_iter().map(|value| value as f64).collect()
+        };
     }
+    match v.attribute_value(name).and_then(Result::ok) {
+        Some(Double(x)) => vec![x],
+        Some(Float(x)) => vec![x as f64],
+        Some(Int(x)) => vec![x as f64],
+        Some(Short(x)) => vec![x as f64],
+        Some(Schar(x)) => vec![x as f64],
+        Some(Uint(x)) => vec![x as f64],
+        Some(Ushort(x)) => vec![x as f64],
+        Some(Uchar(x)) => vec![x as f64],
+        Some(Longlong(x)) => vec![x as f64],
+        Some(Ulonglong(x)) => vec![x as f64],
+        Some(Doubles(x)) => numbers!(x),
+        Some(Floats(x)) => numbers!(x),
+        Some(Ints(x)) => numbers!(x),
+        Some(Shorts(x)) => numbers!(x),
+        Some(Schars(x)) => numbers!(x),
+        Some(Uints(x)) => numbers!(x),
+        Some(Ushorts(x)) => numbers!(x),
+        Some(Uchars(x)) => numbers!(x),
+        Some(Longlongs(x)) => numbers!(x),
+        Some(Ulonglongs(x)) => numbers!(x),
+        _ => Vec::new(),
+    }
+}
+fn attr_number(v: &Variable<'_>, name: &str) -> Option<f64> {
+    numeric_attribute(v, name).first().copied()
 }
 fn all_variables(file: &netcdf::File) -> Result<Vec<String>, String> {
     fn visit(group: &netcdf::Group<'_>, prefix: &str, paths: &mut Vec<String>) {

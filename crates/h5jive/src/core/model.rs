@@ -1,8 +1,16 @@
 //! Data shapes, slices, cache keys, and loaded values shared by the views.
 use super::*;
 
+/// The contents and numeric interpretation of a loaded file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct DatasetVersion {
+    pub(crate) revision: u64,
+    pub(crate) encoding: h5jive_data::ValueEncoding,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MapKey {
+    pub(crate) version: DatasetVersion,
     pub(crate) file: usize,
     pub(crate) path: String,
     pub(crate) time: Option<usize>,
@@ -12,6 +20,7 @@ pub(crate) struct MapKey {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MapPlaneKey {
+    pub(crate) version: DatasetVersion,
     pub(crate) file: usize,
     pub(crate) path: String,
     pub(crate) time: usize,
@@ -440,6 +449,7 @@ impl TableSlice {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RegionKey {
+    pub(crate) version: DatasetVersion,
     pub(crate) file: usize,
     pub(crate) path: String,
     pub(crate) start: Vec<usize>,
@@ -447,6 +457,7 @@ pub(crate) struct RegionKey {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct HeatmapKey {
+    pub(crate) version: DatasetVersion,
     pub(crate) file: usize,
     pub(crate) path: String,
     pub(crate) slice: TableSlice,
@@ -454,6 +465,7 @@ pub(crate) struct HeatmapKey {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct HeatmapRangeKey {
+    pub(crate) version: DatasetVersion,
     pub(crate) file: usize,
     pub(crate) path: String,
     pub(crate) slice: TableSlice,
@@ -468,6 +480,7 @@ pub(crate) struct HeatmapImage {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct HeatmapOverviewKey {
+    pub(crate) version: DatasetVersion,
     pub(crate) file: usize,
     pub(crate) path: String,
     pub(crate) slice: TableSlice,
@@ -517,6 +530,7 @@ impl VolumeSlice {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct VolumeKey {
+    pub(crate) version: DatasetVersion,
     pub(crate) file: usize,
     pub(crate) path: String,
     pub(crate) slice: VolumeSlice,

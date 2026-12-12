@@ -139,10 +139,6 @@ impl State {
             || self.export_job.is_busy()
     }
 
-    pub fn is_busy(&self) -> bool {
-        self.inspection.is_busy() || self.coverage_job.is_busy() || self.export_job.is_busy()
-    }
-
     pub fn active_tasks(&self) -> Vec<PluginLoadingTask> {
         let mut tasks = Vec::new();
         if self.inspection.is_busy() {

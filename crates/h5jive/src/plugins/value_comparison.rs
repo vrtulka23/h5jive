@@ -414,14 +414,16 @@ pub(super) fn draw_help_details(ui: &Ui, palette: &Palette) {
 fn draw_preview(
     ui: &Ui,
     plot_ui: &PlotUi<'_>,
+    plot_context: &PlotContext,
     key: &PreviewKey,
     preview: &Preview,
     axis_names: &[String],
-    palette: &Palette,
+    settings: &Settings,
     decimals: usize,
     visibility: &mut ValueVisibility,
     tutorial_tips: bool,
 ) {
+    let palette = &settings.palette;
     let (min, max) = preview.range.unwrap_or((0.0, 1.0));
     if preview.range.is_none() {
         ui.text_disabled("No finite comparison values in this slice.");
@@ -431,11 +433,7 @@ fn draw_preview(
     let available = ui.content_region_avail();
     let plot_width = (available[0] - 75.0 - 128.0).max(100.0);
     let plot_height = available[1].max(310.0);
-    let map = if key.operation == Operation::Difference {
-        Colormap::RdBu
-    } else {
-        Colormap::Viridis
-    };
+    let map = registered_data_colormap(settings, plot_context);
     plot_ui.with_colormap(map, || {
         let title = format!(
             "##value-comparison-{}-{}-{}-{}-{:?}-{:?}",
@@ -577,6 +575,7 @@ pub(super) fn draw(
     lab: &mut PluginLab,
     ui: &Ui,
     plot_ui: &PlotUi<'_>,
+    plot_context: &PlotContext,
     context: PluginContext<'_>,
 ) -> Option<Selection> {
     let has_example = super::draw_example_pair_button(
@@ -802,10 +801,11 @@ pub(super) fn draw(
             draw_preview(
                 ui,
                 plot_ui,
+                plot_context,
                 &key,
                 preview,
                 &axis_names,
-                &context.settings.palette,
+                context.settings,
                 context.settings.display_decimals,
                 &mut state.visibility,
                 context.settings.tutorial_tips,
@@ -1066,6 +1066,7 @@ mod tests {
                     .draw(
                         ui,
                         &plot_ui,
+                        &plot_ctx,
                         &mut files,
                         &paths,
                         &settings,

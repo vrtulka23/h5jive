@@ -65,15 +65,6 @@ impl SyncRequest {
     }
 }
 
-struct SyncOutcome {
-    destination: usize,
-    path: PathBuf,
-    copied: usize,
-    error: Option<String>,
-    action: &'static str,
-    noun: &'static str,
-}
-
 pub(super) fn draw_icon(draw: &DrawListMut<'_>, min: [f32; 2], max: [f32; 2], color: [f32; 4]) {
     let width = max[0] - min[0];
     let height = max[1] - min[1];
@@ -1398,9 +1389,7 @@ pub(super) struct State {
     pending_attribute: Option<AttributeResolution>,
     show_attribute_prompt: bool,
     sync_request: Option<SyncRequest>,
-    sync_job: BackgroundJob<(), SyncOutcome>,
     content_job: BackgroundJob<String, DatasetContentComparison>,
-    reload: Option<(usize, PathBuf)>,
 }
 
 impl State {
@@ -1419,28 +1408,20 @@ impl State {
         self.show_attribute_prompt = false;
         self.sync_request = None;
         self.content_job.reset();
-        self.reload = None;
     }
 
     pub fn is_busy(&self) -> bool {
-        self.job.is_busy() || self.sync_job.is_busy() || self.content_job.is_busy()
+        self.job.is_busy() || self.content_job.is_busy()
     }
 
     pub fn take_redraw(&mut self) -> bool {
         std::mem::take(&mut self.needs_redraw)
     }
 
-    pub fn take_reload(&mut self) -> Option<(usize, PathBuf)> {
-        self.reload.take()
-    }
-
     pub fn active_tasks(&self) -> Vec<PluginLoadingTask> {
         let mut tasks = Vec::new();
         if self.job.is_busy() {
             tasks.push(PluginLoadingTask::PathComparison);
-        }
-        if self.sync_job.is_busy() {
-            tasks.push(PluginLoadingTask::PathSynchronization);
         }
         if self.content_job.is_busy() {
             tasks.push(PluginLoadingTask::DatasetContentComparison);
@@ -1461,53 +1442,58 @@ impl State {
         }
     }
 
-    pub fn has_sync_request(&self) -> bool {
-        self.sync_request.is_some()
-    }
-
-    pub fn is_syncing(&self) -> bool {
-        self.sync_job.is_busy()
-    }
-
-    pub fn start_requested_sync(&mut self, paths: &[PathBuf]) {
-        if let Some(request) = self.sync_request.take() {
-            self.start_sync(request, paths);
-        }
+    pub(super) fn take_mutation_request(
+        &mut self,
+        paths: &[PathBuf],
+    ) -> Option<PluginMutationRequest> {
+        let request = self.sync_request.take()?;
+        let (source, destination) = request.direction().slots();
+        let source_path = paths.get(source)?.clone();
+        let destination_path = paths.get(destination)?.clone();
+        Some(PluginMutationRequest {
+            target: Some(destination),
+            task: PluginLoadingTask::PathSynchronization,
+            work: Box::new(move || {
+                let (copied, error, action, noun) = match request {
+                    SyncRequest::Missing(_, plan) => {
+                        let outcome = copy_missing_objects(&source_path, &destination_path, &plan);
+                        (outcome.copied, outcome.error, "Copied", "object")
+                    }
+                    SyncRequest::Replace(_, item) => {
+                        let outcome = replace_hdf5_object(&source_path, &destination_path, &item);
+                        (outcome.copied, outcome.error, "Replaced", "object")
+                    }
+                    SyncRequest::Attribute(_, request) => {
+                        let result = copy_metadata_attribute(
+                            &source_path,
+                            &destination_path,
+                            &request.object_path,
+                            &request.name,
+                            &request.source,
+                            request.destination.as_ref(),
+                        );
+                        match result {
+                            Ok(()) => (1, None, "Copied", "attribute"),
+                            Err(error) => (0, Some(error), "Copied", "attribute"),
+                        }
+                    }
+                };
+                let noun = if copied == 1 {
+                    noun.to_owned()
+                } else {
+                    format!("{noun}s")
+                };
+                match error {
+                    Some(error) => Err(format!(
+                        "{action} {copied} {noun}; synchronization stopped: {error}"
+                    )),
+                    None => Ok(format!("{action} {copied} {noun}.")),
+                }
+            }),
+        })
     }
 
     pub(super) fn poll(&mut self, notices: &mut NoticeCenter) {
-        if let Some((_, result)) = self
-            .sync_job
-            .poll("Synchronization worker stopped unexpectedly")
-        {
-            match result {
-                Ok(outcome) => {
-                    let noun = if outcome.copied == 1 {
-                        outcome.noun
-                    } else {
-                        match outcome.noun {
-                            "attribute" => "attributes",
-                            _ => "objects",
-                        }
-                    };
-                    self.reload = Some((outcome.destination, outcome.path));
-                    match outcome.error {
-                        Some(error) => notices.error(format!(
-                            "{} {} {noun}; synchronization stopped: {error}",
-                            outcome.action, outcome.copied
-                        )),
-                        None => notices.success(format!(
-                            "{} {} {noun}.",
-                            outcome.action, outcome.copied
-                        )),
-                    }
-                }
-                Err(_) => notices.error(
-                    "Synchronization worker stopped unexpectedly. Reload both files before trying again.",
-                ),
-            }
-            self.needs_redraw = true;
-        }
         if let Some((_, result)) = self.job.poll("Comparison worker stopped unexpectedly") {
             match result {
                 Ok(rows) => {
@@ -1570,54 +1556,6 @@ impl State {
             let b = File::open_with_options(&b_path, options).map_err(|e| e.to_string())?;
             Ok(compare(&a_path, &a, &b_path, &b, show_groups))
         });
-    }
-
-    fn start_sync(&mut self, request: SyncRequest, paths: &[PathBuf]) {
-        let direction = request.direction();
-        let (source, destination) = direction.slots();
-        let source_path = paths[source].clone();
-        let destination_path = paths[destination].clone();
-        self.sync_job.start((), move |_| {
-            let noun = match &request {
-                SyncRequest::Attribute(_, _) => "attribute",
-                SyncRequest::Missing(_, _) | SyncRequest::Replace(_, _) => "object",
-            };
-            let (copied, error, action) = match request {
-                SyncRequest::Missing(_, plan) => {
-                    let outcome = copy_missing_objects(&source_path, &destination_path, &plan);
-                    (outcome.copied, outcome.error, "Copied")
-                }
-                SyncRequest::Replace(_, item) => {
-                    let outcome = replace_hdf5_object(&source_path, &destination_path, &item);
-                    (outcome.copied, outcome.error, "Replaced")
-                }
-                SyncRequest::Attribute(_, request) => {
-                    let result = copy_metadata_attribute(
-                        &source_path,
-                        &destination_path,
-                        &request.object_path,
-                        &request.name,
-                        &request.source,
-                        request.destination.as_ref(),
-                    );
-                    match result {
-                        Ok(()) => (1, None, "Copied"),
-                        Err(error) => (0, Some(error), "Copied"),
-                    }
-                }
-            };
-            Ok(SyncOutcome {
-                destination,
-                path: destination_path,
-                copied,
-                error,
-                action,
-                noun,
-            })
-        });
-        self.pending_sync = None;
-        self.pending_resolution = None;
-        self.pending_attribute = None;
     }
 }
 
@@ -1744,7 +1682,7 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
             "Filter the path table by this comparison status.",
         );
     }
-    if !same_file && !lab.comparison.sync_job.is_busy() {
+    if !same_file && context.write_allowed.iter().all(|allowed| *allowed) {
         for (index, direction) in [SyncDirection::AToB, SyncDirection::BToA]
             .into_iter()
             .enumerate()
@@ -1872,7 +1810,8 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
                             {
                                 content_request = Some(row.path.clone());
                             }
-                        } else if !lab.comparison.sync_job.is_busy() && !same_file {
+                        } else if context.write_allowed.iter().all(|allowed| *allowed) && !same_file
+                        {
                             if row.status == Status::Different {
                                 lab.comparison.pending_resolution = Some(row.clone());
                                 lab.comparison.show_resolution_prompt = true;
@@ -1990,7 +1929,8 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
                                     content_request = Some(row.path.clone());
                                 }
                             }
-                            _ if lab.comparison.sync_job.is_busy() || same_file => {}
+                            _ if !context.write_allowed.iter().all(|allowed| *allowed)
+                                || same_file => {}
                             DisplayKind::Attribute(name)
                                 if !matches!(status, Status::Same | Status::Unavailable) =>
                             {

@@ -56,7 +56,8 @@ fn raster_has_full_overview(
     full_slice: &VolumeSlice,
 ) -> bool {
     raster.layer_keys.iter().any(|layer| {
-        layer.file == selected.volume.file
+        layer.version == selected.volume.version
+            && layer.file == selected.volume.file
             && layer.path == selected.volume.path
             && &layer.slice == full_slice
     })
@@ -198,7 +199,8 @@ impl App {
         [f32; 2],
     )> {
         let compatible = |cached: &VolumeRasterKey| {
-            let compatible = cached.volume.file == key.volume.file
+            let compatible = cached.volume.version == key.volume.version
+                && cached.volume.file == key.volume.file
                 && cached.volume.path == key.volume.path
                 && cached.volume.slice.axes == key.volume.slice.axes
                 && cached.volume.slice.hidden == key.volume.slice.hidden
@@ -681,6 +683,7 @@ mod tests {
         let mut request = VolumeRasterRequest {
             key: VolumeRasterKey {
                 volume: VolumeKey {
+                    version: DatasetVersion::default(),
                     file: 0,
                     path: "/volume".into(),
                     slice: VolumeSlice::new(&[2, 2, 2], false, PinnedDefault::Start),
@@ -731,6 +734,7 @@ mod tests {
     fn prior_volume_image_follows_pan_and_zoom_while_refining() {
         let old = VolumeRasterKey {
             volume: VolumeKey {
+                version: DatasetVersion::default(),
                 file: 0,
                 path: "/volume".into(),
                 slice: VolumeSlice::new(&[8, 8, 8], false, PinnedDefault::Start),
@@ -773,11 +777,13 @@ mod tests {
         let full_slice = VolumeSlice::new(&[8, 8, 8], false, PinnedDefault::Start);
         let overview = VolumeRasterKey {
             volume: VolumeKey {
+                version: DatasetVersion::default(),
                 file: 0,
                 path: "/volume".into(),
                 slice: full_slice.clone(),
             },
             layer_keys: vec![VolumeKey {
+                version: DatasetVersion::default(),
                 file: 0,
                 path: "/volume".into(),
                 slice: full_slice.clone(),
@@ -823,6 +829,7 @@ mod tests {
         let mut request = VolumeRasterRequest {
             key: VolumeRasterKey {
                 volume: VolumeKey {
+                    version: DatasetVersion::default(),
                     file: 0,
                     path: String::new(),
                     slice: VolumeSlice::new(&[2, 2, 2], false, PinnedDefault::Start),
@@ -904,6 +911,7 @@ mod tests {
         let mut request = VolumeRasterRequest {
             key: VolumeRasterKey {
                 volume: VolumeKey {
+                    version: DatasetVersion::default(),
                     file: 0,
                     path: String::new(),
                     slice: VolumeSlice::new(&[1, 1, 1], false, PinnedDefault::Start),
@@ -955,6 +963,7 @@ mod tests {
         let mut request = VolumeRasterRequest {
             key: VolumeRasterKey {
                 volume: VolumeKey {
+                    version: DatasetVersion::default(),
                     file: 0,
                     path: String::new(),
                     slice: VolumeSlice::new(&[1, 1, 64], false, PinnedDefault::Start),
@@ -1017,6 +1026,7 @@ mod tests {
         let mut request = VolumeRasterRequest {
             key: VolumeRasterKey {
                 volume: VolumeKey {
+                    version: DatasetVersion::default(),
                     file: 0,
                     path: String::new(),
                     slice,
@@ -1128,6 +1138,7 @@ mod tests {
         let palette = &settings.palette;
         let key = VolumeRasterKey {
             volume: VolumeKey {
+                version: DatasetVersion::default(),
                 file: 0,
                 path: String::new(),
                 slice,

@@ -70,7 +70,7 @@ impl App {
             }
         });
         let tutorial_tips = self.settings.tutorial_tips;
-        let error_color = self.settings.palette.heatmap_high;
+        let error_color = self.settings.palette.notice_error;
         let Some(draft) = self.profile.draft_slice.as_mut() else {
             return;
         };
@@ -399,15 +399,7 @@ pub(crate) fn draw_profile_plot(
     (nav, visibility_changed)
 }
 pub(crate) fn profile_line_color(palette: &Palette, index: usize) -> [f32; 4] {
-    let colors = [
-        palette.accent,
-        palette.heatmap_high,
-        palette.heatmap_low,
-        palette.notice_info,
-        palette.notice_success,
-        mix_color(palette.accent, palette.heatmap_high, 0.5),
-    ];
-    colors[index % colors.len()]
+    palette.series[index % palette.series.len()]
 }
 
 /// Map a normalized source-axis fraction to screen fraction, optionally
@@ -670,5 +662,26 @@ mod tests {
         assert_eq!(plot_fraction(0.25, true), 0.75);
         assert_eq!(plot_fraction(0.75, false), 0.75);
         assert_eq!(plot_fraction(0.75, true), 0.25);
+    }
+}
+
+#[cfg(test)]
+mod color_tests {
+    use super::*;
+
+    #[test]
+    fn profile_series_follow_data_colors_independently_of_gui_status_colors() {
+        let settings = Settings::load().unwrap();
+        let mut palette = settings.palette.clone();
+        let original = profile_line_color(&palette, 0);
+        palette.accent = [1.0, 0.0, 0.0, 1.0];
+        palette.notice_success = [0.0, 0.0, 0.0, 1.0];
+        palette.notice_info = [0.0, 0.0, 0.0, 1.0];
+        palette.heatmap_low = [0.0, 0.0, 0.0, 1.0];
+        palette.heatmap_high = [0.0, 0.0, 0.0, 1.0];
+        assert_eq!(profile_line_color(&palette, 0), original);
+        palette.series[0] = [0.2, 0.3, 0.4, 1.0];
+        assert_eq!(profile_line_color(&palette, 0), palette.series[0]);
+        assert_eq!(profile_line_color(&palette, 6), palette.series[0]);
     }
 }

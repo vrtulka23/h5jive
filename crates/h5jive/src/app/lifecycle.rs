@@ -1,6 +1,13 @@
 use super::*;
 
 impl App {
+    pub(super) fn dataset_version(&self, file: usize) -> DatasetVersion {
+        DatasetVersion {
+            revision: self.session.file_revisions[file],
+            encoding: self.workspace.value_visibility.encoding,
+        }
+    }
+
     /// Invalidate the selected dataset's derived data without changing view controls.
     pub(super) fn reload_selected_dataset(&mut self) {
         let Some(selection) = self.session.selection.clone() else {
@@ -51,6 +58,7 @@ impl App {
         self.heatmap.view_overview_cache = None;
         self.heatmap.view_overview_job.reset();
         self.heatmap.range_cache = None;
+        self.heatmap.tick_view = None;
         self.heatmap.range_job.reset();
         self.profile.cache = None;
         self.profile.job.reset();

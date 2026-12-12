@@ -9,7 +9,8 @@ mod tests;
 pub(crate) use rendering::*;
 
 fn volume_keys_compatible(cached: &VolumeKey, selected: &VolumeKey) -> bool {
-    cached.file == selected.file
+    cached.version == selected.version
+        && cached.file == selected.file
         && cached.path == selected.path
         && cached.slice.axes == selected.slice.axes
         && cached.slice.hidden == selected.slice.hidden
@@ -28,6 +29,7 @@ fn volume_cell_size(data: &ExactVolumeData) -> f64 {
 impl App {
     fn poll_volume(&mut self, key: &VolumeKey, shape: &[usize], allow_refine: bool) {
         let overview_key = VolumeKey {
+            version: key.version,
             file: key.file,
             path: key.path.clone(),
             slice: self.volume.applied_slice.as_ref().unwrap().clone(),
@@ -128,7 +130,7 @@ impl App {
             let shape = shape.to_vec();
             let slice = load_key.slice.clone();
             let preview_limit = self.settings.volume_preview_max_voxels;
-            let encoding = self.workspace.value_visibility.encoding;
+            let encoding = load_key.version.encoding;
             let generation = Arc::clone(&self.workspace.view_load_generation);
             let expected = generation.load(Ordering::Relaxed);
             let refinement = Arc::clone(&self.volume.refine_generation);
@@ -264,6 +266,7 @@ impl App {
             )
         };
         let key = VolumeKey {
+            version: self.dataset_version(selection.file),
             file: selection.file,
             path: selection.path.clone(),
             slice: request_slice,

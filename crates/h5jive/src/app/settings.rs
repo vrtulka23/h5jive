@@ -177,6 +177,7 @@ pub(super) struct Palette {
     pub(super) heatmap_low: [f32; 4],
     pub(super) heatmap_mid: [f32; 4],
     pub(super) heatmap_high: [f32; 4],
+    pub(super) series: [[f32; 4]; 6],
     pub(super) nan: [f32; 4],
     pub(super) positive_inf: [f32; 4],
     pub(super) negative_inf: [f32; 4],
@@ -370,6 +371,7 @@ const fn rgb8(r: u8, g: u8, b: u8) -> [f32; 4] {
 pub(super) struct DataColorProfile {
     pub(super) name: String,
     pub(super) colormap: ColormapPreset,
+    pub(super) series: [[f32; 4]; 6],
     pub(super) nan: [f32; 4],
     pub(super) positive_inf: [f32; 4],
     pub(super) negative_inf: [f32; 4],
@@ -391,6 +393,7 @@ impl DataColorProfile {
 }
 
 fn apply_data_colors(palette: &mut Palette, profile: &DataColorProfile) {
+    palette.series = profile.series;
     palette.nan = profile.nan;
     palette.positive_inf = profile.positive_inf;
     palette.negative_inf = profile.negative_inf;
@@ -929,6 +932,7 @@ fn read_profile(dip: &Project, name: &str) -> Result<ThemeProfile, Box<dyn std::
             heatmap_low: read_color(dip, &key("heatmap_low"))?,
             heatmap_mid: read_color(dip, &key("heatmap_mid"))?,
             heatmap_high: read_color(dip, &key("heatmap_high"))?,
+            series: [[0.0; 4]; 6],
             nan: read_color(dip, &key("nan"))?,
             positive_inf: read_color(dip, &key("positive_inf"))?,
             negative_inf: read_color(dip, &key("negative_inf"))?,
@@ -1000,6 +1004,14 @@ fn read_data_color_profile(
     Ok(DataColorProfile {
         name: name.to_owned(),
         colormap,
+        series: [
+            read_color(dip, &key("series_1"))?,
+            read_color(dip, &key("series_2"))?,
+            read_color(dip, &key("series_3"))?,
+            read_color(dip, &key("series_4"))?,
+            read_color(dip, &key("series_5"))?,
+            read_color(dip, &key("series_6"))?,
+        ],
         nan: read_color(dip, &key("nan"))?,
         positive_inf: read_color(dip, &key("positive_inf"))?,
         negative_inf: read_color(dip, &key("negative_inf"))?,
@@ -2658,6 +2670,30 @@ mod package_tests {
             project.parse()
         };
         assert!(parse("viewer.data_colors.profile = \"cividis_accessible\"\n").is_ok());
+    }
+
+    #[test]
+    fn profile_series_colors_are_loaded_from_runtime_overrides() {
+        let runtime =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile");
+        let mut project = scinumtools3::Project::new().unwrap();
+        project.add_project(&runtime).unwrap();
+        project
+            .add_override("data_color_profiles[viridis_high_contrast].series_1 = \"#123456\"\n")
+            .unwrap();
+        project.parse().unwrap();
+        let data = super::read_data_color_profile(&project, "viridis_high_contrast").unwrap();
+        assert_eq!(
+            data.series[0],
+            [18.0 / 255.0, 52.0 / 255.0, 86.0 / 255.0, 1.0]
+        );
+        let settings = super::Settings::load().unwrap();
+        for theme in &settings.profiles {
+            let mut palette = theme.palette.clone();
+            super::apply_data_colors(&mut palette, &data);
+            assert_eq!(palette.series, data.series);
+            assert_eq!(palette.nan, data.nan);
+        }
     }
 
     #[test]

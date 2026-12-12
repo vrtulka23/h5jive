@@ -176,11 +176,9 @@ pub(crate) struct CellEditor {
 }
 
 pub(crate) struct CellEditJob {
-    pub(crate) file: usize,
     pub(crate) path: String,
-    pub(crate) restore_selection: Option<Selection>,
     pub(crate) keys: Vec<CellKey>,
-    pub(crate) job: BackgroundJob<(), (h5jive_data::CellApplyOutcome, Result<File, String>)>,
+    pub(crate) job: BackgroundJob<(), (h5jive_data::CellApplyOutcome, CompletedFileMutation)>,
 }
 
 pub(crate) enum EditableCellValue<'a> {
@@ -206,9 +204,8 @@ pub(crate) struct FindReplaceDialog {
 }
 
 pub(crate) struct BulkReplaceJob {
-    pub(crate) selection: Selection,
     pub(crate) progress: Arc<AtomicU64>,
-    pub(crate) job: BackgroundJob<(), (h5jive_data::NumericReplaceOutcome, Result<File, String>)>,
+    pub(crate) job: BackgroundJob<(), (h5jive_data::NumericReplaceOutcome, CompletedFileMutation)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

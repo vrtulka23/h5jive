@@ -100,6 +100,10 @@ excluded. For large planes, the preview samples matching positions from both
 datasets, up to `plugins.value_comparison.preview_max_cells` in DIPL.
 The buttons beside the heatmap filter positive, zero, and negative finite
 results, as well as NaN, fill, and infinite values.
+Comparison heatmaps follow the active **Data colors** profile. Difference
+ranges remain centered on zero; choose an RdBu profile for a diverging color
+presentation. See [Visualizations and color](methodologies.md#visualizations-and-color)
+for the shared mapping and special-value validation rules.
 
 The [value comparison demo](../../examples/plugins/value_comparison/README.md)
 contains smooth peaks that shift between files, visible special-value patches,

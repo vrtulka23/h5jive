@@ -28,6 +28,8 @@ mod formats;
 mod geolocation;
 mod metadata;
 mod model;
+mod numeric;
+use numeric::NumericMetadata;
 mod statistics;
 mod subset;
 pub use dataset_content::{compare_dataset_contents, DatasetContentComparison};
@@ -312,7 +314,25 @@ impl File {
         bin_count: usize,
         encoding: ValueEncoding,
     ) -> Result<DatasetAnalysis> {
-        statistics::analyze(self, path, sample_limit, bin_count, encoding)
+        self.statistics_and_distribution_with_cancel(
+            path,
+            sample_limit,
+            bin_count,
+            encoding,
+            &|| false,
+        )
+    }
+
+    /// Cancellation is checked between bounded reads so writers can release readers.
+    pub fn statistics_and_distribution_with_cancel(
+        &self,
+        path: &str,
+        sample_limit: usize,
+        bin_count: usize,
+        encoding: ValueEncoding,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<DatasetAnalysis> {
+        statistics::analyze(self, path, sample_limit, bin_count, encoding, cancelled)
     }
     pub fn distribution(
         &self,
@@ -337,58 +357,30 @@ impl File {
     /// both HDF5/NetCDF-4 and classic NetCDF variables. Identity transforms are
     /// omitted so callers only offer a value-mode switch when it changes data.
     pub fn numeric_packing(&self, path: &str) -> Result<Option<NumericPacking>> {
-        let read_attribute = |name: &str| -> Option<f64> {
-            match &self.inner {
-                Backend::Hdf5(file) => {
-                    let dataset = file.dataset(path).ok()?;
-                    let attribute = dataset.attr(name).ok()?;
-                    attribute.read_raw::<f64>().ok()?.into_iter().next()
-                }
-                Backend::ClassicNetcdf(file) => file
-                    .variable(path.trim_start_matches('/'))
-                    .ok()?
-                    .attribute(name)
-                    .and_then(|attribute| {
-                        netcdf_numeric_attribute(&attribute.value)
-                            .into_iter()
-                            .next()
-                    }),
-                Backend::Unavailable => None,
-            }
-        };
-        let scale_factor = read_attribute("scale_factor");
-        let add_offset = read_attribute("add_offset");
-        if scale_factor.is_none() && add_offset.is_none() {
-            return Ok(None);
-        }
-        let packing = NumericPacking {
-            scale_factor: scale_factor.unwrap_or(1.0),
-            add_offset: add_offset.unwrap_or(0.0),
-        };
-        Ok((!packing.is_identity()).then_some(packing))
+        Ok(self.numeric_metadata(path)?.packing)
     }
-    fn numeric_markers(&self, path: &str) -> Result<Vec<f64>> {
-        let mut markers = Vec::new();
-        match &self.inner {
+    fn numeric_metadata(&self, path: &str) -> Result<NumericMetadata> {
+        Ok(match &self.inner {
             Backend::Hdf5(file) => {
                 let dataset = self.region_h5_dataset(file, path)?;
-                for name in ["_FillValue", "missing_value"] {
-                    if let Ok(values) = dataset.attr(name).and_then(|attr| attr.read_raw::<f64>()) {
-                        markers.extend(values);
-                    }
-                }
+                NumericMetadata::read(|name| {
+                    dataset
+                        .attr(name)
+                        .and_then(|attribute| attribute.read_raw::<f64>())
+                        .unwrap_or_default()
+                })
             }
             Backend::ClassicNetcdf(file) => {
                 let variable = file.variable(path.trim_start_matches('/')).map_err(error)?;
-                for name in ["_FillValue", "missing_value"] {
-                    if let Some(attribute) = variable.attribute(name) {
-                        markers.extend(netcdf_numeric_attribute(&attribute.value));
-                    }
-                }
+                NumericMetadata::read(|name| {
+                    variable
+                        .attribute(name)
+                        .map(|attribute| netcdf_numeric_attribute(&attribute.value))
+                        .unwrap_or_default()
+                })
             }
             Backend::Unavailable => return Err(error("file is being updated")),
-        }
-        Ok(markers)
+        })
     }
     pub fn dataset_info(&self, path: &str) -> Result<DatasetInfo> {
         let (
@@ -679,24 +671,8 @@ impl File {
         encoding: ValueEncoding,
     ) -> Result<Region> {
         let mut region = self.region(path, start, count)?;
-        let markers = self.numeric_markers(path)?;
-        // Keep NaN and infinities in their own classes, as statistics does.
-        // A finite sentinel is needed to represent additional finite missing values.
-        region.fill_value = region
-            .fill_value
-            .filter(|value| value.is_finite())
-            .or_else(|| markers.iter().copied().find(|value| value.is_finite()))
-            .or(region.fill_value);
-        if let Some(fill) = region.fill_value {
-            for value in &mut region.data {
-                if value.is_finite() && markers.contains(value) {
-                    *value = fill;
-                }
-            }
-        }
-        if encoding == ValueEncoding::Physical {
-            apply_numeric_encoding(&mut region, &markers, self.numeric_packing(path)?);
-        }
+        self.numeric_metadata(path)?
+            .apply(&mut region, encoding, true);
         Ok(region)
     }
 
@@ -792,8 +768,8 @@ impl File {
             fill_value,
         };
         if encoding == ValueEncoding::Physical {
-            let markers = self.numeric_markers(path)?;
-            apply_numeric_encoding(&mut region, &markers, self.numeric_packing(path)?);
+            self.numeric_metadata(path)?
+                .apply(&mut region, encoding, false);
         }
         Ok(region)
     }
@@ -925,11 +901,9 @@ impl File {
             Backend::Unavailable => Err(error("file is being updated")),
         }?;
         if encoding == ValueEncoding::Physical {
-            if let Some(packing) = self.numeric_packing(path)? {
-                let markers = self.numeric_markers(path)?;
-                for value in &mut values.data {
-                    *value = decode_numeric_value(*value, &markers, packing);
-                }
+            let metadata = self.numeric_metadata(path)?;
+            for value in &mut values.data {
+                *value = metadata.decode(*value, encoding);
             }
         }
         Ok(values)
@@ -955,23 +929,6 @@ impl File {
             Backend::ClassicNetcdf(file) => read_netcdf_text_values(file, path, limit),
             Backend::Unavailable => Err(error("file is being updated")),
         }
-    }
-}
-
-fn decode_numeric_value(value: f64, markers: &[f64], packing: NumericPacking) -> f64 {
-    if value.is_finite() && !markers.contains(&value) {
-        packing.decode(value)
-    } else {
-        value
-    }
-}
-
-fn apply_numeric_encoding(region: &mut Region, markers: &[f64], packing: Option<NumericPacking>) {
-    let Some(packing) = packing else {
-        return;
-    };
-    for value in &mut region.data {
-        *value = decode_numeric_value(*value, markers, packing);
     }
 }
 

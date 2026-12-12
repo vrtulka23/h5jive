@@ -261,7 +261,8 @@ impl App {
         }
         let request_suspended =
             self.geo.map_job.is_busy() || self.geo.map_job.is_cancelled_for(key);
-        let loading_same_source = cached.file == key.file
+        let loading_same_source = cached.version == key.version
+            && cached.file == key.file
             && cached.path == key.path
             && result.is_ok()
             && request_suspended;
@@ -320,6 +321,7 @@ impl App {
     ) -> Option<MapKey> {
         let source = source?;
         let key = MapKey {
+            version: self.dataset_version(source.selection.file),
             file: source.selection.file,
             path: source.selection.path.clone(),
             time: options.time,
@@ -339,6 +341,7 @@ impl App {
                             if let Some(plane) = plane {
                                 self.geo.map_plane = Some((
                                     MapPlaneKey {
+                                        version: running.version,
                                         file: running.file,
                                         path: running.path.clone(),
                                         time: running.time.unwrap_or(0),
@@ -382,6 +385,7 @@ impl App {
         let spectral = options.pinned.min(shape[shape.len() - 1] - 1);
         let preview_points = max_points.min(self.settings.map_max_points);
         let plane_key = MapPlaneKey {
+            version: key.version,
             file: key.file,
             path: key.path.clone(),
             time: time.unwrap_or(0),
@@ -395,7 +399,7 @@ impl App {
             .map(|(_, plane)| Arc::clone(plane));
         let generation = Arc::clone(&self.geo.map_load_generation);
         let expected_generation = generation.load(Ordering::Relaxed);
-        let encoding = self.workspace.value_visibility.encoding;
+        let encoding = key.version.encoding;
         self.geo
             .map_job
             .start(key.clone(), move |job_cancelled, progress| {

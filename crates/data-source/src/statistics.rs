@@ -72,6 +72,7 @@ pub(super) fn distribution(
         path,
         &statistics.info.shape,
         encoding,
+        &|| false,
         |value, is_fill| {
             if !value.is_finite() || is_fill {
                 return;
@@ -98,7 +99,7 @@ pub(super) fn calculate(
     sample_limit: usize,
     encoding: ValueEncoding,
 ) -> Result<DatasetStatistics> {
-    Ok(calculate_with_sample(file, path, sample_limit, encoding)?.0)
+    Ok(calculate_with_sample(file, path, sample_limit, encoding, &|| false)?.0)
 }
 
 pub(super) fn analyze(
@@ -107,8 +108,10 @@ pub(super) fn analyze(
     sample_limit: usize,
     bin_count: usize,
     encoding: ValueEncoding,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<DatasetAnalysis> {
-    let (statistics, sample) = calculate_with_sample(file, path, sample_limit, encoding)?;
+    let (statistics, sample) =
+        calculate_with_sample(file, path, sample_limit, encoding, cancelled)?;
     let distribution = distribution_from_sample(&sample, &statistics, bin_count)?;
     Ok(DatasetAnalysis {
         statistics,
@@ -121,7 +124,11 @@ fn calculate_with_sample(
     path: &str,
     sample_limit: usize,
     encoding: ValueEncoding,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<(DatasetStatistics, Vec<f64>)> {
+    if cancelled() {
+        return Err(super::error("Statistics cancelled"));
+    }
     let info = file.dataset_info(path)?;
     let mut result = DatasetStatistics {
         info,
@@ -157,6 +164,7 @@ fn calculate_with_sample(
         path,
         &result.info.shape,
         encoding,
+        cancelled,
         |value, is_fill| {
             if value.is_nan() {
                 result.nan += 1;
@@ -313,8 +321,12 @@ fn for_each_value(
     path: &str,
     shape: &[usize],
     encoding: ValueEncoding,
+    cancelled: &dyn Fn() -> bool,
     mut visit: impl FnMut(f64, bool),
 ) -> Result<()> {
+    if cancelled() {
+        return Err(super::error("Statistics cancelled"));
+    }
     let mut visit_value = |value: f64, fill_value: Option<f64>| {
         visit(value, fill_value == Some(value));
     };
@@ -338,6 +350,9 @@ fn for_each_value(
     }
     let mut start = vec![0; shape.len()];
     loop {
+        if cancelled() {
+            return Err(super::error("Statistics cancelled"));
+        }
         let count: Vec<usize> = shape
             .iter()
             .zip(&start)

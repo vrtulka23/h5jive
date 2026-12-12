@@ -601,7 +601,7 @@ impl App {
                     &key.path,
                     &key.start,
                     &key.count,
-                    self.workspace.value_visibility.encoding,
+                    key.version.encoding,
                 )
                 .map_err(|err| err.to_string());
             if let Err(error) = &result {
@@ -778,6 +778,7 @@ impl App {
                     visible_rows.end - visible_rows.start,
                 );
                 let key = RegionKey {
+                    version: self.dataset_version(selection.file),
                     file: selection.file,
                     path: selection.path.clone(),
                     start,

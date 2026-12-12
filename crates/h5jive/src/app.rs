@@ -12,6 +12,7 @@ mod layout;
 mod lifecycle;
 mod model;
 mod monitor;
+mod mutations;
 #[path = "plugins/mod.rs"]
 mod plugins;
 mod settings;
@@ -36,6 +37,7 @@ use file_path_field::*;
 use geo_texture::*;
 use model::*;
 use monitor::*;
+use mutations::*;
 use plugins::PluginLoadingTask;
 use settings::*;
 pub(crate) use startup_error::report_startup_error;
@@ -58,8 +60,8 @@ use dear_app::{
     PrepareFrameContext, RedrawMode, RunError, Theme,
 };
 use dear_implot::{
-    Axis, AxisFlags, Colormap, HeatmapPlot, ImPlotExt, ImPlotPoint, ItemFlags, Plot,
-    PlotColorElement, PlotCond, PlotContext, PlotScope, PlotUi, XAxis, YAxis,
+    Axis, AxisFlags, HeatmapPlot, ImPlotExt, ImPlotPoint, ItemFlags, Plot, PlotColorElement,
+    PlotCond, PlotContext, PlotScope, PlotUi, XAxis, YAxis,
 };
 use h5jive_data::{
     apply_metadata_delete, apply_metadata_edit, canonical_path, display_path, inspect_metadata,
@@ -154,6 +156,7 @@ struct GlobeRotation {
 
 #[derive(Clone, PartialEq, Eq)]
 struct ProfileKey {
+    version: DatasetVersion,
     selection: Selection,
     slice: ProfileSlice,
     visibility: ValueVisibility,
@@ -304,8 +307,7 @@ impl Application for App {
             .and_then(|dual| dual.inactive.as_ref())
             .is_some_and(PaneViewState::jobs_busy);
         if self.workspace.plugins.poll(&mut self.session.notices)
-            || self.dataset.cell_edit_job.is_some()
-            || self.dataset.bulk_replace_job.is_some()
+            || self.file_mutation_busy()
             || self
                 .session
                 .file_open_jobs

@@ -21,3 +21,28 @@ negative_inf str
 fill str
   ?descr "Dataset fill values in tables, statistics, colorbars, and plots"
   !format "#[0-9A-Fa-f]{6}"
+
+# Categorical colors for profile lines and their legends.
+series_1 str = "#1F77B4"
+  ?descr "Categorical profile series color 1; colors repeat after six series"
+  !format "#[0-9A-Fa-f]{6}"
+
+series_2 str = "#FF7F0E"
+  ?descr "Categorical profile series color 2; colors repeat after six series"
+  !format "#[0-9A-Fa-f]{6}"
+
+series_3 str = "#2CA02C"
+  ?descr "Categorical profile series color 3; colors repeat after six series"
+  !format "#[0-9A-Fa-f]{6}"
+
+series_4 str = "#D62728"
+  ?descr "Categorical profile series color 4; colors repeat after six series"
+  !format "#[0-9A-Fa-f]{6}"
+
+series_5 str = "#9467BD"
+  ?descr "Categorical profile series color 5; colors repeat after six series"
+  !format "#[0-9A-Fa-f]{6}"
+
+series_6 str = "#17BECF"
+  ?descr "Categorical profile series color 6; colors repeat after six series"
+  !format "#[0-9A-Fa-f]{6}"

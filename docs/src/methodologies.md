@@ -18,6 +18,28 @@ workflow.
   sample source positions or average visible cells to stay responsive, but
   those methods are described below and are not presented as observations.
 
+## Numeric interpretation and missing values
+
+Inspector numeric views default to physical values
+(`viewer.data.value_encoding = "physical"`): stored samples are decoded
+as `stored * scale_factor + add_offset`. The Stored/Physical control selects
+the alternative stored representation. Missing markers are recognized in stored
+space before decoding. Both `_FillValue` and every entry of scalar or vector
+`missing_value` attributes are excluded from derived calculations; NaN and
+infinities retain their separate display classes. Masked reads represent finite
+missing markers with one fill sentinel. Exact copies and stored-value editing
+preserve the original stored representation.
+
+Gridded mosaics always calculate in physical space with the same packing and
+missing-marker rules as masked reads. Invalid or nonfinite decoded values do
+not contribute to the output value or `_count`. This includes every vector
+missing marker, so correcting their exclusion can change mosaic means,
+extremes, and counts compared with older exports. Native and time-series
+exports retain their existing storage/encoding conventions. No quality flags
+or additional missing-value inference are introduced. The shared decoding
+implementation is `crates/data-source/src/numeric.rs`; read adapters are in
+`lib.rs` and `subset/mod.rs`, and mosaic accumulation is in `subset/mosaic.rs`.
+
 ## Coordinates and footprints
 
 ### Geolocation
@@ -139,6 +161,25 @@ presented as a data product.
   footprints are deduced only when the format enables `deduce_bounds`.
 
 Continuous color scales use the active data color profile and colormap.
+This includes the value-comparison plugin: both difference and ratio previews
+use the active map selected by `viewer.data_colors.profile` (Viridis by
+default), rather than selecting a built-in map by operation. Difference ranges
+remain symmetric about zero, while ratio ranges retain their finite result
+limits. Select an RdBu data profile when a diverging presentation is useful.
+Inspector and comparison heatmaps register the same sampled colormap, and the
+four special colors are validated in CIELAB against that effective map and
+against each other.
+
+Profile lines and their legends use `series_1` through `series_6` in the active
+`data_color_profiles[<name>]`, repeating after six lines. The defaults are
+`#1F77B4`, `#FF7F0E`, `#2CA02C`, `#D62728`, `#9467BD`, and `#17BECF`.
+Override these fields to choose categorical series colors. GUI themes and
+notice colors do not change series or comparison colors. Color choices affect
+presentation only; they do not change samples, comparisons, or statistics.
+Categorical colors do not guarantee distinctness for more than six lines.
+Shared heatmap registration is in `app/views/color.rs`, profile rendering in
+`app/views/profiles.rs`, and profile loading/validation in `app/settings.rs`.
+
 Logarithmic color scales use positive finite values only. Automatic 3D linear
 colors use the central 5–95% of ordinary values so rare extremes do not flatten
 the palette; logarithmic colors use the positive finite range. NaN, infinity,

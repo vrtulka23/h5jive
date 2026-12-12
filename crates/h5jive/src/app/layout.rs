@@ -51,16 +51,7 @@ impl App {
         self.poll_bulk_replace_job();
         self.poll_metadata_jobs();
         self.poll_file_open_jobs();
-        if self.workspace.plugins.take_reload().is_some() {
-            if self.session.sync_restore_selection.is_none() {
-                self.session.sync_restore_selection = self.session.selection.clone();
-            }
-            self.session.pending_browser_b = self.session.file_paths.get(1).cloned();
-            if let Some(path) = self.session.file_paths.first() {
-                self.session.file_path_inputs[0] = display_path(path);
-                self.load_file_slot(0);
-            }
-        }
+        self.poll_plugin_mutation();
         self.workspace
             .dataset_browser
             .poll(&self.settings.dataset_sources, &mut self.session.notices);
@@ -642,6 +633,10 @@ impl App {
         }
         let menu_height = menu_height + mode_bar_height;
         let panel_height = (size[1] - menu_height).max(1.0);
+        if self.file_mutation_busy() {
+            self.draw_global_status_overlays(ui, size);
+            return;
+        }
         if self.workspace.workspace_mode == WorkspaceMode::DatasetBrowser {
             self.session.view_rect = [0.0; 4];
             self.draw_dataset_browser(ui, menu_height, panel_height, flags);
@@ -653,7 +648,14 @@ impl App {
         }
         if self.workspace.workspace_mode != WorkspaceMode::DataInspector {
             self.session.view_rect = [0.0; 4];
-            self.draw_workspace_placeholder(ui, plot_ui, menu_height, panel_height, flags);
+            self.draw_workspace_placeholder(
+                ui,
+                plot_ui,
+                plot_ctx,
+                menu_height,
+                panel_height,
+                flags,
+            );
             self.draw_help_dialogs(ui);
             self.draw_file_picker(ui);
             self.draw_global_status_overlays(ui, size);
@@ -1377,6 +1379,13 @@ impl App {
                 cancel: None,
             });
         }
+        if let Some(task) = self.session.plugin_write_job.key() {
+            bubbles.push(LoadingBubble {
+                id: format!("plugin-{}", task.id()),
+                label: task.label().to_owned(),
+                cancel: None,
+            });
+        }
         for task in self.workspace.plugins.active_tasks() {
             bubbles.push(LoadingBubble {
                 id: format!("plugin-{}", task.id()),
@@ -1424,7 +1433,6 @@ impl App {
                 if *slot == 0 {
                     self.session.pending_browser_b = None;
                 }
-                self.session.sync_restore_selection = None;
             }
             LoadingCancel::Map => {
                 self.geo.map_job.cancel();
@@ -1624,6 +1632,7 @@ impl App {
         &mut self,
         ui: &Ui,
         plot_ui: &PlotUi<'_>,
+        plot_ctx: &PlotContext,
         top: f32,
         height: f32,
         flags: WindowFlags,
@@ -1642,18 +1651,16 @@ impl App {
                 }
             }
             WorkspaceMode::PluginLab => {
-                let can_write_files = self.dataset.cell_edit_job.is_none()
-                    && self.dataset.bulk_replace_job.is_none()
-                    && self.metadata.edit_job.is_none()
-                    && !self.workspace.plugins.is_syncing()
-                    && self.session.file_open_jobs.iter().all(|job| !job.is_busy())
-                    && self.dataset.pending_cell_edits.is_empty();
-                let write_allowed = [can_write_files; 2];
+                let write_allowed = [
+                    self.file_mutation_admission(Some(0), false).is_ok(),
+                    self.file_mutation_admission(Some(1), false).is_ok(),
+                ];
                 let mut picker_request = None;
                 if let Some(selection) = self.workspace.plugins.draw(
                     ui,
                     plot_ui,
-                    &mut self.session.files,
+                    plot_ctx,
+                    &self.session.files,
                     &self.session.file_paths,
                     &self.settings,
                     self.session.selection.as_ref(),
@@ -1686,24 +1693,12 @@ impl App {
                 if let Some((target, path)) = picker_request {
                     self.open_file_picker_for(target, path);
                 }
-                if self.workspace.plugins.has_sync_request() {
-                    if !self.dataset.pending_cell_edits.is_empty()
-                        || self.dataset.cell_edit_job.is_some()
-                        || self.dataset.bulk_replace_job.is_some()
-                    {
-                        self.workspace.plugins.invalidate();
-                        self.show_notice(
-                            NoticeKind::Warning,
-                            "Apply or discard pending cell edits before synchronizing files.",
-                        );
-                    } else if self.session.file_open_jobs.iter().all(|job| !job.is_busy()) {
-                        self.session.sync_restore_selection = self.session.selection.clone();
-                        self.reset_file_selection();
-                        self.session.files.clear();
-                        self.workspace
-                            .plugins
-                            .start_requested_sync(&self.session.file_paths);
-                    }
+                if let Some(request) = self
+                    .workspace
+                    .plugins
+                    .take_mutation_request(&self.session.file_paths)
+                {
+                    self.start_plugin_mutation(request);
                 }
             }
             WorkspaceMode::DataInspector => {}
@@ -3230,6 +3225,270 @@ mod dual_view_tests {
     }
 
     #[test]
+    fn encoding_changes_discard_running_and_cached_tiles() {
+        let selection = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let mut app = test_app(Some(selection.clone()));
+        app.workspace.value_visibility.encoding = h5jive_data::ValueEncoding::Stored;
+        let key = HeatmapKey {
+            version: app.dataset_version(0),
+            file: 0,
+            path: selection.path,
+            slice: TableSlice::new(&[2, 2], PinnedDefault::Start),
+            bounds: [0, 2, 0, 2],
+        };
+        app.heatmap.tile_job.start(key.clone(), |cancelled| {
+            while !cancelled() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err("old encoding cancelled".into())
+        });
+        app.heatmap.cache = Some((key.clone(), Err("old cached result".into())));
+        app.workspace.value_visibility.encoding = h5jive_data::ValueEncoding::Physical;
+        app.invalidate_value_encoding_caches();
+        assert!(!app.heatmap.tile_job.is_busy());
+        assert!(app.heatmap.cache.is_none());
+        assert!(app.heatmap.tiles.is_empty());
+        assert!(app.heatmap.tick_view.is_none());
+        let next = HeatmapKey {
+            version: app.dataset_version(0),
+            ..key.clone()
+        };
+        assert_ne!(key, next);
+        app.poll_heatmap_tile(next, &[2, 2], 0.0, false);
+        assert!(app.heatmap.cache.is_none());
+        assert!(!app
+            .session
+            .notices
+            .iter()
+            .any(|notice| notice.kind == NoticeKind::Error));
+    }
+
+    fn mutation_fixture() -> (App, PathBuf) {
+        let directory = std::env::temp_dir().join(format!(
+            "h5jive-mutation-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        let mut app = test_app_with_file_count(None, 0);
+        for slot in 0..2 {
+            let path = directory.join(format!("{slot}.h5"));
+            let file = hdf5_metno::File::create(&path).unwrap();
+            file.new_dataset::<i32>()
+                .shape([2, 2])
+                .create("values")
+                .unwrap()
+                .write_raw(&[1 + slot as i32, 2, 3, 4])
+                .unwrap();
+            drop(file);
+            app.finish_file_load(slot, path.clone(), File::open(&path).unwrap(), true);
+        }
+        app.session.selection = Some(Selection {
+            file: 0,
+            path: "/values".into(),
+        });
+        app.refresh_selection();
+        (app, directory)
+    }
+
+    fn finish_plugin_write(app: &mut App) {
+        for _ in 0..2000 {
+            app.poll_plugin_mutation();
+            if !app.file_mutation_busy() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        panic!("file writer did not finish");
+    }
+
+    #[test]
+    fn plugin_writes_only_reload_the_destination_and_survive_invalidation() {
+        let (mut app, directory) = mutation_fixture();
+        app.workspace.dual_selections[1] = Some(Selection {
+            file: 1,
+            path: "/values".into(),
+        });
+        app.set_dual_view(true);
+        let revisions = app.session.file_revisions;
+        let b = app.session.file_paths[1].clone();
+        app.start_plugin_mutation(PluginMutationRequest {
+            target: Some(1),
+            task: PluginLoadingTask::DatasetWrite,
+            work: Box::new(move || {
+                let outcome = File::apply_cell_edits(
+                    &b,
+                    "/values",
+                    &[CellEdit {
+                        coordinates: vec![0, 0],
+                        original: "2".into(),
+                        replacement: "9".into(),
+                    }],
+                );
+                assert_eq!(outcome.applied, 1);
+                assert!(outcome.error.is_none());
+                Ok("Saved B".into())
+            }),
+        });
+        assert!(app.file_mutation_busy());
+        app.workspace.plugins.invalidate();
+        app.session.file_path_inputs[0] = display_path(&directory.join("replacement.h5"));
+        app.load_file_slot(0);
+        assert!(!app.session.file_open_jobs[0].is_busy());
+        finish_plugin_write(&mut app);
+        assert_eq!(app.session.file_revisions, [revisions[0], revisions[1] + 1]);
+        assert_eq!(
+            app.session.selection,
+            Some(Selection {
+                file: 0,
+                path: "/values".into()
+            })
+        );
+        assert_eq!(
+            app.session.files[1].cell_text("/values", &[0, 0]).unwrap(),
+            "9"
+        );
+        assert_eq!(
+            app.workspace
+                .dual_view
+                .as_ref()
+                .unwrap()
+                .inactive
+                .as_ref()
+                .unwrap()
+                .selection,
+            Some(Selection {
+                file: 1,
+                path: "/values".into()
+            })
+        );
+        drop(app);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn removed_objects_do_not_return_from_pane_selection_history() {
+        let (mut app, directory) = mutation_fixture();
+        let selection = Selection {
+            file: 1,
+            path: "/values".into(),
+        };
+        app.workspace.dual_selections[0] = app.session.selection.clone();
+        app.session.selection = Some(selection.clone());
+        app.set_dual_view(true);
+        app.workspace.mirror_selections[1] = [Some(selection.clone()), Some(selection)];
+        let b = app.session.file_paths[1].clone();
+        app.start_plugin_mutation(PluginMutationRequest {
+            target: Some(1),
+            task: PluginLoadingTask::PathSynchronization,
+            work: Box::new(move || {
+                let file = hdf5_metno::File::open_rw(&b).unwrap();
+                file.unlink("/values").unwrap();
+                Ok("Replaced object tree".into())
+            }),
+        });
+        finish_plugin_write(&mut app);
+        assert!(app.session.selection.is_none());
+        assert!(app.workspace.dual_view.as_ref().unwrap().selections[1].is_none());
+        assert!(app.workspace.dual_selections[1].is_none());
+        assert_eq!(app.workspace.mirror_selections[1], [None, None]);
+        assert!(app.workspace.dual_view.as_ref().unwrap().selections[0].is_some());
+        drop(app);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn failed_operations_reopen_and_invalidate_partially_modified_files() {
+        let (mut app, directory) = mutation_fixture();
+        let revision = app.session.file_revisions[0];
+        let a = app.session.file_paths[0].clone();
+        app.start_plugin_mutation(PluginMutationRequest {
+            target: Some(0),
+            task: PluginLoadingTask::DatasetWrite,
+            work: Box::new(move || {
+                let outcome = File::apply_cell_edits(
+                    &a,
+                    "/values",
+                    &[CellEdit {
+                        coordinates: vec![0, 0],
+                        original: "1".into(),
+                        replacement: "7".into(),
+                    }],
+                );
+                assert_eq!(outcome.applied, 1);
+                Err("Stopped after a partial write".into())
+            }),
+        });
+        finish_plugin_write(&mut app);
+        assert_eq!(app.session.file_revisions[0], revision + 1);
+        assert_eq!(
+            app.session.files[0].cell_text("/values", &[0, 0]).unwrap(),
+            "7"
+        );
+        assert!(app
+            .session
+            .notices
+            .iter()
+            .any(|notice| notice.kind == NoticeKind::Error
+                && notice.message.contains("partial write")));
+        drop(app);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn mutation_admission_rejects_duplicate_slots_and_pending_edits() {
+        let (mut app, directory) = mutation_fixture();
+        app.dataset.pending_cell_edits.insert(
+            CellKey {
+                file: 0,
+                path: "/values".into(),
+                coordinates: vec![0, 0],
+            },
+            PendingCellEdit {
+                original: "1".into(),
+                replacement: "2".into(),
+            },
+        );
+        assert!(app.file_mutation_admission(Some(0), false).is_err());
+        assert!(app.file_mutation_admission(Some(0), true).is_ok());
+        app.dataset.pending_cell_edits.clear();
+        app.session.file_paths[1] = app.session.file_paths[0].clone();
+        app.session.files[1] = File::open(&app.session.file_paths[0]).unwrap();
+        assert!(app.prepare_file_mutation(0, false, false).is_err());
+        assert_eq!(
+            app.session.files[0].cell_text("/values", &[0, 0]).unwrap(),
+            "1"
+        );
+        drop(app);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn mutation_reopen_failure_is_reported_without_claiming_a_new_revision() {
+        let (mut app, directory) = mutation_fixture();
+        let revision = app.session.file_revisions[0];
+        let mutation = app.prepare_file_mutation(0, false, false).unwrap();
+        let (_, completed) =
+            mutation.run(|path| std::fs::rename(path, directory.join("moved.h5")).unwrap());
+        assert!(!app.finish_file_mutation(completed));
+        assert_eq!(app.session.file_revisions[0], revision);
+        assert!(app
+            .session
+            .notices
+            .iter()
+            .any(|notice| notice.kind == NoticeKind::Error
+                && notice.message.contains("Could not reopen")));
+        drop(app);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn loading_an_example_pair_fills_both_file_slots() {
         let mut app = test_app_with_file_count(None, 0);
         let examples =
@@ -3360,14 +3619,15 @@ mod dual_view_tests {
             file: 0,
             path: "/observations/swath_2d".into(),
         };
-        app.dataset
-            .statistics_job
-            .start(selection.clone(), |cancelled| {
+        app.dataset.statistics_job.start(
+            (selection.clone(), app.dataset_version(selection.file)),
+            |cancelled| {
                 while !cancelled() {
                     std::thread::sleep(Duration::from_millis(1));
                 }
                 Err("statistics were cancelled".into())
-            });
+            },
+        );
         assert!(app
             .loading_bubbles()
             .iter()
@@ -4134,6 +4394,7 @@ mod dual_view_tests {
         app.workspace.dual_views[1] = Some(ViewMode::Globe);
         app.sync_dual_inactive();
         let key = RegionKey {
+            version: DatasetVersion::default(),
             file: 1,
             path: b.path.clone(),
             start: vec![0],
@@ -4147,6 +4408,7 @@ mod dual_view_tests {
             app.dataset.find_replace_dialog = Some(test_find_dialog(b.clone()));
             app.profile.job.start(
                 ProfileKey {
+                    version: DatasetVersion::default(),
                     selection: b.clone(),
                     slice: ProfileSlice::new(&[8], false, PinnedDefault::Start),
                     visibility: ValueVisibility::default(),
@@ -4571,16 +4833,7 @@ impl App {
     }
 
     pub(super) fn load_example_a_only(&mut self, path: PathBuf) {
-        if self.dataset.cell_edit_job.is_some()
-            || self.dataset.bulk_replace_job.is_some()
-            || self.metadata.edit_job.is_some()
-            || self
-                .dataset
-                .pending_cell_edits
-                .keys()
-                .any(|key| key.file < 2)
-            || self.workspace.plugins.is_syncing()
-        {
+        if self.file_mutation_busy() || !self.dataset.pending_cell_edits.is_empty() {
             self.show_notice(
                 NoticeKind::Warning,
                 "Apply or discard pending edits and wait for synchronization before loading a single-file example.",
@@ -4622,29 +4875,14 @@ impl App {
     }
 
     fn load_file_slot(&mut self, slot: usize) {
-        if self.dataset.cell_edit_job.is_some()
-            || self.dataset.bulk_replace_job.is_some()
-            || self.metadata.edit_job.is_some()
+        if self.file_mutation_busy()
             || self
                 .dataset
                 .pending_cell_edits
                 .keys()
                 .any(|key| key.file == slot)
         {
-            self.show_notice(
-                NoticeKind::Warning,
-                format!(
-                    "File {} has pending or in-progress edits. Apply or discard them before replacing it.",
-                    if slot == 0 { "A" } else { "B" }
-                ),
-            );
-            return;
-        }
-        if self.workspace.plugins.is_syncing() {
-            self.show_notice(
-                NoticeKind::Warning,
-                "Wait for synchronization to finish before opening files.",
-            );
+            self.show_notice(NoticeKind::Warning, "Apply or discard pending edits and wait for file writes before opening another file.");
             return;
         }
         let path = self.session.file_path_inputs[slot].trim();
@@ -4695,7 +4933,6 @@ impl App {
                     }
                 }
                 Some((_, Err(error))) => {
-                    self.session.sync_restore_selection = None;
                     self.show_notice(NoticeKind::Error, error);
                 }
                 None => {}
@@ -4707,25 +4944,10 @@ impl App {
                 self.load_file_slot(1);
             }
         }
-        if !self.session.files.is_empty()
-            && self.session.pending_browser_b.is_none()
-            && self.session.file_open_jobs.iter().all(|job| !job.is_busy())
-        {
-            if let Some(selection) = self.session.sync_restore_selection.take() {
-                if self
-                    .session
-                    .files
-                    .get(selection.file)
-                    .is_some_and(|file| find_entry(&file.tree, &selection.path).is_some())
-                {
-                    self.session.selection = Some(selection);
-                    self.refresh_selection();
-                }
-            }
-        }
     }
 
     fn finish_file_load(&mut self, slot: usize, path: PathBuf, file: File, different_file: bool) {
+        self.session.file_revisions[slot] = self.session.file_revisions[slot].wrapping_add(1);
         let path = canonical_path(&path);
         if slot < self.session.files.len() {
             self.session.files[slot] = file;

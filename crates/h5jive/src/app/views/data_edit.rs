@@ -312,39 +312,7 @@ impl App {
     }
 
     pub(crate) fn start_cell_edit_job(&mut self, selection: &Selection) {
-        if self.dataset.cell_edit_job.is_some()
-            || self.dataset.bulk_replace_job.is_some()
-            || self.workspace.plugins.is_busy()
-            || self
-                .session
-                .file_open_jobs
-                .iter()
-                .any(BackgroundJob::is_busy)
-        {
-            self.show_notice(
-                NoticeKind::Error,
-                "Wait for file operations to finish before applying edits.",
-            );
-            return;
-        }
         let slot = selection.file;
-        let file_path = self.session.file_paths[slot].clone();
-        if self
-            .session
-            .file_paths
-            .iter()
-            .enumerate()
-            .any(|(other, path)| {
-                other != slot
-                    && std::fs::canonicalize(path).ok() == std::fs::canonicalize(&file_path).ok()
-            })
-        {
-            self.show_notice(
-                NoticeKind::Error,
-                "The same file is open in both slots. Replace the other slot before applying edits.",
-            );
-            return;
-        }
         let mut entries = self
             .dataset
             .pending_cell_edits
@@ -365,32 +333,21 @@ impl App {
                 replacement: edit.replacement,
             })
             .collect::<Vec<_>>();
-        if let Err(err) = self.session.files[slot].release_for_edit() {
-            self.show_notice(NoticeKind::Error, err.to_string());
-            return;
-        }
+        let mutation = match self.prepare_file_mutation(slot, false, true) {
+            Ok(mutation) => mutation,
+            Err(error) => {
+                self.show_notice(NoticeKind::Error, error);
+                return;
+            }
+        };
         let path = selection.path.clone();
         let worker_path = path.clone();
-        let options = OpenOptions {
-            max_depth: self.settings.tree_max_depth,
-            max_objects: self.settings.tree_max_objects,
-        };
         let mut job = BackgroundJob::default();
         job.start((), move |_| {
-            let outcome = File::apply_cell_edits(&file_path, &worker_path, &edits);
-            let reopened =
-                File::open_with_options(&file_path, options).map_err(|err| err.to_string());
-            Ok((outcome, reopened))
+            Ok(mutation.run(|file_path| File::apply_cell_edits(file_path, &worker_path, &edits)))
         });
         self.dataset.cell_editor = None;
-        self.dataset.cell_edit_job = Some(CellEditJob {
-            file: slot,
-            path,
-            restore_selection: self.session.selection.clone(),
-            keys,
-            job,
-        });
-        self.reset_file_selection();
+        self.dataset.cell_edit_job = Some(CellEditJob { path, keys, job });
     }
 
     pub(crate) fn poll_cell_edit_job(&mut self) {
@@ -404,31 +361,8 @@ impl App {
                 for key in job.keys.iter().take(outcome.applied) {
                     self.dataset.pending_cell_edits.remove(key);
                 }
-                match reopened {
-                    Ok(file) => {
-                        self.session.files[job.file] = file;
-                        self.reset_file_selection();
-                        if let Some(selection) = job.restore_selection.filter(|selection| {
-                            selection.file < self.session.files.len()
-                                && find_entry(
-                                    &self.session.files[selection.file].tree,
-                                    &selection.path,
-                                )
-                                .is_some()
-                        }) {
-                            self.session.selection = Some(selection);
-                            self.refresh_selection();
-                        }
-                        self.workspace.plugins.invalidate();
-                    }
-                    Err(err) => {
-                        self.show_notice(
-                            NoticeKind::Error,
-                            format!("Could not reopen file after editing: {err}"),
-                        );
-                    }
-                }
-                let succeeded = outcome.error.is_none();
+                let reopened = self.finish_file_mutation(reopened);
+                let succeeded = outcome.error.is_none() && reopened;
                 match outcome.error {
                     Some(err) => self.show_notice(
                         NoticeKind::Error,

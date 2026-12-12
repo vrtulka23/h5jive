@@ -20,7 +20,7 @@ pub(crate) struct PluginLayout {
 }
 
 pub(super) struct PluginContext<'a> {
-    pub files: &'a mut [File],
+    pub files: &'a [File],
     pub file_paths: &'a [PathBuf],
     pub settings: &'a Settings,
     pub selection: Option<&'a Selection>,
@@ -97,7 +97,8 @@ struct PluginDefinition {
     help_details: Option<fn(&Ui, &Palette)>,
     enabled: fn(&Settings) -> bool,
     icon: fn(&DrawListMut<'_>, [f32; 2], [f32; 2], [f32; 4]),
-    draw: fn(&mut PluginLab, &Ui, &PlotUi<'_>, PluginContext<'_>) -> Option<Selection>,
+    draw:
+        fn(&mut PluginLab, &Ui, &PlotUi<'_>, &PlotContext, PluginContext<'_>) -> Option<Selection>,
 }
 
 pub(super) fn draw_help_details(key: &str, ui: &Ui, palette: &Palette) {
@@ -114,6 +115,7 @@ fn draw_path_comparison(
     lab: &mut PluginLab,
     ui: &Ui,
     _plot_ui: &PlotUi<'_>,
+    _plot_context: &PlotContext,
     context: PluginContext<'_>,
 ) -> Option<Selection> {
     path_comparison::draw(lab, ui, context)
@@ -123,6 +125,7 @@ fn draw_dataset_manipulation(
     lab: &mut PluginLab,
     ui: &Ui,
     _plot_ui: &PlotUi<'_>,
+    _plot_context: &PlotContext,
     context: PluginContext<'_>,
 ) -> Option<Selection> {
     dataset_manipulation::draw(lab, ui, context)
@@ -132,6 +135,7 @@ fn draw_spatiotemporal_subset(
     lab: &mut PluginLab,
     ui: &Ui,
     _plot_ui: &PlotUi<'_>,
+    _plot_context: &PlotContext,
     context: PluginContext<'_>,
 ) -> Option<Selection> {
     spatiotemporal_subset::draw(lab, ui, context)
@@ -141,6 +145,7 @@ fn draw_dipl_data_pattern(
     lab: &mut PluginLab,
     ui: &Ui,
     _plot_ui: &PlotUi<'_>,
+    _plot_context: &PlotContext,
     context: PluginContext<'_>,
 ) -> Option<Selection> {
     dipl_data_pattern::draw(lab, ui, context)
@@ -250,23 +255,13 @@ impl PluginLab {
             .get(self.selected.min(available.len().saturating_sub(1)))
             .copied()
     }
-    pub fn has_sync_request(&self) -> bool {
-        self.comparison.has_sync_request()
-    }
-
-    pub fn is_syncing(&self) -> bool {
-        self.comparison.is_syncing()
-    }
-
-    pub fn start_requested_sync(&mut self, paths: &[PathBuf]) {
-        self.comparison.start_requested_sync(paths);
-    }
-    pub fn take_reload(&mut self) -> Option<(usize, PathBuf)> {
-        self.comparison.take_reload().or_else(|| {
-            self.dataset_manipulation
-                .take_reload()
-                .then(|| (0, PathBuf::new()))
-        })
+    pub(super) fn take_mutation_request(
+        &mut self,
+        paths: &[PathBuf],
+    ) -> Option<PluginMutationRequest> {
+        self.comparison
+            .take_mutation_request(paths)
+            .or_else(|| self.dataset_manipulation.take_mutation_request())
     }
     pub fn invalidate(&mut self) {
         self.comparison.invalidate();
@@ -279,31 +274,20 @@ impl PluginLab {
     pub fn poll(&mut self, notices: &mut NoticeCenter) -> bool {
         self.comparison.poll(notices);
         self.value_comparison.poll(notices);
-        let manipulation_busy = self.dataset_manipulation.poll(notices);
         let subset_busy = self.spatiotemporal_subset.poll(notices);
         let pattern_busy = self.dipl_data_pattern.poll(notices);
         self.comparison.is_busy()
             || self.value_comparison.is_busy()
-            || manipulation_busy
             || subset_busy
             || pattern_busy
             || self.comparison.take_redraw()
             || self.value_comparison.take_redraw()
     }
 
-    pub fn is_busy(&self) -> bool {
-        self.comparison.is_busy()
-            || self.value_comparison.is_busy()
-            || self.dataset_manipulation.is_busy()
-            || self.spatiotemporal_subset.is_busy()
-            || self.dipl_data_pattern.is_busy()
-    }
-
     pub fn active_tasks(&self) -> Vec<PluginLoadingTask> {
         let mut tasks = Vec::new();
         tasks.extend(self.comparison.active_tasks());
         tasks.extend(self.value_comparison.active_tasks());
-        tasks.extend(self.dataset_manipulation.active_tasks());
         tasks.extend(self.spatiotemporal_subset.active_tasks());
         tasks.extend(self.dipl_data_pattern.active_tasks());
         tasks
@@ -315,7 +299,7 @@ impl PluginLab {
             | PluginLoadingTask::PathSynchronization
             | PluginLoadingTask::DatasetContentComparison => self.comparison.cancel_task(task),
             PluginLoadingTask::ValueComparison => self.value_comparison.cancel_task(task),
-            PluginLoadingTask::DatasetWrite => self.dataset_manipulation.cancel_task(task),
+            PluginLoadingTask::DatasetWrite => {}
             PluginLoadingTask::ProductInspection
             | PluginLoadingTask::CoveragePreview
             | PluginLoadingTask::SubsetExport => self.spatiotemporal_subset.cancel_task(task),
@@ -329,7 +313,8 @@ impl PluginLab {
         &mut self,
         ui: &Ui,
         plot_ui: &PlotUi<'_>,
-        files: &mut [File],
+        plot_context: &PlotContext,
+        files: &[File],
         file_paths: &[PathBuf],
         settings: &Settings,
         selection: Option<&Selection>,
@@ -411,6 +396,7 @@ impl PluginLab {
                     self,
                     ui,
                     plot_ui,
+                    plot_context,
                     PluginContext {
                         files,
                         file_paths,

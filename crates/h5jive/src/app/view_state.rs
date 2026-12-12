@@ -49,8 +49,11 @@ impl DetailsTab {
 pub(super) struct SessionState {
     pub(super) files: Vec<File>,
     pub(super) file_paths: Vec<PathBuf>,
+    pub(super) file_revisions: [u64; 2],
     pub(super) file_path_inputs: [String; 2],
     pub(super) notices: NoticeCenter,
+    pub(super) plugin_write_job:
+        BackgroundJob<PluginLoadingTask, (Result<String, String>, Option<CompletedFileMutation>)>,
     pub(super) file_open_jobs: [BackgroundJob<PathBuf, File>; 2],
     pub(super) pending_browser_b: Option<PathBuf>,
     pub(super) file_picker: Option<FilePickerState>,
@@ -61,7 +64,6 @@ pub(super) struct SessionState {
     pub(super) figure_rect: [f32; 4],
     pub(super) figure_legend_rect: Option<[f32; 4]>,
     pub(super) selection: Option<Selection>,
-    pub(super) sync_restore_selection: Option<Selection>,
     pub(super) tree_tab_request: Option<usize>,
     pub(super) queued_selection: Option<Selection>,
 }
@@ -88,8 +90,10 @@ impl SessionState {
         Self {
             files,
             file_paths,
+            file_revisions: [0; 2],
             file_path_inputs,
             notices: NoticeCenter::default(),
+            plugin_write_job: BackgroundJob::default(),
             file_open_jobs: std::array::from_fn(|_| BackgroundJob::default()),
             pending_browser_b: None,
             file_picker: None,
@@ -100,7 +104,6 @@ impl SessionState {
             figure_rect: [0.0; 4],
             figure_legend_rect: None,
             selection,
-            sync_restore_selection: None,
             tree_tab_request,
             queued_selection: None,
         }
@@ -212,7 +215,7 @@ pub(super) struct DatasetState {
     pub(super) details_default_pending: bool,
     pub(super) details_tab: DetailsTab,
     pub(super) statistics_cache: Option<Result<DatasetStatistics, String>>,
-    pub(super) statistics_job: BackgroundJob<Selection, DatasetAnalysis>,
+    pub(super) statistics_job: BackgroundJob<(Selection, DatasetVersion), DatasetAnalysis>,
     pub(super) distribution_cache: Option<Result<DatasetDistribution, String>>,
     pub(super) attributes_cache: Option<Result<Vec<AttributeValue>, String>>,
     pub(super) coordinates_cache: Option<Result<Vec<CoordinateAxis>, String>>,
@@ -250,7 +253,7 @@ pub(super) struct MetadataState {
     pub(super) snapshot: Option<Result<MetadataSnapshot, String>>,
     pub(super) load_job: BackgroundJob<Selection, MetadataSnapshot>,
     pub(super) edit_job:
-        Option<BackgroundJob<Selection, (Result<(), String>, Result<File, String>)>>,
+        Option<BackgroundJob<Selection, (Result<(), String>, CompletedFileMutation)>>,
     pub(super) selected_attribute: Option<String>,
     pub(super) creating_attribute: bool,
     pub(super) new_name: String,
