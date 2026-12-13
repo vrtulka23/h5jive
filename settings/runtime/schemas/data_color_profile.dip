@@ -6,6 +6,10 @@ colormap str
   !labels ["Viridis", "Plasma", "Cividis (colorblind-safe)", "RdBu (diverging)", "Spectral", "Greys"]
   !setup
 
+min_special_chroma float = 30.0
+  ?descr "Minimum CIELAB chroma for special-value colors; excludes grey, white, black, and near-neutral colors"
+  !condition ({.} >= 20 && {.} <= 100)
+
 nan str
   ?descr "NaN values in tables, statistics, colorbars, and plots"
   !format "#[0-9A-Fa-f]{6}"

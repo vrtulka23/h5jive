@@ -4,7 +4,7 @@ use super::*;
 /// Returns true when the attached browse button is pressed.
 pub(super) fn file_path_field(ui: &Ui, id: &str, path: &mut String, width: f32) -> bool {
     let button = ui.frame_height();
-    let gap = 8.0;
+    let gap = PANEL_GAP;
     let width = width.max(button + gap + 80.0);
     ui.set_next_item_width(width - button - gap);
     ui.input_text(format!("##path_{id}"), path).build();

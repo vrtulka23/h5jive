@@ -418,7 +418,7 @@ fn draw_mosaic_budget(ui: &Ui, state: &State, settings: &Settings) {
     };
     let mut hint_drawn = false;
     if budget.variables.is_empty() {
-        ui.text_colored(palette.muted, "Values: select at least one variable.");
+        muted_text(ui, palette, "Values: select at least one variable.");
         return;
     }
     for variable in &budget.variables {
@@ -456,7 +456,7 @@ fn draw_mosaic_budget(ui: &Ui, state: &State, settings: &Settings) {
             ),
         );
         if budget.limit_reached() && settings.tutorial_tips && !hint_drawn {
-            ui.same_line_with_spacing(0.0, 6.0);
+            ui.same_line_with_spacing(0.0, COMPACT_ITEM_SPACING[0]);
             tutorial_hint(ui, palette, true, limit_help);
             hint_drawn = true;
         }
@@ -748,9 +748,13 @@ fn draw_coverage_popup(ui: &Ui, state: &State, settings: &Settings, layout: &Cov
             );
         }
     } else if let Some(error) = &state.coverage_error {
-        ui.text_wrapped(error);
+        inline_error(ui, &settings.palette, error);
     } else {
-        ui.text("No coverage preview is available yet.");
+        empty_state(
+            ui,
+            &settings.palette,
+            "No coverage preview is available yet.",
+        );
     }
 }
 pub(super) fn draw_icon(draw: &DrawListMut<'_>, min: [f32; 2], max: [f32; 2], color: [f32; 4]) {
@@ -789,7 +793,9 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
     const COVERAGE_POPUP: &str = "Coverage preview###subset_coverage_preview";
     let state = &mut lab.spatiotemporal_subset;
     if context.settings.dataset_sources.is_empty() {
-        ui.text_wrapped(
+        empty_state(
+            ui,
+            &context.settings.palette,
             "Register a dataset source in Dataset Browser settings to use this plugin.",
         );
         return None;
@@ -928,7 +934,7 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
                 if state.inspection.is_busy() {
                     ui.text("Inspecting representative product...");
                 } else if state.variables.is_empty() {
-                    ui.text_wrapped("No supported geographic numeric fields found. The source needs numeric fields with identifiable latitude and longitude coordinates.");
+                    empty_state(ui, &context.settings.palette, "No supported geographic numeric fields found. The source needs numeric fields with identifiable latitude and longitude coordinates.");
                 } else {
                     let query = state.variable_search.trim().to_lowercase();
                     let visible = state

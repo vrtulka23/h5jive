@@ -541,7 +541,7 @@ impl DatasetBrowser {
         height: f32,
     ) -> Option<(usize, PathBuf)> {
         if sources.is_empty() {
-            ui.text("No datasets are registered in DIPL.");
+            empty_state(ui, &settings.palette, "No datasets are registered in DIPL.");
             return None;
         }
         let palette = &settings.palette;
@@ -563,7 +563,7 @@ impl DatasetBrowser {
         let source_surface = palette.background;
         let product_surface = palette.background;
         let _source_padding = ui.push_style_var(StyleVar::WindowPadding(BROWSER_PANEL_PADDING));
-        let _source_spacing = ui.push_style_var(StyleVar::ItemSpacing([PANEL_GAP, PANEL_GAP]));
+        let _source_spacing = ui.push_style_var(StyleVar::ItemSpacing(ITEM_SPACING));
         ui.child_window("##dataset_sources")
             .size([source_width, height])
             .child_flags(ChildFlags::ALWAYS_USE_WINDOW_PADDING)
@@ -693,13 +693,13 @@ impl DatasetBrowser {
         );
         ui.same_line_with_spacing(0.0, 0.0);
         let _product_padding = ui.push_style_var(StyleVar::WindowPadding(BROWSER_PANEL_PADDING));
-        let _product_spacing = ui.push_style_var(StyleVar::ItemSpacing([PANEL_GAP, PANEL_GAP]));
+        let _product_spacing = ui.push_style_var(StyleVar::ItemSpacing(ITEM_SPACING));
         ui.child_window("##dataset_products")
             .size([usable - source_width, height])
             .child_flags(ChildFlags::ALWAYS_USE_WINDOW_PADDING)
             .build(ui, || {
                 if !any_visible {
-                    ui.text("No datasets match the selected tags.");
+                    empty_state(ui, &settings.palette, "No datasets match the selected tags.");
                     return;
                 }
                 let source_number = self.selected_source;
@@ -731,7 +731,7 @@ impl DatasetBrowser {
                     tutorial_tips,
                     "See Help > DIPL overrides for instructions on changing this dataset path.",
                 ) {
-                    ui.same_line_with_spacing(0.0, 6.0);
+                    ui.same_line_with_spacing(0.0, COMPACT_ITEM_SPACING[0]);
                 }
                 ui.text_wrapped(display_path(&source.root));
                 if let Some(path) = pending_b {

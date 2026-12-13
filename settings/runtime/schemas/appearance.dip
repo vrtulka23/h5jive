@@ -30,6 +30,14 @@ muted str
 accent str
   !format "#[0-9A-Fa-f]{6}"
 
+status_same str = "#52C97A"
+  ?descr "Matching comparison results and verified check marks; green by default"
+  !format "#[0-9A-Fa-f]{6}"
+
+status_different str = "#F05D5D"
+  ?descr "Different comparison results; red by default"
+  !format "#[0-9A-Fa-f]{6}"
+
 notice_info str
   ?descr "Loading and informational notice bubbles"
   !format "#[0-9A-Fa-f]{6}"

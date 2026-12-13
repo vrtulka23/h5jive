@@ -683,10 +683,11 @@ fn source_selector(ui: &Ui, state: &mut State, context: &PluginContext<'_>) {
         );
     }
     if let Some(path) = context.file_paths.get(state.source) {
-        ui.text_colored(context.settings.palette.muted, display_path(path));
+        muted_text(ui, &context.settings.palette, display_path(path));
     } else {
-        ui.text_colored(
-            context.settings.palette.muted,
+        muted_text(
+            ui,
+            &context.settings.palette,
             format!(
                 "{} is not loaded",
                 if state.source == 0 {
@@ -703,7 +704,11 @@ fn draw_content_panel(ui: &Ui, state: &mut State, context: &PluginContext<'_>) {
     let palette = &context.settings.palette;
     let Some(path) = context.file_paths.get(state.source) else {
         ui.text("File content");
-        ui.text_wrapped("Load a file in A or B to inspect its DIPL data pattern content.");
+        empty_state(
+            ui,
+            &context.settings.palette,
+            "Load a file in A or B to inspect its DIPL data pattern content.",
+        );
         return;
     };
 
@@ -717,7 +722,7 @@ fn draw_content_panel(ui: &Ui, state: &mut State, context: &PluginContext<'_>) {
         .and_then(|name| name.to_str())
         .unwrap_or("selected file");
     ui.text(format!("{label} - {name}"));
-    ui.text_colored(palette.muted, display_path(path));
+    muted_text(ui, palette, display_path(path));
 
     let preview = state.preview.as_ref().map(|(_, result)| result);
     let entries = match preview {
@@ -726,7 +731,7 @@ fn draw_content_panel(ui: &Ui, state: &mut State, context: &PluginContext<'_>) {
     };
     match state.result.as_ref() {
         Some(report) if report.matches() => ui.text_colored(
-            palette.heatmap_mid,
+            palette.status_same,
             format!("Data pattern matches - {} object(s)", entries.len()),
         ),
         Some(report) => ui.text_colored(
@@ -750,13 +755,17 @@ fn draw_content_panel(ui: &Ui, state: &mut State, context: &PluginContext<'_>) {
     match preview {
         Some(Err(error)) => {
             ui.text_colored(palette.notice_error, "Data pattern preview failed");
-            ui.text_wrapped(error);
+            inline_error(ui, palette, error);
         }
         None if !state.preview_job.is_busy() && state.options().is_err() => {
-            ui.text_wrapped("Fix the value limits to preview the data pattern.");
+            empty_state(
+                ui,
+                palette,
+                "Fix the value limits to preview the data pattern.",
+            );
         }
         None if !state.preview_job.is_busy() => {
-            ui.text_wrapped("Data pattern content is not available.");
+            empty_state(ui, palette, "Data pattern content is not available.");
         }
         _ => {}
     }
@@ -847,7 +856,7 @@ fn draw_content_panel(ui: &Ui, state: &mut State, context: &PluginContext<'_>) {
                 ui.table_next_row();
                 ui.table_next_column();
                 ui.table_next_column();
-                ui.text_colored(palette.muted, "  No attributes, dimensions, or flags");
+                muted_text(ui, palette, "  No attributes, dimensions, or flags");
                 ui.table_next_column();
                 row_index += 1;
                 continue;
@@ -901,7 +910,7 @@ fn draw_status_cell(ui: &Ui, palette: &Palette, different: bool, has_result: boo
     if different {
         ui.text_colored(palette.status_different, "Different");
     } else {
-        ui.text_colored(palette.heatmap_mid, "Same");
+        ui.text_colored(palette.status_same, "Same");
     }
 }
 
@@ -1109,7 +1118,7 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
     state.sync_preview(context.file_paths.get(state.source).map(PathBuf::as_path));
     let available = ui.content_region_avail();
     let available_width = available[0];
-    let separator_padding = 8.0;
+    let separator_padding = PANEL_GAP;
     let panel_gap = separator_padding * 2.0;
     let usable_width = (available_width - panel_gap).max(2.0);
     let content_panel_width = (usable_width * 0.62).max(1.0);
@@ -1117,7 +1126,7 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
     let panel_height = available[1].max(1.0);
     let panel_origin = ui.cursor_screen_pos();
     let separator_color = context.settings.palette.border;
-    let _compact_spacing = ui.push_style_var(StyleVar::ItemSpacing([6.0, 4.0]));
+    let _compact_spacing = compact_controls(ui);
     ui.child_window("dipl_data_pattern_content_panel")
         .size([content_panel_width, panel_height])
         .build(ui, || draw_content_panel(ui, state, &context));

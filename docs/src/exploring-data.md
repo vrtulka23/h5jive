@@ -48,15 +48,18 @@ data is being loaded or scanned.
 
 The value buttons in the right panel filter positive, zero, negative, NaN,
 infinite, and fill values in plot views. They sit above the zoom and legend
-controls. **All** shows every value class, then changes to **None** to hide them
-all. The data table always shows all values. The colored buttons also identify
+controls. The first row contains **None/All** on the left and **Zero** on
+the right; the second contains **Positive** and **Negative**. **All** shows
+every value class, then changes to **None** to hide them all. The data table always shows all values. The colored buttons also identify
 the special-value colors.
 
 Numeric datasets that declare `scale_factor` or `add_offset` also show a
-**Stored values** / **Physical values** switch. Physical mode displays
+**Physical** / **Stored** toggle button. Physical mode displays
 `stored * scale_factor + add_offset`; fill and missing markers stay untouched.
-Plot views place the switch above the value buttons, while the data table places
-it beside **Update**. The initial mode comes from
+Plot views place it immediately above the **Lin** / **Log** toggle beside the
+color scale. Each button shows its current mode and switches to the other when
+clicked. All five figure views share a compact fixed-width value panel. The
+data table places the encoding toggle beside **Update**. The initial mode comes from
 `viewer.data.value_encoding` (`physical` by default). Cell edits, Find, and
 Replace require Stored mode so writes remain exact.
 
@@ -125,7 +128,7 @@ the splitter is dragged.
   starts pinned. Long profiles first show sampled source positions while the
   full line loads. The plot badge shows the sample count per line and changes
   from **Overview** to **Settled** when the full read finishes. The
-  **Lin | Log** switch above the line legend changes the value-axis scaling;
+  **Lin** / **Log** toggle above the line legend changes the value-axis scaling;
   logarithmic mode uses positive finite values. The value origin is at the
   bottom-left by default; set `viewer.views.profiles_1d.invert_value_axis` to
   `true` in DIPL to draw values from top to bottom instead. Descending
@@ -134,7 +137,7 @@ the splitter is dragged.
   value range, and select the colormap and special-value colors from
   **Appearance > Data colors**. Large arrays first show a sampled overview; visible
   zoom tiles load in the background. Automatic colors use the overview range
-  for these arrays, avoiding a second full-plane read. The **Lin | Log** switch
+  for these arrays, avoiding a second full-plane read. The **Lin** / **Log** toggle
   above the colorbar changes the color scale; logarithmic mode uses positive
   finite values and limits. Row 0 is shown at the top by default so the image
   matches the data table; set `viewer.views.slice_2d.invert_row_axis` to
@@ -151,7 +154,7 @@ the splitter is dragged.
   exact loader. Larger selections use a bounded sampled preview, labeled in
   the view; crop the axis ranges to inspect native voxels. The preview limit is
   `viewer.views.spatial_3d.preview_max_voxels` in DIPL, subject to the compiled
-  ceiling in `settings/build/resource_limits.dip`. Use the **Lin | Log** switch
+  ceiling in `settings/build/resource_limits.dip`. Use the **Lin** / **Log** toggle
   above the colorbar to change the color scale. Linear automatic colors use
   the central 5–95% of ordinary voxel values so rare extremes do not flatten
   the colors; logarithmic colors use the positive finite range. The colorbar
@@ -170,7 +173,7 @@ the splitter is dragged.
   in. Latitude and longitude labels mark the visible grid lines in both the flat
   map and globe, with crowded labels omitted automatically; disable them with
   `viewer.views.world_map.grid_labels`. **Data opacity** lets the Earth image
-  show through the observations. The **Lin | Log** switch above the colorbar
+  show through the observations. The **Lin** / **Log** toggle above the colorbar
   changes the color scale; logarithmic mode uses positive finite values. Press
   **Update** to apply color, opacity, and PICS visibility. For 4D data it also
   loads the chosen pinned fourth-axis plane.
@@ -182,8 +185,8 @@ the splitter is dragged.
   beyond the globe edge, they snap to the viewport border at the grid crossings.
   Grid lines outside the visible viewport are not labeled.
   Pixel style buttons apply immediately; color, opacity, PICS, and data
-  controls apply when **Update** is clicked. The **Lin | Log** switch above the
-  colorbar changes the color scale; logarithmic mode uses positive finite
+  controls apply when **Update** is clicked. The **Lin** / **Log** toggle above the
+  colorbar change the color scale; logarithmic mode uses positive finite
   values.
 
 For large geolocated datasets, the map and globe first show a labeled sampled

@@ -40,9 +40,9 @@ max_cells int = 65536
   !condition ({.} >= 256)
 
 legend_width int = 112
-  ?descr "Color legend width in pixels."
+  ?descr "Legacy compatibility setting; fixed figure panels now use compiled gui_spacing.plot_value_panel_width."
   !condition ({.} >= 60 && {.} <= 300)
 
 legend_fraction float = 0.24
-  ?descr "Fraction of the view reserved for the color legend."
+  ?descr "Legacy compatibility setting; figure panel widths no longer depend on a view fraction."
   !condition ({.} > 0 && {.} <= 0.5)

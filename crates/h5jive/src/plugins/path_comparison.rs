@@ -193,7 +193,7 @@ impl Status {
 
 fn status_color(status: Status, palette: &Palette) -> [f32; 4] {
     match status {
-        Status::Same => palette.heatmap_mid,
+        Status::Same => palette.status_same,
         Status::Different => palette.status_different,
         Status::OnlyA => palette.accent,
         Status::OnlyB => mix_color(palette.heatmap_low, palette.text, 0.38),
@@ -503,11 +503,10 @@ fn draw_help_legend_row(
         let _clip = draw.push_clip_rect(min, max, true);
         draw_icon(&draw, min, max, color);
     }
-    ui.same_line_with_spacing(0.0, 8.0);
+    ui.same_line_with_spacing(0.0, PANEL_GAP);
     ui.text_colored(palette.text, label);
-    ui.same_line_with_spacing(0.0, 8.0);
-    let _text = ui.push_style_color(StyleColor::Text, palette.muted);
-    ui.text_wrapped(explanation);
+    ui.same_line_with_spacing(0.0, PANEL_GAP);
+    muted_paragraph(ui, palette, explanation);
 }
 
 fn path_icon_status(row: &Row) -> Status {
@@ -530,7 +529,7 @@ fn path_icon_color(row: &Row, palette: &Palette) -> [f32; 4] {
     match &row.content {
         ContentState::NotCompared => unverified_check_color(palette),
         ContentState::Comparing => palette.accent,
-        ContentState::Same { .. } => palette.heatmap_mid,
+        ContentState::Same { .. } => palette.status_same,
         ContentState::Different { .. } => palette.status_different,
         ContentState::Unavailable { .. } => palette.muted,
     }
@@ -922,11 +921,11 @@ fn draw_dataset_details_cell(
     palette: &Palette,
 ) {
     let Some(summary) = summary else {
-        ui.text_colored(palette.muted, "Not present");
+        muted_text(ui, palette, "Not present");
         return;
     };
     if !matches!(summary.kind, PathKind::Dataset { .. }) {
-        ui.text_colored(palette.muted, "Not a dataset");
+        muted_text(ui, palette, "Not a dataset");
         return;
     }
     for (index, field) in DatasetField::ALL.into_iter().enumerate() {
@@ -943,15 +942,15 @@ fn draw_dataset_details_cell(
         if ui.is_item_hovered() {
             item_plain_tip(ui, &dataset_field_tooltip(row, field));
         }
-        ui.same_line_with_spacing(0.0, 4.0);
-        ui.text_colored(palette.muted, field.label());
+        ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
+        muted_text(ui, palette, field.label());
         let value = if field == DatasetField::Values {
             dataset_values_text(row)
         } else {
             dataset_field_text(Some(summary), field)
         };
         if let Some(value) = value {
-            ui.same_line_with_spacing(0.0, 4.0);
+            ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
             ui.text_colored(palette.text, value);
             if field == DatasetField::Values && ui.is_item_hovered() {
                 item_plain_tip(ui, &dataset_values_tooltip(row));
@@ -1571,11 +1570,15 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
         ui.spacing();
     }
     if context.files.len() < 2 {
-        ui.text_wrapped(if has_example {
-            "Load files A and B from the Files menu, or use the example button above."
-        } else {
-            "Load files A and B from the Files menu to compare their paths."
-        });
+        empty_state(
+            ui,
+            &context.settings.palette,
+            if has_example {
+                "Load files A and B from the Files menu, or use the example button above."
+            } else {
+                "Load files A and B from the Files menu to compare their paths."
+            },
+        );
         return None;
     }
     let a = context.files.first().expect("checked A is loaded");
@@ -1595,7 +1598,11 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
         );
     }
     if let Some(error) = &lab.comparison.error {
-        ui.text_wrapped(format!("Comparison failed: {error}"));
+        inline_error(
+            ui,
+            &context.settings.palette,
+            format!("Comparison failed: {error}"),
+        );
         return None;
     }
     let Some(mut rows) = lab.comparison.rows.take() else {
@@ -1646,7 +1653,7 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
         }
         let width = ui.calc_text_size(label.split("##").next().unwrap_or(""))[0] + 20.0;
         if line_width > 0.0 && line_width + 8.0 + width <= available_width {
-            ui.same_line_with_spacing(0.0, 8.0);
+            ui.same_line_with_spacing(0.0, PANEL_GAP);
             line_width += 8.0 + width;
         } else {
             line_width = width;
@@ -1694,7 +1701,7 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
             );
             let width = ui.calc_text_size(&label)[0] + 20.0;
             if line_width > 0.0 && line_width + 8.0 + width <= available_width {
-                ui.same_line_with_spacing(0.0, 8.0);
+                ui.same_line_with_spacing(0.0, PANEL_GAP);
                 line_width += 8.0 + width;
             } else {
                 line_width = width;
@@ -1904,7 +1911,7 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
                     if matches!(kind, DisplayKind::Dataset) {
                         draw_dataset_details_cell(ui, row, row.a.as_ref(), palette);
                     } else {
-                        ui.text_colored(palette.muted, &a_detail);
+                        muted_text(ui, palette, &a_detail);
                         if ui.is_item_hovered() {
                             item_plain_tip(ui, &detail_tooltip(row, &kind, status));
                         }
@@ -1995,7 +2002,7 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
                     if matches!(kind, DisplayKind::Dataset) {
                         draw_dataset_details_cell(ui, row, row.b.as_ref(), palette);
                     } else {
-                        ui.text_colored(palette.muted, &b_detail);
+                        muted_text(ui, palette, &b_detail);
                         if ui.is_item_hovered() {
                             item_plain_tip(ui, &detail_tooltip(row, &kind, status));
                         }
@@ -2221,6 +2228,47 @@ mod tests {
         let paths = ["plugin_demo_a.hdf5", "plugin_demo_b.hdf5"].map(|name| examples.join(name));
         let files = paths.each_ref().map(|path| File::open(path).unwrap());
         (paths, files)
+    }
+
+    #[test]
+    fn verified_checks_stay_green_across_gui_and_data_profiles() {
+        let settings = Settings::load().unwrap();
+        let ([a_path, b_path], [a, b]) = demo_files();
+        let rows = compare(&a_path, &a, &b_path, &b, true);
+        let mut row = rows
+            .into_iter()
+            .find(|row| row.path == "/measurements/value_only")
+            .unwrap();
+        row.content = ContentState::Same {
+            elements: 1,
+            digest: None,
+        };
+        for theme in &settings.profiles {
+            for data in &settings.data_color_profiles {
+                let mut palette = theme.palette.clone();
+                palette.nan = data.nan;
+                palette.fill = data.fill;
+                palette.positive_inf = data.positive_inf;
+                palette.negative_inf = data.negative_inf;
+                let green = palette.status_same;
+                assert!(green[1] > green[0] && green[1] > green[2], "{}", theme.name);
+                // Neither legacy GUI colormap fields nor active special colors
+                // may determine a comparison result's semantic status.
+                palette.heatmap_mid = [1.0; 4];
+                assert_eq!(status_color(Status::Same, &palette), green);
+                assert_eq!(path_icon_color(&row, &palette), green);
+                assert_eq!(
+                    status_color(Status::Different, &palette),
+                    palette.status_different
+                );
+                row.content = ContentState::NotCompared;
+                assert_ne!(path_icon_color(&row, &palette), green);
+                row.content = ContentState::Same {
+                    elements: 1,
+                    digest: None,
+                };
+            }
+        }
     }
 
     #[test]

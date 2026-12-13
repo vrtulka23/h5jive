@@ -2,7 +2,6 @@ use super::super::*;
 
 const PAGE: usize = 10;
 const MATCH_MODES: &[&str] = &["Exact", "Tolerance", "Round to decimals"];
-const DIALOG_PADDING: [f32; 2] = [12.0, 10.0];
 
 fn popup_id(selection: &Selection) -> String {
     format!(
@@ -187,7 +186,7 @@ impl App {
         let mut start_search = false;
         let mut start_replace = false;
         let mut navigate = None;
-        let _window_padding = ui.push_style_var(StyleVar::WindowPadding(DIALOG_PADDING));
+        let _window_padding = dialog_padding(ui);
         if let Some(_popup) = ui
             .begin_modal_popup_config(&popup)
             .opened(&mut open)
@@ -325,7 +324,7 @@ impl App {
                     "Write the replacement to every match and reload the file.",
                 );
                 if let Some(message) = &dialog.message {
-                    ui.text_wrapped(message);
+                    inline_error(ui, &self.settings.palette, message);
                 }
 
                 ui.table_next_column();
@@ -422,12 +421,18 @@ impl App {
                                         );
                                     }
                                 }
-                                Err(_) => ui.text_wrapped(
+                                Err(_) => inline_error(
+                                    ui,
+                                    &self.settings.palette,
                                     "Search failed. See the error notice for details.",
                                 ),
                             }
                         } else if !dialog.search_job.is_busy() {
-                            ui.text_wrapped("Run Find all to list matches here.");
+                            empty_state(
+                                ui,
+                                &self.settings.palette,
+                                "Run Find all to list matches here.",
+                            );
                         }
                     });
             }

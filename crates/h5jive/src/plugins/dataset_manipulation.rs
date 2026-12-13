@@ -271,7 +271,7 @@ pub(super) fn segmented_control<T: Copy + PartialEq>(
     let mut group_min = [0.0; 2];
     let mut group_max = [0.0; 2];
     let _rounding = ui.push_style_var(StyleVar::FrameRounding(0.0));
-    let _spacing = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+    let _spacing = ui.push_style_var(StyleVar::ItemSpacing(FLUSH_ITEM_SPACING));
     let vertical_width = ui.content_region_avail()[0]
         .min(max_width.unwrap_or(f32::INFINITY))
         .max(1.0);
@@ -350,7 +350,11 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
         }
     }
     if state.choices.is_empty() {
-        ui.text_wrapped("Load an HDF5 or NetCDF-4 file with a numeric dataset.");
+        empty_state(
+            ui,
+            &context.settings.palette,
+            "Load an HDF5 or NetCDF-4 file with a numeric dataset.",
+        );
         return None;
     }
     state.left = state.left.min(state.choices.len() - 1);

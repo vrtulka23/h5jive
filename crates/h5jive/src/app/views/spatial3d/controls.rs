@@ -22,7 +22,11 @@ impl VolumeProjection {
 impl App {
     pub(crate) fn draw_volume_view(&mut self, ui: &Ui, plot_ui: &PlotUi<'_>) {
         let Some(selection) = self.session.selection.clone() else {
-            ui.text("Select a numeric dataset from the tree.");
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "Select a numeric dataset from the tree.",
+            );
             return;
         };
         let Some(entry) = find_entry(&self.session.files[selection.file].tree, &selection.path)
@@ -35,7 +39,11 @@ impl App {
                 numeric: true,
             } if (1..=4).contains(&shape.len()) => shape.clone(),
             _ => {
-                ui.text("Select a 1D to 4D numeric dataset for the 3D preview.");
+                empty_state(
+                    ui,
+                    &self.settings.palette,
+                    "Select a 1D to 4D numeric dataset for the 3D preview.",
+                );
                 return;
             }
         };

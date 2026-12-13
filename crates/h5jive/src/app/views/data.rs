@@ -10,7 +10,11 @@ impl App {
             if self.session.files.is_empty() {
                 self.draw_inspector_welcome(ui);
             } else {
-                ui.text("Select a dataset from the tree.");
+                empty_state(
+                    ui,
+                    &self.settings.palette,
+                    "Select a dataset from the tree.",
+                );
             }
             if !self.dataset.pending_cell_edits.is_empty() {
                 ui.text(format!(
@@ -44,7 +48,11 @@ impl App {
                 self.draw_scalar_value(ui, &selection, numeric);
                 self.draw_cell_edit_footer(ui, &selection, false);
             } else {
-                ui.text("Select the Data view to inspect a scalar dataset.");
+                empty_state(
+                    ui,
+                    &self.settings.palette,
+                    "Select the Data view to inspect a scalar dataset.",
+                );
             }
             return;
         }
@@ -52,18 +60,26 @@ impl App {
             if self.workspace.view == ViewMode::Data {
                 self.draw_text_table_with_footer(ui, &selection, &shape);
             } else {
-                ui.text("Select the Data view to inspect a textual dataset.");
+                empty_state(
+                    ui,
+                    &self.settings.palette,
+                    "Select the Data view to inspect a textual dataset.",
+                );
             }
             return;
         }
         if !(1..=4).contains(&shape.len())
             || self.workspace.view == ViewMode::Slice2d && shape.len() < 2
         {
-            ui.text(if self.workspace.view == ViewMode::Slice2d {
-                "Select a 2D, 3D, or 4D numeric dataset for the heatmap."
-            } else {
-                "The data table supports 1D to 4D datasets."
-            });
+            empty_state(
+                ui,
+                &self.settings.palette,
+                if self.workspace.view == ViewMode::Slice2d {
+                    "Select a 2D, 3D, or 4D numeric dataset for the heatmap."
+                } else {
+                    "The data table supports 1D to 4D datasets."
+                },
+            );
             return;
         }
         let footer_height = if self.workspace.view == ViewMode::Slice2d {
@@ -116,14 +132,14 @@ impl App {
 
     fn draw_inspector_welcome(&mut self, ui: &Ui) {
         self.draw_home_update_banner(ui);
-        ui.text_colored(self.settings.palette.accent, "Welcome to H5Jive");
+        section_title(ui, &self.settings.palette, "Welcome to H5Jive");
         ui.spacing();
         ui.text_wrapped("H5Jive inspects HDF5 and NetCDF files. Start in three steps:");
         ui.text_wrapped("1. Load file A from the Files menu, or drag a file onto the window.");
         ui.text_wrapped("2. Add file B for Plugin Lab or side-by-side comparisons.");
         ui.text_wrapped("3. Select a dataset in the file tree to inspect it.");
         ui.separator();
-        ui.text_colored(self.settings.palette.accent, "Bundled examples");
+        section_title(ui, &self.settings.palette, "Bundled examples");
         ui.text_wrapped(
             "Single-file examples load into A and clear B. Comparison examples load both A and B.",
         );
@@ -215,16 +231,16 @@ impl App {
         let background = mix_color(palette.panel, palette.accent, 0.12);
         let _background = ui.push_style_color(StyleColor::ChildBg, background);
         let _border = ui.push_style_color(StyleColor::Border, palette.accent);
-        let _padding = ui.push_style_var(StyleVar::WindowPadding([12.0, 10.0]));
+        let _padding = dialog_padding(ui);
         let _rounding = ui.push_style_var(StyleVar::ChildRounding(4.0));
         let _border_size = ui.push_style_var(StyleVar::ChildBorderSize(1.0));
-        let height = ui.text_line_height() * 4.0 + 22.0;
+        let height = ui.text_line_height() * 4.0 + DIALOG_PADDING[1] * 2.0 + 2.0;
         let mut install = None;
         ui.child_window("home_update_banner")
             .size([0.0, height])
             .child_flags(ChildFlags::BORDERS | ChildFlags::ALWAYS_USE_WINDOW_PADDING)
             .build(ui, || {
-                ui.text_colored(palette.accent, &title);
+                section_title(ui, &palette, &title);
                 ui.text_wrapped(&detail);
                 if let Some((tag, version)) = action {
                     if ui.button("Update now##home_update") {
@@ -280,7 +296,11 @@ impl App {
                 ) {
                     Ok(values) => values,
                     Err(error) => {
-                        ui.text(format!("Could not read scalar value: {error}"));
+                        inline_error(
+                            ui,
+                            &self.settings.palette,
+                            format!("Could not read scalar value: {error}"),
+                        );
                         return;
                     }
                 };
@@ -304,7 +324,11 @@ impl App {
                 let value = match self.session.files[selection.file].scalar_text(&selection.path) {
                     Ok(value) => value,
                     Err(error) => {
-                        ui.text(format!("Could not read scalar value: {error}"));
+                        inline_error(
+                            ui,
+                            &self.settings.palette,
+                            format!("Could not read scalar value: {error}"),
+                        );
                         return;
                     }
                 };
@@ -330,7 +354,11 @@ impl App {
         {
             Ok(values) => values,
             Err(error) => {
-                ui.text(format!("Could not read text values: {error}"));
+                inline_error(
+                    ui,
+                    &self.settings.palette,
+                    format!("Could not read text values: {error}"),
+                );
                 return;
             }
         };
@@ -416,7 +444,7 @@ impl App {
         let button_width = control_action_width(ui, &self.settings);
         let encoding_supported =
             self.workspace.view == ViewMode::Data && self.dataset.numeric_packing.is_some();
-        let encoding_width = (ui.calc_text_size("Physical values")[0] + 24.0)
+        let encoding_width = mode_toggle_min_width(ui, VALUE_ENCODING_LABELS)
             .min(ui.content_region_avail()[0] * 0.35);
         const MIN_CONTROLS_WIDTH: f32 = 230.0;
         let controls = if encoding_supported {
@@ -637,7 +665,11 @@ impl App {
         }
         let rows = slice.rows(shape);
         if rows >= i32::MAX as usize {
-            ui.text("This dimension is too long for the table scrollbar.");
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "This dimension is too long for the table scrollbar.",
+            );
             return;
         }
         let columns = slice.columns(shape);

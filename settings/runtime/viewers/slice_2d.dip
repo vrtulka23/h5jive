@@ -13,6 +13,7 @@ value_max float = 1.0
 
 max_cells int = 65536
 
+# Legacy compatibility values; shared width is in settings/build/gui_spacing.dip.
 legend_width int = 112
 
 legend_fraction float = 0.24

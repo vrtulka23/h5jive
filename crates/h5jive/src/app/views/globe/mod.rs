@@ -635,7 +635,15 @@ impl App {
         };
         let key = self.ensure_geo_data(source.as_ref(), options, max_points);
         let available = ui.content_region_avail();
-        let legend_width = self.settings.heatmap_legend_width.min(available[0] * 0.22);
+        let legend_width = plot_value_panel_width(ui);
+        if available[0] <= legend_width + PANEL_GAP {
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "Enlarge this panel to see the globe and its controls.",
+            );
+            return;
+        }
         let legend_gap = PANEL_GAP;
         let controls_height = if self.geo.globe_footer_height > 0.0 {
             self.geo.globe_footer_height
@@ -1105,17 +1113,21 @@ impl App {
                 );
             }
         } else if let Some(Err(error)) = map_data {
-            ui.text(format!("Globe data unavailable: {error}"));
+            inline_error(
+                ui,
+                &self.settings.palette,
+                format!("Globe data unavailable: {error}"),
+            );
         } else if source.is_none() {
-            ui.text("Select a geolocated dataset to display it on the globe.");
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "Select a geolocated dataset to display it on the globe.",
+            );
         }
         self.session.figure_legend_rect = export_legend_rect;
         self.geo.globe_log_scale = log_scale;
-        let nav_width = if legend_width > 0.0 {
-            legend_width
-        } else {
-            110.0_f32.min(available[0])
-        };
+        let nav_width = legend_width;
         let (nav, visibility_changed) = if exporting {
             (PlotNavAction::None, ValueVisibilityChange::default())
         } else {

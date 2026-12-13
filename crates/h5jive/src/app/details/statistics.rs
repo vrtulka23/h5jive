@@ -3,7 +3,11 @@ use super::super::*;
 impl App {
     pub(crate) fn draw_statistics_tab(&mut self, ui: &Ui) {
         let Some(selection) = self.session.selection.clone() else {
-            ui.text_wrapped("Select a dataset to see its statistics.");
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "Select a dataset to see its statistics.",
+            );
             return;
         };
         let Some(entry) = find_entry(&self.session.files[selection.file].tree, &selection.path)
@@ -16,7 +20,11 @@ impl App {
                 return;
             }
             Kind::Other => {
-                ui.text("No numeric statistics for this object.");
+                empty_state(
+                    ui,
+                    &self.settings.palette,
+                    "No numeric statistics for this object.",
+                );
                 return;
             }
             Kind::Dataset { .. } => {}
@@ -29,27 +37,20 @@ impl App {
         let statistics = match result {
             Ok(statistics) => statistics,
             Err(err) => {
-                ui.text_wrapped(format!("Statistics unavailable: {err}"));
+                inline_error(
+                    ui,
+                    &self.settings.palette,
+                    format!("Statistics unavailable: {err}"),
+                );
                 return;
             }
         };
-        if let Some(_table) = ui.begin_table_with_flags(
+        if let Some(_table) = begin_property_table(
+            ui,
             "statistics_rows",
-            2,
-            TableOptions::new()
-                .flags(
-                    TableFlags::ROW_BG | TableFlags::BORDERS_INNER_H | TableFlags::NO_HOST_EXTEND_X,
-                )
-                .sizing_policy(TableSizingPolicy::FixedFit),
+            "Statistic",
+            self.settings.details_max_width,
         ) {
-            let width = ui.content_region_avail()[0].min(self.settings.details_max_width);
-            let key_width = (width * 0.36).clamp(50.0, 108.0);
-            ui.table_setup_column_fixed_width("Statistic", TableColumnFlags::NONE, key_width);
-            ui.table_setup_column_fixed_width(
-                "Value",
-                TableColumnFlags::NONE,
-                (width - key_width - 2.0 * PANEL_GAP).max(24.0),
-            );
             detail_row(ui, "Shape", format!("{:?}", statistics.info.shape));
             detail_row(
                 ui,

@@ -17,6 +17,10 @@ themes[high_contrast] : appearance_profile
 
   accent = "#A5480A"
 
+  status_same = "#55E07D"
+
+  status_different = "#FF4D57"
+
   notice_info = "#66A3FF"
 
   notice_success = "#55E07D"

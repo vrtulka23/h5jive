@@ -176,11 +176,15 @@ impl App {
         };
         let previous_camera = (self.volume.zoom, self.volume.pan, self.volume.rotation.0);
         let available = ui.content_region_avail();
-        if available[0] < 180.0 || available[1] < 150.0 {
-            ui.text_wrapped("Enlarge the preview panel to show the volume.");
+        let legend_width = plot_value_panel_width(ui);
+        if available[0] < legend_width + PANEL_GAP + 180.0 || available[1] < 150.0 {
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "Enlarge the preview panel to show the volume.",
+            );
             return;
         }
-        let legend_width = 126.0_f32.min(available[0] * 0.26);
         let size = [available[0] - legend_width - PANEL_GAP, available[1] - 2.0];
         let origin = ui.cursor_screen_pos();
         self.session.figure_rect = [origin[0], origin[1], size[0], size[1]];

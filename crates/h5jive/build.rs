@@ -203,5 +203,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .field("rounding", "notice_display.rounding", RustType::F32)
         .field("min_width", "notice_display.min_width", RustType::F32)
         .generate("compiled_notice_display.rs")?;
+    let mut gui_spacing = Config::new("../../settings/build/DIPfile")
+        .rust_struct("crate::app::ui_style::GuiSpacing")
+        .const_name("GUI_SPACING");
+    for field in [
+        "table_cell_padding_x",
+        "table_cell_padding_y",
+        "panel_padding_x",
+        "panel_padding_y",
+        "browser_panel_padding_x",
+        "browser_panel_padding_y",
+        "panel_gap",
+        "control_inline_gap",
+        "control_frame_padding_x",
+        "control_frame_padding_y",
+        "compact_item_spacing_x",
+        "compact_item_spacing_y",
+        "content_padding_x",
+        "content_padding_y",
+        "code_block_padding_x",
+        "code_block_padding_y",
+        "tip_section_gap",
+        "plot_button_height",
+        "plot_value_panel_width",
+    ] {
+        gui_spacing = gui_spacing.field(field, format!("gui_spacing.{field}"), RustType::F32);
+    }
+    gui_spacing.generate("compiled_gui_spacing.rs")?;
     Ok(())
 }

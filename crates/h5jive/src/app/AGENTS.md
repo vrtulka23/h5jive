@@ -40,7 +40,10 @@ changing a cross-cutting flow.
    pass the CIELAB contrast validation in `settings.rs` against the sampled
    active colormap and the other special colors.
    All buttons, including modal popup and dialog buttons, use the global button
-   colors from `layout.rs`. Do not locally override `StyleColor::Button`,
+   colors from `ui_style.rs`, applied by `layout.rs`. Reuse the shared spacing
+   roles and text helpers from `ui_style.rs` for panels, compact controls,
+   dialog content, empty states, and inline validation. Do not locally override
+   `StyleColor::Button`,
    `ButtonHovered`, or `ButtonActive` for popup actions, and do not reintroduce
    accent-orange dialog buttons. Use `draw_dialog_button` for sized dialog
    actions so the shared theme stays authoritative.

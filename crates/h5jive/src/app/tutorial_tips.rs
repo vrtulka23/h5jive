@@ -1,9 +1,6 @@
 use super::*;
 use std::cell::Cell;
 
-const TOOLTIP_PADDING: [f32; 2] = [12.0, 10.0];
-const TIP_SECTION_GAP: f32 = 10.0;
-
 thread_local! {
     static TOOLTIPS_SUPPRESSED: Cell<bool> = const { Cell::new(false) };
 }

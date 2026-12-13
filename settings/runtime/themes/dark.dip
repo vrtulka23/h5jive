@@ -17,6 +17,10 @@ themes[dark] : appearance_profile
 
   accent = "#A5480A"
 
+  status_same = "#52C97A"
+
+  status_different = "#F05D5D"
+
   notice_info = "#4D8DFF"
 
   notice_success = "#52C97A"

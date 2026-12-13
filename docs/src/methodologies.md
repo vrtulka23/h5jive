@@ -22,9 +22,19 @@ workflow.
 
 Inspector numeric views default to physical values
 (`viewer.data.value_encoding = "physical"`): stored samples are decoded
-as `stored * scale_factor + add_offset`. The Stored/Physical control selects
-the alternative stored representation. Missing markers are recognized in stored
-space before decoding. Both `_FillValue` and every entry of scalar or vector
+as `stored * scale_factor + add_offset`. The Physical/Stored choice selects
+the alternative stored representation. In plot views one full-width button
+shows the current encoding (Physical or Stored) and toggles it on each click.
+It sits immediately above an identical Lin/Log toggle beside the color scale.
+The 1D, 2D, 3D, world-map, and globe views share a fixed-width value/control
+panel. Its compiled `gui_spacing.plot_value_panel_width` default is 107 logical
+pixels, enlarged only when the font/control padding needs more room for either
+encoding label; it does not shrink with the canvas. This replaces the old
+per-view legend fractions. Both toggles use the shared GUI button theme.
+The control layout does not change numeric decoding, scale defaults, samples,
+or derived statistics.
+
+Missing markers are recognized in stored space before decoding. Both `_FillValue` and every entry of scalar or vector
 `missing_value` attributes are excluded from derived calculations; NaN and
 infinities retain their separate display classes. Masked reads represent finite
 missing markers with one fill sentinel. Exact copies and stored-value editing
@@ -167,8 +177,21 @@ default), rather than selecting a built-in map by operation. Difference ranges
 remain symmetric about zero, while ratio ranges retain their finite result
 limits. Select an RdBu data profile when a diverging presentation is useful.
 Inspector and comparison heatmaps register the same sampled colormap, and the
-four special colors are validated in CIELAB against that effective map and
-against each other.
+four special colors must stay at least 30 dE76 apart in CIELAB from 256 samples
+of that effective map and from each other. Special colors must also have
+CIELAB chroma of at least `data_color_profiles[<name>].min_special_chroma`
+(default 30, selectable from 20 to 100), so grey, white, black, and near-neutral
+colors are rejected. The default Viridis profile uses `#FF00D4` for NaN,
+`#FF9800` for +Inf, `#125BFF` for -Inf, and `#FFB3A1` for fill. Other bundled
+profiles choose chromatic special colors separated from their own colormap;
+see the [data profile defaults](../../settings/runtime/data_colors/README.md).
+The same colors identify visibility filters across inspector views and plugins,
+with an unchanged full-color edge even when hidden or unavailable. GUI profile
+changes do not change these data colors. These are presentation and filtering
+choices; color selection alone does not affect samples or derived statistics.
+The separation checks do not guarantee color-vision accessibility for special
+colors. Color loading and validation live in `app/settings.rs`; filter rendering
+is shared in `app/value_visibility.rs`.
 
 Profile lines and their legends use `series_1` through `series_6` in the active
 `data_color_profiles[<name>]`, repeating after six lines. The defaults are

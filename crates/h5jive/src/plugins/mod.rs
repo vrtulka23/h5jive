@@ -329,7 +329,7 @@ impl PluginLab {
             .filter(|(_, plugin)| (plugin.enabled)(settings))
             .collect();
         if available.is_empty() {
-            ui.text_wrapped("No plugins are enabled. Set viewer.plugins.<plugin>_enabled in settings/user/overrides.dip.");
+            empty_state(ui, &settings.palette, "No plugins are enabled. Set viewer.plugins.<plugin>_enabled in settings/user/overrides.dip.");
             return None;
         }
         self.selected = self.selected.min(available.len() - 1);
@@ -383,7 +383,7 @@ impl PluginLab {
                 }
             });
         let rail_max = ui.item_rect_max();
-        let separator_padding = 8.0;
+        let separator_padding = PANEL_GAP;
         ui.same_line_with_spacing(0.0, separator_padding * 2.0);
         let plugin = available[self.selected].1;
         let mut result = None;

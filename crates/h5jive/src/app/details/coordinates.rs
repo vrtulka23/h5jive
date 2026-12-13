@@ -52,7 +52,11 @@ fn coordinate_table_layout(
 impl App {
     pub(crate) fn draw_coordinates_tab(&mut self, ui: &Ui) {
         let Some(selection) = self.session.selection.clone() else {
-            ui.text_wrapped("Select a dataset to see its coordinates.");
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "Select a dataset to see its coordinates.",
+            );
             return;
         };
         let Some(entry) = find_entry(&self.session.files[selection.file].tree, &selection.path)
@@ -60,7 +64,11 @@ impl App {
             return;
         };
         if !matches!(entry.kind, Kind::Dataset { .. }) {
-            ui.text_wrapped("Select a dataset to see its coordinates.");
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "Select a dataset to see its coordinates.",
+            );
             return;
         }
         self.ensure_coordinates_loaded(&selection);
@@ -163,7 +171,11 @@ impl App {
                     }
                 }
             }
-            Err(err) => ui.text_wrapped(format!("Coordinates unavailable: {err}")),
+            Err(err) => inline_error(
+                ui,
+                &self.settings.palette,
+                format!("Coordinates unavailable: {err}"),
+            ),
         }
     }
 }

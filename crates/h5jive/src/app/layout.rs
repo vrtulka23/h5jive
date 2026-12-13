@@ -55,80 +55,8 @@ impl App {
         self.workspace
             .dataset_browser
             .poll(&self.settings.dataset_sources, &mut self.session.notices);
+        let _gui_style = apply_gui_style(ui, &self.settings);
         let palette = self.settings.palette.clone();
-        let control_base = mix_color(palette.panel, [1.0, 1.0, 1.0, 1.0], 0.055);
-        let control_bg = control_base;
-        let control_hover = mix_color(control_base, palette.text, 0.08);
-        let control_active = mix_color(control_base, palette.text, 0.14);
-        let button_bg = mix_color(control_base, palette.accent, 0.16);
-        let button_hover = palette.accent;
-        let accent_active = mix_color(palette.accent, palette.text, 0.18);
-        let button_active = accent_active;
-        let slider_grab = mix_color(control_base, palette.accent, 0.58);
-        let text_selected_bg = mix_color(control_bg, palette.accent, 0.45);
-        let _theme_colors = ThemeColors(
-            [
-                (StyleColor::Text, palette.text),
-                (StyleColor::TextDisabled, palette.muted),
-                (StyleColor::WindowBg, palette.background),
-                (StyleColor::ChildBg, palette.background),
-                (StyleColor::PopupBg, palette.panel),
-                (StyleColor::MenuBarBg, palette.panel),
-                (StyleColor::TitleBg, palette.panel),
-                (StyleColor::TitleBgActive, palette.panel),
-                (StyleColor::FrameBg, control_bg),
-                (StyleColor::FrameBgHovered, control_hover),
-                (StyleColor::FrameBgActive, control_active),
-                (StyleColor::Button, button_bg),
-                (StyleColor::ButtonHovered, button_hover),
-                (StyleColor::ButtonActive, button_active),
-                (StyleColor::CheckMark, palette.accent),
-                (StyleColor::CheckboxSelectedBg, button_bg),
-                (StyleColor::SliderGrab, slider_grab),
-                (StyleColor::SliderGrabActive, palette.accent),
-                (StyleColor::Header, palette.panel),
-                (StyleColor::HeaderHovered, control_hover),
-                (StyleColor::HeaderActive, control_active),
-                (StyleColor::Tab, palette.panel),
-                (StyleColor::TabHovered, palette.view_hover),
-                (StyleColor::TabSelected, palette.accent),
-                (StyleColor::TableHeaderBg, palette.panel),
-                (StyleColor::TableRowBg, palette.background),
-                (StyleColor::TableRowBgAlt, palette.table_row_alt),
-                (StyleColor::Border, palette.border),
-                (StyleColor::TableBorderStrong, palette.border),
-                (StyleColor::TableBorderLight, palette.border),
-                (StyleColor::Separator, palette.border),
-                (StyleColor::ScrollbarBg, palette.background),
-                (StyleColor::ScrollbarGrab, control_bg),
-                (StyleColor::ScrollbarGrabHovered, control_hover),
-                (StyleColor::ScrollbarGrabActive, palette.accent),
-                (StyleColor::ResizeGrip, control_bg),
-                (StyleColor::ResizeGripHovered, palette.accent),
-                (StyleColor::ResizeGripActive, accent_active),
-                (StyleColor::SeparatorHovered, palette.accent),
-                (StyleColor::SeparatorActive, accent_active),
-                (StyleColor::TextSelectedBg, text_selected_bg),
-                (StyleColor::InputTextCursor, palette.accent),
-                (StyleColor::NavCursor, palette.accent),
-            ]
-            .into_iter()
-            .map(|(name, color)| ui.push_style_color(name, color))
-            .collect(),
-        );
-        let rounding = self.settings.profiles[self.settings.active_profile].rounding;
-        let _window_rounding = ui.push_style_var(StyleVar::WindowRounding(rounding));
-        let _child_rounding = ui.push_style_var(StyleVar::ChildRounding(rounding));
-        let _frame_rounding = ui.push_style_var(StyleVar::FrameRounding(rounding));
-        let _popup_rounding = ui.push_style_var(StyleVar::PopupRounding(rounding));
-        let _tab_rounding = ui.push_style_var(StyleVar::TabRounding(rounding));
-        let _grab_rounding = ui.push_style_var(StyleVar::GrabRounding(rounding));
-        let _scrollbar_rounding = ui.push_style_var(StyleVar::ScrollbarRounding(rounding));
-        let _cell_padding = ui.push_style_var(StyleVar::CellPadding(TABLE_CELL_PADDING));
-        let _panel_padding = ui.push_style_var(StyleVar::WindowPadding(PANEL_PADDING));
-        let _item_spacing = ui.push_style_var(StyleVar::ItemSpacing([PANEL_GAP, PANEL_GAP]));
-        let _frame_padding = ui.push_style_var(StyleVar::FramePadding(CONTROL_FRAME_PADDING));
-        let _inner_spacing = ui.push_style_var(StyleVar::ItemInnerSpacing(CONTROL_INNER_SPACING));
         self.resource_monitor.sample();
         let size = ui.io().display_size();
         let tutorial_tips = self.settings.tutorial_tips;
@@ -547,8 +475,8 @@ impl App {
             | WindowFlags::NO_SAVED_SETTINGS;
         let mode_bar_height = 44.0;
         {
-            let _mode_bar_padding = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
-            let _mode_bar_spacing = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+            let _mode_bar_padding = ui.push_style_var(StyleVar::WindowPadding(FLUSH_PADDING));
+            let _mode_bar_spacing = ui.push_style_var(StyleVar::ItemSpacing(FLUSH_ITEM_SPACING));
             ui.window("##workspace_mode_bar")
                 .position([0.0, menu_height], Condition::Always)
                 .size([size[0], mode_bar_height], Condition::Always)
@@ -896,7 +824,7 @@ impl App {
                 self.workspace.view_selector_height = (ui.cursor_pos_y() - selector_start).max(1.0);
             });
         {
-            let _padding = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+            let _padding = ui.push_style_var(StyleVar::WindowPadding(FLUSH_PADDING));
             let _minimum = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
             ui.window("##main_splitter_window")
                 .position([side, menu_height], Condition::Always)
@@ -934,7 +862,7 @@ impl App {
             .flags(flags | WindowFlags::NO_TITLE_BAR)
             .build(|| {
                 let available = ui.content_region_avail();
-                let _wrapper_padding = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+                let _wrapper_padding = ui.push_style_var(StyleVar::WindowPadding(FLUSH_PADDING));
                 ui.child_window("##active_view_content")
                     .size([0.0, available[1]])
                     .build(ui, || {
@@ -1782,7 +1710,7 @@ impl App {
             ui.set_window_size_with_cond([720.0, 560.0], Condition::Always);
             help_title(ui, &palette, title);
             ui.separator();
-            let _padding = ui.push_style_var(StyleVar::WindowPadding([12.0, 10.0]));
+            let _padding = dialog_padding(ui);
             ui.child_window(content_id)
                 .size([0.0, 0.0])
                 .child_flags(ChildFlags::ALWAYS_USE_WINDOW_PADDING)
@@ -2034,7 +1962,7 @@ impl App {
                 help_paragraph(
                     ui,
                     palette,
-                    "Appearance has two independent categories. GUI colors control backgrounds, panels, text, borders, accents, and notices. Data colors control continuous colormaps and the NaN, +Inf, -Inf, and fill colors used by data views. Select either category from Appearance; the choice is saved in settings/user/overrides.dip and restored on the next start.",
+                    "Appearance has two independent categories. GUI colors control backgrounds, panels, text, borders, accents, comparison status, and notices. Data colors control continuous colormaps and the NaN, +Inf, -Inf, and fill colors used by data views. Select either category from Appearance; the choice is saved in settings/user/overrides.dip and restored on the next start.",
                 );
                 help_paragraph(
                     ui,
@@ -2058,14 +1986,14 @@ impl App {
                 help_paragraph(
                     ui,
                     palette,
-                    "Data special colors are validated at startup against 256 samples of the selected colormap and against each other. If an override is too close to the colormap or to another special color, H5Jive reports an error instead of accepting it.",
+                    "Data special colors are validated at startup against 256 samples of the selected colormap and against each other. min_special_chroma (30 by default) also excludes grey, white, black, and near-neutral colors. Invalid overrides report an error instead of being accepted.",
                 );
 
                 help_heading(ui, palette, "Add a GUI appearance profile");
                 help_paragraph(
                     ui,
                     palette,
-                    "Copy a bundled profile from settings/runtime/themes/, give it a new key, and edit the colors. Every field in schemas/appearance.dip is required. Keep the bundled runtime files unchanged.",
+                    "Copy a bundled profile from settings/runtime/themes/, give it a new key, and edit the colors. Use schemas/appearance.dip for fields and defaults. Keep the bundled runtime files unchanged.",
                 );
                 ui.text("settings/user/themes/my_theme.dip");
                 help_code_block(
@@ -2089,7 +2017,7 @@ impl App {
                 help_paragraph(
                     ui,
                     palette,
-                    "The heatmap_* and special-value fields in a GUI profile remain fallback/status colors. The active data colormap and data special colors come from the selected data color profile.",
+                    "GUI profiles use status_same for matching comparison results (green by default) and status_different for differences (red by default). The active data colormap and special colors come only from the selected data color profile.",
                 );
 
                 help_heading(ui, palette, "Add a data color profile");
@@ -4494,8 +4422,8 @@ mod dual_view_tests {
 impl App {
     fn draw_dataset_browser(&mut self, ui: &Ui, top: f32, height: f32, flags: WindowFlags) {
         let mut open = None;
-        let _browser_padding = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
-        let _browser_spacing = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+        let _browser_padding = ui.push_style_var(StyleVar::WindowPadding(FLUSH_PADDING));
+        let _browser_spacing = ui.push_style_var(StyleVar::ItemSpacing(FLUSH_ITEM_SPACING));
         ui.window("Dataset browser###workspace_content")
             .position([0.0, top], Condition::Always)
             .size([ui.io().display_size()[0], height], Condition::Always)

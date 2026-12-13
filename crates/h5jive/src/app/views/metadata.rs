@@ -192,7 +192,9 @@ impl App {
 
     pub(crate) fn draw_metadata_view(&mut self, ui: &Ui) {
         let Some(selection) = self.session.selection.clone() else {
-            ui.text_wrapped(
+            empty_state(
+                ui,
+                &self.settings.palette,
                 "Select a file, group, or dataset in the tree to inspect its metadata.",
             );
             return;
@@ -222,7 +224,11 @@ impl App {
         let snapshot = match snapshot {
             Ok(snapshot) => snapshot,
             Err(error) => {
-                ui.text_wrapped(format!("Metadata unavailable: {error}"));
+                inline_error(
+                    ui,
+                    &self.settings.palette,
+                    format!("Metadata unavailable: {error}"),
+                );
                 return;
             }
         };
@@ -509,10 +515,10 @@ impl App {
             }
         }
         if let Some(error) = &fixed_error {
-            ui.text_wrapped(error);
+            inline_error(ui, &self.settings.palette, error);
         }
         if let Some(error) = &self.metadata.validation {
-            ui.text_wrapped(error);
+            inline_error(ui, &self.settings.palette, error);
         }
         self.metadata.editor_height = (ui.cursor_pos_y() - editor_start + 4.0).max(1.0);
     }

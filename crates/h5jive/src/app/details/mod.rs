@@ -17,7 +17,7 @@ impl App {
             .size([0.0, height])
             .flags(WindowFlags::NO_SCROLLBAR)
             .build(ui, || {
-                let _content_padding = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+                let _content_padding = ui.push_style_var(StyleVar::WindowPadding(FLUSH_PADDING));
                 if self.dataset.details_default_pending {
                     self.dataset.details_tab = DetailsTab::default();
                     self.dataset.details_default_pending = false;

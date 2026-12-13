@@ -21,7 +21,6 @@ pub(crate) fn draw_heatmap_legend(
             [origin[0], origin[1] + 4.0],
             size[0],
             logarithmic,
-            palette,
             tutorial_tips,
         );
     }

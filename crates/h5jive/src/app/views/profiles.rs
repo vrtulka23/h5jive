@@ -4,7 +4,11 @@ use super::AxisTickLabel;
 impl App {
     pub(crate) fn draw_profile_view(&mut self, ui: &Ui) {
         let Some(selection) = self.session.selection.clone() else {
-            ui.text("Select a numeric dataset from the tree.");
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "Select a numeric dataset from the tree.",
+            );
             return;
         };
         let Some(entry) = find_entry(&self.session.files[selection.file].tree, &selection.path)
@@ -17,7 +21,11 @@ impl App {
                 numeric: true,
             } if (1..=4).contains(&shape.len()) => shape.clone(),
             _ => {
-                ui.text("Select a 1D to 4D numeric dataset for profiles.");
+                empty_state(
+                    ui,
+                    &self.settings.palette,
+                    "Select a 1D to 4D numeric dataset for profiles.",
+                );
                 return;
             }
         };
@@ -191,7 +199,7 @@ impl App {
                 data.lines.iter().map(|line| line.index).collect::<Vec<_>>(),
             ),
             Err(error) => {
-                ui.text_wrapped(error);
+                inline_error(ui, &self.settings.palette, error);
                 return;
             }
         };
@@ -289,11 +297,11 @@ pub(crate) fn draw_profile_plot(
     figure_legend_rect: &mut Option<[f32; 4]>,
 ) -> (PlotNavAction, ValueVisibilityChange) {
     let available = ui.content_region_avail();
-    if available[0] < 210.0 || available[1] < 160.0 {
-        ui.text_wrapped("Enlarge this panel to see the profile plot.");
+    let legend_width = plot_value_panel_width(ui);
+    if available[0] < legend_width + PANEL_GAP + 210.0 || available[1] < 160.0 {
+        empty_state(ui, palette, "Enlarge this panel to see the profile plot.");
         return (PlotNavAction::None, ValueVisibilityChange::default());
     }
-    let legend_width = (available[0] * 0.27).clamp(90.0, 150.0);
     let plot_width = (available[0] - legend_width - PANEL_GAP).max(1.0);
     let panel_origin = ui.cursor_screen_pos();
     let logarithmic_now = *logarithmic;
@@ -318,9 +326,9 @@ pub(crate) fn draw_profile_plot(
                     figure_rect,
                 );
             } else if data.sample_positions.is_some() {
-                ui.text("No finite values in the overview; refining...");
+                empty_state(ui, palette, "No finite values in the overview; refining...");
             } else {
-                ui.text("No finite, non-fill values to plot.");
+                empty_state(ui, palette, "No finite, non-fill values to plot.");
             }
         });
     ui.set_cursor_screen_pos([
@@ -355,7 +363,6 @@ pub(crate) fn draw_profile_plot(
                     [origin[0], toggle_top],
                     ui.content_region_avail()[0],
                     logarithmic,
-                    palette,
                     tutorial_tips,
                 );
                 ui.set_cursor_screen_pos([
@@ -440,11 +447,15 @@ pub(crate) fn draw_profile_canvas(
     let top = 28.0;
     let bottom = size[1] - (line_height * 3.0 + 24.0).max(64.0);
     if bottom <= top + 20.0 || right <= side_padding + 40.0 {
-        ui.text_wrapped("Enlarge this panel to see the profile plot.");
+        empty_state(ui, palette, "Enlarge this panel to see the profile plot.");
         return;
     }
     if logarithmic && data.log_range.is_none() {
-        ui.text_wrapped("No positive finite values to plot logarithmically.");
+        empty_state(
+            ui,
+            palette,
+            "No positive finite values to plot logarithmically.",
+        );
         return;
     }
     let (mut minimum, mut maximum) = if logarithmic {
@@ -454,7 +465,7 @@ pub(crate) fn draw_profile_canvas(
         (data.min, data.max)
     };
     if !minimum.is_finite() || !maximum.is_finite() {
-        ui.text_wrapped("No finite values to plot.");
+        empty_state(ui, palette, "No finite values to plot.");
         return;
     }
     if minimum == maximum {
@@ -488,7 +499,7 @@ pub(crate) fn draw_profile_canvas(
         .fold(0.0_f32, f32::max);
     let left = 68.0_f32.max(side_padding).max(y_label_width + 14.0);
     if right <= left + 20.0 {
-        ui.text_wrapped("Enlarge this panel to see the profile plot.");
+        empty_state(ui, palette, "Enlarge this panel to see the profile plot.");
         return;
     }
     ui.dummy(size);

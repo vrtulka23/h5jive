@@ -553,9 +553,9 @@ fn draw_preview(
                 }
             },
         );
-        ui.same_line_with_spacing(0.0, 6.0);
+        ui.same_line_with_spacing(0.0, COMPACT_ITEM_SPACING[0]);
         plot_ui.colormap_scale("##comparison_scale", min, max, plot_height, map);
-        ui.same_line_with_spacing(0.0, 6.0);
+        ui.same_line_with_spacing(0.0, COMPACT_ITEM_SPACING[0]);
         ui.child_window("comparison_special_controls")
             .size([116.0, plot_height])
             .build(ui, || {
@@ -595,11 +595,15 @@ pub(super) fn draw(
             .get_or_insert_with(|| Arc::new(numeric_datasets(context.files, 2))),
     );
     if choices.is_empty() {
-        ui.text_wrapped(if has_example {
-            "Load a file with a numeric dataset of at least two dimensions, or use the example button above."
-        } else {
-            "Load a file with a numeric dataset of at least two dimensions."
-        });
+        empty_state(
+            ui,
+            &context.settings.palette,
+            if has_example {
+                "Load a file with a numeric dataset of at least two dimensions, or use the example button above."
+            } else {
+                "Load a file with a numeric dataset of at least two dimensions."
+            },
+        );
         return None;
     }
     default_pair(
@@ -608,10 +612,10 @@ pub(super) fn draw(
         context.selection,
         context.settings.pinned_default,
     );
-    let _compact_spacing = ui.push_style_var(StyleVar::ItemSpacing([6.0, 4.0]));
+    let _compact_spacing = compact_controls(ui);
     let all = choices.iter().collect::<Vec<_>>();
     let available_width = ui.content_region_avail()[0];
-    let panel_gap = 6.0;
+    let panel_gap = COMPACT_ITEM_SPACING[0];
     let panel_width = ((available_width - panel_gap) * 0.5).max(1.0);
     ui.child_window("value_dataset_controls")
         .size([panel_width, 0.0])
@@ -811,7 +815,11 @@ pub(super) fn draw(
                 context.settings.tutorial_tips,
             );
         }
-        Some((_, Err(error))) => ui.text_wrapped(format!("Could not compare datasets: {error}")),
+        Some((_, Err(error))) => inline_error(
+            ui,
+            &context.settings.palette,
+            format!("Could not compare datasets: {error}"),
+        ),
         None => {}
     }
     None

@@ -36,19 +36,17 @@ pub(super) fn tutorial_hint(ui: &Ui, palette: &Palette, tutorial_tips: bool, tex
 
 /// Draw a help-popup topic title in the palette accent color.
 pub(super) fn help_title(ui: &Ui, palette: &Palette, text: &str) {
-    ui.text_colored(palette.accent, text);
+    section_title(ui, palette, text);
 }
 
 /// Draw a help-popup section heading in the palette accent color.
 pub(super) fn help_heading(ui: &Ui, palette: &Palette, text: &str) {
-    ui.spacing();
-    ui.text_colored(palette.accent, text);
+    section_heading(ui, palette, text);
 }
 
 /// Draw wrapped explanatory help text with secondary emphasis.
 pub(super) fn help_paragraph(ui: &Ui, palette: &Palette, text: &str) {
-    let _text = ui.push_style_color(StyleColor::Text, palette.muted);
-    ui.text_wrapped(text);
+    muted_paragraph(ui, palette, text);
 }
 
 /// Draw a framed, copy-ready code example for help popups.
@@ -57,10 +55,12 @@ pub(super) fn help_code_block(ui: &Ui, palette: &Palette, id: &str, code: &str) 
     let background = mix_color(palette.panel, palette.background, 0.4);
     let _background = ui.push_style_color(StyleColor::ChildBg, background);
     let _border = ui.push_style_color(StyleColor::Border, palette.border);
-    let _padding = ui.push_style_var(StyleVar::WindowPadding([10.0, 8.0]));
+    let _padding = ui.push_style_var(StyleVar::WindowPadding(CODE_BLOCK_PADDING));
     let _rounding = ui.push_style_var(StyleVar::ChildRounding(4.0));
     let _border_size = ui.push_style_var(StyleVar::ChildBorderSize(1.0));
-    let height = code.lines().count() as f32 * ui.text_line_height() + 20.0;
+    let height = code.lines().count() as f32 * ui.text_line_height()
+        + CODE_BLOCK_PADDING[1] * 2.0
+        + CONTROL_INLINE_GAP;
     ui.child_window(id)
         .size([0.0, height])
         .child_flags(ChildFlags::BORDERS | ChildFlags::ALWAYS_USE_WINDOW_PADDING)
@@ -198,8 +198,6 @@ pub(super) struct ControlColumns<'ui> {
     _cell_padding: dear_app::imgui::StyleStackToken<'ui>,
     pub(super) stacked: bool,
 }
-
-const CONTROL_TABLE_PADDING: [f32; 2] = [PANEL_GAP * 0.5, PANEL_GAP * 0.5];
 
 fn begin_stacked_controls<'ui>(
     ui: &'ui Ui,
@@ -368,7 +366,10 @@ pub(super) fn draw_plot_navigation(
     } else {
         width.max(1.0)
     };
-    let reset = ui.button_with_size(format!("Reset##plot_nav_{id}"), [reset_width, 22.0]);
+    let reset = ui.button_with_size(
+        format!("Reset##plot_nav_{id}"),
+        [reset_width, PLOT_BUTTON_HEIGHT],
+    );
     item_tip(
         ui,
         tutorial_tips,
@@ -378,8 +379,10 @@ pub(super) fn draw_plot_navigation(
     let center = if let Some(available) = center_available {
         ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
         let _disabled = ui.begin_disabled_with_cond(!available);
-        let clicked =
-            ui.button_with_size(format!("Center##plot_nav_center_{id}"), [reset_width, 22.0]);
+        let clicked = ui.button_with_size(
+            format!("Center##plot_nav_center_{id}"),
+            [reset_width, PLOT_BUTTON_HEIGHT],
+        );
         item_tip(
             ui,
             tutorial_tips,
@@ -390,11 +393,17 @@ pub(super) fn draw_plot_navigation(
     } else {
         false
     };
-    ui.set_cursor_screen_pos([origin[0], origin[1] + 22.0 + CONTROL_INLINE_GAP]);
+    ui.set_cursor_screen_pos([
+        origin[0],
+        origin[1] + PLOT_BUTTON_HEIGHT + CONTROL_INLINE_GAP,
+    ]);
     let label = format!("{zoom:.1}×");
     let button_width =
         ((width - ui.calc_text_size(&label)[0] - 2.0 * CONTROL_INLINE_GAP) * 0.5).max(1.0);
-    let out = ui.button_with_size(format!("<##plot_nav_out_{id}"), [button_width, 0.0]);
+    let out = ui.button_with_size(
+        format!("<##plot_nav_out_{id}"),
+        [button_width, PLOT_BUTTON_HEIGHT],
+    );
     item_tip(
         ui,
         tutorial_tips,
@@ -402,9 +411,22 @@ pub(super) fn draw_plot_navigation(
         "Zoom out to see more of the dataset.",
     );
     ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
-    ui.text(label);
+    let label_size = ui.calc_text_size(&label);
+    ui.dummy([label_size[0], PLOT_BUTTON_HEIGHT]);
+    let label_min = ui.item_rect_min();
+    ui.get_window_draw_list().add_text(
+        [
+            label_min[0],
+            label_min[1] + (PLOT_BUTTON_HEIGHT - label_size[1]) * 0.5,
+        ],
+        ui.style_color(StyleColor::Text),
+        &label,
+    );
     ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
-    let inside = ui.button_with_size(format!(">##plot_nav_in_{id}"), [button_width, 0.0]);
+    let inside = ui.button_with_size(
+        format!(">##plot_nav_in_{id}"),
+        [button_width, PLOT_BUTTON_HEIGHT],
+    );
     item_tip(ui, tutorial_tips, "", "Zoom in for more detail.");
     if reset {
         PlotNavAction::Reset
@@ -432,121 +454,238 @@ pub(super) fn draw_visibility_navigation(
     encoding_supported: bool,
 ) -> (PlotNavAction, ValueVisibilityChange) {
     ui.set_cursor_screen_pos(origin);
-    let changed = visibility.draw_panel(ui, palette, width, tutorial_tips, encoding_supported);
+    let mut changed = visibility.draw_panel(ui, palette, width, tutorial_tips);
     let nav = draw_plot_navigation(
         ui,
         id,
-        [
-            origin[0],
-            origin[1] + value_grid_height(encoding_supported) + PANEL_GAP,
-        ],
+        [origin[0], origin[1] + value_grid_height() + PANEL_GAP],
         width,
         zoom,
         tutorial_tips,
         center_available,
     );
+    if encoding_supported {
+        ui.set_cursor_screen_pos([origin[0], origin[1] + plot_nav_height(false)]);
+        changed.encoding_changed = draw_value_encoding_toggle(
+            ui,
+            &mut visibility.encoding,
+            width,
+            tutorial_tips,
+            &format!("value_encoding_{id}"),
+        );
+        changed.changed |= changed.encoding_changed;
+    }
     (nav, changed)
 }
 
-/// Height reserved by [`draw_color_scale_toggle`] including its trailing gap.
-pub(super) const COLOR_SCALE_TOGGLE_HEIGHT: f32 = 22.0;
-pub(super) const COLOR_SCALE_TOGGLE_GAP: f32 = 6.0;
+pub(super) const COLOR_SCALE_LABELS: [&str; 2] = ["Lin", "Log"];
+pub(super) const COLOR_SCALE_TOGGLE_GAP: f32 = COMPACT_ITEM_SPACING[0];
 
-/// A conjoined `Lin | Log` switch used above every colorbar.
+pub(super) const COLOR_SCALE_TOGGLE_HEIGHT: f32 = PLOT_BUTTON_HEIGHT;
+
+/// One native button toggles between linear and logarithmic scaling.
 pub(super) fn draw_color_scale_toggle(
     ui: &Ui,
     id: &str,
     origin: [f32; 2],
     width: f32,
     logarithmic: &mut bool,
-    palette: &Palette,
     tutorial_tips: bool,
 ) -> bool {
-    let height = COLOR_SCALE_TOGGLE_HEIGHT;
-    ui.set_cursor_screen_pos(origin);
-    let clicked = ui.invisible_button(format!("##{id}"), [width.max(1.0), height]);
-    let hovered = ui.is_item_hovered();
-    let min = ui.item_rect_min();
-    let max = ui.item_rect_max();
-    let half = width * 0.5;
-    let pointer = ui.io().mouse_pos();
-    let hovered_segment = hovered.then(|| usize::from(pointer[0] - min[0] >= half).min(1));
-    let changed =
-        clicked && hovered_segment.is_some_and(|index| index != usize::from(*logarithmic));
-    if changed {
-        *logarithmic = hovered_segment == Some(1);
-    }
-    let current = usize::from(*logarithmic);
-    let segment_min = |index: usize| [min[0] + half * index as f32, min[1]];
-    let segment_max = |index: usize| [min[0] + half * (index + 1) as f32, max[1]];
-    let rounding = ui.clone_style().frame_rounding();
-    let inner_rounding = (rounding - 1.0).max(0.0);
-    let draw = ui.get_window_draw_list();
-    draw.add_rect(min, max, palette.view_idle)
-        .filled(true)
-        .rounding(rounding)
-        .build();
-    draw.add_rect(
-        segment_min(current),
-        segment_max(current),
-        palette.view_selected,
-    )
-    .filled(true)
-    .rounding(inner_rounding)
-    .build();
-    if let Some(index) = hovered_segment.filter(|index| *index != current) {
-        draw.add_rect(segment_min(index), segment_max(index), palette.view_hover)
-            .filled(true)
-            .rounding(inner_rounding)
-            .build();
-    }
-    draw.add_rect(min, max, palette.view_border_idle)
-        .rounding(rounding)
-        .thickness(1.0)
-        .build();
-    let divider_x = min[0] + half;
-    draw.add_line(
-        [divider_x, min[1] + 3.0],
-        [divider_x, max[1] - 3.0],
-        palette.border,
-    )
-    .thickness(1.0)
-    .build();
-    let text_height = ui.text_line_height();
-    let center_y = (min[1] + max[1]) * 0.5;
-    for (index, label) in ["Lin", "Log"].into_iter().enumerate() {
-        let size = ui.calc_text_size(label);
-        let center_x = segment_min(index)[0] + half * 0.5;
-        let color = if index == current {
-            palette.text
-        } else if hovered_segment == Some(index) {
-            palette.text
-        } else {
-            palette.muted
-        };
-        draw.add_text(
-            [center_x - size[0] * 0.5, center_y - text_height * 0.5],
-            color,
-            label,
-        );
-    }
-    item_tip(
+    draw_mode_toggle(
         ui,
+        id,
+        origin,
+        width,
+        logarithmic,
+        COLOR_SCALE_LABELS,
+        [
+            "Linear color/value scaling",
+            "Logarithmic scaling from positive finite values",
+        ],
         tutorial_tips,
-        "",
-        match hovered_segment {
-            Some(0) => "Linear color/value scaling",
-            Some(1) => "Logarithmic scaling from positive finite values",
-            _ => "Switch the color scale between linear and logarithmic.",
-        },
-    );
-    changed
+    )
 }
 
 #[cfg(test)]
 mod navigation_tests {
     use super::*;
     use dear_app::imgui::{Condition, Context, MouseButton};
+
+    fn plot_controls_context() -> Context {
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([800.0, 700.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        context
+    }
+
+    #[test]
+    fn value_filter_grid_places_all_zero_above_positive_negative() {
+        let mut context = plot_controls_context();
+        let settings = Settings::load().unwrap();
+        let mut visibility = ValueVisibility::default();
+        let draw = |context: &mut Context, visibility: &mut ValueVisibility| {
+            let ui = context.frame();
+            let _style = apply_gui_style(ui, &settings);
+            ui.window("Value filter order")
+                .position([0.0, 0.0], Condition::Always)
+                .size([300.0, 400.0], Condition::Always)
+                .build(|| {
+                    ui.set_cursor_screen_pos([20.0, 40.0]);
+                    visibility.draw_panel(ui, &settings.palette, 126.0, false);
+                });
+            drop(_style);
+            context.end_frame();
+        };
+        let click = |context: &mut Context, visibility: &mut ValueVisibility, point: [f32; 2]| {
+            context.io_mut().add_mouse_pos_event(point);
+            draw(context, visibility);
+            context
+                .io_mut()
+                .add_mouse_button_event(MouseButton::Left, true);
+            draw(context, visibility);
+            context
+                .io_mut()
+                .add_mouse_button_event(MouseButton::Left, false);
+            draw(context, visibility);
+        };
+        draw(&mut context, &mut visibility);
+        let top = 40.0 + PLOT_BUTTON_HEIGHT * 0.5;
+        let second = top + PLOT_BUTTON_HEIGHT + PANEL_GAP;
+        click(&mut context, &mut visibility, [45.0, top]);
+        assert!(!visibility.any_enabled(), "top-left None hides all classes");
+        click(&mut context, &mut visibility, [120.0, top]);
+        assert!(visibility.zero && !visibility.positive && !visibility.negative);
+        click(&mut context, &mut visibility, [45.0, second]);
+        assert!(visibility.zero && visibility.positive && !visibility.negative);
+        click(&mut context, &mut visibility, [120.0, second]);
+        assert!(visibility.zero && visibility.positive && visibility.negative);
+        assert!(!visibility.nan && !visibility.fill);
+        click(&mut context, &mut visibility, [45.0, top]);
+        assert!(
+            visibility.all_enabled(),
+            "top-left All restores all classes"
+        );
+    }
+
+    #[test]
+    fn encoding_and_scale_choices_are_adjacent_and_keep_independent_state() {
+        let settings = Settings::load().unwrap();
+        for width in [80.0, 107.0, 160.0] {
+            let mut context = plot_controls_context();
+            let mut visibility = ValueVisibility::default();
+            let mut logarithmic = false;
+            let draw = |context: &mut Context,
+                        visibility: &mut ValueVisibility,
+                        logarithmic: &mut bool| {
+                let mut result = (ValueVisibilityChange::default(), false, [0.0; 2], [0.0; 2]);
+                {
+                    let ui = context.frame();
+                    let _style = apply_gui_style(ui, &settings);
+                    ui.window("Plot modes")
+                        .position([0.0, 0.0], Condition::Always)
+                        .size([300.0, 600.0], Condition::Always)
+                        .build(|| {
+                            let normal = ui.style_color(StyleColor::Button);
+                            let (_, changed) = draw_visibility_navigation(
+                                ui,
+                                "modes",
+                                [20.0, 40.0],
+                                width,
+                                1.0,
+                                visibility,
+                                &settings.palette,
+                                false,
+                                None,
+                                true,
+                            );
+                            let encoding_min = ui.item_rect_min();
+                            let encoding_max = ui.item_rect_max();
+                            if width == plot_value_panel_width(ui) {
+                                assert!((encoding_min[1] - 40.0 - plot_nav_height(false)).abs() < 0.5,
+                                    "Physical/Stored must stay on one row at the shared figure-panel width");
+                            }
+                            let scale_top = 40.0 + plot_nav_height(true);
+                            assert!((scale_top - encoding_max[1] - PANEL_GAP).abs() < 0.5);
+                            let scale_changed = draw_color_scale_toggle(
+                                ui,
+                                "scale",
+                                [20.0, scale_top],
+                                width,
+                                logarithmic,
+                                false,
+                            );
+                            let scale_min = ui.item_rect_min();
+                            let scale_max = ui.item_rect_max();
+                            assert!(
+                                (encoding_max[1] - encoding_min[1] - PLOT_BUTTON_HEIGHT).abs()
+                                    < 0.5
+                            );
+                            assert!((scale_max[1] - scale_min[1] - PLOT_BUTTON_HEIGHT).abs() < 0.5);
+                            assert!(
+                                (scale_max[1] - scale_top - COLOR_SCALE_TOGGLE_HEIGHT)
+                                    .abs()
+                                    < 0.5
+                            );
+                            assert_eq!(ui.style_color(StyleColor::Button), normal);
+                            result = (
+                                changed,
+                                scale_changed,
+                                [
+                                    (encoding_min[0] + encoding_max[0]) * 0.5,
+                                    (encoding_min[1] + encoding_max[1]) * 0.5,
+                                ],
+                                [
+                                    (scale_min[0] + scale_max[0]) * 0.5,
+                                    (scale_min[1] + scale_max[1]) * 0.5,
+                                ],
+                            );
+                        });
+                }
+                context.end_frame();
+                result
+            };
+            let (_, _, stored, log) = draw(&mut context, &mut visibility, &mut logarithmic);
+            let click = |context: &mut Context,
+                         visibility: &mut ValueVisibility,
+                         logarithmic: &mut bool,
+                         point: [f32; 2]| {
+                context.io_mut().add_mouse_pos_event(point);
+                draw(context, visibility, logarithmic);
+                context
+                    .io_mut()
+                    .add_mouse_button_event(MouseButton::Left, true);
+                draw(context, visibility, logarithmic);
+                context
+                    .io_mut()
+                    .add_mouse_button_event(MouseButton::Left, false);
+                draw(context, visibility, logarithmic)
+            };
+            let (changed, scale_changed, _, _) =
+                click(&mut context, &mut visibility, &mut logarithmic, stored);
+            assert!(changed.encoding_changed && changed.changed);
+            assert!(!scale_changed && !logarithmic);
+            assert_eq!(visibility.encoding, h5jive_data::ValueEncoding::Stored);
+            let (changed, _, _, _) = click(&mut context, &mut visibility, &mut logarithmic, stored);
+            assert!(changed.encoding_changed && changed.changed);
+            assert_eq!(visibility.encoding, h5jive_data::ValueEncoding::Physical);
+            let (changed, scale_changed, _, _) =
+                click(&mut context, &mut visibility, &mut logarithmic, log);
+            assert!(scale_changed && logarithmic);
+            assert!(!changed.encoding_changed);
+            assert_eq!(visibility.encoding, h5jive_data::ValueEncoding::Physical);
+            let (changed, scale_changed, _, _) =
+                click(&mut context, &mut visibility, &mut logarithmic, log);
+            assert!(scale_changed && !logarithmic);
+            assert!(!changed.encoding_changed);
+        }
+    }
 
     #[test]
     fn file_name_opens_picker_while_file_icon_selects_root() {

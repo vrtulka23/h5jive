@@ -18,7 +18,7 @@ impl ValueVisibility {
         counts: [usize; 4],
     ) -> bool {
         let mut changed = false;
-        changed |= self.draw_all_button(ui, palette, width, tutorial_tips);
+        changed |= self.draw_all_button(ui, width, tutorial_tips);
         ui.text("Normal values");
         for (index, (count, enabled, label, tooltip)) in [
             (
@@ -44,7 +44,7 @@ impl ValueVisibility {
                 enabled,
                 &format!("{label}  {count}##comparison_normal_{index}"),
                 &format!("{tooltip} ({count} cells)"),
-                palette.muted,
+                ValueButtonColor::Neutral,
                 width,
                 tutorial_tips,
             );
@@ -81,9 +81,19 @@ impl ValueVisibility {
                 palette.negative_inf,
             ),
         ] {
+            // Availability disables interaction without washing out data colors.
+            let _disabled_alpha = ui.push_style_var(StyleVar::DisabledAlpha(1.0));
             let _disabled = ui.begin_disabled_with_cond(count == 0);
             let caption = format!("{label}  {count}##comparison_{label}");
-            changed |= toggle_button(ui, enabled, &caption, tooltip, color, width, tutorial_tips);
+            changed |= toggle_button(
+                ui,
+                enabled,
+                &caption,
+                tooltip,
+                ValueButtonColor::Special(color),
+                width,
+                tutorial_tips,
+            );
         }
         changed
     }
@@ -94,35 +104,32 @@ impl ValueVisibility {
         palette: &Palette,
         width: f32,
         tutorial_tips: bool,
-        encoding_supported: bool,
     ) -> ValueVisibilityChange {
         let mut changed = false;
-        let mut encoding_changed = false;
         let origin = ui.cursor_screen_pos();
         let spacing = ui.clone_style().item_spacing();
         let button_width = ((width - spacing[0]) * 0.5).max(1.0);
-        let row_height = 26.0 + spacing[1];
-        let neutral = palette.muted;
-        let mut top = origin[1];
-        if encoding_supported {
-            encoding_changed = draw_value_encoding_toggle(
-                ui,
-                &mut self.encoding,
-                width,
-                tutorial_tips,
-                "value_encoding_plot",
-            );
-            changed |= encoding_changed;
-            top += row_height;
-        }
-        let row = |index: f32| [origin[0], top + index * row_height];
+        let row_height = PLOT_BUTTON_HEIGHT + spacing[1];
+        let row = |index: f32| [origin[0], origin[1] + index * row_height];
         ui.set_cursor_screen_pos(row(0.0));
+        changed |= self.draw_all_button(ui, button_width, tutorial_tips);
+        ui.same_line();
+        changed |= toggle_button(
+            ui,
+            &mut self.zero,
+            "0",
+            "Zero values",
+            ValueButtonColor::Neutral,
+            button_width,
+            tutorial_tips,
+        );
+        ui.set_cursor_screen_pos(row(1.0));
         changed |= toggle_button(
             ui,
             &mut self.positive,
             "+",
             "Positive values",
-            neutral,
+            ValueButtonColor::Neutral,
             button_width,
             tutorial_tips,
         );
@@ -132,29 +139,17 @@ impl ValueVisibility {
             &mut self.negative,
             "-",
             "Negative values",
-            neutral,
+            ValueButtonColor::Neutral,
             button_width,
             tutorial_tips,
         );
-        ui.set_cursor_screen_pos(row(1.0));
-        changed |= toggle_button(
-            ui,
-            &mut self.zero,
-            "0",
-            "Zero values",
-            neutral,
-            button_width,
-            tutorial_tips,
-        );
-        ui.same_line();
-        changed |= self.draw_all_button(ui, palette, button_width, tutorial_tips);
         ui.set_cursor_screen_pos(row(2.0));
         changed |= toggle_button(
             ui,
             &mut self.nan,
             "NaN",
             "Not-a-number values",
-            palette.nan,
+            ValueButtonColor::Special(palette.nan),
             button_width,
             tutorial_tips,
         );
@@ -164,7 +159,7 @@ impl ValueVisibility {
             &mut self.fill,
             "Fill",
             "Fill values",
-            palette.fill,
+            ValueButtonColor::Special(palette.fill),
             button_width,
             tutorial_tips,
         );
@@ -174,7 +169,7 @@ impl ValueVisibility {
             &mut self.positive_inf,
             "+Inf",
             "Positive infinity values",
-            palette.positive_inf,
+            ValueButtonColor::Special(palette.positive_inf),
             button_width,
             tutorial_tips,
         );
@@ -184,36 +179,20 @@ impl ValueVisibility {
             &mut self.negative_inf,
             "-Inf",
             "Negative infinity values",
-            palette.negative_inf,
+            ValueButtonColor::Special(palette.negative_inf),
             button_width,
             tutorial_tips,
         );
         ValueVisibilityChange {
             changed,
-            encoding_changed,
+            encoding_changed: false,
         }
     }
 
-    fn draw_all_button(
-        &mut self,
-        ui: &Ui,
-        palette: &Palette,
-        width: f32,
-        tutorial_tips: bool,
-    ) -> bool {
-        let all_background = mix_color(ui.style_color(StyleColor::FrameBg), palette.muted, 0.38);
-        let _all_button = ui.push_style_color(StyleColor::Button, all_background);
-        let _all_hovered = ui.push_style_color(
-            StyleColor::ButtonHovered,
-            mix_color(all_background, palette.muted, 0.45),
-        );
-        let _all_active = ui.push_style_color(
-            StyleColor::ButtonActive,
-            mix_color(all_background, palette.muted, 0.65),
-        );
+    fn draw_all_button(&mut self, ui: &Ui, width: f32, tutorial_tips: bool) -> bool {
         let all_enabled = self.all_enabled();
         let label = if all_enabled { "None" } else { "All" };
-        let changed = ui.button_with_size(label, [width, 26.0]);
+        let changed = ui.button_with_size(label, [width, PLOT_BUTTON_HEIGHT]);
         if changed {
             self.set_all(!all_enabled);
         }
@@ -231,6 +210,8 @@ impl ValueVisibility {
     }
 }
 
+pub(super) const VALUE_ENCODING_LABELS: [&str; 2] = ["Physical", "Stored"];
+
 pub(super) fn draw_value_encoding_toggle(
     ui: &Ui,
     encoding: &mut ValueEncoding,
@@ -238,43 +219,22 @@ pub(super) fn draw_value_encoding_toggle(
     tutorial_tips: bool,
     id: &str,
 ) -> bool {
-    let physical = *encoding == ValueEncoding::Physical;
-    let background = if physical {
-        mix_color(
-            ui.style_color(StyleColor::FrameBg),
-            ui.style_color(StyleColor::ButtonActive),
-            0.55,
-        )
-    } else {
-        ui.style_color(StyleColor::FrameBg)
-    };
-    let _normal = ui.push_style_color(StyleColor::Button, background);
-    let _hovered = ui.push_style_color(
-        StyleColor::ButtonHovered,
-        mix_color(background, ui.style_color(StyleColor::ButtonHovered), 0.45),
-    );
-    let _active = ui.push_style_color(
-        StyleColor::ButtonActive,
-        mix_color(background, ui.style_color(StyleColor::ButtonActive), 0.65),
-    );
-    let label = if physical {
-        "Physical values"
-    } else {
-        "Stored values"
-    };
-    let changed = ui.button_with_size(format!("{label}##{id}"), [width, 26.0]);
-    item_tip(
+    let mut stored = *encoding == ValueEncoding::Stored;
+    let changed = draw_mode_toggle(
         ui,
+        id,
+        ui.cursor_screen_pos(),
+        width,
+        &mut stored,
+        VALUE_ENCODING_LABELS,
+        [
+            "Apply scale_factor and add_offset to stored samples.",
+            "Show exact stored samples without scale_factor or add_offset.",
+        ],
         tutorial_tips,
-        "",
-        if physical {
-            "Showing physical values (stored * scale_factor + add_offset). Click to show exact stored samples."
-        } else {
-            "Showing exact stored samples. Click to apply scale_factor and add_offset."
-        },
     );
     if changed {
-        *encoding = if physical {
+        *encoding = if stored {
             ValueEncoding::Stored
         } else {
             ValueEncoding::Physical
@@ -292,27 +252,81 @@ impl App {
     }
 }
 
+#[derive(Clone, Copy)]
+enum ValueButtonColor {
+    Neutral,
+    Special([f32; 4]),
+}
+
+// A special value keeps its hue when hidden. The full-color lower edge always
+// matches the validated data color, including disabled zero-count buttons.
+fn special_button_background(color: [f32; 4], enabled: bool) -> [f32; 4] {
+    let brightness = if enabled { 1.0 } else { 0.55 };
+    [
+        color[0] * brightness,
+        color[1] * brightness,
+        color[2] * brightness,
+        1.0,
+    ]
+}
+
+fn special_button_text(background: [f32; 4]) -> [f32; 4] {
+    let linear = |value: f32| {
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let luminance = 0.2126 * linear(background[0])
+        + 0.7152 * linear(background[1])
+        + 0.0722 * linear(background[2]);
+    if (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) {
+        [0.0, 0.0, 0.0, 1.0]
+    } else {
+        [1.0; 4]
+    }
+}
+
 fn toggle_button(
     ui: &Ui,
     enabled: &mut bool,
     label: &str,
     tooltip: &str,
-    color: [f32; 4],
+    color: ValueButtonColor,
     width: f32,
     tutorial_tips: bool,
 ) -> bool {
-    let background = if *enabled {
-        mix_color(ui.style_color(StyleColor::FrameBg), color, 0.38)
-    } else {
-        ui.style_color(StyleColor::FrameBg)
+    let changed = match color {
+        ValueButtonColor::Neutral => {
+            draw_choice_button(ui, label, [width, PLOT_BUTTON_HEIGHT], *enabled)
+        }
+        ValueButtonColor::Special(color) => {
+            let background = special_button_background(color, *enabled);
+            let _normal = ui.push_style_color(StyleColor::Button, background);
+            let _hovered = ui.push_style_color(
+                StyleColor::ButtonHovered,
+                mix_color(background, [1.0; 4], 0.06),
+            );
+            let _active = ui.push_style_color(
+                StyleColor::ButtonActive,
+                mix_color(background, [0.0, 0.0, 0.0, 1.0], 0.06),
+            );
+            let _text = ui.push_style_color(StyleColor::Text, special_button_text(background));
+            let changed = ui.button_with_size(label, [width, PLOT_BUTTON_HEIGHT]);
+            let min = ui.item_rect_min();
+            let max = ui.item_rect_max();
+            ui.get_window_draw_list()
+                .add_rect(
+                    [min[0] + 2.0, max[1] - 4.0],
+                    [max[0] - 2.0, max[1] - 2.0],
+                    color,
+                )
+                .filled(true)
+                .build();
+            changed
+        }
     };
-    let _normal = ui.push_style_color(StyleColor::Button, background);
-    let _hovered = ui.push_style_color(
-        StyleColor::ButtonHovered,
-        mix_color(background, color, 0.45),
-    );
-    let _active = ui.push_style_color(StyleColor::ButtonActive, mix_color(background, color, 0.65));
-    let changed = ui.button_with_size(label, [width, 26.0]);
     item_tip(
         ui,
         tutorial_tips,
@@ -328,7 +342,109 @@ fn toggle_button(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dear_app::imgui::{Condition, Context};
+    use dear_app::imgui::{Color, Condition, Context};
+
+    #[test]
+    fn special_filters_keep_their_data_colors_across_themes_and_visibility_states() {
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([800.0, 600.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let settings = Settings::load().unwrap();
+        for theme in &settings.profiles {
+            for data in &settings.data_color_profiles {
+                let mut palette = theme.palette.clone();
+                palette.nan = data.nan;
+                palette.fill = data.fill;
+                palette.positive_inf = data.positive_inf;
+                palette.negative_inf = data.negative_inf;
+                for (enabled, count) in [(true, 4), (false, 4), (true, 0)] {
+                    let mut panels = Vec::new();
+                    {
+                        let ui = context.frame();
+                        let _frame = ui.push_style_color(StyleColor::FrameBg, palette.panel);
+                        let _text = ui.push_style_color(StyleColor::Text, palette.text);
+                        ui.window("Special filter colors")
+                            .position([0.0, 0.0], Condition::Always)
+                            .size([600.0, 500.0], Condition::Always)
+                            .build(|| {
+                                for comparison in [false, true] {
+                                    let mut visibility = ValueVisibility::default();
+                                    visibility.set_all(enabled);
+                                    ui.child_window(if comparison {
+                                        "Plugin"
+                                    } else {
+                                        "Inspector"
+                                    })
+                                    .size([180.0, 450.0])
+                                    .build(ui, || {
+                                        let min = ui.cursor_screen_pos();
+                                        let available = ui.content_region_avail();
+                                        let max = [min[0] + available[0], min[1] + available[1]];
+                                        if comparison {
+                                            visibility.draw_comparison_panel(
+                                                ui,
+                                                &palette,
+                                                available[0],
+                                                false,
+                                                [count; 3],
+                                                [count; 4],
+                                            );
+                                        } else {
+                                            visibility.draw_panel(
+                                                ui,
+                                                &palette,
+                                                available[0],
+                                                false,
+                                            );
+                                        }
+                                        panels.push((
+                                            min,
+                                            max,
+                                            ui.item_rect_min(),
+                                            ui.item_rect_max(),
+                                        ));
+                                    });
+                                    ui.same_line();
+                                }
+                            });
+                    }
+                    let frame = context.render_legacy();
+                    let vertices = frame
+                        .draw_data()
+                        .draw_lists()
+                        .flat_map(|list| list.vtx_buffer().iter())
+                        .collect::<Vec<_>>();
+                    for (min, max, last_min, last_max) in panels {
+                        for color in [data.nan, data.fill, data.positive_inf, data.negative_inf] {
+                            let packed = Color::from(color).to_imgui_u32();
+                            assert!(vertices.iter().any(|vertex| {
+                                vertex.col == packed && vertex.pos[0] >= min[0] && vertex.pos[0] <= max[0]
+                                    && vertex.pos[1] >= min[1] && vertex.pos[1] <= max[1]
+                            }), "missing data color: GUI {}, data {}, enabled {enabled}, count {count}", theme.name, data.name);
+                        }
+                        if enabled {
+                            // Check the button face as well as the swatch: a zero
+                            // count must not turn it into grey disabled chrome.
+                            let packed = Color::from(data.negative_inf).to_imgui_u32();
+                            assert!(vertices.iter().any(|vertex| {
+                                vertex.col == packed
+                                    && vertex.pos[0] >= last_min[0]
+                                    && vertex.pos[0] <= last_max[0]
+                                    && vertex.pos[1] >= last_min[1]
+                                    && vertex.pos[1] < last_max[1] - 5.0
+                            }));
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn bottom_visibility_row_stays_in_the_right_rail() {
@@ -350,13 +466,7 @@ mod tests {
                 let origin = ui.cursor_screen_pos();
                 let rail_x = origin[0] + ui.content_region_avail()[0] - 126.0;
                 ui.set_cursor_screen_pos([rail_x, origin[1]]);
-                let _ = visibility.draw_panel(
-                    ui,
-                    &settings.palette,
-                    126.0,
-                    settings.tutorial_tips,
-                    false,
-                );
+                let _ = visibility.draw_panel(ui, &settings.palette, 126.0, settings.tutorial_tips);
                 let last_button = ui.item_rect_min();
                 assert!(last_button[0] > rail_x + 60.0);
                 assert!(last_button[0] < rail_x + 126.0);

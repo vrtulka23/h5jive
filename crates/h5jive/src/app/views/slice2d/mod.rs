@@ -229,11 +229,15 @@ impl App {
             return;
         };
         let Some(row_axis) = slice.row_axis else {
-            ui.text("Select two axes for the heatmap.");
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "Select two axes for the heatmap.",
+            );
             return;
         };
         if shape.iter().any(|&size| size == 0) {
-            ui.text("Empty dataset");
+            empty_state(ui, &self.settings.palette, "Empty dataset");
             return;
         }
         let rows = slice.rows(shape);
@@ -283,15 +287,16 @@ impl App {
         let axis_hover = self.settings.palette.view_selected;
         let range_provisional = self.settings.heatmap_auto_range && display_range.is_none();
         let available = ui.content_region_avail();
-        let legend_width = self
-            .settings
-            .heatmap_legend_width
-            .min(available[0] * self.settings.heatmap_legend_fraction);
+        let legend_width = plot_value_panel_width(ui);
         let plot_width = (available[0] - legend_width - PANEL_GAP).max(1.0);
         let panel_origin = ui.cursor_screen_pos();
         let encoding_supported = self.dataset.numeric_packing.is_some();
         if plot_width < 180.0 || available[1] < 150.0 {
-            ui.text_wrapped("Enlarge the plot panel to show the heatmap.");
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "Enlarge the plot panel to show the heatmap.",
+            );
             return;
         }
         let colormap = registered_data_colormap(&self.settings, plot_ctx);

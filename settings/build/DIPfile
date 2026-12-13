@@ -13,6 +13,11 @@ schemas[]
 
   file = "schemas/notice_display.dip"
 
+schemas[]
+  name = "gui_spacing_settings"
+
+  file = "schemas/gui_spacing.dip"
+
 code[]
   file = "plugin_layout.dip"
 
@@ -21,3 +26,6 @@ code[]
 
 code[]
   file = "notice_display.dip"
+
+code[]
+  file = "gui_spacing.dip"

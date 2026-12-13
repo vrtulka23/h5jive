@@ -1,6 +1,8 @@
 data_color_profiles[rdbu_high_contrast] : data_color_profile
   colormap = "rdbu"
 
+  min_special_chroma = 30.0
+
   nan = "#00C853"
 
   positive_inf = "#FFCC00"

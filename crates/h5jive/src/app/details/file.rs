@@ -3,15 +3,27 @@ use super::super::*;
 impl App {
     pub(crate) fn draw_file_tab(&mut self, ui: &Ui) {
         let Some(slot) = self.details_file_slot() else {
-            ui.text_wrapped("Open a file to see its details.");
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "Open a file to see its details.",
+            );
             return;
         };
         let Some(file) = self.session.files.get(slot) else {
-            ui.text_wrapped("The file is no longer available.");
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "The file is no longer available.",
+            );
             return;
         };
         let Some(path) = self.session.file_paths.get(slot) else {
-            ui.text_wrapped("The file path is no longer available.");
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "The file path is no longer available.",
+            );
             return;
         };
         let directory = path
@@ -33,23 +45,12 @@ impl App {
             .ok()
             .and_then(|metadata| metadata.modified().ok())
             .map(format_utc);
-        if let Some(_table) = ui.begin_table_with_flags(
+        if let Some(_table) = begin_property_table(
+            ui,
             "file_details_rows",
-            2,
-            TableOptions::new()
-                .flags(
-                    TableFlags::ROW_BG | TableFlags::BORDERS_INNER_H | TableFlags::NO_HOST_EXTEND_X,
-                )
-                .sizing_policy(TableSizingPolicy::FixedFit),
+            "Property",
+            self.settings.details_max_width,
         ) {
-            let width = ui.content_region_avail()[0].min(self.settings.details_max_width);
-            let key_width = (width * 0.36).clamp(50.0, 108.0);
-            ui.table_setup_column_fixed_width("Property", TableColumnFlags::NONE, key_width);
-            ui.table_setup_column_fixed_width(
-                "Value",
-                TableColumnFlags::NONE,
-                (width - key_width - 2.0 * PANEL_GAP).max(24.0),
-            );
             detail_row(ui, "File name", &file.name);
             detail_row(ui, "Directory", directory);
             detail_row(ui, "Type", file.format.label());

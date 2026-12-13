@@ -3,7 +3,6 @@ use super::*;
 
 const COMBO_MIN_WIDTH: f32 = 120.0;
 const COMBO_MAX_VISIBLE_ROWS: usize = 20;
-const POPUP_ITEM_SPACING: [f32; 2] = [6.0, 4.0];
 
 fn popup_width_for_text(ui: &Ui, longest: f32) -> f32 {
     let style = ui.clone_style();
@@ -71,7 +70,7 @@ fn draw_choice_trigger(ui: &Ui, id: &str, preview: &str) -> ([f32; 2], [f32; 2],
 }
 
 fn popup_list_height(ui: &Ui, rows: usize) -> f32 {
-    let row_height = ui.text_line_height() + POPUP_ITEM_SPACING[1];
+    let row_height = ui.text_line_height() + COMPACT_ITEM_SPACING[1];
     row_height * rows.clamp(1, COMBO_MAX_VISIBLE_ROWS) as f32
 }
 
@@ -115,7 +114,7 @@ where
     let _child_bg = ui.push_style_color(StyleColor::ChildBg, popup_bg);
     let _scrollbar_bg = ui.push_style_color(StyleColor::ScrollbarBg, popup_bg);
     let _selected = ui.push_style_color(StyleColor::Header, selected_bg);
-    let _spacing = ui.push_style_var(StyleVar::ItemSpacing(POPUP_ITEM_SPACING));
+    let _spacing = compact_controls(ui);
     let mut picked = None;
     let height = popup_list_height(ui, rows);
     ui.child_window(format!("##{id}_list"))
@@ -198,9 +197,10 @@ pub(super) fn dataset_choice_picker(
         &popup_id,
         WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
     ) {
-        let _spacing = ui.push_style_var(StyleVar::ItemSpacing(POPUP_ITEM_SPACING));
+        let _spacing = compact_controls(ui);
         let style = ui.clone_style();
-        let header_height = ui.frame_height() + ui.text_line_height() + POPUP_ITEM_SPACING[1] * 2.0;
+        let header_height =
+            ui.frame_height() + ui.text_line_height() + COMPACT_ITEM_SPACING[1] * 2.0;
         place_choice_popup(
             ui,
             trigger_min,

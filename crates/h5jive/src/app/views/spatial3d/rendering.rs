@@ -515,7 +515,6 @@ pub(super) fn draw_volume_legend(
             [origin[0], origin[1] + 4.0],
             size[0],
             logarithmic,
-            palette,
             tutorial_tips,
         );
     }

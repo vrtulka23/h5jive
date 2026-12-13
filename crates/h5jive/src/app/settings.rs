@@ -166,6 +166,7 @@ pub(super) struct Palette {
     pub(super) muted: [f32; 4],
     pub(super) text: [f32; 4],
     pub(super) accent: [f32; 4],
+    pub(super) status_same: [f32; 4],
     pub(super) status_different: [f32; 4],
     pub(super) pics_region: [f32; 4],
     pub(super) notice_info: [f32; 4],
@@ -369,6 +370,7 @@ const fn rgb8(r: u8, g: u8, b: u8) -> [f32; 4] {
 
 #[derive(Clone)]
 pub(super) struct DataColorProfile {
+    pub(super) min_special_chroma: f32,
     pub(super) name: String,
     pub(super) colormap: ColormapPreset,
     pub(super) series: [[f32; 4]; 6],
@@ -921,7 +923,8 @@ fn read_profile(dip: &Project, name: &str) -> Result<ThemeProfile, Box<dyn std::
             muted,
             text,
             accent,
-            status_different: read_color(dip, &key("positive_inf"))?,
+            status_same: read_color(dip, &key("status_same"))?,
+            status_different: read_color(dip, &key("status_different"))?,
             pics_region: read_color(dip, &key("fill"))?,
             notice_info: read_color(dip, &key("notice_info"))?,
             notice_success: read_color(dip, &key("notice_success"))?,
@@ -1002,6 +1005,7 @@ fn read_data_color_profile(
             ))
         })?;
     Ok(DataColorProfile {
+        min_special_chroma: dip.node(&key("min_special_chroma"))?.as_f64()? as f32,
         name: name.to_owned(),
         colormap,
         series: [
@@ -1037,6 +1041,13 @@ pub(super) fn validate_data_color_profile(profile: &DataColorProfile) -> Result<
     ];
     for (name, color) in specials {
         let lab = color_lab(color);
+        let chroma = lab[1].hypot(lab[2]);
+        if chroma < profile.min_special_chroma {
+            return Err(format!(
+                "{name} color has only {chroma:.1} CIELAB chroma; at least {:.1} is required (use a chromatic color, not grey, white, or black)",
+                profile.min_special_chroma
+            ));
+        }
         let minimum = colormap_lab
             .iter()
             .copied()
@@ -1232,8 +1243,6 @@ pub(super) struct Settings {
     pub(super) heatmap_auto_range: bool,
     pub(super) heatmap_value_min: f64,
     pub(super) heatmap_value_max: f64,
-    pub(super) heatmap_legend_width: f32,
-    pub(super) heatmap_legend_fraction: f32,
     pub(super) heatmap_max_cells: usize,
     pub(super) distribution_min_width: f32,
     pub(super) distribution_min_height: f32,
@@ -1793,8 +1802,6 @@ impl Settings {
             heatmap_value_max,
             heatmap_default_log_scale: values.boolean("views.slice_2d.default_log_scale")?,
             heatmap_invert_row_axis: values.boolean("views.slice_2d.invert_row_axis")?,
-            heatmap_legend_width: values.pixels("views.slice_2d.legend_width")?,
-            heatmap_legend_fraction: values.fraction("views.slice_2d.legend_fraction")?,
             heatmap_max_cells: bounded_count(
                 &values,
                 "views.slice_2d.max_cells",
@@ -2670,6 +2677,58 @@ mod package_tests {
             project.parse()
         };
         assert!(parse("viewer.data_colors.profile = \"cividis_accessible\"\n").is_ok());
+    }
+
+    #[test]
+    fn special_colors_reject_neutrals_and_colormap_collisions() {
+        let settings = super::Settings::load().unwrap();
+        let original = &settings.data_color_profiles[0];
+        for neutral in [
+            super::rgb8(0, 0, 0),
+            super::rgb8(255, 255, 255),
+            super::rgb8(80, 80, 80),
+        ] {
+            for index in 0..4 {
+                let mut profile = original.clone();
+                match index {
+                    0 => profile.nan = neutral,
+                    1 => profile.positive_inf = neutral,
+                    2 => profile.negative_inf = neutral,
+                    _ => profile.fill = neutral,
+                }
+                assert!(super::validate_data_color_profile(&profile)
+                    .unwrap_err()
+                    .contains("chroma"));
+            }
+        }
+        let mut profile = original.clone();
+        profile.nan = profile.colormap.sample(0.0, &settings.palette);
+        assert!(super::validate_data_color_profile(&profile)
+            .unwrap_err()
+            .contains("colormap"));
+        profile = original.clone();
+        profile.fill = profile.nan;
+        assert!(super::validate_data_color_profile(&profile)
+            .unwrap_err()
+            .contains("apart"));
+    }
+
+    #[test]
+    fn comparison_colors_and_chroma_are_runtime_dipl_parameters() {
+        let runtime =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile");
+        let mut project = scinumtools3::Project::new().unwrap();
+        project.add_project(&runtime).unwrap();
+        project.add_override(
+            "themes[dark].status_same = \"#00AA00\"\nthemes[dark].status_different = \"#CC0000\"\nthemes[dark].heatmap_mid = \"#FFFFFF\"\nthemes[dark].positive_inf = \"#000000\"\ndata_color_profiles[viridis_high_contrast].min_special_chroma = 31.0\n",
+        ).unwrap();
+        project.parse().unwrap();
+        let theme = super::read_profile(&project, "dark").unwrap();
+        assert_eq!(theme.palette.status_same, super::rgb8(0, 170, 0));
+        assert_eq!(theme.palette.status_different, super::rgb8(204, 0, 0));
+        let data = super::read_data_color_profile(&project, "viridis_high_contrast").unwrap();
+        assert_eq!(data.min_special_chroma, 31.0);
+        super::validate_data_color_profile(&data).unwrap();
     }
 
     #[test]

@@ -7,6 +7,9 @@ Appearance menu selects among the loaded profiles under **GUI colors**.
 
 GUI profiles own interface colors. Data colormaps and special-value colors are
 defined separately in [`../data_colors/`](../data_colors/README.md) and selected
-under **Appearance > Data colors**. The `heatmap_*` and special-value fields in
-these profile files remain as fallback/status colors for bundled plugins; they
-are not the active data palette.
+under **Appearance > Data colors**. Comparison results use dedicated `status_same` (green) and `status_different`
+(red) fields, with readable shades in every bundled GUI profile. They do not
+inherit the heatmap midpoint or special-value colors. Override these fields
+under `themes[<name>]` to customize comparison statuses independently of data.
+The legacy `heatmap_*` and special-value fields remain for fallback/overlay
+colors; they are not the active data palette.

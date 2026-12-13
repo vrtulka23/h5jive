@@ -17,6 +17,10 @@ themes[h5jive] : appearance_profile
 
   accent = "#A5480A"
 
+  status_same = "#5BD67D"
+
+  status_different = "#F16060"
+
   notice_info = "#4E9BFF"
 
   notice_success = "#5BD67D"

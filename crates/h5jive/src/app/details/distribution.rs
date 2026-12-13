@@ -3,7 +3,11 @@ use super::super::*;
 impl App {
     pub(crate) fn draw_distribution_tab(&mut self, ui: &Ui) {
         let Some(selection) = self.session.selection.clone() else {
-            ui.text_wrapped("Select a numeric dataset to see its distribution.");
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "Select a numeric dataset to see its distribution.",
+            );
             return;
         };
         let Some(entry) = find_entry(&self.session.files[selection.file].tree, &selection.path)
@@ -11,7 +15,11 @@ impl App {
             return;
         };
         if !matches!(entry.kind, Kind::Dataset { numeric: true, .. }) {
-            ui.text_wrapped("Select a numeric dataset to see its distribution.");
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "Select a numeric dataset to see its distribution.",
+            );
             return;
         }
         self.poll_statistics(&selection);
@@ -21,12 +29,20 @@ impl App {
         let statistics = match self.dataset.statistics_cache.as_ref().unwrap() {
             Ok(statistics) => statistics,
             Err(err) => {
-                ui.text_wrapped(format!("Distribution unavailable: {err}"));
+                inline_error(
+                    ui,
+                    &self.settings.palette,
+                    format!("Distribution unavailable: {err}"),
+                );
                 return;
             }
         };
         if statistics.valid == 0 {
-            ui.text("No finite, non-fill values to plot.");
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "No finite, non-fill values to plot.",
+            );
             return;
         }
         if self.dataset.distribution_cache.is_none() {
@@ -34,7 +50,11 @@ impl App {
         }
         match self.dataset.distribution_cache.as_ref().unwrap() {
             Ok(distribution) => draw_distribution(ui, &statistics, distribution, &self.settings),
-            Err(err) => ui.text_wrapped(format!("Distribution unavailable: {err}")),
+            Err(err) => inline_error(
+                ui,
+                &self.settings.palette,
+                format!("Distribution unavailable: {err}"),
+            ),
         }
     }
 }
@@ -56,7 +76,11 @@ fn draw_distribution(
     if available[0] < settings.distribution_min_width
         || available[1] < settings.distribution_min_height
     {
-        ui.text_wrapped("Enlarge this panel to see the histogram and box plot.");
+        empty_state(
+            ui,
+            &settings.palette,
+            "Enlarge this panel to see the histogram and box plot.",
+        );
         return;
     }
     let size = [available[0] - 2.0, available[1] - 2.0];

@@ -20,6 +20,7 @@ mod startup_error;
 mod state;
 mod tutorial_tips;
 mod ui;
+mod ui_style;
 mod update;
 mod value_visibility;
 mod view_state;
@@ -44,6 +45,7 @@ pub(crate) use startup_error::report_startup_error;
 use state::*;
 use tutorial_tips::*;
 use ui::*;
+use ui_style::*;
 use value_visibility::*;
 use view_state::*;
 use views::*;
@@ -83,22 +85,24 @@ use std::{
     time::{Duration, Instant},
 };
 
-const TABLE_CELL_PADDING: [f32; 2] = [8.0, 5.0];
-const PANEL_PADDING: [f32; 2] = [8.0, 8.0];
-const BROWSER_PANEL_PADDING: [f32; 2] = [16.0, 12.0];
-const PANEL_GAP: f32 = 8.0;
-const CONTROL_INLINE_GAP: f32 = 4.0;
-const CONTROL_FRAME_PADDING: [f32; 2] = [6.0, 3.0];
-const CONTROL_INNER_SPACING: [f32; 2] = [6.0, 4.0];
 const REFINEMENT_IDLE: Duration = Duration::from_millis(150);
 
-fn value_grid_height(encoding_supported: bool) -> f32 {
-    let rows = if encoding_supported { 5.0 } else { 4.0 };
-    rows * 26.0 + (rows - 1.0) * PANEL_GAP
+fn value_grid_height() -> f32 {
+    4.0 * PLOT_BUTTON_HEIGHT + 3.0 * PANEL_GAP
 }
 
+/// Height before the Lin/Log row, including optional adjacent encoding choices.
 fn plot_nav_height(encoding_supported: bool) -> f32 {
-    value_grid_height(encoding_supported) + PANEL_GAP + 58.0
+    value_grid_height()
+        + PANEL_GAP
+        + 2.0 * PLOT_BUTTON_HEIGHT
+        + CONTROL_INLINE_GAP
+        + PANEL_GAP
+        + if encoding_supported {
+            PLOT_BUTTON_HEIGHT + PANEL_GAP
+        } else {
+            0.0
+        }
 }
 
 fn redraw_mode_for_display(forwarded_x11: bool) -> RedrawMode {
