@@ -66,7 +66,7 @@ jobs:
           sudo apt-get install -y build-essential clang cmake libclang-dev pkg-config \
             libhdf5-dev libnetcdf-dev libxcb1-dev libxrandr-dev libdbus-1-dev libx11-dev \
             libwayland-dev libegl-dev libxkbcommon-dev libxkbcommon-x11-dev \
-            libgl1-mesa-dev libvulkan-dev libgl1-mesa-dri xvfb xauth
+            libgl1-mesa-dev libvulkan-dev libgl1-mesa-dri xvfb xauth python3-venv
 
       - name: Install macOS build dependencies
         if: runner.os == 'macOS'
@@ -106,6 +106,29 @@ jobs:
           timeout 30s xvfb-run -a -s '-screen 0 1024x768x24' \
             env -u WAYLAND_DISPLAY LIBGL_ALWAYS_SOFTWARE=1 WGPU_BACKEND=gl \
             target/${{ matrix.target }}/debug/examples/graphics_smoke
+
+      - name: Install pinned independent CF checker
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m venv conformance/independent/ioos/.venv
+          conformance/independent/ioos/.venv/bin/python -m pip install \
+            -r conformance/independent/ioos/requirements.txt
+
+      - name: Verify conformance catalogs and implemented evidence
+        if: runner.os == 'Linux'
+        env:
+          CARGO_BUILD_TARGET: ${{ matrix.target }}
+        run: |
+          python3 -m unittest discover -s conformance/tests -v
+          python3 conformance/verify.py --all
+
+      - name: Retain conformance reports and check logs
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: conformance-${{ github.sha }}
+          path: conformance/results/
+          if-no-files-found: warn
 
       - name: Build and test on macOS
         if: runner.os == 'macOS'

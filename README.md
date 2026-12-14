@@ -248,6 +248,7 @@ cargo run -p h5jive -- --inspect examples/arrays/space_demo.hdf5
 - [Getting started](docs/src/getting-started.md): build, launch, and examples
 - [Exploring data](docs/src/exploring-data.md): views and controls
 - [View contracts](contracts/README.md): expected behavior and regression sequences for every view
+- [Conformance and scientific assurance](conformance/README.md): versioned requirements, implementation links, named tests, and verification reports
 - [Settings and data formats](docs/src/settings-and-formats.md): DIPL, dataset sources, and format discovery
 - [Architecture](docs/src/development.md): crates, core logic, UI, and performance checks
 - [Troubleshooting](docs/src/troubleshooting.md): common build and data issues
@@ -257,6 +258,25 @@ The guide is built with mdBook; see [docs/README.md](docs/README.md). The
 [Pages workflow](.github/workflows/pages.yml). Publishing a
 GitHub release or running the [native release workflow](.github/workflows/native-release.yml)
 for an existing tag creates the platform archives and checksum manifest.
+
+## Conformance and scientific assurance
+
+H5Jive records versioned standards and scientific requirements in a shared
+[conformance framework](conformance/README.md). Each catalog states its scope,
+links requirements to implementation and named regression tests, and produces
+verification reports. Supported, partial, and unsupported behavior are documented
+explicitly; opening a dataset does not certify its conformance.
+
+| Area | Coverage and evidence |
+| --- | --- |
+| CF 1.13 interpretation for supported workflows | [CF coverage, limitations, implementation, and tests](conformance/standards/cf-1.13/README.md) |
+| Scientific numeric correctness | [Numeric interpretation and export contracts](conformance/scientific/numeric/README.md) |
+
+See the [conformance guide](docs/src/conformance.md) for an overview,
+[verification instructions](conformance/README.md#verify-a-checkout) to reproduce
+the evidence, and the [catalog format](conformance/FORMAT.md) to add another
+standard or scientific contract. Future conformances will be listed here and in
+the [registry](conformance/registry.json).
 
 The Natural Earth map background uses
 [public-domain Natural Earth data](https://www.naturalearthdata.com/about/terms-of-use/).

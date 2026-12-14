@@ -173,8 +173,8 @@ fn load_exact_volume_with_cancel(
         let region = file
             .masked_region_with_encoding(path, &start, &count, encoding)
             .map_err(|err| err.to_string())?;
-        for value in region.data {
-            let special = SpecialValue::from_value(value, region.fill_value);
+        for (index, &value) in region.data.iter().enumerate() {
+            let special = SpecialValue::from_region(&region, index);
             specials.push(match special {
                 None => 0,
                 Some(SpecialValue::Fill) => 1,
@@ -325,7 +325,7 @@ pub(crate) fn load_volume_data_with_cancel(
             .map_err(|err| err.to_string())?;
         let mut push = |offset: usize| {
             let value = region.data[offset];
-            let special = SpecialValue::from_value(value, region.fill_value);
+            let special = SpecialValue::from_region(&region, offset);
             specials.push(match special {
                 None => 0,
                 Some(SpecialValue::Fill) => 1,

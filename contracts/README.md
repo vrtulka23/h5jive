@@ -4,6 +4,8 @@ These contracts describe the behavior a user may rely on in each H5Jive view.
 They are acceptance criteria for changes to loading, navigation, rendering, or
 dataset selection. A contract describes the expected result; its presence here
 does not mean an automated test already covers it.
+For versioned standards and scientific requirements linked to executable
+evidence, use [Conformance and scientific assurance](../conformance/README.md).
 
 ## How to use them
 

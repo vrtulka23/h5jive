@@ -9,7 +9,7 @@ description = "HDF5 and NetCDF data access and export for H5Jive"
 dunce = "1.0"
 hdf5-metno = "0.15"
 hdf5-metno-sys = "0.12"
-netcdf-reader = "0.9"
+netcdf-reader = { version = "0.9", features = ["cf"] }
 netcdf = "0.12.1"
 netcdf-sys = "0.9"
 ndarray = "0.17"

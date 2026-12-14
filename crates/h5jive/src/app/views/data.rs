@@ -289,9 +289,10 @@ impl App {
             ui.table_next_row();
             ui.table_next_column();
             if numeric {
-                let values = match self.session.files[selection.file].values_with_encoding(
+                let values = match self.session.files[selection.file].masked_region_with_encoding(
                     &selection.path,
-                    1,
+                    &[],
+                    &[],
                     self.workspace.value_visibility.encoding,
                 ) {
                     Ok(values) => values,
@@ -314,7 +315,8 @@ impl App {
                     key,
                     EditableCellValue::Numeric {
                         value,
-                        fill_value: values.fill_value,
+                        fill_value: values.fill_at(0),
+                        special: SpecialValue::from_region(&values, 0),
                     },
                     decimals,
                     &palette,
@@ -847,7 +849,8 @@ impl App {
                                             },
                                             EditableCellValue::Numeric {
                                                 value: *value,
-                                                fill_value: region.fill_value,
+                                                fill_value: region.fill_at(index),
+                                                special: SpecialValue::from_region(region, index),
                                             },
                                             decimals,
                                             &palette,

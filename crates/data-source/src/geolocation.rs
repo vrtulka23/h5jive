@@ -40,17 +40,23 @@ pub fn geographic_coordinate_role(
 ) -> Option<CoordinateRole> {
     let basename = name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase();
     let standard_name = standard_name.to_ascii_lowercase();
-    let units = units.to_ascii_lowercase();
+    if matches!(
+        standard_name.as_str(),
+        "grid_latitude" | "grid_longitude" | "projection_x_coordinate" | "projection_y_coordinate"
+    ) {
+        return None;
+    }
+    if let Some(role) = crate::cf::geographic_units(units) {
+        return Some(role);
+    }
     if matches!(basename.as_str(), "lat" | "latitude" | "nav_lat")
         || basename.contains("latitude")
         || standard_name == "latitude"
-        || units.contains("degrees_north")
     {
         Some(CoordinateRole::Latitude)
     } else if matches!(basename.as_str(), "lon" | "longitude" | "nav_lon")
         || basename.contains("longitude")
         || standard_name == "longitude"
-        || units.contains("degrees_east")
     {
         Some(CoordinateRole::Longitude)
     } else {
@@ -343,7 +349,7 @@ impl File {
             return Ok(None);
         }
         let attributes = self.attributes(path)?;
-        let names: Vec<String> = attributes
+        let mut names: Vec<String> = attributes
             .iter()
             .find(|attribute| attribute.name == "coordinates")
             .map(|attribute| {
@@ -358,6 +364,13 @@ impl File {
                     .map(str::to_owned)
                     .into()
             });
+        // NUG dimension coordinates need no coordinates attribute. Their names
+        // are arbitrary; identify scientific roles from their own CF metadata.
+        names.extend(
+            self.coordinate_axes(path)?
+                .into_iter()
+                .filter_map(|axis| axis.variable),
+        );
         let mut latitude = None;
         let mut longitude = None;
         for name in names {
@@ -474,38 +487,15 @@ impl GeolocationRule {
 }
 
 fn resolve_variable(file: &File, source: &str, name: &str) -> Option<String> {
-    let name = name.trim();
-    let parent = source.rsplit_once('/').map_or("", |(parent, _)| parent);
-    let mut candidates = Vec::new();
-    if name.starts_with('/') {
-        candidates.push(name.to_owned());
-    } else if name.contains('/') {
-        let mut parts: Vec<&str> = parent.split('/').filter(|part| !part.is_empty()).collect();
-        for part in name.split('/') {
-            match part {
-                ".." => {
-                    parts.pop();
-                }
-                "." | "" => {}
-                _ => parts.push(part),
-            }
-        }
-        candidates.push(format!("/{}", parts.join("/")));
-    } else {
-        candidates.push(format!("{parent}/{name}"));
-        let mut ancestor = parent;
-        while let Some((next, _)) = ancestor.rsplit_once('/') {
-            candidates.push(format!("{next}/{name}"));
-            ancestor = next;
-            if ancestor.is_empty() {
-                break;
-            }
-        }
-        candidates.push(format!("/coordinates/{name}"));
-    }
-    candidates
-        .into_iter()
-        .find(|candidate| file.dataset_info(candidate).is_ok())
+    crate::cf::resolve_reference(source, name, |candidate| {
+        file.dataset_info(candidate).is_ok()
+    })
+    .ok()
+    .or_else(|| {
+        // Legacy, non-CF layout fallback kept distinct from scoped CF lookup.
+        let candidate = format!("/coordinates/{name}");
+        (!name.contains('/') && file.dataset_info(&candidate).is_ok()).then_some(candidate)
+    })
 }
 
 fn glob_matches(pattern: &str, value: &str) -> bool {

@@ -1,0 +1,84 @@
+# Catalog format, version 1
+
+`registry.json` has `schema_version: 1` and a `catalogs` array. Each entry has
+a unique `id` and `path` relative to `conformance/`. Catalog and check IDs use
+letters, digits, dots, underscores, and hyphens, beginning with a letter or digit.
+
+Every catalog is JSON with these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `schema_version` | `1` |
+| `id`, `title`, `target` | Stable identity, readable title, and exact version or contract |
+| `category` | `standard`, `scientific`, or `engineering` |
+| `scope` | Explicit behavior covered and relevant exclusions |
+| `inventory_reviewed` | Boolean; true only after the complete scoped requirement inventory has been reviewed |
+| `inventory_note` | Optional explanation of unfinished inventory work |
+| `sources` | Pinned references: repository `path`, original `url`, `sha256`, and retrieval date |
+| `requirements` | Nonempty array of the requirement records below |
+| `checks` | Executable evidence records below |
+
+Each requirement has an `id`, a precise `statement`, a `level` (`required` or
+`recommended`), a `status`, an `implementation` array of repository-relative
+file paths, and a `checks` array referring to registered check IDs. Standard
+requirements also identify `source` and preferably `section`. Self-defined
+scientific contracts need no external standard, but must state their scope.
+
+Statuses are `planned`, `in_progress`, `implemented`, and `not_applicable`.
+Implemented items need both code and test evidence. Applicability exemptions
+need a written `justification`; do not use them to hide unsupported mandatory
+features. Several requirements may share an implementation or a check. Passing
+one example only justifies the behavior actually exercised by that example.
+
+Each check contains:
+
+```json
+{
+  "id": "numeric-validity",
+  "command": ["cargo", "test", "--locked", "-p", "h5jive-data", "--test", "cf_conformance", "cf_numeric_masks_before_unpacking_and_excludes_all_markers", "--", "--exact", "--test-threads=1"],
+  "expected_tests": ["cf_numeric_masks_before_unpacking_and_excludes_all_markers"],
+  "test_files": ["crates/data-source/tests/cf_conformance.rs"],
+  "adapter": "libtest"
+}
+```
+
+Commands are argv arrays executed from the repository root without a shell.
+The optional `adapter` field selects how command output is interpreted; it
+defaults to `libtest`. A successful exit with zero, filtered, or ignored tests
+is insufficient. New test-runner formats require an explicit adapter and
+regression tests in `conformance/tests/`; they must not treat a bare exit code
+as proof.
+
+Supported adapters:
+
+- `libtest`: the command output is parsed for `test <name> ... ok` lines, and
+  every entry in `expected_tests` must appear as a passing Rust test.
+- `ioos-json`: the command prints a schema-version-1 JSON summary from an
+  independent checker adapter. `expected_tests` lists required fixture names.
+  Each listed fixture must report `passed: true`, a positive
+  `possible_points` count, no `unexpected_failures`, a nonempty checker suite
+  and exit-code field, declared `CF-1.13`, and a written reason for every
+  allowed failure or skipped checker check. The summary must identify the
+  checker version, pinned commit, and suite. Missing, empty, malformed, or
+  partially failing output fails the check.
+
+Only run catalogs from a trusted checkout: commands are executable repository
+code, just like build scripts.
+
+The verifier validates file links, source hashes, IDs, test names, and status
+rules. It cannot determine whether a scientific assertion is sufficient or a
+requirement has been interpreted correctly; reviewers must assess those links
+and assertions before setting `implemented` and `inventory_reviewed`.
+
+## Reports
+
+Reports use `schema_version: 1` and identify the catalog, target, scope, status,
+timestamps, Git commit and dirty state, tracked diff hash, catalog hash, and
+per-file evidence hashes. They list each check's exact command, exit code,
+observed and missing tests, and log file; requirement records retain statuses
+and check links. `missing_requirements` and `failed_checks` make gaps explicit.
+
+Retain the catalog and checkout alongside the report: source URLs, statements,
+and implementation links live in the catalog. Dirty-checkout reports describe
+local work and are not evidence for the unchanged commit alone. JSON reports
+are reproducible inspection records, not signed attestations.

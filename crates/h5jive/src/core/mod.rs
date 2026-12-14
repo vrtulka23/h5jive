@@ -3,6 +3,8 @@ use h5jive_data::{
     AttributeValue, CoordinateAxis, File, Geolocation, OpenOptions, Region, ScanDirectionClass,
 };
 
+#[cfg(test)]
+mod cf_conformance;
 mod data_toolkit;
 mod dataset_catalog;
 mod dataset_index;

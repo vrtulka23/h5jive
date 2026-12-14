@@ -34,21 +34,74 @@ per-view legend fractions. Both toggles use the shared GUI button theme.
 The control layout does not change numeric decoding, scale defaults, samples,
 or derived statistics.
 
-Missing markers are recognized in stored space before decoding. Both `_FillValue` and every entry of scalar or vector
-`missing_value` attributes are excluded from derived calculations; NaN and
-infinities retain their separate display classes. Masked reads represent finite
-missing markers with one fill sentinel. Exact copies and stored-value editing
-preserve the original stored representation.
+Missing markers and explicit `valid_range`, `valid_min`, and `valid_max` limits
+are recognized in stored space before decoding. Both `_FillValue` and every
+entry of scalar or vector `missing_value` attributes are excluded from derived
+calculations; NaN and infinities retain their separate display classes.
+Malformed or conflicting validity metadata and nonscalar packing metadata are
+rejected. The CF region API carries a separate boolean missing mask, and
+statistics use that mask so a valid decoded value equal to a stored fill marker
+remains valid. Tables, profiles, heatmaps, volumes, and shared world/globe loading use the
+explicit mask, including previews and derived ranges. Map plane caches retain
+the mask; caches from the previous representation are invalidated. NaN and
+infinities keep their separate display classes. CF region reads and
+statistics compare signed and unsigned 64-bit markers and limits as integers
+before converting values to f64. Returned values and derived arithmetic still
+have f64 precision; exact missingness does not imply exact 64-bit arithmetic.
+Exact copies and stored-value editing preserve the original stored representation.
+
+NetCDF interpretation also applies the NUG type-specific default fill and
+implicit validity limits when explicit limits are absent. Integer limits are
+one step from the fill value; floating limits are two representable steps away.
+Signed byte data without an explicit fill use the NUG all-values-valid
+exception. Ordinary HDF5 datasets do not acquire these NetCDF defaults.
 
 Gridded mosaics always calculate in physical space with the same packing and
 missing-marker rules as masked reads. Invalid or nonfinite decoded values do
 not contribute to the output value or `_count`. This includes every vector
 missing marker, so correcting their exclusion can change mosaic means,
 extremes, and counts compared with older exports. Native and time-series
-exports retain their existing storage/encoding conventions. No quality flags
-or additional missing-value inference are introduced. The shared decoding
+exports now write decoded physical doubles, matching mosaic output. Packing is
+applied exactly once, stored validity limits are transformed to physical double
+attributes (with endpoints reversed for negative scale), and stale packing,
+missing markers and `actual_range` are omitted. Source coordinates are decoded
+before geographic selection and export. Differently packed products can be
+combined when their physical units and quantity metadata agree. These encoding
+rules are correctness invariants and have no user tuning switch. Wide integer
+markers are compared before export conversion; valid integers not exactly
+representable as doubles cause an error before publication, rather than silent
+rounding.
+
+All three modes exclude every explicit marker, out-of-range sample, and
+applicable default fill; this can change derived statistics and output missing
+counts. Bit-mask flag variables currently require an integer-preserving writer
+and are rejected by double-valued subset export rather than emitting invalid
+floating-point bit masks. Native and series exports automatically include ancillary and cell-measure
+fields sharing the selected grid, preserve scalar CRS containers, rewrite links,
+and validate retained references and dimension identities before publication.
+Missing or unsupported dependency layouts stop the export with an error;
+uncopied regular-axis bounds references are omitted. Series reject incompatible
+relationship metadata and CRS definitions. Mosaics attach the generated count
+field as ancillary data and omit source relationships invalidated by the new
+grid. There is no automatic CRS transformation or categorical-flag aggregation. No quality
+flag filtering or arbitrary-precision arithmetic is introduced. The shared decoding
 implementation is `crates/data-source/src/numeric.rs`; read adapters are in
 `lib.rs` and `subset/mod.rs`, and mosaic accumulation is in `subset/mosaic.rs`.
+
+Subset exports declare `Conventions = "CF-1.13"` and write root `title` and
+`history` attributes. H5Jive fills missing `standard_name` and canonical units
+on generated latitude/longitude coordinates, adds `long_name` and
+`units = "1"` to generated channel, scan-direction, source-index, row/column
+count, and source-sample count helpers, and supplies time `standard_name` plus
+`units_metadata = "leap_seconds: unknown"` when a standard, Gregorian,
+proleptic Gregorian, or Julian calendar is used. A 4-D mosaic writes a
+one-sample `time` coordinate representing the midpoint of the contributing
+source time range, with a two-endpoint `time_bounds` variable; when no common
+CF time coordinate is available it writes a dimensionless collapsed-layer
+`time` coordinate instead. Native and series time coordinates retain source
+units and calendar, and combined series normalize to seconds since 1970 in that
+retained calendar. Source variable metadata is copied rather than validated,
+so H5Jive does not certify arbitrary input attributes.
 
 ## Coordinates and footprints
 
@@ -56,8 +109,46 @@ implementation is `crates/data-source/src/numeric.rs`; read adapters are in
 
 Datasets are geolocated through CF-style `coordinates`, `bounds`, and `axis`
 metadata, or through the format rules under `dataset_formats` in DIPL settings.
-Explicit latitude/longitude coordinates take precedence over name-based
-guessing.
+Generic NetCDF/CF coordinate discovery runs first, including dimension
+coordinates with arbitrary names and explicit coordinate relationships. DIPL
+provides fallback mappings for nonstandard layouts and supplies product-specific
+scan rules and preview defaults; it does not replace valid generic coordinates.
+CF time metadata also takes precedence over a configured fallback name.
+All CF latitude/longitude unit aliases are recognized. Rotated geographic and
+projected axis standard names are excluded from ordinary geographic axes;
+transforming those coordinates to geographic positions is not implemented.
+References resolve explicit paths or the closest containing/ancestor group;
+dimension-aware lateral lookup is not implemented. Legacy format-specific
+coordinate-name heuristics remain available. Main implementation:
+`crates/data-source/src/cf/mod.rs` and `geolocation.rs`.
+
+### Time coordinates and date filtering
+
+Native and combined-series subset date filters interpret numeric CF time using
+the declared calendar, with `standard` as the default. Supported calendars are
+standard/Gregorian, proleptic Gregorian, Julian, noleap/365-day,
+all-leap/366-day, and 360-day. Standard calendar arithmetic observes the 1582
+Gregorian reform. Date limits are inclusive source-calendar dates, including
+February 30 in a 360-day calendar. Combined series retain that calendar when
+converting units to seconds since 1970; these are calendar-relative seconds,
+not Unix timestamps for model calendars.
+
+Unknown calendars are rejected when time interpretation is needed. UTC/TAI,
+`none`, custom explicit calendars, leap-second interpretation, and complete
+UDUNITS support are not implemented. Date filtering applies packing and missing
+rules before comparisons and rejects missing time samples. Combined series
+currently require strictly increasing per-product time. There is no calendar
+conversion, interpolation, or averaging. Source metadata determines calendar
+semantics; these correctness rules have no tuning settings. The existing date
+filter is the user selection. Main implementation:
+`crates/data-source/src/cf/time.rs`, `subset/mod.rs`, and `subset/series.rs`.
+
+The regression evidence and remaining CF work are indexed under
+[Conformance and scientific assurance](conformance.md). Exports declare
+CF-1.13 and are independently checked with the pinned IOOS `cf:1.12` suite,
+which is the latest available upstream suite rather than a CF 1.13 validator;
+its documented limitations and the remaining certification boundary are
+recorded there.
 
 ### Pixel corner bounds
 
@@ -65,6 +156,12 @@ When a format supplies four-corner latitude and longitude bounds, the world map,
 globe, and gridded mosaic use those corners as the sample footprint. Corner
 values must be finite and latitudes must be within -90 to 90 degrees. A sample
 with invalid corner data falls back to its coordinate center.
+
+The metadata bounds editor accepts two endpoints for 1D coordinates and at
+least three vertices for multidimensional coordinates, with the same actual
+NetCDF dimension identities as the coordinate. This editing support does not
+add arbitrary-polygon rendering: geographic footprints still use quadrilaterals.
+The validation is in `crates/data-source/src/metadata.rs` and `cf/dimensions.rs`.
 
 ### Deduced regular-grid bounds
 

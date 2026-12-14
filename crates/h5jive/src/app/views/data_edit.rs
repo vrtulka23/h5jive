@@ -174,12 +174,16 @@ impl App {
             return;
         }
         let (special, label) = match displayed {
-            EditableCellValue::Numeric { value, fill_value } => {
+            EditableCellValue::Numeric {
+                value,
+                fill_value,
+                special,
+            } => {
                 let special = staged
                     .as_ref()
                     .and_then(|edit| edit.replacement.parse::<f64>().ok())
                     .map_or_else(
-                        || SpecialValue::from_value(value, fill_value),
+                        || special,
                         |replacement| SpecialValue::from_value(replacement, fill_value),
                     );
                 let label = if let Some(special) = special {

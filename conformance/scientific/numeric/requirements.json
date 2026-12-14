@@ -1,0 +1,294 @@
+{
+  "schema_version": 1,
+  "id": "scientific-numeric",
+  "title": "Scientific numeric interpretation invariants",
+  "category": "scientific",
+  "target": "H5Jive numeric contract 1",
+  "scope": "Backend CF region API, statistics, NetCDF default-fill interpretation, and physical numeric encoding in native/time-series/mosaic exports. This is not a claim about all scientific methods, all export metadata, or all GUI renderers.",
+  "inventory_reviewed": true,
+  "sources": [
+    {
+      "path": "conformance/standards/cf-1.13/source/netcdf-attribute-conventions.html",
+      "url": "https://docs.unidata.ucar.edu/netcdf-c/current/attribute_conventions.html",
+      "sha256": "1b8af2d85f542654435007e117b069dd8914dd33bc5f7fd09b38257c77d55bd5",
+      "retrieved": "2026-12-14",
+      "version": "NetCDF-C documentation 4.10.1 (snapshot)"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "SCI-NUM-001",
+      "level": "required",
+      "statement": "Apply missing markers and explicit validity limits in stored space before unpacking; exclude all missing_value entries from statistics.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/numeric.rs",
+        "crates/data-source/src/statistics.rs"
+      ],
+      "checks": [
+        "numeric-validity"
+      ]
+    },
+    {
+      "id": "SCI-NUM-002",
+      "level": "required",
+      "statement": "A valid decoded physical value equal to a stored fill marker remains valid in the CF region API and statistics.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/statistics.rs"
+      ],
+      "checks": [
+        "mask-collision"
+      ]
+    },
+    {
+      "id": "SCI-NUM-003",
+      "level": "required",
+      "statement": "Native and combined-series exports exclude every declared missing marker and out-of-range stored sample.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/subset/native.rs",
+        "crates/data-source/src/subset/series.rs"
+      ],
+      "checks": [
+        "export-markers"
+      ]
+    },
+    {
+      "id": "SCI-NUM-004",
+      "level": "required",
+      "statement": "Distinguish adjacent signed and unsigned 64-bit markers and validity bounds before f64 conversion in backend CF regions and statistics.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/statistics.rs",
+        "crates/data-source/src/numeric/integer.rs"
+      ],
+      "checks": [
+        "integer-mask"
+      ]
+    },
+    {
+      "id": "SCI-NUM-005",
+      "level": "required",
+      "statement": "Native, combined-series, and mosaic exports apply packing exactly once and replace stored validity attributes with compatible physical output metadata.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/subset/mod.rs",
+        "crates/data-source/src/subset/native.rs",
+        "crates/data-source/src/subset/series.rs",
+        "crates/data-source/src/subset/mosaic.rs"
+      ],
+      "checks": [
+        "physical-exports"
+      ]
+    },
+    {
+      "id": "SCI-NUM-006",
+      "level": "required",
+      "statement": "Apply NetCDF default-fill/implicit validity semantics without imposing them on plain HDF5.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/numeric.rs",
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/statistics.rs"
+      ],
+      "checks": [
+        "default-fill",
+        "implicit-validity"
+      ]
+    },
+    {
+      "id": "SCI-NUM-007",
+      "level": "required",
+      "statement": "Double-valued subset export classifies wide integer masks before conversion and rejects valid 64-bit values that cannot be represented exactly, without publishing an output.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/numeric/integer.rs",
+        "crates/data-source/src/subset/mod.rs"
+      ],
+      "checks": [
+        "lossless-export"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "numeric-validity",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_numeric_masks_before_unpacking_and_excludes_all_markers",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_numeric_masks_before_unpacking_and_excludes_all_markers"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "mask-collision",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "scientific_validity_mask_survives_decoded_fill_collision",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "scientific_validity_mask_survives_decoded_fill_collision"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "export-markers",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_native_and_series_exports_exclude_vector_missing_values_and_keep_model_calendar",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_native_and_series_exports_exclude_vector_missing_values_and_keep_model_calendar"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "integer-mask",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "scientific_integer_masks_keep_adjacent_64_bit_values_distinct",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "scientific_integer_masks_keep_adjacent_64_bit_values_distinct"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "physical-exports",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_all_subset_exports_write_physical_values_and_compatible_metadata",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_all_subset_exports_write_physical_values_and_compatible_metadata"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "default-fill",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_netcdf_default_fill_and_implicit_limits_respect_storage_precision",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_netcdf_default_fill_and_implicit_limits_respect_storage_precision"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "implicit-validity",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_explicit_integer_fill_defines_implicit_range_unless_limits_are_declared",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_explicit_integer_fill_defines_implicit_range_unless_limits_are_declared"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "lossless-export",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_subset_exports_reject_lossy_wide_integers_before_publication",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_subset_exports_reject_lossy_wide_integers_before_publication"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    }
+  ]
+}

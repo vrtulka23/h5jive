@@ -82,6 +82,38 @@ pub struct Region {
     pub data: Vec<f64>,
     pub shape: Vec<usize>,
     pub fill_value: Option<f64>,
+    /// Explicit stored-space validity for interpreted reads. Raw reads and
+    /// manually constructed regions may omit it and use the fill marker.
+    pub missing: Option<Vec<bool>>,
+}
+impl Region {
+    pub fn is_missing(&self, index: usize) -> bool {
+        self.missing.as_ref().map_or_else(
+            || {
+                self.data
+                    .get(index)
+                    .is_some_and(|value| self.fill_value == Some(*value))
+            },
+            |mask| mask.get(index).copied().unwrap_or(false),
+        )
+    }
+
+    /// Per-cell marker for consumers using numeric special-value helpers.
+    /// A valid decoded value equal to the original marker has no marker here.
+    pub fn fill_at(&self, index: usize) -> Option<f64> {
+        if self.missing.is_some() {
+            self.is_missing(index).then(|| self.data[index])
+        } else {
+            self.fill_value
+        }
+    }
+
+    pub fn finite_at(&self, index: usize) -> Option<f64> {
+        self.data
+            .get(index)
+            .copied()
+            .filter(|value| value.is_finite() && !self.is_missing(index))
+    }
 }
 #[derive(Debug, Clone)]
 pub struct CellEdit {

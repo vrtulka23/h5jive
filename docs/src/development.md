@@ -43,6 +43,11 @@
   tree; **Files → Example files** resolves that copy so installed builds can
   open samples without embedding data in the executable.
 - `website/` is the static Astro project page; `docs/` is this mdBook guide.
+- `conformance/` owns versioned requirement inventories, links to implementation
+  and named regression tests, and a shared evidence verifier. It covers external
+  standards and scoped scientific contracts; it does not duplicate backend
+  implementation. See [Conformance and scientific assurance](conformance.md)
+  before adding or claiming standards support.
 
 General explanations for the active browser, inspector view, or plugin belong
 in **Help → Help for current section**, which opens a popup. Keep controls and
@@ -111,8 +116,10 @@ storage and is not changed by this operation.
 
 NetCDF convention metadata is edited only when its meaning can be validated
 without rewriting data. `coordinates` must name existing, compatible latitude
-and longitude variables. `bounds` must reference an existing variable with the
-coordinate's dimensions plus a trailing size-2 dimension. `grid_mapping` must
+and longitude variables. `bounds` must reference an existing numeric variable
+with the coordinate's actual dimension identities plus a trailing vertex
+dimension: size two for 1D coordinates and at least three for multidimensional
+coordinates. `grid_mapping` must
 reference one existing scalar variable, and `axis` must be `X`, `Y`, `Z`, or
 `T`. `units` and `standard_name` are ordinary nonempty text edits.
 `scale_factor`, `add_offset`, and `calendar` remain read-only until dedicated

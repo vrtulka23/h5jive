@@ -115,7 +115,7 @@ fn draw_native_heatmap_tile(
     for row in r0.max(visible[0])..r1.min(visible[1]) {
         for column in c0.max(visible[2])..c1.min(visible[3]) {
             let value = image.values[(row - r0) * (c1 - c0) + column - c0];
-            let special = SpecialValue::from_value(value, image.fill_value);
+            let special = image.special_at((row - r0) * (c1 - c0) + column - c0);
             if visibility.allows_class(value, special) && special.is_none() {
                 continue;
             }
@@ -199,7 +199,7 @@ impl App {
                 }) {
                     let [r0, _, c0, c1] = key.bounds;
                     let value = image.values[(row - r0) * (c1 - c0) + column - c0];
-                    let special = SpecialValue::from_value(value, image.fill_value);
+                    let special = image.special_at((row - r0) * (c1 - c0) + column - c0);
                     if self.workspace.value_visibility.allows_class(value, special) {
                         show_plain_tip(
                             ui,
@@ -529,7 +529,7 @@ impl App {
                                         let value =
                                             image.values[(row - r0) * (c1 - c0) + column - c0];
                                         let special =
-                                            SpecialValue::from_value(value, image.fill_value);
+                                            image.special_at((row - r0) * (c1 - c0) + column - c0);
                                         if self
                                             .workspace
                                             .value_visibility
@@ -653,8 +653,8 @@ impl App {
                                         for column_bin in 0..image.grid[1] {
                                             let value =
                                                 image.values[row_bin * image.grid[1] + column_bin];
-                                            let special =
-                                                SpecialValue::from_value(value, image.fill_value);
+                                            let special = image
+                                                .special_at(row_bin * image.grid[1] + column_bin);
                                             if self
                                                 .workspace
                                                 .value_visibility
@@ -731,7 +731,7 @@ impl App {
                                         let value =
                                             image.values[row_bin * image.grid[1] + column_bin];
                                         let special =
-                                            SpecialValue::from_value(value, image.fill_value);
+                                            image.special_at(row_bin * image.grid[1] + column_bin);
                                         if self
                                             .workspace
                                             .value_visibility
@@ -957,6 +957,7 @@ mod tests {
         let palette = settings.palette;
         let fill_color = packed_rgba(palette.fill);
         let image = HeatmapImage {
+            specials: Vec::new(),
             bounds: [0, 2, 0, 2],
             grid: [2, 2],
             values: vec![1.0, 2.0, 32767.0, 3.0],
@@ -1121,6 +1122,7 @@ mod tests {
                 bounds: [0, 2, 0, 3],
             },
             Ok(Arc::new(HeatmapImage {
+                specials: Vec::new(),
                 bounds: [0, 2, 0, 3],
                 grid: [2, 3],
                 values: vec![-1.0, 0.0, 1.0, 2.0, f64::NAN, -999.0],

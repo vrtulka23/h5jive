@@ -99,6 +99,10 @@ pub(crate) enum SpecialValue {
     NegativeInf,
 }
 impl SpecialValue {
+    pub(crate) fn from_region(region: &h5jive_data::Region, index: usize) -> Option<Self> {
+        Self::from_value(region.data[index], None)
+            .or_else(|| region.is_missing(index).then_some(Self::Fill))
+    }
     pub(crate) fn from_value(value: f64, fill: Option<f64>) -> Option<Self> {
         if fill == Some(value) {
             Some(Self::Fill)
@@ -198,6 +202,7 @@ pub(crate) struct ColorRanges {
 }
 
 impl ColorRanges {
+    #[cfg(test)]
     pub(crate) fn add(&mut self, value: f64, fill: Option<f64>) {
         let Some(value) = finite_value(value, fill) else {
             return;

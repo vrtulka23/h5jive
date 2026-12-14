@@ -5,6 +5,7 @@ use super::{
 };
 use netcdf::{self, AttributeValue as Attr, Variable};
 use std::path::{Path, PathBuf};
+mod dependencies;
 mod mosaic;
 mod native;
 mod series;
@@ -201,35 +202,40 @@ fn attr_string(v: &Variable<'_>, name: &str) -> String {
     }
 }
 fn numeric_attribute(v: &Variable<'_>, name: &str) -> Vec<f64> {
-    use Attr::*;
-    macro_rules! numbers {
-        ($values:expr) => {
-            $values.into_iter().map(|value| value as f64).collect()
-        };
+    crate::numeric::netcdf_attribute(v, name)
+}
+
+/// Shared unpacking for all exported coordinates. Missingness is evaluated
+/// before transformation, including NetCDF default fills and validity limits.
+fn physical_values<E>(variable: &Variable<'_>, extents: E) -> Result<Vec<f64>, String>
+where
+    E: TryInto<netcdf::Extents>,
+    E::Error: Into<netcdf::Error>,
+{
+    let metadata = crate::numeric::NumericMetadata::from_netcdf(variable)?;
+    macro_rules! integers {
+        ($ty:ty) => {{
+            use crate::numeric::integer::{Integer, IntegerValidity};
+            let validity = IntegerValidity::<$ty>::from_netcdf(variable)?;
+            return variable.get_values::<$ty, _>(extents).map_err(err)?.into_iter().map(|value| {
+                if validity.is_missing(value) { Ok(f64::NAN) }
+                else {
+                    let value = value.exact_f64().ok_or_else(|| format!("{} contains 64-bit integers that cannot be represented exactly by physical double export", variable.name()))?;
+                    Ok(metadata.decode_valid(value, crate::ValueEncoding::Physical))
+                }
+            }).collect();
+        }};
     }
-    match v.attribute_value(name).and_then(Result::ok) {
-        Some(Double(x)) => vec![x],
-        Some(Float(x)) => vec![x as f64],
-        Some(Int(x)) => vec![x as f64],
-        Some(Short(x)) => vec![x as f64],
-        Some(Schar(x)) => vec![x as f64],
-        Some(Uint(x)) => vec![x as f64],
-        Some(Ushort(x)) => vec![x as f64],
-        Some(Uchar(x)) => vec![x as f64],
-        Some(Longlong(x)) => vec![x as f64],
-        Some(Ulonglong(x)) => vec![x as f64],
-        Some(Doubles(x)) => numbers!(x),
-        Some(Floats(x)) => numbers!(x),
-        Some(Ints(x)) => numbers!(x),
-        Some(Shorts(x)) => numbers!(x),
-        Some(Schars(x)) => numbers!(x),
-        Some(Uints(x)) => numbers!(x),
-        Some(Ushorts(x)) => numbers!(x),
-        Some(Uchars(x)) => numbers!(x),
-        Some(Longlongs(x)) => numbers!(x),
-        Some(Ulonglongs(x)) => numbers!(x),
-        _ => Vec::new(),
+    match variable.vartype() {
+        netcdf::types::NcVariableType::Int(netcdf::types::IntType::I64) => integers!(i64),
+        netcdf::types::NcVariableType::Int(netcdf::types::IntType::U64) => integers!(u64),
+        _ => {}
     }
+    let mut values = variable.get_values::<f64, _>(extents).map_err(err)?;
+    for value in &mut values {
+        *value = metadata.physical_value(*value).unwrap_or(f64::NAN);
+    }
+    Ok(values)
 }
 fn attr_number(v: &Variable<'_>, name: &str) -> Option<f64> {
     numeric_attribute(v, name).first().copied()
@@ -263,7 +269,7 @@ pub fn inspect_subset_product(path: &Path) -> Result<Vec<SubsetVariable>, String
     inspect_subset_product_with_rules(path, &[])
 }
 
-/// Prefer H5Jive's configured geolocation discovery, then regular coordinate axes.
+/// Prefer generic NetCDF/CF discovery; DIPL rules fill nonstandard layouts.
 pub fn inspect_subset_product_with_rules(
     path: &Path,
     rules: &[GeolocationRule],
@@ -388,8 +394,30 @@ pub fn inspect_subset_product_with_rules(
                         })
                         .cloned()
                 };
-                configured
-                    .and_then(|name| find_time(name))
+                let declared = attr_string(&v, "coordinates");
+                let cf_time = declared
+                    .split_whitespace()
+                    .filter_map(|name| {
+                        crate::cf::resolve_reference(path, name, |p| {
+                            file.variable(p.trim_start_matches('/')).is_some()
+                        })
+                        .ok()
+                    })
+                    .chain(find_time(&dim).into_iter())
+                    .find(|candidate| {
+                        file.variable(candidate.trim_start_matches('/'))
+                            .is_some_and(|time| {
+                                numeric(&time)
+                                    && time.dimensions().len() == 1
+                                    && time.dimensions()[0].name() == dim
+                                    && (attr_string(&time, "standard_name") == "time"
+                                        || attr_string(&time, "axis") == "T"
+                                        || attr_string(&time, "units").contains(" since "))
+                            })
+                    })
+                    .map(|path| path.trim_start_matches('/').to_owned());
+                cf_time
+                    .or_else(|| configured.and_then(|name| find_time(name)))
                     .or_else(|| find_time(&dim))
             } else {
                 None
@@ -411,9 +439,7 @@ pub fn inspect_subset_product_with_rules(
     Ok(candidates)
 }
 fn value(v: &Variable<'_>, index: &[usize]) -> Result<f64, String> {
-    let data = v
-        .get_values::<f64, _>((index.to_vec(), vec![1; index.len()]))
-        .map_err(err)?;
+    let data = physical_values(v, (index.to_vec(), vec![1; index.len()]))?;
     data.into_iter()
         .next()
         .ok_or_else(|| "Empty coordinate read".into())
@@ -438,9 +464,7 @@ fn row_coords(
     }
     if choice.regular_grid {
         let latitude = value(&lat, &[row])?;
-        let longitudes = lon
-            .get_values::<f64, _>((vec![col], vec![len]))
-            .map_err(err)?;
+        let longitudes = physical_values(&lon, (vec![col], vec![len]))?;
         Ok((vec![latitude; len], longitudes))
     } else {
         let read = |coordinate: &Variable<'_>| {
@@ -449,7 +473,7 @@ fn row_coords(
             } else {
                 (vec![row, col], vec![1, len])
             };
-            coordinate.get_values::<f64, _>((start, count)).map_err(err)
+            physical_values(coordinate, (start, count))
         };
         Ok((read(&lat)?, read(&lon)?))
     }
@@ -541,7 +565,7 @@ fn data_row_channels(
     } else {
         (vec![row, col], vec![1, len])
     };
-    v.get_values::<f64, _>((start, count)).map_err(err)
+    physical_values(v, (start, count))
 }
 fn same_choice(file: &netcdf::File, choice: &SubsetVariable) -> Result<SubsetVariable, String> {
     let v = file
@@ -640,76 +664,12 @@ pub fn preview_subset_coverage_with_filter(
         sampled_points,
     })
 }
-fn days(year: i64, month: i64, day: i64) -> Option<i64> {
-    if !(1..=12).contains(&month) {
-        return None;
-    }
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let month_days = match month {
-        2 => {
-            if leap {
-                29
-            } else {
-                28
-            }
-        }
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    };
-    if !(1..=month_days).contains(&day) {
-        return None;
-    }
-    let y = year - if month <= 2 { 1 } else { 0 };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = month + if month > 2 { -3 } else { 9 };
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    Some(era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468)
-}
-fn parse_day(s: &str) -> Option<i64> {
-    let digits = s.chars().filter(|c| c.is_ascii_digit()).collect::<String>();
-    if digits.len() < 8 {
-        return None;
-    }
-    days(
-        digits[0..4].parse().ok()?,
-        digits[4..6].parse().ok()?,
-        digits[6..8].parse().ok()?,
-    )
-}
+#[cfg(test)]
 fn parse_origin_seconds(origin: &str) -> Option<f64> {
-    let date = parse_day(origin)?;
-    let time = origin
-        .get(10..)?
-        .trim()
-        .trim_start_matches('t')
-        .trim_start_matches('T')
-        .trim();
-    if time.is_empty() {
-        return Some(date as f64 * 86400.0);
-    }
-    let time = time
-        .strip_suffix('z')
-        .or_else(|| time.strip_suffix('Z'))
-        .unwrap_or(time);
-    if time.split_whitespace().count() != 1 {
-        return None;
-    }
-    let parts = time.split(':').collect::<Vec<_>>();
-    if !(2..=3).contains(&parts.len()) {
-        return None;
-    }
-    let hour = parts[0].parse::<u32>().ok()?;
-    let minute = parts[1].parse::<u32>().ok()?;
-    let second = if parts.len() == 3 {
-        parts[2].parse::<f64>().ok()?
-    } else {
-        0.0
-    };
-    if hour > 23 || minute > 59 || !(0.0..60.0).contains(&second) {
-        return None;
-    }
-    Some(date as f64 * 86400.0 + hour as f64 * 3600.0 + minute as f64 * 60.0 + second)
+    crate::cf::time::CfTimeAxis::parse(&format!("seconds since {origin}"), "proleptic_gregorian")
+        .ok()?
+        .epoch_seconds(0.0)
+        .ok()
 }
 fn time_window(
     file: &netcdf::File,
@@ -732,38 +692,24 @@ fn time_window(
         .as_ref()
         .ok_or("Time range requested, but no matching time coordinate was found")?;
     let v = file.variable(path).ok_or("Time coordinate missing")?;
-    let calendar = attr_string(&v, "calendar").to_ascii_lowercase();
-    if !calendar.is_empty()
-        && !["standard", "gregorian", "proleptic_gregorian"].contains(&calendar.as_str())
-    {
-        return Err(format!("Unsupported CF calendar: {calendar}"));
+    let axis = crate::cf::time::CfTimeAxis::parse(
+        &attr_string(&v, "units"),
+        &attr_string(&v, "calendar"),
+    )?;
+    let numeric = crate::numeric::NumericMetadata::from_netcdf(&v)?;
+    let from_time = if from.trim().is_empty() {
+        f64::NEG_INFINITY
+    } else {
+        axis.date_limit(from)?
+    };
+    let through_time = if through.trim().is_empty() {
+        f64::INFINITY
+    } else {
+        axis.date_limit(through)? + 86400.0
+    };
+    if from_time >= through_time {
+        return Err("Start date must not follow end date".into());
     }
-    let units = attr_string(&v, "units").to_ascii_lowercase();
-    let (unit, origin) = units
-        .split_once(" since ")
-        .ok_or("Time coordinate needs CF units such as 'hours since YYYY-MM-DD'")?;
-    let base = parse_origin_seconds(origin).ok_or("Could not parse CF time origin")?;
-    let seconds = if unit.starts_with("day") {
-        86400.0
-    } else if unit.starts_with("hour") {
-        3600.0
-    } else if unit.starts_with("minute") {
-        60.0
-    } else if unit.starts_with("second") {
-        1.0
-    } else {
-        return Err(format!("Unsupported time units: {unit}"));
-    };
-    let from_day = if from.trim().is_empty() {
-        i64::MIN
-    } else {
-        parse_day(from).ok_or("Invalid start date")?
-    };
-    let through_day = if through.trim().is_empty() {
-        i64::MAX
-    } else {
-        parse_day(through).ok_or("Invalid end date")?
-    };
     let mut first = None;
     let mut last = 0;
     for start in (0..len).step_by(4096) {
@@ -773,8 +719,11 @@ fn time_window(
             .map_err(err)?;
         for (offset, time) in times.into_iter().enumerate() {
             let i = start + offset;
-            let day = ((base + time * seconds) / 86400.0).floor() as i64;
-            if day >= from_day && day <= through_day {
+            if numeric.is_missing(time) {
+                return Err("CF time coordinate contains missing values".into());
+            }
+            let time = axis.epoch_seconds(numeric.decode(time, crate::ValueEncoding::Physical))?;
+            if time >= from_time && time < through_time {
                 first.get_or_insert(i);
                 last = i + 1;
             }
@@ -825,11 +774,12 @@ fn spatial_window(
         return Ok(None);
     }
     let ordered = if choice.regular_grid {
-        let longitude = file
-            .variable(&choice.longitude)
-            .ok_or("Longitude variable missing")?
-            .get_values::<f64, _>(..)
-            .map_err(err)?;
+        let longitude = physical_values(
+            &file
+                .variable(&choice.longitude)
+                .ok_or("Longitude variable missing")?,
+            ..,
+        )?;
         let mut columns = (0..cols)
             .filter(|&index| selected_columns[index])
             .collect::<Vec<_>>();
@@ -864,18 +814,119 @@ fn spatial_window(
         width,
     }))
 }
+/// Exported numeric variables are doubles in physical space. Packing and
+/// range attributes must describe that representation, never the source type.
 fn copy_attrs(
     source: &Variable<'_>,
     target: &mut netcdf::VariableMut<'_>,
     skip: &[&str],
 ) -> Result<(), String> {
+    let numeric = crate::numeric::NumericMetadata::read(|name| numeric_attribute(source, name))?;
     for attr in source.attributes() {
-        if skip.contains(&attr.name()) {
+        let name = attr.name();
+        if skip.contains(&name)
+            || matches!(
+                name,
+                "_FillValue"
+                    | "missing_value"
+                    | "scale_factor"
+                    | "add_offset"
+                    | "valid_range"
+                    | "valid_min"
+                    | "valid_max"
+                    | "actual_range"
+                    | "_Unsigned"
+                    | "_ChunkSizes"
+                    | "_DeflateLevel"
+                    | "_Shuffle"
+                    | "_Endianness"
+                    | "_Fletcher32"
+                    | "_Storage"
+                    | "_NoFill"
+            )
+        {
             continue;
         }
+        if name == "flag_masks" {
+            return Err(format!(
+                "{} uses bit-mask flags, which require an integer-preserving export",
+                source.name()
+            ));
+        }
+        if name == "flag_values" {
+            target
+                .put_attribute(name, numeric_attribute(source, name))
+                .map_err(err)?;
+        } else {
+            target
+                .put_attribute(name, attr.value().map_err(err)?)
+                .map_err(err)?;
+        }
+    }
+    if !skip.contains(&"valid_range") {
+        let (low, high) = numeric.physical_limits();
+        match (low, high) {
+            (Some(low), Some(high)) => {
+                target
+                    .put_attribute("valid_range", vec![low, high])
+                    .map_err(err)?;
+            }
+            (Some(low), None) => {
+                target.put_attribute("valid_min", low).map_err(err)?;
+            }
+            (None, Some(high)) => {
+                target.put_attribute("valid_max", high).map_err(err)?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn ensure_coordinate_metadata(
+    target: &mut netcdf::VariableMut<'_>,
+    role: crate::CoordinateRole,
+) -> Result<(), String> {
+    let (standard_name, units) = match role {
+        crate::CoordinateRole::Latitude => ("latitude", "degrees_north"),
+        crate::CoordinateRole::Longitude => ("longitude", "degrees_east"),
+    };
+    if attr_string(target, "standard_name").trim().is_empty() {
         target
-            .put_attribute(attr.name(), attr.value().map_err(err)?)
+            .put_attribute("standard_name", standard_name)
             .map_err(err)?;
+    }
+    if attr_string(target, "units").trim().is_empty() {
+        target.put_attribute("units", units).map_err(err)?;
+    }
+    Ok(())
+}
+fn ensure_long_name(target: &mut netcdf::VariableMut<'_>, long_name: &str) -> Result<(), String> {
+    if attr_string(target, "long_name").trim().is_empty() {
+        target.put_attribute("long_name", long_name).map_err(err)?;
+    }
+    Ok(())
+}
+fn ensure_units(target: &mut netcdf::VariableMut<'_>, units: &str) -> Result<(), String> {
+    if attr_string(target, "units").trim().is_empty() {
+        target.put_attribute("units", units).map_err(err)?;
+    }
+    Ok(())
+}
+fn ensure_time_coordinate_metadata(target: &mut netcdf::VariableMut<'_>) -> Result<(), String> {
+    if attr_string(target, "standard_name").trim().is_empty() {
+        target.put_attribute("standard_name", "time").map_err(err)?;
+    }
+    if target.attribute("units_metadata").is_none() {
+        let calendar = attr_string(target, "calendar").trim().to_ascii_lowercase();
+        if matches!(
+            calendar.as_str(),
+            "" | "standard" | "gregorian" | "proleptic_gregorian" | "julian"
+        ) {
+            target
+                .put_attribute("units_metadata", "leap_seconds: unknown")
+                .map_err(err)?;
+        }
     }
     Ok(())
 }
@@ -914,10 +965,15 @@ pub fn export_subset_with_options(
     if request.output.exists() {
         return Err("Output file already exists".into());
     }
+    let expanded = dependencies::expand(request)?;
+    let request = &expanded;
     let staged_output = StagedOutput::new(&request.output, "subset", "nc").map_err(err)?;
     let result = (|| {
         let mut out = netcdf::create(staged_output.path()).map_err(err)?;
-        out.add_attribute("Conventions", "CF-1.10").map_err(err)?;
+        out.add_attribute("Conventions", crate::cf::TARGET_VERSION)
+            .map_err(err)?;
+        out.add_attribute("title", "H5Jive subset export")
+            .map_err(err)?;
         out.add_attribute("history", "Subset exported by H5Jive")
             .map_err(err)?;
         out.add_attribute("geospatial_lat_min", request.bounds.south)
@@ -985,6 +1041,7 @@ pub fn export_subset_with_options(
             return Err("No selected product has values inside the bounds and time range".into());
         }
         out.close().map_err(err)?;
+        dependencies::validate(staged_output.path())?;
         staged_output.publish_new(&request.output).map_err(err)?;
         Ok(format!(
             "Exported {used} products to {}",
@@ -1376,7 +1433,7 @@ mod tests {
             .count()
     }
     #[test]
-    fn combined_series_rejects_different_packing_before_publication() {
+    fn combined_series_normalizes_different_packing_to_physical_values() {
         for regular in [true, false] {
             let dir = directory();
             let a = dir.join("a.nc");
@@ -1396,43 +1453,31 @@ mod tests {
                     .unwrap();
                 file.close().unwrap();
             }
-            let mut request = request(
-                vec![a, b.clone()],
-                dir.join("scale.nc"),
-                SubsetMode::TimeSeries,
-            );
-            assert!(export_subset(&request)
-                .unwrap_err()
-                .contains("scale_factor"));
-            assert!(!request.output.exists());
-            {
+            for (case, scale, offset, expected) in [
+                ("scale", 0.01, 0.0, 1.0),
+                ("offset", 0.1, 1.0, 11.0),
+                ("matching", 0.1, 0.0, 10.0),
+            ] {
                 let mut file = netcdf::append(&b).unwrap();
                 let mut variable = file.variable_mut("u10").unwrap();
-                variable.put_attribute("scale_factor", 0.1).unwrap();
-                variable.put_attribute("add_offset", 1.0).unwrap();
+                variable.put_attribute("scale_factor", scale).unwrap();
+                variable.put_attribute("add_offset", offset).unwrap();
                 file.close().unwrap();
+                let request = request(
+                    vec![a.clone(), b.clone()],
+                    dir.join(format!("{case}.nc")),
+                    SubsetMode::TimeSeries,
+                );
+                export_subset(&request).unwrap();
+                let file = netcdf::open(&request.output).unwrap();
+                let variable = file.variable("u10").unwrap();
+                assert!(variable.attribute("scale_factor").is_none());
+                assert!(variable.attribute("add_offset").is_none());
+                assert_eq!(
+                    variable.get_values::<f64, _>(..).unwrap(),
+                    [vec![1.0; 4], vec![expected; 4]].concat()
+                );
             }
-            request.output = dir.join("offset.nc");
-            assert!(export_subset(&request).unwrap_err().contains("add_offset"));
-            assert!(!request.output.exists());
-            {
-                let mut file = netcdf::append(&b).unwrap();
-                file.variable_mut("u10")
-                    .unwrap()
-                    .put_attribute("add_offset", 0.0)
-                    .unwrap();
-                file.close().unwrap();
-            }
-            request.output = dir.join("matching.nc");
-            export_subset(&request).unwrap();
-            let file = netcdf::open(&request.output).unwrap();
-            let variable = file.variable("u10").unwrap();
-            assert_eq!(attr_number(&variable, "scale_factor"), Some(0.1));
-            assert_eq!(
-                variable.get_values::<f64, _>(..).unwrap(),
-                [vec![10.0; 4], vec![100.0; 4]].concat()
-            );
-            drop(file);
             std::fs::remove_dir_all(dir).unwrap();
         }
     }

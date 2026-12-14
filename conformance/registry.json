@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "catalogs": [
+    {
+      "id": "cf-1.13",
+      "path": "standards/cf-1.13/requirements.json"
+    },
+    {
+      "id": "scientific-numeric",
+      "path": "scientific/numeric/requirements.json"
+    }
+  ]
+}

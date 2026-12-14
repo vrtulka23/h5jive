@@ -84,6 +84,27 @@ directions. Preserve them when adding code.
     only in plugin-specific documentation or help text; link those pages to
     the central reference. If a method is not implemented, state that
     explicitly instead of implying that it exists.
+13. All relevant code changes must comply with the applicable pinned standard
+    versions and scientific requirements registered in `conformance/registry.json`.
+    Read the affected catalogs, their pinned sources, and their implementation
+    and test links before changing covered behavior. Update requirement
+    traceability and add or update meaningful named regression tests in the same
+    change; update `docs/src/methodologies.md` when scientific methods change.
+    Run `python3 -m unittest discover -s conformance/tests -v` and the affected
+    `python3 conformance/verify.py <catalog-id>` checks. Preserve all implemented
+    guarantees. Incomplete coverage must remain explicitly INCOMPLETE; passing
+    existing tests does not establish full standards compliance. Do not weaken
+    requirements, delete evidence, change pinned versions, or add applicability
+    exemptions merely to make a change pass. Standards upgrades require an
+    explicit versioned catalog update and reviewed evidence. Use
+    `--check-implemented` only for regression checking of a catalog already
+    documented as incomplete, never as proof of full compliance.
+    CF coverage is scoped to scientific workflows H5Jive actually provides;
+    do not add unrelated workflows merely to implement the entire CF standard.
+    Keep supported, partially supported, and unsupported behavior explicit in
+    `conformance/standards/cf-1.13/README.md`. Before adding a workflow, extend
+    its applicable requirements and tests. Do not equate opening a file with
+    interpreting all its CF constructs or certifying that the file conforms.
 
 Windows/MSYS2 builds have several recurring traps:
 

@@ -1345,17 +1345,6 @@ fn rewrite_netcdf_markers(
     }
 }
 
-fn related_variable_path(object_path: &str, name: &str) -> String {
-    let parent = object_path
-        .rsplit_once('/')
-        .map_or("", |(parent, _)| parent);
-    if parent.is_empty() || parent == "/" {
-        format!("/{name}")
-    } else {
-        format!("{parent}/{name}")
-    }
-}
-
 fn validate_attribute_name(name: &str) -> Result<(), String> {
     if name.is_empty() || name.contains('/') || name.contains('\0') {
         Err("Attribute name must be nonempty and contain no slash".into())
@@ -1496,7 +1485,9 @@ pub fn validate_metadata_edit(
             let data = nc
                 .variable(object_path.trim_start_matches('/'))
                 .ok_or_else(|| format!("{} can only be edited on a variable", edit.name))?;
-            let target_path = related_variable_path(object_path, names[0]);
+            let target_path = crate::cf::resolve_reference(object_path, names[0], |path| {
+                nc.variable(path.trim_start_matches('/')).is_some()
+            })?;
             let target = nc
                 .variable(target_path.trim_start_matches('/'))
                 .ok_or_else(|| format!("{} references missing variable {}", edit.name, names[0]))?;
@@ -1511,12 +1502,22 @@ pub fn validate_metadata_edit(
                     .iter()
                     .map(netcdf::Dimension::len)
                     .collect::<Vec<_>>();
-                let valid = target_dims.len() == data_dims.len() + 1
-                    && target_dims[..data_dims.len()] == data_dims
-                    && target_dims.last() == Some(&2);
+                let identities = crate::cf::dimensions::variable_dimensions(
+                    file_path,
+                    &[object_path.to_owned(), target_path.clone()],
+                )?;
+                let source_ids = &identities[&format!("/{}", object_path.trim_start_matches('/'))];
+                let target_ids = &identities[&target_path];
+                let numeric = matches!(
+                    target.vartype(),
+                    netcdf::types::NcVariableType::Int(_) | netcdf::types::NcVariableType::Float(_)
+                );
+                let valid = numeric
+                    && crate::cf::bounds_shape_valid(&data_dims, &target_dims)
+                    && target_ids[..source_ids.len()] == *source_ids;
                 if !valid {
                     return Err(
-                        "bounds must have the coordinate dimensions plus a trailing size-2 dimension"
+                        "bounds must be numeric, share the coordinate's dimension identities, and add two endpoints for a 1D coordinate or at least three vertices for a multidimensional coordinate"
                             .into(),
                     );
                 }

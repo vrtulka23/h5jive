@@ -98,13 +98,17 @@ pub(crate) fn load_heatmap_tile_with_cancel(
         .map_err(|e| e.to_string())?;
     let mut values = Vec::with_capacity((r1 - r0) * (c1 - c0));
     let mut plotted = Vec::with_capacity(values.capacity());
+    let mut specials = Vec::with_capacity(values.capacity());
     for row in r0..r1 {
         if cancelled() {
             return Err("2D loading cancelled".into());
         }
         for column in c0..c1 {
-            let value = region.data[slice.region_offset(&count, row, column, &start)];
-            if SpecialValue::from_value(value, region.fill_value).is_some() {
+            let index = slice.region_offset(&count, row, column, &start);
+            let value = region.data[index];
+            let special = SpecialValue::from_region(&region, index);
+            specials.push(special);
+            if special.is_some() {
                 plotted.push(replacement);
             } else {
                 plotted.push(value);
@@ -114,14 +118,17 @@ pub(crate) fn load_heatmap_tile_with_cancel(
     }
     flip_heatmap_plot_rows(&mut plotted, c1 - c0);
     let mut ranges = ColorRanges::default();
-    for &value in &values {
-        ranges.add(value, region.fill_value);
+    for (&value, special) in values.iter().zip(&specials) {
+        if special.is_none() {
+            ranges.add_finite(value);
+        }
     }
     Ok(HeatmapImage {
         bounds,
         grid: [r1 - r0, c1 - c0],
         values,
         plotted,
+        specials,
         fill_value: region.fill_value,
         ranges,
     })
@@ -177,6 +184,7 @@ pub(crate) fn load_heatmap_overview_with_cancel(
         .collect::<Vec<_>>();
     let mut values = vec![0.0; grid[0] * grid[1]];
     let mut plotted = vec![0.0; values.len()];
+    let mut specials = vec![None; values.len()];
     let mut fill_value = None;
     // Read only the rows represented in the overview. Large compressed datasets
     // may store one whole scanline per chunk, so reading skipped rows still
@@ -218,15 +226,17 @@ pub(crate) fn load_heatmap_overview_with_cancel(
             fill_value = region.fill_value;
             for row_bin in first_row..last_row {
                 for column_bin in first_column..last_column {
-                    let value = region.data[slice.region_offset(
+                    let offset = slice.region_offset(
                         &count,
                         sample_rows[row_bin],
                         sample_columns[column_bin],
                         &start,
-                    )];
+                    );
+                    let value = region.data[offset];
                     let index = row_bin * grid[1] + column_bin;
                     values[index] = value;
-                    if SpecialValue::from_value(value, region.fill_value).is_none() {
+                    specials[index] = SpecialValue::from_region(&region, offset);
+                    if specials[index].is_none() {
                         plotted[index] = value;
                     }
                 }
@@ -236,14 +246,17 @@ pub(crate) fn load_heatmap_overview_with_cancel(
     }
     flip_heatmap_plot_rows(&mut plotted, grid[1]);
     let mut ranges = ColorRanges::default();
-    for &value in &values {
-        ranges.add(value, fill_value);
+    for (&value, special) in values.iter().zip(&specials) {
+        if special.is_none() {
+            ranges.add_finite(value);
+        }
     }
     Ok(HeatmapImage {
         bounds,
         grid,
         values,
         plotted,
+        specials,
         fill_value,
         ranges,
     })
@@ -329,8 +342,10 @@ pub(crate) fn scan_heatmap_ranges_with_cancel(
             let region = file
                 .masked_region_with_encoding(path, &start, &count, encoding)
                 .map_err(|err| err.to_string())?;
-            for &value in &region.data {
-                ranges.add(value, region.fill_value);
+            for index in 0..region.data.len() {
+                if let Some(value) = region.finite_at(index) {
+                    ranges.add_finite(value);
+                }
             }
         }
     }

@@ -7,7 +7,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const MAGIC: &[u8; 8] = b"H5JMAP02";
+const MAGIC: &[u8; 8] = b"H5JMAP03";
 const MAX_CACHE_BYTES: u64 = 512 * 1024 * 1024;
 pub(crate) const MAX_PLANE_CELLS: usize = 2_000_000;
 
@@ -27,7 +27,7 @@ impl MapPlaneCacheKey<'_> {
         let modified = metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
         let source = fs::canonicalize(self.source).unwrap_or_else(|_| self.source.to_path_buf());
         let identity = format!(
-            "map-plane-v2\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}",
+            "map-plane-v3\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}",
             source.to_string_lossy(),
             metadata.len(),
             modified.as_nanos(),
@@ -105,7 +105,7 @@ fn load_map_plane_at(directory: &Path, key: &MapPlaneCacheKey<'_>) -> Option<Reg
     reader.read_exact(&mut has_fill).ok()?;
     let fill = f64::from_bits(read_u64(&mut reader)?);
     let byte_count = count.checked_mul(8)?;
-    if reader.get_ref().metadata().ok()?.len() != 33_u64 + byte_count as u64 {
+    if reader.get_ref().metadata().ok()?.len() != 33_u64 + byte_count as u64 + count as u64 {
         return None;
     }
     let mut bytes = vec![0_u8; byte_count];
@@ -114,7 +114,13 @@ fn load_map_plane_at(directory: &Path, key: &MapPlaneCacheKey<'_>) -> Option<Reg
         .chunks_exact(8)
         .map(|chunk| f64::from_le_bytes(chunk.try_into().unwrap()))
         .collect();
+    let mut mask = vec![0_u8; count];
+    reader.read_exact(&mut mask).ok()?;
+    if mask.iter().any(|&value| value > 1) {
+        return None;
+    }
     Some(Region {
+        missing: Some(mask.into_iter().map(|value| value == 1).collect()),
         data,
         shape: vec![key.rows, key.columns],
         fill_value: (has_fill[0] == 1).then_some(fill),
@@ -153,6 +159,9 @@ fn store_map_plane_at(
     writer.write_all(&plane.fill_value.unwrap_or(0.0).to_bits().to_le_bytes())?;
     for value in &plane.data {
         writer.write_all(&value.to_le_bytes())?;
+    }
+    for index in 0..plane.data.len() {
+        writer.write_all(&[u8::from(plane.is_missing(index))])?;
     }
     writer.flush()?;
     drop(writer);
@@ -199,6 +208,45 @@ mod tests {
     use super::*;
 
     #[test]
+    fn plane_cache_preserves_explicit_validity_for_fill_collisions() {
+        let directory =
+            std::env::temp_dir().join(format!("h5jive-map-cache-validity-{}", std::process::id()));
+        fs::create_dir_all(&directory).unwrap();
+        let source = directory.join("source.nc");
+        fs::write(&source, b"source").unwrap();
+        let key = MapPlaneCacheKey {
+            source: &source,
+            dataset: "/v",
+            time: 0,
+            spectral: 0,
+            rows: 1,
+            columns: 3,
+            encoding: ValueEncoding::Physical,
+        };
+        let plane = Region {
+            data: vec![-9.0, -9.0, f64::NAN],
+            shape: vec![1, 3],
+            fill_value: Some(-9.0),
+            missing: Some(vec![true, false, false]),
+        };
+        store_map_plane_at(&directory, &key, &plane).unwrap();
+        let loaded = load_map_plane_at(&directory, &key).unwrap();
+        assert_eq!(loaded.missing, plane.missing);
+        assert_eq!(loaded.finite_at(0), None);
+        assert_eq!(loaded.finite_at(1), Some(-9.0));
+        assert!(loaded.data[2].is_nan());
+        let path = directory.join(key.file_name().unwrap());
+        let mut bytes = fs::read(&path).unwrap();
+        *bytes.last_mut().unwrap() = 2;
+        fs::write(&path, &bytes).unwrap();
+        assert!(load_map_plane_at(&directory, &key).is_none());
+        bytes[..8].copy_from_slice(b"H5JMAP02");
+        fs::write(&path, bytes).unwrap();
+        assert!(load_map_plane_at(&directory, &key).is_none());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn plane_cache_round_trips_and_invalidates_changed_source() {
         let directory =
             std::env::temp_dir().join(format!("h5jive-map-cache-{}", std::process::id()));
@@ -215,6 +263,7 @@ mod tests {
             encoding: ValueEncoding::Stored,
         };
         let plane = Region {
+            missing: None,
             data: vec![1.0, -999.0, f64::NAN, 4.0],
             shape: vec![2, 2],
             fill_value: Some(-999.0),
@@ -246,6 +295,7 @@ mod tests {
             encoding: ValueEncoding::Stored,
         };
         let stored = Region {
+            missing: None,
             data: vec![831.0],
             shape: vec![1, 1],
             fill_value: None,
@@ -254,6 +304,7 @@ mod tests {
         key.encoding = ValueEncoding::Physical;
         assert!(load_map_plane_at(&directory, &key).is_none());
         let physical = Region {
+            missing: None,
             data: vec![293.1],
             shape: vec![1, 1],
             fill_value: None,

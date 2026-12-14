@@ -24,18 +24,6 @@ fn validate_variable_encoding(
             ));
         }
     }
-    // The series retains packed samples and the first product's attributes.
-    // All contributors must therefore use the same physical encoding.
-    for (key, default) in [("scale_factor", 1.0), ("add_offset", 0.0)] {
-        let current = attr_number(source, key).unwrap_or(default);
-        let expected = attr_number(reference, key).unwrap_or(default);
-        if !current.is_finite() || !expected.is_finite() || current != expected {
-            return Err(format!(
-                "{} has incompatible {key} for {path}; use Native products or a gridded mosaic for differently packed values",
-                display_path(product)
-            ));
-        }
-    }
     Ok(())
 }
 
@@ -62,7 +50,7 @@ pub(super) fn series_row_coords(
         } else {
             (vec![row, column], vec![1, len])
         };
-        variable.get_values::<f64, _>((start, count)).map_err(err)
+        physical_values(&variable, (start, count))
     };
     Ok((read(&choice.latitude)?, read(&choice.longitude)?))
 }
@@ -109,7 +97,7 @@ pub(super) fn series_aux_row(
         (false, 2) => (vec![row, column], vec![1, len]),
         _ => return Err("Unsupported swath auxiliary coordinate shape".into()),
     };
-    variable.get_values::<f64, _>((start, shape)).map_err(err)
+    physical_values(&variable, (start, shape))
 }
 
 pub(super) fn series_axis(
@@ -124,16 +112,12 @@ pub(super) fn series_axis(
         .variable(&choice.longitude)
         .ok_or("Longitude coordinate missing")?;
     let rows = window.row_end - window.row_start;
-    let latitudes = lat
-        .get_values::<f64, _>((vec![window.row_start], vec![rows]))
-        .map_err(err)?;
+    let latitudes = physical_values(&lat, (vec![window.row_start], vec![rows]))?;
     let mut longitudes = vec![0.0; window.width];
     for run in &window.columns {
         for offset in (0..run.count).step_by(4096) {
             let count = (run.count - offset).min(4096);
-            let values = lon
-                .get_values::<f64, _>((vec![run.source + offset], vec![count]))
-                .map_err(err)?;
+            let values = physical_values(&lon, (vec![run.source + offset], vec![count]))?;
             for (j, value) in values.into_iter().enumerate() {
                 longitudes[run.output + offset + j] = value;
             }
@@ -150,28 +134,11 @@ pub(super) fn series_time_values(
 ) -> Result<Vec<(usize, Option<f64>)>, String> {
     if let Some(path) = &choice.time {
         let variable = file.variable(path).ok_or("Time coordinate missing")?;
-        let calendar = attr_string(&variable, "calendar").to_ascii_lowercase();
-        if !calendar.is_empty()
-            && !["standard", "gregorian", "proleptic_gregorian"].contains(&calendar.as_str())
-        {
-            return Err(format!("Unsupported CF calendar: {calendar}"));
-        }
-        let units = attr_string(&variable, "units").to_ascii_lowercase();
-        let (unit, origin) = units
-            .split_once(" since ")
-            .ok_or("Combined time series requires CF time units")?;
-        let origin = parse_origin_seconds(origin).ok_or("Could not parse CF time origin")?;
-        let factor = if unit.starts_with("day") {
-            86400.0
-        } else if unit.starts_with("hour") {
-            3600.0
-        } else if unit.starts_with("minute") {
-            60.0
-        } else if unit.starts_with("second") {
-            1.0
-        } else {
-            return Err(format!("Unsupported time units: {unit}"));
-        };
+        let axis = crate::cf::time::CfTimeAxis::parse(
+            &attr_string(&variable, "units"),
+            &attr_string(&variable, "calendar"),
+        )?;
+        let numeric = crate::numeric::NumericMetadata::from_netcdf(&variable)?;
         let (start, end) = time_window(file, choice, from, through)?;
         let mut result = Vec::with_capacity(end - start);
         for chunk in (start..end).step_by(4096) {
@@ -182,7 +149,11 @@ pub(super) fn series_time_values(
                 .into_iter()
                 .enumerate()
             {
-                let time = origin + value * factor;
+                if numeric.is_missing(value) {
+                    return Err("CF time coordinate contains missing values".into());
+                }
+                let time =
+                    axis.epoch_seconds(numeric.decode(value, crate::ValueEncoding::Physical))?;
                 if !time.is_finite()
                     || result
                         .last()
@@ -250,7 +221,10 @@ pub(super) fn write_time_series(
         .time
         .as_ref()
         .and_then(|path| first_file.variable(path))
-        .map(|variable| attr_string(&variable, "calendar").to_ascii_lowercase());
+        .map(|variable| {
+            crate::cf::time::calendar_name(&attr_string(&variable, "calendar")).map(str::to_owned)
+        })
+        .transpose()?;
     let channels = if rank == 4 { first.shape[3] } else { 1 };
     let mut plans = Vec::new();
     let mut expected_axis: Option<(Vec<f64>, Vec<f64>)> = None;
@@ -275,7 +249,11 @@ pub(super) fn write_time_series(
                 .time
                 .as_ref()
                 .and_then(|path| file.variable(path))
-                .map(|variable| attr_string(&variable, "calendar").to_ascii_lowercase());
+                .map(|variable| {
+                    crate::cf::time::calendar_name(&attr_string(&variable, "calendar"))
+                        .map(str::to_owned)
+                })
+                .transpose()?;
             if calendar != reference_calendar {
                 return Err(format!(
                     "{} uses a different CF calendar",
@@ -468,7 +446,15 @@ pub(super) fn write_time_series(
         if !regular_grid {
             target.set_fill_value(f64::NAN).map_err(err)?;
         }
-        copy_attrs(&source, &mut target, &["_FillValue"])?;
+        copy_attrs(&source, &mut target, &["_FillValue", "bounds"])?;
+        ensure_coordinate_metadata(
+            &mut target,
+            if name == "latitude" {
+                crate::CoordinateRole::Latitude
+            } else {
+                crate::CoordinateRole::Longitude
+            },
+        )?;
         if let Some((latitudes, longitudes)) = &expected_axis {
             target
                 .put_values(
@@ -510,6 +496,10 @@ pub(super) fn write_time_series(
                 .add_variable::<f64>(&format!("{prefix}{name}"), &dims)
                 .map_err(err)?;
             target.set_fill_value(f64::NAN).map_err(err)?;
+            if name == "scan_direction" {
+                ensure_long_name(&mut target, "scan direction code")?;
+                ensure_units(&mut target, "1")?;
+            }
         }
     }
     if has_time {
@@ -523,27 +513,32 @@ pub(super) fn write_time_series(
         target
             .put_attribute(
                 "calendar",
-                if reference_calendar.as_deref() == Some("proleptic_gregorian") {
-                    "proleptic_gregorian"
-                } else {
-                    "standard"
-                },
+                reference_calendar.as_deref().unwrap_or("standard"),
             )
             .map_err(err)?;
+        ensure_time_coordinate_metadata(&mut target)?;
         let values = plans
             .iter()
             .flat_map(|plan| plan.times.iter().map(|(_, time)| time.unwrap()))
             .collect::<Vec<_>>();
         target.put_values(&values, ..).map_err(err)?;
     } else {
-        out.add_variable::<i64>(&format!("{prefix}{dimension}"), &[dimension])
-            .map_err(err)?
+        let mut target = out
+            .add_variable::<i64>(&format!("{prefix}{dimension}"), &[dimension])
+            .map_err(err)?;
+        ensure_long_name(&mut target, "source product index")?;
+        ensure_units(&mut target, "1")?;
+        target
             .put_values(&(0..count as i64).collect::<Vec<_>>(), ..)
             .map_err(err)?;
     }
     if rank == 4 {
-        out.add_variable::<i64>(&format!("{prefix}channel"), &["channel"])
-            .map_err(err)?
+        let mut target = out
+            .add_variable::<i64>(&format!("{prefix}channel"), &["channel"])
+            .map_err(err)?;
+        ensure_long_name(&mut target, "spectral channel index")?;
+        ensure_units(&mut target, "1")?;
+        target
             .put_values(&(0..channels as i64).collect::<Vec<_>>(), ..)
             .map_err(err)?;
     }
@@ -634,6 +629,7 @@ pub(super) fn write_time_series(
             "index of source product in the selected product list",
         )
         .map_err(err)?;
+    ensure_units(&mut source_product, "1")?;
     let source_indexes = plans
         .iter()
         .flat_map(|plan| std::iter::repeat_n(plan.source_index as i32, plan.times.len()))
@@ -669,6 +665,16 @@ pub(super) fn write_time_series(
                 .map_err(err)?
                 .put_values(&sizes, ..)
                 .map_err(err)?;
+            let label = if name == "row_count" {
+                "number of source rows in product window"
+            } else {
+                "number of source columns in product window"
+            };
+            let mut target = out
+                .variable_mut(&format!("{prefix}{name}"))
+                .ok_or("Output helper variable missing")?;
+            ensure_long_name(&mut target, label)?;
+            ensure_units(&mut target, "1")?;
         }
     }
     let mut output_index = 0;
@@ -770,8 +776,6 @@ pub(super) fn write_time_series(
                 let mut target = out
                     .variable_mut(&format!("{prefix}{name}"))
                     .ok_or("Output variable missing")?;
-                let fill = attr_number(&source, "_FillValue");
-                let missing = attr_number(&source, "missing_value");
                 let chunk_columns = (4096 / channels).max(1);
                 for row in plan.window.row_start..plan.window.row_end {
                     for run in &plan.window.columns {
@@ -796,8 +800,6 @@ pub(super) fn write_time_series(
                                     if !request.bounds.contains(lats[i], lons[i])
                                         || allowed.as_ref().is_some_and(|allowed| !allowed[i])
                                         || !value.is_finite()
-                                        || fill == Some(*value)
-                                        || missing == Some(*value)
                                     {
                                         *value = f64::NAN;
                                     }
@@ -831,5 +833,14 @@ pub(super) fn write_time_series(
             output_index += 1;
         }
     }
+    let bindings = dependencies::bindings(
+        out,
+        &request.variables,
+        expected_geolocation.as_ref(),
+        &prefix,
+        dimension,
+        false,
+    );
+    dependencies::reconcile(out, &first_file, bindings, &prefix)?;
     Ok(plans.len())
 }

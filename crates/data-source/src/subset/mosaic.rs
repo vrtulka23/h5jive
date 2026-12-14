@@ -444,6 +444,68 @@ fn accumulate_sample(
     counts[cell] = counts[cell].saturating_add(1);
 }
 
+fn mosaic_time_range(
+    products: &[PathBuf],
+    contributing: &std::collections::HashSet<PathBuf>,
+    choices: &[SubsetVariable],
+    from: &str,
+    through: &str,
+) -> Result<Option<(f64, f64, &'static str)>, String> {
+    let mut minimum = f64::INFINITY;
+    let mut maximum = f64::NEG_INFINITY;
+    let mut calendar: Option<&'static str> = None;
+    let mut found = false;
+    for choice in choices.iter().filter(|choice| choice.shape.len() == 4) {
+        let Some(time_path) = &choice.time else {
+            continue;
+        };
+        for product in products
+            .iter()
+            .filter(|product| contributing.contains(*product))
+        {
+            let file = netcdf::open(product).map_err(err)?;
+            let choice = same_choice(&file, choice)?;
+            let variable = file.variable(time_path).ok_or("Time coordinate missing")?;
+            let axis = match crate::cf::time::CfTimeAxis::parse(
+                &attr_string(&variable, "units"),
+                &attr_string(&variable, "calendar"),
+            ) {
+                Ok(axis) => axis,
+                Err(_) => return Ok(None),
+            };
+            if let Some(existing) = calendar {
+                if existing != axis.calendar() {
+                    return Ok(None);
+                }
+            } else {
+                calendar = Some(axis.calendar());
+            }
+            let numeric = crate::numeric::NumericMetadata::from_netcdf(&variable)?;
+            let (start, end) = time_window(&file, &choice, from, through)?;
+            let values = variable
+                .get_values::<f64, _>((vec![start], vec![end - start]))
+                .map_err(err)?;
+            for value in values {
+                if numeric.is_missing(value) {
+                    continue;
+                }
+                let Ok(epoch) =
+                    axis.epoch_seconds(numeric.decode(value, crate::ValueEncoding::Physical))
+                else {
+                    return Ok(None);
+                };
+                if !epoch.is_finite() {
+                    continue;
+                }
+                minimum = minimum.min(epoch);
+                maximum = maximum.max(epoch);
+                found = true;
+            }
+        }
+    }
+    Ok(found.then(|| (minimum, maximum, calendar.unwrap_or("standard"))))
+}
+
 pub(super) fn write_mosaic(
     out: &mut netcdf::FileMut,
     products: &[PathBuf],
@@ -478,6 +540,10 @@ pub(super) fn write_mosaic(
     out.add_attribute("mosaic_order", "Products are processed in the supplied order; within each product, CF time samples are processed from oldest to newest when available.").map_err(err)?;
     out.add_dimension("latitude", height).map_err(err)?;
     out.add_dimension("longitude", width).map_err(err)?;
+    let has_4d = choices.iter().any(|choice| choice.shape.len() == 4);
+    if has_4d {
+        out.add_dimension("time", 1).map_err(err)?;
+    }
     let lat_edges = (0..=height)
         .map(|i| (bounds.south + i as f64 * resolution).min(bounds.north))
         .collect::<Vec<_>>();
@@ -503,22 +569,20 @@ pub(super) fn write_mosaic(
             longitude((west + east) * 0.5)
         })
         .collect::<Vec<_>>();
-    out.add_variable::<f64>("latitude", &["latitude"])
-        .map_err(err)?
-        .put_values(&lat, ..)
-        .map_err(err)?;
-    out.add_variable::<f64>("longitude", &["longitude"])
-        .map_err(err)?
-        .put_values(&lon, ..)
-        .map_err(err)?;
-    out.variable_mut("latitude")
-        .unwrap()
-        .put_attribute("units", "degrees_north")
-        .map_err(err)?;
-    out.variable_mut("longitude")
-        .unwrap()
-        .put_attribute("units", "degrees_east")
-        .map_err(err)?;
+    {
+        let mut variable = out
+            .add_variable::<f64>("latitude", &["latitude"])
+            .map_err(err)?;
+        variable.put_values(&lat, ..).map_err(err)?;
+        ensure_coordinate_metadata(&mut variable, crate::CoordinateRole::Latitude)?;
+    }
+    {
+        let mut variable = out
+            .add_variable::<f64>("longitude", &["longitude"])
+            .map_err(err)?;
+        variable.put_values(&lon, ..).map_err(err)?;
+        ensure_coordinate_metadata(&mut variable, crate::CoordinateRole::Longitude)?;
+    }
     out.add_dimension("nv4", 4).map_err(err)?;
     {
         let mut variable = out
@@ -591,6 +655,7 @@ pub(super) fn write_mosaic(
         }
     }
     let mut used = std::collections::HashSet::new();
+    let mut contributing_4d = std::collections::HashSet::new();
     for (variable_index, choice) in choices.iter().enumerate() {
         let total_channels = if choice.shape.len() == 4 {
             choice.shape[3]
@@ -665,8 +730,6 @@ pub(super) fn write_mosaic(
                 });
             }
             let src = source.variable(&choice.path).ok_or("Variable missing")?;
-            let numeric =
-                crate::numeric::NumericMetadata::read(|name| numeric_attribute(&src, name));
             let (rows, cols) = spatial_shape(&choice);
             let mut hit = false;
             let footprints = if sampling == MosaicSampling::FootprintOverlap {
@@ -736,7 +799,8 @@ pub(super) fn write_mosaic(
                             }
                             for channel in 0..selected_channels {
                                 let raw = values[i * selected_channels + channel];
-                                if let Some(v) = numeric.physical_value(raw) {
+                                if raw.is_finite() {
+                                    let v = raw;
                                     for &(base, weight) in &contributions {
                                         let cell = base * selected_channels + channel;
                                         accumulate_sample(
@@ -758,6 +822,9 @@ pub(super) fn write_mosaic(
             }
             if hit {
                 used.insert(path);
+                if choice.shape.len() == 4 {
+                    contributing_4d.insert(path.clone());
+                }
             }
         }
         let name = choice.path.rsplit('/').next().unwrap_or(&choice.path);
@@ -781,18 +848,17 @@ pub(super) fn write_mosaic(
             .collect::<Vec<_>>();
         let channel_name = format!("channel_{variable_index}");
         let dims = if choice.shape.len() == 4 {
-            if out.dimension("time").is_none() {
-                out.add_dimension("time", 1).map_err(err)?;
-            }
             out.add_dimension(&channel_name, selected_channels)
                 .map_err(err)?;
             let indexes = (channel_window.start..channel_window.start + selected_channels)
                 .map(|i| i as i64)
                 .collect::<Vec<_>>();
-            out.add_variable::<i64>(&channel_name, &[&channel_name])
-                .map_err(err)?
-                .put_values(&indexes, ..)
+            let mut channel_variable = out
+                .add_variable::<i64>(&channel_name, &[&channel_name])
                 .map_err(err)?;
+            ensure_long_name(&mut channel_variable, "spectral channel index")?;
+            ensure_units(&mut channel_variable, "1")?;
+            channel_variable.put_values(&indexes, ..).map_err(err)?;
             vec!["time", "latitude", "longitude", channel_name.as_str()]
         } else {
             vec!["latitude", "longitude"]
@@ -811,6 +877,14 @@ pub(super) fn write_mosaic(
                         "scale_factor",
                         "add_offset",
                         "coordinates",
+                        "grid_mapping",
+                        "ancillary_variables",
+                        "cell_measures",
+                        "formula_terms",
+                        "bounds",
+                        "climatology",
+                        "mesh",
+                        "geometry",
                     ],
                 )?;
             }
@@ -824,10 +898,16 @@ pub(super) fn write_mosaic(
             },
         )
         .map_err(err)?;
+        dst.put_attribute("ancillary_variables", format!("{name}_count"))
+            .map_err(err)?;
         drop(dst);
         let mut count_variable = out
             .add_variable::<u32>(&format!("{name}_count"), &dims)
             .map_err(err)?;
+        count_variable
+            .put_attribute("long_name", "number of contributing source samples")
+            .map_err(err)?;
+        count_variable.put_attribute("units", "1").map_err(err)?;
         count_variable
             .put_attribute(
                 "coordinates",
@@ -839,6 +919,58 @@ pub(super) fn write_mosaic(
             )
             .map_err(err)?;
         count_variable.put_values(&counts, ..).map_err(err)?;
+    }
+    if has_4d {
+        match mosaic_time_range(products, &contributing_4d, choices, from, through)? {
+            Some((minimum, maximum, calendar)) => {
+                out.add_dimension("nv2", 2).map_err(err)?;
+                let midpoint = (minimum + maximum) * 0.5;
+                {
+                    let mut variable = out.add_variable::<f64>("time", &["time"]).map_err(err)?;
+                    variable
+                        .put_attribute("standard_name", "time")
+                        .map_err(err)?;
+                    variable
+                        .put_attribute("long_name", "mosaic aggregation time")
+                        .map_err(err)?;
+                    variable
+                        .put_attribute("units", "seconds since 1970-01-01 00:00:00")
+                        .map_err(err)?;
+                    variable.put_attribute("calendar", calendar).map_err(err)?;
+                    variable
+                        .put_attribute("bounds", "time_bounds")
+                        .map_err(err)?;
+                    variable
+                        .put_attribute(
+                            "comment",
+                            "Midpoint of the contributing source time range in the declared calendar; the mosaic aggregates samples across this interval.",
+                        )
+                        .map_err(err)?;
+                    ensure_time_coordinate_metadata(&mut variable)?;
+                    variable.put_values(&[midpoint], ..).map_err(err)?;
+                }
+                {
+                    let mut bounds = out
+                        .add_variable::<f64>("time_bounds", &["time", "nv2"])
+                        .map_err(err)?;
+                    bounds.put_values(&[minimum, maximum], ..).map_err(err)?;
+                }
+            }
+            None => {
+                let mut variable = out.add_variable::<f64>("time", &["time"]).map_err(err)?;
+                variable
+                    .put_attribute("long_name", "collapsed mosaic time layer")
+                    .map_err(err)?;
+                variable.put_attribute("units", "1").map_err(err)?;
+                variable
+                    .put_attribute(
+                        "comment",
+                        "No common CF time coordinate was available for the collapsed mosaic time dimension.",
+                    )
+                    .map_err(err)?;
+                variable.put_values(&[0.0], ..).map_err(err)?;
+            }
+        }
     }
     Ok(used.len())
 }

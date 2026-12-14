@@ -1,0 +1,4 @@
+/results/
+/independent/ioos/.venv/
+__pycache__/
+/tests/__pycache__/

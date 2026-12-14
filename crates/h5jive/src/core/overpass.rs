@@ -224,7 +224,8 @@ fn axis_has_value(
         if values
             .data
             .iter()
-            .any(|&value| values.fill_value != Some(value) && predicate(value))
+            .enumerate()
+            .any(|(index, &value)| !values.is_missing(index) && predicate(value))
         {
             return Ok(true);
         }
@@ -284,16 +285,13 @@ fn coordinate_pair_hits(
                 let longitudes = file
                     .masked_region(&lon.path, &start, &count)
                     .map_err(|error| error.to_string())?;
-                if latitudes
-                    .data
-                    .iter()
-                    .zip(&longitudes.data)
-                    .any(|(&latitude, &longitude)| {
-                        latitudes.fill_value != Some(latitude)
-                            && longitudes.fill_value != Some(longitude)
+                if latitudes.data.iter().zip(&longitudes.data).enumerate().any(
+                    |(index, (&latitude, &longitude))| {
+                        !latitudes.is_missing(index)
+                            && !longitudes.is_missing(index)
                             && inside_area(latitude, longitude, area.bounds)
-                    })
-                {
+                    },
+                ) {
                     return Ok(true);
                 }
             }

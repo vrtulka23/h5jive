@@ -40,10 +40,12 @@ pub(super) fn write_native_product(
         out.add_dimension(&format!("{prefix}/channel"), first.shape[3])
             .map_err(err)?;
         let channel = (0..first.shape[3]).map(|i| i as i64).collect::<Vec<_>>();
-        out.add_variable::<i64>(&format!("{prefix}/channel"), &["channel"])
-            .map_err(err)?
-            .put_values(&channel, ..)
+        let mut channel_variable = out
+            .add_variable::<i64>(&format!("{prefix}/channel"), &["channel"])
             .map_err(err)?;
+        ensure_long_name(&mut channel_variable, "spectral channel index")?;
+        ensure_units(&mut channel_variable, "1")?;
+        channel_variable.put_values(&channel, ..).map_err(err)?;
     }
     if source_geolocation
         .as_ref()
@@ -76,7 +78,23 @@ pub(super) fn write_native_product(
         let mut dst = out
             .add_variable::<f64>(&format!("{prefix}/{name}"), &coord_dims)
             .map_err(err)?;
-        copy_attrs(&src, &mut dst, &["_FillValue"])?;
+        copy_attrs(
+            &src,
+            &mut dst,
+            if name == "longitude" {
+                &["_FillValue", "bounds", "valid_range"]
+            } else {
+                &["_FillValue", "bounds"]
+            },
+        )?;
+        ensure_coordinate_metadata(
+            &mut dst,
+            if name == "latitude" {
+                crate::CoordinateRole::Latitude
+            } else {
+                crate::CoordinateRole::Longitude
+            },
+        )?;
         if !first.regular_grid {
             let bound = source_geolocation.as_ref().and_then(|geo| {
                 if name == "latitude" {
@@ -94,18 +112,14 @@ pub(super) fn write_native_product(
             if name == "latitude" {
                 for i in (r0..r1).step_by(4096) {
                     let len = (r1 - i).min(4096);
-                    let values = src
-                        .get_values::<f64, _>((vec![i], vec![len]))
-                        .map_err(err)?;
+                    let values = physical_values(&src, (vec![i], vec![len]))?;
                     dst.put_values(&values, ([i - r0], [len])).map_err(err)?;
                 }
             } else {
                 for run in &window.columns {
                     for offset in (0..run.count).step_by(4096) {
                         let len = (run.count - offset).min(4096);
-                        let values = src
-                            .get_values::<f64, _>((vec![run.source + offset], vec![len]))
-                            .map_err(err)?;
+                        let values = physical_values(&src, (vec![run.source + offset], vec![len]))?;
                         let values = values
                             .into_iter()
                             .map(|longitude| {
@@ -132,7 +146,7 @@ pub(super) fn write_native_product(
                         } else {
                             (vec![r, c], vec![1, len])
                         };
-                        let row = src.get_values::<f64, _>((start, count)).map_err(err)?;
+                        let row = physical_values(&src, (start, count))?;
                         dst.put_values(&row, ([r - r0, run.output + offset], [1, len]))
                             .map_err(err)?;
                     }
@@ -154,6 +168,8 @@ pub(super) fn write_native_product(
             let mut dst = out
                 .add_variable::<f64>(&format!("{prefix}/scan_direction"), &["row", "column"])
                 .map_err(err)?;
+            ensure_long_name(&mut dst, "scan direction code")?;
+            ensure_units(&mut dst, "1")?;
             for row in 0..r1 - r0 {
                 for run in &window.columns {
                     let values = vec![code; run.count];
@@ -196,6 +212,10 @@ pub(super) fn write_native_product(
                 .add_variable::<f64>(&format!("{prefix}/{name}"), &dims)
                 .map_err(err)?;
             copy_attrs(&src, &mut dst, &["_FillValue"])?;
+            if name == "scan_direction" {
+                ensure_long_name(&mut dst, "scan direction code")?;
+                ensure_units(&mut dst, "1")?;
+            }
             let corners = if bounds_variable { 4 } else { 1 };
             for r in r0..r1 {
                 for run in &window.columns {
@@ -208,7 +228,7 @@ pub(super) fn write_native_product(
                             3 => (vec![0, r, c], vec![1, 1, len]),
                             _ => (vec![r, c], vec![1, len]),
                         };
-                        let values = src.get_values::<f64, _>((start, count)).map_err(err)?;
+                        let values = physical_values(&src, (start, count))?;
                         let (start, count) = if bounds_variable {
                             (vec![r - r0, run.output + offset, 0], vec![1, len, 4])
                         } else {
@@ -227,11 +247,10 @@ pub(super) fn write_native_product(
                 .add_variable::<f64>(&format!("{prefix}/time"), &["time"])
                 .map_err(err)?;
             copy_attrs(&src, &mut dst, &["_FillValue"])?;
+            ensure_time_coordinate_metadata(&mut dst)?;
             for t in (t0..t1).step_by(4096) {
                 let len = (t1 - t).min(4096);
-                let values = src
-                    .get_values::<f64, _>((vec![t], vec![len]))
-                    .map_err(err)?;
+                let values = physical_values(&src, (vec![t], vec![len]))?;
                 dst.put_values(&values, ([t - t0], [len])).map_err(err)?;
             }
         }
@@ -300,8 +319,6 @@ pub(super) fn write_native_product(
             )
             .map_err(err)?;
         }
-        let fill = attr_number(&src, "_FillValue");
-        let missing = attr_number(&src, "missing_value");
         let channels = if choice.shape.len() == 4 {
             choice.shape[3]
         } else {
@@ -322,8 +339,6 @@ pub(super) fn write_native_product(
                                 if !bounds.contains(lats[i], lons[i])
                                     || allowed.as_ref().is_some_and(|allowed| !allowed[i])
                                     || !value.is_finite()
-                                    || fill == Some(*value)
-                                    || missing == Some(*value)
                                 {
                                     *value = f64::NAN;
                                 }
@@ -345,5 +360,15 @@ pub(super) fn write_native_product(
             }
         }
     }
+    let prefix = format!("{prefix}/");
+    let bindings = dependencies::bindings(
+        out,
+        choices,
+        source_geolocation.as_ref(),
+        &prefix,
+        "time",
+        true,
+    );
+    dependencies::reconcile(out, source, bindings, &prefix)?;
     Ok(true)
 }

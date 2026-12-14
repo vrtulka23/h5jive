@@ -190,11 +190,8 @@ fn regular_grid_bounds(
         .masked_region_with_encoding(&geolocation.longitude, &[0], &[columns], encoding)
         .ok()?;
     let values = |region: Region| -> Option<Vec<f64>> {
-        let Region {
-            data, fill_value, ..
-        } = region;
-        data.into_iter()
-            .map(|value| finite_value(value, fill_value))
+        (0..region.data.len())
+            .map(|index| region.finite_at(index))
             .collect()
     };
     RegularGridBounds::from_axes(&values(latitude)?, &values(longitude)?)
@@ -231,6 +228,7 @@ mod cell_tests {
     #[test]
     fn cell_average_excludes_fill_and_nonfinite_values() {
         let values = Region {
+            missing: None,
             data: vec![1.0, 2.0, f64::NAN, 3.0, -999.0, 5.0],
             shape: vec![2, 3],
             fill_value: Some(-999.0),
@@ -242,11 +240,13 @@ mod cell_tests {
     #[test]
     fn padded_scanline_uses_only_valid_columns_for_tile_edges() {
         let latitudes = Region {
+            missing: None,
             data: vec![-999.0, 4.0, 4.0, 4.0, -999.0],
             shape: vec![1, 5],
             fill_value: Some(-999.0),
         };
         let longitudes = Region {
+            missing: None,
             data: vec![-999.0, 10.0, 11.0, 12.0, -999.0],
             shape: vec![1, 5],
             fill_value: Some(-999.0),
@@ -268,11 +268,13 @@ mod cell_tests {
     #[test]
     fn padded_edge_row_uses_the_next_valid_scanline() {
         let latitudes = Region {
+            missing: None,
             data: vec![-999.0, -999.0, 3.0, 3.0],
             shape: vec![2, 2],
             fill_value: Some(-999.0),
         };
         let longitudes = Region {
+            missing: None,
             data: vec![-999.0, -999.0, 10.0, 11.0],
             shape: vec![2, 2],
             fill_value: Some(-999.0),
@@ -321,22 +323,26 @@ mod cell_tests {
     #[test]
     fn outer_corner_uses_coordinate_direction_instead_of_corner_order() {
         let latitudes = Region {
+            missing: None,
             data: vec![0.5, 0.5, 1.5, 1.5],
             shape: vec![2, 2],
             fill_value: None,
         };
         let longitudes = Region {
+            missing: None,
             data: vec![0.5, 1.5, 0.5, 1.5],
             shape: vec![2, 2],
             fill_value: None,
         };
         // Corners are ordered northeast, southwest, northwest, southeast.
         let latitude_bounds = Region {
+            missing: None,
             data: vec![1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0],
             shape: vec![2, 4],
             fill_value: None,
         };
         let longitude_bounds = Region {
+            missing: None,
             data: vec![1.0, 0.0, 0.0, 1.0, 2.0, 1.0, 1.0, 2.0],
             shape: vec![2, 4],
             fill_value: None,
@@ -381,6 +387,7 @@ mod cell_tests {
             default_filter: h5jive_data::ScanFilter::Forward,
         };
         let values = Region {
+            missing: None,
             data: vec![1.0, 1.0, 1.0, 2.0],
             shape: vec![2, 2],
             fill_value: None,
@@ -424,8 +431,7 @@ fn cell_average(
     let mut count = 0usize;
     for row in rows.0..=rows.1 {
         for column in columns.0..=columns.1 {
-            if let Some(value) = finite_value(values.data[row * width + column], values.fill_value)
-            {
+            if let Some(value) = values.finite_at(row * width + column) {
                 sum += value;
                 count += 1;
             }
@@ -444,7 +450,10 @@ fn cell_scan_class(
     let mut class = None;
     for row in rows.0..=rows.1 {
         for column in columns.0..=columns.1 {
-            let next = scan.classify(values.data[row * width + column], values.fill_value);
+            let next = scan.classify(
+                values.data[row * width + column],
+                values.fill_at(row * width + column),
+            );
             if class.is_some_and(|previous| previous != next) {
                 return ScanDirectionClass::Other;
             }
@@ -459,8 +468,8 @@ fn longitude_delta(value: f64, reference: f64) -> f64 {
 }
 
 fn valid_geo(latitudes: &Region, longitudes: &Region, index: usize) -> Option<(f64, f64)> {
-    let latitude = finite_value(*latitudes.data.get(index)?, latitudes.fill_value)?;
-    let longitude = finite_value(*longitudes.data.get(index)?, longitudes.fill_value)?;
+    let latitude = latitudes.finite_at(index)?;
+    let longitude = longitudes.finite_at(index)?;
     (-90.0..=90.0)
         .contains(&latitude)
         .then_some((latitude, longitude))
@@ -630,8 +639,8 @@ fn outer_pixel_corner(
         * (x_sign * (x_latitude - latitude) / x_step + y_sign * (y_latitude - latitude) / y_step);
     (0..4)
         .filter_map(|corner| {
-            let bound_latitude = *latitude_bounds.data.get(column * 4 + corner)?;
-            let bound_longitude = *longitude_bounds.data.get(column * 4 + corner)?;
+            let bound_latitude = latitude_bounds.finite_at(column * 4 + corner)?;
+            let bound_longitude = longitude_bounds.finite_at(column * 4 + corner)?;
             if !(-90.0..=90.0).contains(&bound_latitude) || !bound_longitude.is_finite() {
                 return None;
             }
@@ -691,6 +700,13 @@ fn sample_coordinate_line(
         .masked_region_with_encoding(path, &start, &count, encoding)
         .map_err(|error| error.to_string())?;
     Ok(Region {
+        missing: Some(if latitude {
+            vec![region.is_missing(0); width]
+        } else {
+            (0..region.data.len())
+                .map(|i| region.is_missing(i))
+                .collect()
+        }),
         data: if latitude {
             vec![region.data[0]; width]
         } else {
@@ -718,19 +734,19 @@ fn sample_coordinate_rows(
         .masked_region_with_encoding(path, &[0], &[shape[0]], encoding)
         .map_err(|error| error.to_string())?;
     let mut data = Vec::with_capacity(rows * width);
-    if latitude {
-        for value in region.data {
-            data.extend(std::iter::repeat_n(value, width));
-        }
-    } else {
-        for _ in 0..rows {
-            data.extend_from_slice(&region.data);
+    let mut missing = Vec::with_capacity(rows * width);
+    for row in 0..rows {
+        for column in 0..width {
+            let index = if latitude { row } else { column };
+            data.push(region.data[index]);
+            missing.push(region.is_missing(index));
         }
     }
     Ok(Region {
         data,
         shape: vec![rows, width],
         fill_value: region.fill_value,
+        missing: Some(missing),
     })
 }
 
@@ -809,6 +825,7 @@ fn sample_spatial_plane_with_cancel(
     let rows_per_read = (1_000_000 / width).clamp(1, 512);
     let mut data = Vec::with_capacity(rows * width);
     let mut fill_value = None;
+    let mut missing = Vec::with_capacity(rows * width);
     for first in (0..rows).step_by(rows_per_read) {
         if cancelled() {
             return Err("Map loading cancelled".into());
@@ -828,18 +845,25 @@ fn sample_spatial_plane_with_cancel(
             .masked_region_with_encoding(path, &start, &count, encoding)
             .map_err(|error| error.to_string())?;
         fill_value = region.fill_value;
+        missing.extend((0..region.data.len()).map(|index| region.is_missing(index)));
         data.extend(region.data);
     }
     Ok(Region {
         data,
         shape: vec![rows, width],
         fill_value,
+        missing: Some(missing),
     })
 }
 
 fn batch_row(batch: &Region, row: usize, width: usize) -> Region {
     let start = row * width;
     Region {
+        missing: Some(
+            (start..start + width)
+                .map(|index| batch.is_missing(index))
+                .collect(),
+        ),
         data: batch.data[start..start + width].to_vec(),
         shape: vec![width],
         fill_value: batch.fill_value,
@@ -1384,20 +1408,22 @@ fn load_map_data_inner(
                     (y, sampled_x)
                 };
                 let latitude = if center_row == y {
-                    latitudes.data[x]
+                    latitudes.finite_at(x).unwrap_or(f64::NAN)
                 } else {
                     all_latitudes
                         .as_ref()
                         .expect("aggregated latitude plane")
-                        .data[center_row * nx + x]
+                        .finite_at(center_row * nx + x)
+                        .unwrap_or(f64::NAN)
                 };
                 let longitude = if center_row == y {
-                    longitudes.data[x]
+                    longitudes.finite_at(x).unwrap_or(f64::NAN)
                 } else {
                     all_longitudes
                         .as_ref()
                         .expect("aggregated longitude plane")
-                        .data[center_row * nx + x]
+                        .finite_at(center_row * nx + x)
+                        .unwrap_or(f64::NAN)
                 };
                 if !latitude.is_finite()
                     || !longitude.is_finite()
@@ -1405,10 +1431,10 @@ fn load_map_data_inner(
                 {
                     continue;
                 }
-                let sampled_value = if center_row == y {
-                    values.data[x]
+                let (sampled_region, sample_index) = if center_row == y {
+                    (&values, x)
                 } else if let Some(all) = all_values {
-                    all.data[center_row * nx + x]
+                    (all, center_row * nx + x)
                 } else {
                     if let std::collections::hash_map::Entry::Vacant(entry) =
                         value_row_cache.entry(center_row)
@@ -1417,18 +1443,24 @@ fn load_map_data_inner(
                             file, path, shape, t, center_row, nx, spectral, encoding,
                         )?);
                     }
-                    value_row_cache[&center_row].data[x]
+                    (&value_row_cache[&center_row], x)
                 };
-                let value = aggregate_values
+                let averaged = aggregate_values
                     .then(|| {
                         all_values.and_then(|all| {
                             cell_average(all, nx, row_cells[row_index], column_cells[column_index])
                         })
                     })
-                    .flatten()
-                    .unwrap_or(sampled_value);
-                let special = SpecialValue::from_value(value, values.fill_value);
-                ranges.add(value, values.fill_value);
+                    .flatten();
+                let (value, special) = averaged.map(|value| (value, None)).unwrap_or_else(|| {
+                    (
+                        sampled_region.data[sample_index],
+                        SpecialValue::from_region(sampled_region, sample_index),
+                    )
+                });
+                if special.is_none() {
+                    ranges.add_finite(value);
+                }
                 let footprint = if let Some(grid) = &regular_bounds {
                     grid.footprint(row_cells[row_index], column_cells[column_index])
                 } else if aggregate_footprints {
@@ -1492,8 +1524,8 @@ fn load_map_data_inner(
                         let mut polygon = [[0.0; 2]; 4];
                         for corner in 0..4 {
                             let index = x * 4 + corner;
-                            let latitude = *lat.data.get(index)? as f32;
-                            let longitude = *lon.data.get(index)? as f32;
+                            let latitude = lat.finite_at(index)? as f32;
+                            let longitude = lon.finite_at(index)? as f32;
                             if !(-90.0..=90.0).contains(&latitude) || !longitude.is_finite() {
                                 return None;
                             }
@@ -1522,7 +1554,7 @@ fn load_map_data_inner(
                         } else {
                             scan_values
                                 .as_ref()
-                                .map(|values| scan.classify(values.data[x], values.fill_value))
+                                .map(|values| scan.classify(values.data[x], values.fill_at(x)))
                         }
                     }),
                     footprint,

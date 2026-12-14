@@ -182,7 +182,11 @@ pub(crate) struct CellEditJob {
 }
 
 pub(crate) enum EditableCellValue<'a> {
-    Numeric { value: f64, fill_value: Option<f64> },
+    Numeric {
+        value: f64,
+        fill_value: Option<f64>,
+        special: Option<SpecialValue>,
+    },
     Text(&'a str),
 }
 

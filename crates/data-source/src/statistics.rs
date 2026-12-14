@@ -327,16 +327,13 @@ fn for_each_value(
     if cancelled() {
         return Err(super::error("Statistics cancelled"));
     }
-    let mut visit_value = |value: f64, fill_value: Option<f64>| {
-        visit(value, fill_value == Some(value));
-    };
     if shape.iter().any(|&length| length == 0) {
         return Ok(());
     }
     if shape.is_empty() {
-        let values = file.values_with_encoding(path, 1, encoding)?;
-        for value in values.data {
-            visit_value(value, values.fill_value);
+        let region = file.cf_region_with_encoding(path, &[], &[], encoding)?;
+        for (value, missing) in region.values.into_iter().zip(region.missing) {
+            visit(value, missing);
         }
         return Ok(());
     }
@@ -359,9 +356,9 @@ fn for_each_value(
             .zip(&block)
             .map(|((&length, &first), &step)| (length - first).min(step))
             .collect();
-        let region = file.masked_region_with_encoding(path, &start, &count, encoding)?;
-        for value in region.data {
-            visit_value(value, region.fill_value);
+        let region = file.cf_region_with_encoding(path, &start, &count, encoding)?;
+        for (value, missing) in region.values.into_iter().zip(region.missing) {
+            visit(value, missing);
         }
         let mut exhausted = true;
         for axis in (0..shape.len()).rev() {

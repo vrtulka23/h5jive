@@ -261,7 +261,7 @@ pub(crate) fn load_profile_preview_with_cancel(
             record_profile_value(
                 &mut bins[bin_index],
                 region.data[0],
-                region.fill_value,
+                region.fill_at(0),
                 visibility,
                 &mut minimum,
                 &mut maximum,
@@ -337,7 +337,7 @@ pub(crate) fn load_profile_with_cancel(
                 record_profile_value(
                     &mut bins[bin_index],
                     value,
-                    region.fill_value,
+                    region.fill_at(offset),
                     visibility,
                     &mut minimum,
                     &mut maximum,
@@ -475,8 +475,17 @@ pub(crate) struct HeatmapImage {
     pub(crate) grid: [usize; 2],
     pub(crate) values: Vec<f64>,
     pub(crate) plotted: Vec<f64>,
+    pub(crate) specials: Vec<Option<SpecialValue>>,
     pub(crate) fill_value: Option<f64>,
     pub(crate) ranges: ColorRanges,
+}
+impl HeatmapImage {
+    pub(crate) fn special_at(&self, index: usize) -> Option<SpecialValue> {
+        self.specials
+            .get(index)
+            .copied()
+            .unwrap_or_else(|| SpecialValue::from_value(self.values[index], self.fill_value))
+    }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct HeatmapOverviewKey {

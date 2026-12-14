@@ -1,0 +1,752 @@
+{
+  "schema_version": 1,
+  "id": "cf-1.13",
+  "title": "CF 1.13 interpretation for H5Jive supported workflows",
+  "category": "standard",
+  "target": "CF-1.13 (H5Jive supported-workflow interpretation)",
+  "scope": "Numeric interpretation and statistics; regular latitude/longitude grids and static geolocated swaths; existing subset export modes, supported calendars, metadata edits, and independent checking of generated exports with the pinned IOOS cf:1.12 suite. This is not a universal CF reader, file validator, or guarantee that arbitrary exports fully conform. Coverage and exclusions are in README.md; the complete standard is retained separately in reference-inventory.json.",
+  "inventory_reviewed": true,
+  "inventory_note": "Reviewed product scope: interpretation for workflows H5Jive provides. Retained links are reconciled and validated before publication. Array dependencies outside the supported common-grid export layout produce explicit errors; advanced CF workflows remain excluded as documented. The full reference inventory is not marked reviewed.",
+  "sources": [
+    {
+      "path": "conformance/standards/cf-1.13/source/conformance.html",
+      "url": "https://cfconventions.org/Data/cf-documents/requirements-recommendations/conformance-1.13.html",
+      "sha256": "47d8f0f1ce577940823a3748d0afff814c3b3637993abc08713aae281c7d6812",
+      "retrieved": "2026-12-14"
+    },
+    {
+      "path": "conformance/standards/cf-1.13/source/netcdf-attribute-conventions.html",
+      "url": "https://docs.unidata.ucar.edu/netcdf-c/current/attribute_conventions.html",
+      "sha256": "1b8af2d85f542654435007e117b069dd8914dd33bc5f7fd09b38257c77d55bd5",
+      "retrieved": "2026-12-14",
+      "version": "NetCDF-C documentation 4.10.1 (snapshot)"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "H5-CF-NUM-001",
+      "level": "required",
+      "statement": "Evaluate every explicit missing marker and validity limit in stored space before physical decoding and statistics.",
+      "status": "implemented",
+      "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#missing-data",
+      "implementation": [
+        "crates/data-source/src/numeric.rs",
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/statistics.rs"
+      ],
+      "checks": [
+        "numeric-validity",
+        "mask-collision"
+      ]
+    },
+    {
+      "id": "H5-CF-NUM-002",
+      "level": "required",
+      "statement": "Reject conflicting or malformed numeric validity and nonscalar packing metadata.",
+      "status": "implemented",
+      "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#missing-data",
+      "implementation": [
+        "crates/data-source/src/numeric.rs"
+      ],
+      "checks": [
+        "numeric-metadata"
+      ]
+    },
+    {
+      "id": "H5-CF-NUM-003",
+      "level": "required",
+      "statement": "Apply NetCDF type-specific default fills and NUG implicit limits, including float spacing and the signed-byte exception; do not infer them for plain HDF5.",
+      "status": "implemented",
+      "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#missing-data",
+      "implementation": [
+        "crates/data-source/src/numeric.rs",
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/statistics.rs"
+      ],
+      "checks": [
+        "default-fill",
+        "implicit-validity"
+      ]
+    },
+    {
+      "id": "H5-CF-NUM-004",
+      "level": "required",
+      "statement": "Classify 64-bit integer markers and validity limits exactly in the CF region API and statistics before conversion to f64.",
+      "status": "implemented",
+      "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#missing-data",
+      "implementation": [
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/statistics.rs",
+        "crates/data-source/src/numeric/integer.rs"
+      ],
+      "checks": [
+        "integer-mask"
+      ]
+    },
+    {
+      "id": "H5-CF-EXP-001",
+      "level": "required",
+      "statement": "Native, series, and mosaic numeric exports write physical double values once, omit stale packing/actual_range, and express validity limits in the output representation.",
+      "status": "implemented",
+      "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#packed-data",
+      "implementation": [
+        "crates/data-source/src/subset/mod.rs",
+        "crates/data-source/src/subset/native.rs",
+        "crates/data-source/src/subset/series.rs",
+        "crates/data-source/src/subset/mosaic.rs"
+      ],
+      "checks": [
+        "physical-exports",
+        "export-markers",
+        "lossless-export"
+      ]
+    },
+    {
+      "id": "H5-CF-TIME-001",
+      "level": "required",
+      "statement": "Supported date filtering and combined-series conversion respect the declared standard, proleptic Gregorian, Julian, 365-day, 366-day, or 360-day calendar and preserve the source calendar.",
+      "status": "implemented",
+      "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#time-coordinate",
+      "implementation": [
+        "crates/data-source/src/cf/time.rs",
+        "crates/data-source/src/subset/mod.rs",
+        "crates/data-source/src/subset/native.rs",
+        "crates/data-source/src/subset/series.rs"
+      ],
+      "checks": [
+        "calendars",
+        "calendar-policy",
+        "export-markers"
+      ]
+    },
+    {
+      "id": "H5-CF-COORD-001",
+      "level": "required",
+      "statement": "Resolve explicit and nearest-ancestor coordinate references in supported group layouts.",
+      "status": "implemented",
+      "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#groups",
+      "implementation": [
+        "crates/data-source/src/cf/mod.rs",
+        "crates/data-source/src/geolocation.rs"
+      ],
+      "checks": [
+        "references",
+        "generic-discovery"
+      ]
+    },
+    {
+      "id": "H5-CF-COORD-002",
+      "level": "required",
+      "statement": "Recognize CF geographic unit aliases and avoid treating projected/rotated standard names as ordinary geographic axes.",
+      "status": "implemented",
+      "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#latitude-coordinate",
+      "implementation": [
+        "crates/data-source/src/cf/mod.rs",
+        "crates/data-source/src/geolocation.rs"
+      ],
+      "checks": [
+        "geographic-units"
+      ]
+    },
+    {
+      "id": "H5-CF-EDIT-001",
+      "level": "required",
+      "statement": "Bounds editing checks numeric type, dimension identities, two endpoints for 1D axes, and at least three vertices for multidimensional coordinates.",
+      "status": "implemented",
+      "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#cell-boundaries",
+      "implementation": [
+        "crates/data-source/src/metadata.rs",
+        "crates/data-source/src/cf/dimensions.rs",
+        "crates/data-source/src/cf/mod.rs"
+      ],
+      "checks": [
+        "bounds-editor"
+      ]
+    },
+    {
+      "id": "H5-CF-VIEW-001",
+      "level": "required",
+      "statement": "Preserve exact missingness through every supported GUI consumer, including packed-fill collisions and 64-bit integer markers.",
+      "status": "implemented",
+      "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#missing-data",
+      "implementation": [
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/statistics.rs",
+        "crates/data-source/src/model.rs",
+        "crates/h5jive/src/core/data_toolkit.rs",
+        "crates/h5jive/src/core/heatmap.rs",
+        "crates/h5jive/src/core/model.rs",
+        "crates/h5jive/src/core/volume.rs",
+        "crates/h5jive/src/core/geospatial.rs",
+        "crates/h5jive/src/core/map_plane_cache.rs",
+        "crates/h5jive/src/app/views/data.rs",
+        "crates/h5jive/src/app/views/data_edit.rs",
+        "crates/h5jive/src/app/views/slice2d/mod.rs"
+      ],
+      "checks": [
+        "gui-packing",
+        "gui-integers",
+        "gui-aggregation",
+        "gui-cache"
+      ]
+    },
+    {
+      "id": "H5-CF-EXP-002",
+      "level": "required",
+      "statement": "Reconcile all retained coordinate, bounds, CRS, ancillary, and cell-measure references with the exported objects and dimensions.",
+      "status": "implemented",
+      "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#coordinate-system",
+      "implementation": [
+        "crates/data-source/src/subset/mod.rs",
+        "crates/data-source/src/subset/native.rs",
+        "crates/data-source/src/subset/series.rs",
+        "crates/data-source/src/subset/mosaic.rs",
+        "crates/data-source/src/subset/dependencies.rs"
+      ],
+      "checks": [
+        "export-dependencies"
+      ]
+    },
+    {
+      "id": "H5-CF-EXP-003",
+      "level": "required",
+      "statement": "Native, series, and mosaic exports declare CF-1.13 and provide CF geographic and time coordinate metadata for generated variables.",
+      "status": "implemented",
+      "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#identification-of-conventions",
+      "implementation": [
+        "crates/data-source/src/cf/mod.rs",
+        "crates/data-source/src/subset/mod.rs",
+        "crates/data-source/src/subset/native.rs",
+        "crates/data-source/src/subset/series.rs",
+        "crates/data-source/src/subset/mosaic.rs"
+      ],
+      "checks": [
+        "export-cf13-metadata"
+      ]
+    },
+    {
+      "id": "H5-CF-EXP-004",
+      "level": "required",
+      "statement": "Grouped exports keep CF variable references local to their group or ancestors, omit Conventions and external_variables from non-root groups, and pass the pinned IOOS cf:1.12 checker without unexpected failures across supported export layouts.",
+      "status": "implemented",
+      "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#groups",
+      "implementation": [
+        "crates/data-source/src/subset/dependencies.rs",
+        "crates/data-source/src/subset/mod.rs",
+        "conformance/independent/ioos/run.py",
+        "conformance/independent/ioos/requirements.txt"
+      ],
+      "checks": [
+        "group-references",
+        "independent-ioos"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "numeric-validity",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_numeric_masks_before_unpacking_and_excludes_all_markers",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_numeric_masks_before_unpacking_and_excludes_all_markers"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "numeric-metadata",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_numeric_rejects_conflicting_or_malformed_validity_attributes",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_numeric_rejects_conflicting_or_malformed_validity_attributes"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "mask-collision",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "scientific_validity_mask_survives_decoded_fill_collision",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "scientific_validity_mask_survives_decoded_fill_collision"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "calendars",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_calendar_dates_keep_their_calendar_and_reform_rules",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_calendar_dates_keep_their_calendar_and_reform_rules"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "calendar-policy",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_calendar_date_filters_support_model_dates_and_reject_unknown_calendars",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_calendar_date_filters_support_model_dates_and_reject_unknown_calendars"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "references",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_references_obey_group_scope_and_explicit_paths",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_references_obey_group_scope_and_explicit_paths"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "geographic-units",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_geographic_unit_aliases_do_not_turn_rotated_axes_into_geographic_axes",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_geographic_unit_aliases_do_not_turn_rotated_axes_into_geographic_axes"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "export-markers",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_native_and_series_exports_exclude_vector_missing_values_and_keep_model_calendar",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_native_and_series_exports_exclude_vector_missing_values_and_keep_model_calendar"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "default-fill",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_netcdf_default_fill_and_implicit_limits_respect_storage_precision",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_netcdf_default_fill_and_implicit_limits_respect_storage_precision"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "implicit-validity",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_explicit_integer_fill_defines_implicit_range_unless_limits_are_declared",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_explicit_integer_fill_defines_implicit_range_unless_limits_are_declared"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "integer-mask",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "scientific_integer_masks_keep_adjacent_64_bit_values_distinct",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "scientific_integer_masks_keep_adjacent_64_bit_values_distinct"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "physical-exports",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_all_subset_exports_write_physical_values_and_compatible_metadata",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_all_subset_exports_write_physical_values_and_compatible_metadata"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "bounds-editor",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_bounds_editor_validates_vertices_and_dimension_identity",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_bounds_editor_validates_vertices_and_dimension_identity"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "lossless-export",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_subset_exports_reject_lossy_wide_integers_before_publication",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_subset_exports_reject_lossy_wide_integers_before_publication"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "export-dependencies",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_exports_reconcile_crs_ancillary_and_cell_measure_dependencies",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_exports_reconcile_crs_ancillary_and_cell_measure_dependencies"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "generic-discovery",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_generic_dimension_coordinates_take_precedence_over_dipl_fallback",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_generic_dimension_coordinates_take_precedence_over_dipl_fallback"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "gui-packing",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::cf_conformance::tests::cf_gui_consumers_preserve_valid_decoded_fill_collisions",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::cf_conformance::tests::cf_gui_consumers_preserve_valid_decoded_fill_collisions"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "gui-integers",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::cf_conformance::tests::cf_gui_consumers_preserve_adjacent_64_bit_integer_masks",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::cf_conformance::tests::cf_gui_consumers_preserve_adjacent_64_bit_integer_masks"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "gui-aggregation",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::cf_conformance::tests::cf_geographic_aggregation_keeps_averages_equal_to_stored_fill",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::cf_conformance::tests::cf_geographic_aggregation_keeps_averages_equal_to_stored_fill"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "gui-cache",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::map_plane_cache::tests::plane_cache_preserves_explicit_validity_for_fill_collisions",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::map_plane_cache::tests::plane_cache_preserves_explicit_validity_for_fill_collisions"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/map_plane_cache.rs"
+      ]
+    },
+    {
+      "id": "export-cf13-metadata",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_exports_declare_cf_1_13_and_required_coordinate_metadata",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_exports_declare_cf_1_13_and_required_coordinate_metadata"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "group-references",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_exports_keep_group_references_local",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_exports_keep_group_references_local"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "independent-ioos",
+      "adapter": "ioos-json",
+      "command": [
+        "python3",
+        "conformance/independent/ioos/run.py"
+      ],
+      "expected_tests": [
+        "native_grid",
+        "native_swath",
+        "native_4d",
+        "native_static",
+        "series_grid",
+        "series_root_grid",
+        "series_swath",
+        "series_root_swath",
+        "series_4d",
+        "series_static",
+        "mosaic_grid",
+        "mosaic_swath",
+        "mosaic_4d",
+        "mosaic_static"
+      ],
+      "test_files": [
+        "conformance/independent/ioos/run.py",
+        "conformance/independent/ioos/requirements.txt",
+        "crates/data-source/examples/cf_export_fixtures.rs"
+      ]
+    }
+  ]
+}

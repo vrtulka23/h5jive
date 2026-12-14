@@ -19,6 +19,7 @@ use std::{
     fmt,
     path::{Component, Path, PathBuf},
 };
+pub mod cf;
 mod dataset_content;
 mod dataset_operations;
 mod dipl_data_pattern;
@@ -363,21 +364,43 @@ impl File {
         Ok(match &self.inner {
             Backend::Hdf5(file) => {
                 let dataset = self.region_h5_dataset(file, path)?;
-                NumericMetadata::read(|name| {
+                let metadata = NumericMetadata::read(|name| {
                     dataset
                         .attr(name)
                         .and_then(|attribute| attribute.read_raw::<f64>())
                         .unwrap_or_default()
                 })
+                .map_err(error)?;
+                if self.format != FileFormat::Hdf5 {
+                    numeric::NumericType::from_hdf5(
+                        &dataset
+                            .dtype()
+                            .map_err(error)?
+                            .to_descriptor()
+                            .map_err(error)?,
+                    )
+                    .map(|kind| metadata.with_netcdf_defaults(kind))
+                    .ok_or_else(|| {
+                        error("Numeric interpretation requires a primitive numeric type")
+                    })?
+                } else {
+                    metadata
+                }
             }
             Backend::ClassicNetcdf(file) => {
                 let variable = file.variable(path.trim_start_matches('/')).map_err(error)?;
-                NumericMetadata::read(|name| {
+                let metadata = NumericMetadata::read(|name| {
                     variable
                         .attribute(name)
                         .map(|attribute| netcdf_numeric_attribute(&attribute.value))
                         .unwrap_or_default()
                 })
+                .map_err(error)?;
+                numeric::NumericType::from_reader(variable.dtype())
+                    .map(|kind| metadata.with_netcdf_defaults(kind))
+                    .ok_or_else(|| {
+                        error("Numeric interpretation requires a primitive numeric type")
+                    })?
             }
             Backend::Unavailable => return Err(error("file is being updated")),
         })
@@ -649,6 +672,171 @@ impl File {
             })
             .collect())
     }
+    /// CF validity is retained separately from values, so a valid decoded
+    /// sample may equal a stored fill marker without becoming missing.
+    pub fn cf_region_with_encoding(
+        &self,
+        path: &str,
+        start: &[usize],
+        count: &[usize],
+        encoding: ValueEncoding,
+    ) -> Result<cf::CfRegion> {
+        let region =
+            if start.is_empty() && count.is_empty() && self.dataset_info(path)?.shape.is_empty() {
+                let values = self.values_with_encoding(path, 1, ValueEncoding::Stored)?;
+                Region {
+                    data: values.data,
+                    shape: Vec::new(),
+                    fill_value: values.fill_value,
+                    missing: None,
+                }
+            } else {
+                self.region(path, start, count)?
+            };
+        let metadata = self.numeric_metadata(path)?;
+        let missing: Vec<bool> =
+            if let Some(mask) = self.integer_missing_mask(path, start, count)? {
+                mask
+            } else {
+                region
+                    .data
+                    .iter()
+                    .map(|value| metadata.is_missing(*value))
+                    .collect()
+            };
+        let values = region
+            .data
+            .into_iter()
+            .zip(&missing)
+            .map(|(value, missing)| {
+                if *missing {
+                    value
+                } else {
+                    metadata.decode_valid(value, encoding)
+                }
+            })
+            .collect();
+        Ok(cf::CfRegion {
+            values,
+            shape: region.shape,
+            missing,
+        })
+    }
+
+    fn integer_missing_mask(
+        &self,
+        path: &str,
+        start: &[usize],
+        count: &[usize],
+    ) -> Result<Option<Vec<bool>>> {
+        use numeric::integer::IntegerValidity;
+        macro_rules! hdf_mask {
+            ($dataset:expr, $ty:ty) => {{
+                let dataset = $dataset;
+                let validity = IntegerValidity::<$ty>::read(
+                    |name| {
+                        dataset
+                            .attr(name)
+                            .and_then(|attribute| attribute.read_raw::<$ty>())
+                            .unwrap_or_default()
+                    },
+                    self.format != FileFormat::Hdf5,
+                )
+                .map_err(error)?;
+                let values = if count.is_empty() {
+                    dataset.read_raw::<$ty>().map_err(error)?
+                } else {
+                    let slices: Vec<SliceOrIndex> = start
+                        .iter()
+                        .zip(count)
+                        .map(|(&first, &length)| (first..first + length).into())
+                        .collect();
+                    dataset
+                        .read_slice::<$ty, _, IxDyn>(Hyperslab::from(slices))
+                        .map_err(error)?
+                        .into_raw_vec_and_offset()
+                        .0
+                };
+                Some(
+                    values
+                        .into_iter()
+                        .map(|value| validity.is_missing(value))
+                        .collect(),
+                )
+            }};
+        }
+        macro_rules! nc_mask {
+            ($file:expr, $variable:expr, $ty:ty) => {{
+                let variable = $variable;
+                let validity = IntegerValidity::<$ty>::read(
+                    |name| {
+                        variable
+                            .attribute(name)
+                            .map(|attr| match &attr.value {
+                                NcAttrValue::Int64s(values) => {
+                                    values.iter().map(|v| *v as $ty).collect()
+                                }
+                                NcAttrValue::UInt64s(values) => {
+                                    values.iter().map(|v| *v as $ty).collect()
+                                }
+                                _ => Vec::new(),
+                            })
+                            .unwrap_or_default()
+                    },
+                    true,
+                )
+                .map_err(error)?;
+                let selections = start
+                    .iter()
+                    .zip(count)
+                    .map(|(&first, &length)| NcSliceInfoElem::Slice {
+                        start: first as u64,
+                        end: (first + length) as u64,
+                        step: 1,
+                    })
+                    .collect();
+                let values = $file
+                    .read_variable_slice::<$ty>(
+                        path.trim_start_matches('/'),
+                        &NcSliceInfo { selections },
+                    )
+                    .map_err(error)?
+                    .into_raw_vec_and_offset()
+                    .0;
+                Some(
+                    values
+                        .into_iter()
+                        .map(|value| validity.is_missing(value))
+                        .collect(),
+                )
+            }};
+        }
+        Ok(match &self.inner {
+            Backend::Hdf5(file) => {
+                let dataset = self.region_h5_dataset(file, path)?;
+                match dataset
+                    .dtype()
+                    .map_err(error)?
+                    .to_descriptor()
+                    .map_err(error)?
+                {
+                    TypeDescriptor::Integer(IntSize::U8) => hdf_mask!(&dataset, i64),
+                    TypeDescriptor::Unsigned(IntSize::U8) => hdf_mask!(&dataset, u64),
+                    _ => None,
+                }
+            }
+            Backend::ClassicNetcdf(file) => {
+                let variable = file.variable(path.trim_start_matches('/')).map_err(error)?;
+                match variable.dtype() {
+                    NcType::Int64 => nc_mask!(file, variable, i64),
+                    NcType::UInt64 => nc_mask!(file, variable, u64),
+                    _ => None,
+                }
+            }
+            Backend::Unavailable => return Err(error("file is being updated")),
+        })
+    }
+
     /// Read a region with all declared missing markers represented by one fill value.
     ///
     /// Analysis and visualization can use the returned `fill_value` consistently
@@ -670,9 +858,33 @@ impl File {
         count: &[usize],
         encoding: ValueEncoding,
     ) -> Result<Region> {
-        let mut region = self.region(path, start, count)?;
-        self.numeric_metadata(path)?
-            .apply(&mut region, encoding, true);
+        let cf = self.cf_region_with_encoding(path, start, count, encoding)?;
+        let metadata = self.numeric_metadata(path)?;
+        let fill_value = metadata
+            .fill_marker()
+            .filter(|value| value.is_finite())
+            .or_else(|| {
+                cf.values
+                    .iter()
+                    .zip(&cf.missing)
+                    .find_map(|(&value, &missing)| (missing && value.is_finite()).then_some(value))
+            })
+            .or_else(|| metadata.fill_marker());
+        let mut region = Region {
+            data: cf.values,
+            shape: cf.shape,
+            fill_value,
+            missing: Some(cf.missing),
+        };
+        // Keep the legacy representative for missing finite values, while
+        // consumers use the independent mask to distinguish valid collisions.
+        if let Some(fill) = region.fill_value {
+            for (index, value) in region.data.iter_mut().enumerate() {
+                if region.missing.as_ref().unwrap()[index] && value.is_finite() {
+                    *value = fill;
+                }
+            }
+        }
         Ok(region)
     }
 
@@ -766,6 +978,7 @@ impl File {
             data,
             shape: count.to_vec(),
             fill_value,
+            missing: None,
         };
         if encoding == ValueEncoding::Physical {
             self.numeric_metadata(path)?

@@ -164,7 +164,7 @@ impl App {
             for offset in 0..count {
                 let value = values.as_ref().ok().and_then(|region| {
                     region.data.get(offset).map(|&value| {
-                        if region.fill_value == Some(value) {
+                        if region.is_missing(offset) {
                             "Fill".to_owned()
                         } else {
                             format_value(value, self.settings.display_decimals)

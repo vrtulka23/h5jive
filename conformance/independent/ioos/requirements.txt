@@ -1,0 +1,5 @@
+# Pinned upstream revision containing the CF 1.12 checker suite.
+# PyPI compliance-checker 6.1.0 does not include cf:1.12; at the time of
+# writing, this commit is the latest upstream revision with that suite and no
+# CF 1.13 checker suite exists yet.
+compliance-checker @ git+https://github.com/ioos/compliance-checker.git@d07d07732538f11d5def03931edfc956b88ecb09
