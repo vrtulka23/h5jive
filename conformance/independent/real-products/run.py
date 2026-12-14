@@ -176,6 +176,15 @@ def parse_header(text):
     }
 
 
+def placeholder_standard_name_variables(header):
+    return sorted(
+        name
+        for name, attributes in header["variable_attributes"].items()
+        if isinstance(attributes.get("standard_name"), str)
+        and attributes["standard_name"].strip().lower() in {"", "unknown"}
+    )
+
+
 def ncdump_values(tools, path, variable, log_path=None):
     output = ncdump(
         tools, ["-p", "9,17", "-v", variable, str(path)], log_path=log_path
@@ -733,6 +742,14 @@ def main():
                 == len(native_columns),
                 f"source indices time={len(native_times)} row={len(native_rows)} column={len(native_columns)}",
             )
+            placeholder_names = placeholder_standard_name_variables(
+                headers["era5_native"]
+            )
+            check.check(
+                "era5 native omits placeholder standard names",
+                not placeholder_names,
+                repr(placeholder_names),
+            )
             for variable, expected in [("u10", expected_u10), ("v10", expected_v10)]:
                 compare_values(
                     check,
@@ -790,6 +807,14 @@ def main():
                 == len(native_columns),
                 repr(headers["era5_series"]["dimensions"]),
             )
+            placeholder_names = placeholder_standard_name_variables(
+                headers["era5_series"]
+            )
+            check.check(
+                "era5 series omits placeholder standard names",
+                not placeholder_names,
+                repr(placeholder_names),
+            )
             for variable, expected in [("u10", expected_u10), ("v10", expected_v10)]:
                 compare_values(
                     check,
@@ -831,6 +856,26 @@ def main():
                 headers["era5_mosaic"]["dimensions"].get("latitude") == height
                 and headers["era5_mosaic"]["dimensions"].get("longitude") == width,
                 repr(headers["era5_mosaic"]["dimensions"]),
+            )
+            placeholder_names = placeholder_standard_name_variables(
+                headers["era5_mosaic"]
+            )
+            check.check(
+                "era5 mosaic omits placeholder standard names",
+                not placeholder_names,
+                repr(placeholder_names),
+            )
+            check.check(
+                "era5 mosaic preserves u10 long_name",
+                headers["era5_mosaic"]["variable_attributes"]
+                .get("u10", {})
+                .get("long_name")
+                == "10 metre U wind component",
+                repr(
+                    headers["era5_mosaic"]["variable_attributes"]
+                    .get("u10", {})
+                    .get("long_name")
+                ),
             )
             for variable, source in [("u10", era5_u10), ("v10", era5_v10)]:
                 sums = [0.0] * (width * height)
@@ -925,6 +970,14 @@ def main():
                 and headers["gridmet_native"]["dimensions"].get("column")
                 == len(gridmet_columns),
                 f"source indices time={len(gridmet_times)} row={len(gridmet_rows)} column={len(gridmet_columns)}",
+            )
+            placeholder_names = placeholder_standard_name_variables(
+                headers["gridmet_native"]
+            )
+            check.check(
+                "gridmet native omits placeholder standard names",
+                not placeholder_names,
+                repr(placeholder_names),
             )
             gridmet_output_attributes = headers["gridmet_native"][
                 "variable_attributes"

@@ -241,6 +241,21 @@
         "group-references",
         "independent-ioos"
       ]
+    },
+    {
+      "id": "H5-CF-EXP-005",
+      "level": "required",
+      "statement": "Subset exports omit non-conforming placeholder standard_name values (empty or case-insensitive 'unknown' after trimming) from copied variable and CRS metadata, preserve valid scientific names and other attributes, regenerate coordinate standard names, and treat placeholders as absent when checking combined-series compatibility.",
+      "status": "implemented",
+      "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#standard-name",
+      "implementation": [
+        "crates/data-source/src/subset/mod.rs",
+        "crates/data-source/src/subset/dependencies.rs",
+        "crates/data-source/src/subset/series.rs"
+      ],
+      "checks": [
+        "placeholder-standard-name"
+      ]
     }
   ],
   "checks": [
@@ -737,6 +752,28 @@
       ],
       "expected_tests": [
         "cf_exports_keep_group_references_local"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "placeholder-standard-name",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_exports_drop_placeholder_standard_names",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_exports_drop_placeholder_standard_names"
       ],
       "test_files": [
         "crates/data-source/tests/cf_conformance.rs"

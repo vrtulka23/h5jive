@@ -25,7 +25,7 @@ or a requirement to add unsupported scientific workflows.
 | Time filtering and combined-series time conversion | Supported for six calendar families | Standard/Gregorian, proleptic Gregorian, Julian, 365-day, 366-day, 360-day; series retain the calendar and require strictly increasing per-product time |
 | Native / series / mosaic numeric export encoding | Tested | Physical doubles; packing applied once, validity limits transformed, stale actual_range omitted; products can have different packing |
 | Retained export metadata dependencies | Tested within existing export layouts | Native/series exports include ancillary and cell-measure fields on the same grid, preserve scalar CRS containers and unit-length dimensioned CRS/grid-mapping variables as scalar outputs, and rewrite references. Retained links and real dimension identities are checked before publication. Incompatible, missing, or unsupported dependencies stop the export |
-| H5Jive-generated export metadata | Tested | Native, series, and mosaic exports declare CF-1.13, add CF geographic/time/channel metadata for generated variables, and keep grouped references local. Source variable metadata is copied, not certified |
+| H5Jive-generated export metadata | Tested | Native, series, and mosaic exports declare CF-1.13, add CF geographic/time/channel metadata for generated variables, drop placeholder `standard_name` values (`unknown` or empty), and keep grouped references local. Other source variable metadata is copied without controlled-vocabulary validation |
 | Independent CF-1.13 certification | Not available | No CF 1.13 checker suite exists. The pinned IOOS compliance-checker provides its latest suite, `cf:1.12`, and is run independently across 14 export layouts with documented version, dimension-order, and grouped-check limitations |
 | Legacy `_Unsigned` reinterpretation | Not implemented | Native unsigned NetCDF types are supported; reinterpreting a signed variable through the legacy attribute is not |
 | General unit conversion and controlled-vocabulary validation | Not provided | Unit labels and geographic aliases are supported; there is no complete UDUNITS converter or standard-name-table validator |
@@ -34,7 +34,7 @@ or a requirement to add unsupported scientific workflows.
 | Meshes / UGRID, ragged discrete sampling, general geometries, CF aggregation and gathering | No semantic decoder | Opening underlying NetCDF objects does not establish interpretation of their scientific topology or compression conventions |
 | SGRID, ACDD and other conventions | Outside this CF interpretation contract | Add separately versioned catalogs when corresponding functionality is provided |
 
-**The supported-workflow contract has executable evidence for all 13 registered requirements.**
+**The supported-workflow contract has executable evidence for all 14 registered requirements.**
 Run the verifier to establish PASS/FAIL for a checkout. This does not certify
 arbitrary files or imply support for the excluded features below.
 
@@ -54,10 +54,10 @@ conformance/independent/ioos/.venv/bin/python -m pip install \
   -r conformance/independent/ioos/requirements.txt
 ```
 
-The verifier then executes 23 named Rust checks (19 in
+The verifier then executes 24 named Rust checks (20 in
 [cf_conformance.rs](../../../crates/data-source/tests/cf_conformance.rs) and
 four GUI/cache tests) plus the independent `ioos-json` adapter over 14 generated
-exports: 24 checks in total. The JSON catalog contains every exact command and
+exports: 25 checks in total. The JSON catalog contains every exact command and
 implementation link. Tests create deterministic local fixtures and include
 classic NetCDF, NetCDF-4 and CDF-5 where relevant. A passing test is evidence
 for its assertions, not proof of every clause in the referenced CF chapter.
@@ -81,6 +81,7 @@ for its assertions, not proof of every clause in the referenced CF chapter.
 | Unit-length CRS containers | [subset/dependencies.rs](../../../crates/data-source/src/subset/dependencies.rs) | `cf_exports_preserve_unit_length_grid_mapping_containers` |
 | Lossy export rejection | [subset/](../../../crates/data-source/src/subset/) | `cf_subset_exports_reject_lossy_wide_integers_before_publication` |
 | Bounds editing | [metadata.rs](../../../crates/data-source/src/metadata.rs), [dimensions.rs](../../../crates/data-source/src/cf/dimensions.rs) | `cf_bounds_editor_validates_vertices_and_dimension_identity` |
+| Placeholder standard names | [subset/](../../../crates/data-source/src/subset/) | `cf_exports_drop_placeholder_standard_names` |
 
 ### Independent IOOS checker
 
@@ -134,6 +135,7 @@ New exact tests supplement the table above:
 - `cf_exports_preserve_unit_length_grid_mapping_containers`
 - `cf_exports_declare_cf_1_13_and_required_coordinate_metadata`
 - `cf_exports_keep_group_references_local`
+- `cf_exports_drop_placeholder_standard_names`
 - `cf_generic_dimension_coordinates_take_precedence_over_dipl_fallback`
 - `core::cf_conformance::tests::cf_gui_consumers_preserve_valid_decoded_fill_collisions`
 - `core::cf_conformance::tests::cf_gui_consumers_preserve_adjacent_64_bit_integer_masks`

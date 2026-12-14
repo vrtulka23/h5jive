@@ -100,8 +100,12 @@ source time range, with a two-endpoint `time_bounds` variable; when no common
 CF time coordinate is available it writes a dimensionless collapsed-layer
 `time` coordinate instead. Native and series time coordinates retain source
 units and calendar, and combined series normalize to seconds since 1970 in that
-retained calendar. Source variable metadata is copied rather than validated,
-so H5Jive does not certify arbitrary input attributes.
+retained calendar. When copying source variable metadata, H5Jive omits a
+placeholder `standard_name` whose trimmed value is empty or equals `unknown`
+(case-insensitive), because CF requires a controlled-vocabulary standard name;
+generated coordinates receive their canonical names instead. Other source
+`standard_name` values are copied without validating them against the CF
+Standard Name Table, so H5Jive does not certify arbitrary input attributes.
 
 Subset exports also record reproducibility provenance in root attributes. The
 output stores the H5Jive version, embedded source revision (with `-dirty` when

@@ -37,6 +37,8 @@ below `conformance/results/independent-real-products/`.
   independently recomputed counts, extrema, moments, quartiles, and outliers.
 - ERA5 native, combined-series, and mosaic exports and the GridMET native
   export are compared value-by-value with ncdump-derived selections.
+- Real-product export headers are checked for omitted placeholder
+  `standard_name` values while preserving ordinary metadata such as `long_name`.
 - Source SHA-256 digests, byte sizes, canonical paths, and provenance settings
   are independently recomputed.
 

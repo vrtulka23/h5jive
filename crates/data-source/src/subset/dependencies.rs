@@ -144,6 +144,12 @@ pub(super) fn expand(request: &SubsetRequest) -> Result<SubsetRequest, String> {
                                             "_FillValue" | "long_name" | "comment" | "history"
                                         )
                                     })
+                                    .filter(|a| {
+                                        a.name() != "standard_name"
+                                            || !a.value().is_ok_and(|value| {
+                                                attribute_has_placeholder_standard_name(&value)
+                                            })
+                                    })
                                     .map(|a| {
                                         Ok((
                                             a.name().to_owned(),
@@ -317,6 +323,13 @@ pub(super) fn reconcile(
                             }
                             let mut target = out.add_variable::<i32>(&name, &[]).map_err(err)?;
                             for attr in variable.attributes().filter(|a| a.name() != "_FillValue") {
+                                if attr.name() == "standard_name"
+                                    && attr.value().is_ok_and(|value| {
+                                        attribute_has_placeholder_standard_name(&value)
+                                    })
+                                {
+                                    continue;
+                                }
                                 target
                                     .put_attribute(attr.name(), attr.value().map_err(err)?)
                                     .map_err(err)?;

@@ -817,6 +817,19 @@ fn spatial_window(
 }
 /// Exported numeric variables are doubles in physical space. Packing and
 /// range attributes must describe that representation, never the source type.
+fn is_placeholder_standard_name(value: &str) -> bool {
+    let value = value.trim();
+    value.is_empty() || value.eq_ignore_ascii_case("unknown")
+}
+
+fn attribute_has_placeholder_standard_name(value: &Attr) -> bool {
+    match value {
+        Attr::Str(value) => is_placeholder_standard_name(value),
+        Attr::Strs(values) => values.len() == 1 && is_placeholder_standard_name(&values[0]),
+        _ => false,
+    }
+}
+
 fn copy_attrs(
     source: &Variable<'_>,
     target: &mut netcdf::VariableMut<'_>,
@@ -825,6 +838,13 @@ fn copy_attrs(
     let numeric = crate::numeric::NumericMetadata::read(|name| numeric_attribute(source, name))?;
     for attr in source.attributes() {
         let name = attr.name();
+        if name == "standard_name"
+            && attr
+                .value()
+                .is_ok_and(|value| attribute_has_placeholder_standard_name(&value))
+        {
+            continue;
+        }
         if skip.contains(&name)
             || matches!(
                 name,

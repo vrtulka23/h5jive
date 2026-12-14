@@ -26,6 +26,170 @@ impl Drop for Fixture {
     }
 }
 
+fn write_placeholder_standard_name_fixture(
+    path: &Path,
+    temperature_standard_name: Option<&str>,
+    time_start: f64,
+) {
+    let mut file = netcdf::create(path).unwrap();
+    for (name, count) in [("time", 2), ("latitude", 2), ("longitude", 2)] {
+        file.add_dimension(name, count).unwrap();
+    }
+    for (name, units, values) in [
+        ("latitude", "degrees_north", vec![10.0, 11.0]),
+        ("longitude", "degrees_east", vec![20.0, 21.0]),
+    ] {
+        let mut coordinate = file.add_variable::<f64>(name, &[name]).unwrap();
+        coordinate.put_attribute("units", units).unwrap();
+        coordinate
+            .put_attribute("standard_name", "unknown")
+            .unwrap();
+        coordinate.put_values(&values, ..).unwrap();
+    }
+    let mut time = file.add_variable::<f64>("time", &["time"]).unwrap();
+    time.put_attribute("standard_name", "time").unwrap();
+    time.put_attribute("units", "days since 2024-01-01 00:00:00")
+        .unwrap();
+    time.put_values(&[time_start, time_start + 1.0], ..)
+        .unwrap();
+    for (name, standard_name, values) in [
+        (
+            "temperature",
+            temperature_standard_name,
+            vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0],
+        ),
+        (
+            "pressure",
+            Some("air_pressure"),
+            vec![
+                1000.0, 1001.0, 1002.0, 1003.0, 1004.0, 1005.0, 1006.0, 1007.0,
+            ],
+        ),
+    ] {
+        let mut variable = file
+            .add_variable::<f64>(name, &["time", "latitude", "longitude"])
+            .unwrap();
+        variable.put_attribute("units", "1").unwrap();
+        variable
+            .put_attribute("long_name", format!("{name} long name"))
+            .unwrap();
+        if let Some(standard_name) = standard_name {
+            variable
+                .put_attribute("standard_name", standard_name)
+                .unwrap();
+        }
+        variable.put_values(&values, ..).unwrap();
+    }
+}
+
+#[test]
+fn cf_exports_drop_placeholder_standard_names() {
+    use h5jive_data::*;
+    let source = Fixture::new();
+    write_placeholder_standard_name_fixture(&source.0, Some(" unknown "), 0.0);
+    let discovered = inspect_subset_product(&source.0).unwrap();
+    let temperature = discovered
+        .iter()
+        .find(|variable| variable.path == "temperature")
+        .cloned()
+        .unwrap();
+    let pressure = discovered
+        .iter()
+        .find(|variable| variable.path == "pressure")
+        .cloned()
+        .unwrap();
+    let requested = vec![temperature.clone(), pressure];
+    for mode in [
+        SubsetMode::Native,
+        SubsetMode::TimeSeries,
+        SubsetMode::Mosaic,
+    ] {
+        let output = Fixture::new();
+        export_subset(&SubsetRequest {
+            products: vec![source.0.clone()],
+            variables: requested.clone(),
+            bounds: SubsetBounds {
+                west: 19.5,
+                east: 21.5,
+                south: 9.5,
+                north: 11.5,
+            },
+            from_date: String::new(),
+            through_date: String::new(),
+            mode,
+            series_group: "combined".into(),
+            series_dimension: "product".into(),
+            mosaic_method: MosaicMethod::Mean,
+            mosaic_sampling: MosaicSampling::Center,
+            scan_filter: ScanFilter::Both,
+            resolution: 1.0,
+            output: output.0.clone(),
+            geolocation_rules: Vec::new(),
+        })
+        .unwrap();
+        let file = netcdf::open(&output.0).unwrap();
+        let prefix = match mode {
+            SubsetMode::Native => "product_0000/",
+            SubsetMode::TimeSeries => "combined/",
+            SubsetMode::Mosaic => "",
+        };
+        let temperature = file.variable(&format!("{prefix}temperature")).unwrap();
+        assert!(temperature.attribute("standard_name").is_none());
+        assert_eq!(
+            variable_attribute_text(&temperature, "long_name"),
+            "temperature long name"
+        );
+        assert_eq!(variable_attribute_text(&temperature, "units"), "1");
+        let pressure = file.variable(&format!("{prefix}pressure")).unwrap();
+        assert_eq!(
+            variable_attribute_text(&pressure, "standard_name"),
+            "air_pressure"
+        );
+        let latitude = file.variable(&format!("{prefix}latitude")).unwrap();
+        assert_eq!(
+            variable_attribute_text(&latitude, "standard_name"),
+            "latitude"
+        );
+        let longitude = file.variable(&format!("{prefix}longitude")).unwrap();
+        assert_eq!(
+            variable_attribute_text(&longitude, "standard_name"),
+            "longitude"
+        );
+    }
+
+    let second = Fixture::new();
+    write_placeholder_standard_name_fixture(&second.0, None, 2.0);
+    let output = Fixture::new();
+    export_subset(&SubsetRequest {
+        products: vec![source.0.clone(), second.0.clone()],
+        variables: requested,
+        bounds: SubsetBounds {
+            west: 19.5,
+            east: 21.5,
+            south: 9.5,
+            north: 11.5,
+        },
+        from_date: String::new(),
+        through_date: String::new(),
+        mode: SubsetMode::TimeSeries,
+        series_group: "combined".into(),
+        series_dimension: "product".into(),
+        mosaic_method: MosaicMethod::Mean,
+        mosaic_sampling: MosaicSampling::Center,
+        scan_filter: ScanFilter::Both,
+        resolution: 1.0,
+        output: output.0.clone(),
+        geolocation_rules: Vec::new(),
+    })
+    .unwrap();
+    let file = netcdf::open(&output.0).unwrap();
+    assert!(file
+        .variable("combined/temperature")
+        .unwrap()
+        .attribute("standard_name")
+        .is_none());
+}
+
 #[test]
 fn cf_exports_reconcile_crs_ancillary_and_cell_measure_dependencies() {
     use h5jive_data::*;

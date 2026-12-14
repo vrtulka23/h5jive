@@ -17,7 +17,17 @@ fn validate_variable_encoding(
     path: &str,
 ) -> Result<(), String> {
     for key in ["units", "standard_name"] {
-        if attr_string(source, key) != attr_string(reference, key) {
+        let mut source_value = attr_string(source, key);
+        let mut reference_value = attr_string(reference, key);
+        if key == "standard_name" {
+            if is_placeholder_standard_name(&source_value) {
+                source_value.clear();
+            }
+            if is_placeholder_standard_name(&reference_value) {
+                reference_value.clear();
+            }
+        }
+        if source_value != reference_value {
             return Err(format!(
                 "{} has different {key} for {path}",
                 display_path(product)
