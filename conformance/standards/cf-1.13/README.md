@@ -24,7 +24,7 @@ or a requirement to add unsupported scientific workflows.
 | Footprints and bounds | Partial | Rendering uses explicit quadrilaterals or configured regular-grid deduction. Bounds editing validates dimension identities and interval/polygon vertex counts; arbitrary polygons are not rendered |
 | Time filtering and combined-series time conversion | Supported for six calendar families | Standard/Gregorian, proleptic Gregorian, Julian, 365-day, 366-day, 360-day; series retain the calendar and require strictly increasing per-product time |
 | Native / series / mosaic numeric export encoding | Tested | Physical doubles; packing applied once, validity limits transformed, stale actual_range omitted; products can have different packing |
-| Retained export metadata dependencies | Tested within existing export layouts | Native/series exports include ancillary and cell-measure fields on the same grid, copy scalar CRS containers, and rewrite references. Retained links and real dimension identities are checked before publication. Incompatible, missing, or unsupported dependencies stop the export |
+| Retained export metadata dependencies | Tested within existing export layouts | Native/series exports include ancillary and cell-measure fields on the same grid, preserve scalar CRS containers and unit-length dimensioned CRS/grid-mapping variables as scalar outputs, and rewrite references. Retained links and real dimension identities are checked before publication. Incompatible, missing, or unsupported dependencies stop the export |
 | H5Jive-generated export metadata | Tested | Native, series, and mosaic exports declare CF-1.13, add CF geographic/time/channel metadata for generated variables, and keep grouped references local. Source variable metadata is copied, not certified |
 | Independent CF-1.13 certification | Not available | No CF 1.13 checker suite exists. The pinned IOOS compliance-checker provides its latest suite, `cf:1.12`, and is run independently across 14 export layouts with documented version, dimension-order, and grouped-check limitations |
 | Legacy `_Unsigned` reinterpretation | Not implemented | Native unsigned NetCDF types are supported; reinterpreting a signed variable through the legacy attribute is not |
@@ -54,10 +54,10 @@ conformance/independent/ioos/.venv/bin/python -m pip install \
   -r conformance/independent/ioos/requirements.txt
 ```
 
-The verifier then executes 22 named Rust checks (18 in
+The verifier then executes 23 named Rust checks (19 in
 [cf_conformance.rs](../../../crates/data-source/tests/cf_conformance.rs) and
 four GUI/cache tests) plus the independent `ioos-json` adapter over 14 generated
-exports: 23 checks in total. The JSON catalog contains every exact command and
+exports: 24 checks in total. The JSON catalog contains every exact command and
 implementation link. Tests create deterministic local fixtures and include
 classic NetCDF, NetCDF-4 and CDF-5 where relevant. A passing test is evidence
 for its assertions, not proof of every clause in the referenced CF chapter.
@@ -78,6 +78,7 @@ for its assertions, not proof of every clause in the referenced CF chapter.
 | Physical export representation | [subset/](../../../crates/data-source/src/subset/) | `cf_all_subset_exports_write_physical_values_and_compatible_metadata` |
 | CF-1.13 declaration and generated metadata | [subset/](../../../crates/data-source/src/subset/) | `cf_exports_declare_cf_1_13_and_required_coordinate_metadata` |
 | Group-local references | [subset/dependencies.rs](../../../crates/data-source/src/subset/dependencies.rs) | `cf_exports_keep_group_references_local` |
+| Unit-length CRS containers | [subset/dependencies.rs](../../../crates/data-source/src/subset/dependencies.rs) | `cf_exports_preserve_unit_length_grid_mapping_containers` |
 | Lossy export rejection | [subset/](../../../crates/data-source/src/subset/) | `cf_subset_exports_reject_lossy_wide_integers_before_publication` |
 | Bounds editing | [metadata.rs](../../../crates/data-source/src/metadata.rs), [dimensions.rs](../../../crates/data-source/src/cf/dimensions.rs) | `cf_bounds_editor_validates_vertices_and_dimension_identity` |
 
@@ -115,7 +116,9 @@ invocation and raw-report locations.
 ## Export and discovery boundaries
 
 Common-grid dependencies are automatically included in native and series
-exports. Scalar CRS definitions are retained; series reject differing relationship
+exports. Scalar CRS definitions are retained, and a unit-length dimensioned
+CRS or grid-mapping container is written as a scalar output so its references
+remain valid; series reject differing relationship
 metadata or CRS definitions. Ancillary or cell-measure arrays with different
 layouts, integer bit-mask exports, and unsupported retained bounds/climatology
 layouts produce explicit errors before publication. Uncopied regular-axis bounds
@@ -128,6 +131,7 @@ aggregation method.
 New exact tests supplement the table above:
 
 - `cf_exports_reconcile_crs_ancillary_and_cell_measure_dependencies`
+- `cf_exports_preserve_unit_length_grid_mapping_containers`
 - `cf_exports_declare_cf_1_13_and_required_coordinate_metadata`
 - `cf_exports_keep_group_references_local`
 - `cf_generic_dimension_coordinates_take_precedence_over_dipl_fallback`

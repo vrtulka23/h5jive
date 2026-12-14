@@ -76,6 +76,13 @@ Supported adapters:
   written limitation/skip reasons are enforced in the same way. Checker
   identity must include nonempty package and version data and tool identities
   for `ncdump`, `nccopy`, and `nc-config`.
+- `real-products-json`: the command prints the same schema-version-1 JSON
+  summary shape from the independent real-product adapter. It uses `ncdump`
+  and `nc-config` to verify committed real-product statistics, exported
+  arrays, coordinate selections, and provenance. Fixture names, assertion
+  counts, unexpected-failure checks, and written limitation/skip reasons are
+  enforced in the same way; checker identity must include nonempty package and
+  version data and tool identities for `ncdump` and `nc-config`.
 
 Only run catalogs from a trusted checkout: commands are executable repository
 code, just like build scripts.

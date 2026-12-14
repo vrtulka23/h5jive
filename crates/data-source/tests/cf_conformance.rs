@@ -177,6 +177,84 @@ fn cf_exports_reconcile_crs_ancillary_and_cell_measure_dependencies() {
 }
 
 #[test]
+fn cf_exports_preserve_unit_length_grid_mapping_containers() {
+    use h5jive_data::*;
+    let source = Fixture::new();
+    {
+        let mut file = netcdf::create(&source.0).unwrap();
+        for (name, length) in [("row", 2), ("column", 2), ("crs", 1)] {
+            file.add_dimension(name, length).unwrap();
+        }
+        for (name, dim, units) in [
+            ("latitude", "row", "degrees_north"),
+            ("longitude", "column", "degrees_east"),
+        ] {
+            let mut coordinate = file.add_variable::<f64>(name, &[dim]).unwrap();
+            coordinate.put_attribute("units", units).unwrap();
+            coordinate.put_values(&[0.0, 1.0], ..).unwrap();
+        }
+        let mut crs = file.add_variable::<u16>("crs", &["crs"]).unwrap();
+        crs.put_attribute("grid_mapping_name", "latitude_longitude")
+            .unwrap();
+        crs.put_attribute("earth_radius", 6371000.0).unwrap();
+        crs.put_values(&[0], ..).unwrap();
+        let mut field = file
+            .add_variable::<f64>("temperature", &["row", "column"])
+            .unwrap();
+        field.put_attribute("units", "K").unwrap();
+        field.put_attribute("grid_mapping", "crs").unwrap();
+        field.put_values(&[1.0, 2.0, 3.0, 4.0], ..).unwrap();
+    }
+    let variable = inspect_subset_product(&source.0)
+        .unwrap()
+        .into_iter()
+        .find(|variable| variable.path == "temperature")
+        .unwrap();
+    for mode in [SubsetMode::Native, SubsetMode::TimeSeries] {
+        let output = Fixture::new();
+        export_subset(&SubsetRequest {
+            products: vec![source.0.clone()],
+            variables: vec![variable.clone()],
+            bounds: SubsetBounds {
+                west: -0.5,
+                east: 1.5,
+                south: -0.5,
+                north: 1.5,
+            },
+            from_date: String::new(),
+            through_date: String::new(),
+            mode,
+            series_group: "combined".into(),
+            series_dimension: "product".into(),
+            mosaic_method: MosaicMethod::Mean,
+            mosaic_sampling: MosaicSampling::Center,
+            scan_filter: ScanFilter::Both,
+            resolution: 1.0,
+            output: output.0.clone(),
+            geolocation_rules: Vec::new(),
+        })
+        .unwrap();
+        let file = netcdf::open(&output.0).unwrap();
+        let prefix = match mode {
+            SubsetMode::Native => "product_0000/",
+            SubsetMode::TimeSeries => "combined/",
+            SubsetMode::Mosaic => "",
+        };
+        let crs = file.variable(&format!("{prefix}crs")).unwrap();
+        assert!(crs.dimensions().is_empty());
+        assert_eq!(
+            crs.attribute_value("earth_radius").unwrap().unwrap(),
+            netcdf::AttributeValue::Double(6371000.0)
+        );
+        let field = file.variable(&format!("{prefix}temperature")).unwrap();
+        assert_eq!(
+            field.attribute_value("grid_mapping").unwrap().unwrap(),
+            netcdf::AttributeValue::Str("crs".into())
+        );
+    }
+}
+
+#[test]
 fn cf_generic_dimension_coordinates_take_precedence_over_dipl_fallback() {
     use h5jive_data::*;
     let source = Fixture::new();

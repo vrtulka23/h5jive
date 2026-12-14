@@ -103,6 +103,26 @@ units and calendar, and combined series normalize to seconds since 1970 in that
 retained calendar. Source variable metadata is copied rather than validated,
 so H5Jive does not certify arbitrary input attributes.
 
+Subset exports also record reproducibility provenance in root attributes. The
+output stores the H5Jive version, embedded source revision (with `-dirty` when
+tracked files differ), a UTC ISO-8601 export timestamp, the export mode, the
+selection bounds, date range, scan filter, and each originally requested
+variable's path, shape, regular-grid status, time coordinate, and coordinate
+metadata. Each source product is identified by canonical path, streaming
+SHA-256 digest, and byte size. Combined-series exports record the series group
+and dimension; mosaics record the method, sampling, resolution, configured
+limits, and explicit channel selection. A matching `history` entry summarizes
+the export identity. These attributes describe the inputs and settings used;
+they do not validate the scientific correctness of arbitrary source metadata.
+The implementation is `crates/data-source/src/subset/provenance.rs`.
+
+The conformance evidence independently recomputes several of these claims from
+committed real products using `ncdump` and the Python standard library. That
+adapter checks source hashes, provenance, ERA5 and GridMET statistics, and
+selected native, combined-series, and mosaic export arrays, but it is a scoped
+regression baseline rather than NIST StRD certification. See
+[Conformance and scientific assurance](conformance.md).
+
 ## Coordinates and footprints
 
 ### Geolocation
@@ -338,6 +358,8 @@ then the home folder.
 | --- | --- |
 | Gridded-mosaic sampling and aggregation | `crates/data-source/src/subset/mosaic.rs` |
 | Subset geolocation and coordinate selection | `crates/data-source/src/subset/mod.rs` |
+| Subset-export provenance metadata | `crates/data-source/src/subset/provenance.rs` |
+| Statistics and sampled approximations | `crates/data-source/src/statistics.rs` |
 | Map footprint and reduced-detail aggregation | `crates/h5jive/src/core/geospatial.rs`, `crates/h5jive/src/app/views/world_map/data.rs` |
 | 3D raycast and volume previews | `crates/h5jive/src/app/volume_raycast.rs` |
 | Export figure composition | `crates/h5jive/src/app/export.rs` and the view-specific figure modules |

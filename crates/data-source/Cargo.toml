@@ -13,6 +13,7 @@ netcdf-reader = { version = "0.9", features = ["cf"] }
 netcdf = "0.12.1"
 netcdf-sys = "0.9"
 ndarray = "0.17"
+sha2 = "0.10"
 twox-hash = { version = "2.1", default-features = false, features = ["std", "xxhash3_128"] }
 
 [dev-dependencies]

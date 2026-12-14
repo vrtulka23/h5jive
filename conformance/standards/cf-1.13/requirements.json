@@ -204,7 +204,8 @@
         "crates/data-source/src/subset/dependencies.rs"
       ],
       "checks": [
-        "export-dependencies"
+        "export-dependencies",
+        "unit-length-grid-mapping"
       ]
     },
     {
@@ -568,6 +569,28 @@
       ],
       "expected_tests": [
         "cf_exports_reconcile_crs_ancillary_and_cell_measure_dependencies"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "unit-length-grid-mapping",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_exports_preserve_unit_length_grid_mapping_containers",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_exports_preserve_unit_length_grid_mapping_containers"
       ],
       "test_files": [
         "crates/data-source/tests/cf_conformance.rs"

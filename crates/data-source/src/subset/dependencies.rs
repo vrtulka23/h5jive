@@ -293,7 +293,13 @@ pub(super) fn reconcile(
                         let variable = source
                             .variable(original.trim_start_matches('/'))
                             .ok_or("Referenced source variable missing")?;
-                        if !variable.dimensions().is_empty() {
+                        let unit_length_grid_mapping = attribute == "grid_mapping"
+                            && !variable.dimensions().is_empty()
+                            && variable
+                                .dimensions()
+                                .iter()
+                                .all(|dimension| dimension.len() == 1);
+                        if !variable.dimensions().is_empty() && !unit_length_grid_mapping {
                             return Err(format!("Cannot preserve CF {attribute} dependency {original}: its layout is outside this export's supported common-grid variables. No output was published."));
                         }
                         let base = original.rsplit('/').next().unwrap();

@@ -10,6 +10,14 @@
       "path": "scientific/numeric/requirements.json"
     },
     {
+      "id": "scientific-reproducibility",
+      "path": "scientific/reproducibility/requirements.json"
+    },
+    {
+      "id": "scientific-reference-validation",
+      "path": "scientific/reference-validation/requirements.json"
+    },
+    {
       "id": "hdf5-backend-1",
       "path": "standards/hdf5-backend-1/requirements.json"
     },

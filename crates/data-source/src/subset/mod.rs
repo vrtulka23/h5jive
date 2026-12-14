@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 mod dependencies;
 mod mosaic;
 mod native;
+mod provenance;
 mod series;
 use mosaic::*;
 use native::*;
@@ -965,6 +966,7 @@ pub fn export_subset_with_options(
     if request.output.exists() {
         return Err("Output file already exists".into());
     }
+    let requested_variables = request.variables.clone();
     let expanded = dependencies::expand(request)?;
     let request = &expanded;
     let staged_output = StagedOutput::new(&request.output, "subset", "nc").map_err(err)?;
@@ -973,8 +975,6 @@ pub fn export_subset_with_options(
         out.add_attribute("Conventions", crate::cf::TARGET_VERSION)
             .map_err(err)?;
         out.add_attribute("title", "H5Jive subset export")
-            .map_err(err)?;
-        out.add_attribute("history", "Subset exported by H5Jive")
             .map_err(err)?;
         out.add_attribute("geospatial_lat_min", request.bounds.south)
             .map_err(err)?;
@@ -1040,6 +1040,14 @@ pub fn export_subset_with_options(
         if used == 0 {
             return Err("No selected product has values inside the bounds and time range".into());
         }
+        provenance::write(
+            &mut out,
+            request,
+            &requested_variables,
+            limits,
+            channels,
+            used,
+        )?;
         out.close().map_err(err)?;
         dependencies::validate(staged_output.path())?;
         staged_output.publish_new(&request.output).map_err(err)?;

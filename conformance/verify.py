@@ -20,10 +20,11 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "conformance"
 STATUSES = {"planned", "in_progress", "implemented", "not_applicable"}
-ADAPTERS = {"libtest", "ioos-json", "hdf5-json", "netcdf-json"}
+ADAPTERS = {"libtest", "ioos-json", "hdf5-json", "netcdf-json", "real-products-json"}
 BACKEND_ADAPTERS = {
     "hdf5-json": ("h5dump", "h5ls", "h5diff", "h5repack"),
     "netcdf-json": ("ncdump", "nccopy", "nc-config"),
+    "real-products-json": ("ncdump", "nc-config"),
 }
 
 
@@ -303,6 +304,9 @@ def run_catalog(catalog, output_dir, cache):
             environment["H5JIVE_IOOS_REPORT_DIR"] = str(output_dir / "independent-ioos")
             environment["H5JIVE_HDF5_REPORT_DIR"] = str(output_dir / "independent-hdf5")
             environment["H5JIVE_NETCDF_REPORT_DIR"] = str(output_dir / "independent-netcdf")
+            environment["H5JIVE_REAL_PRODUCTS_REPORT_DIR"] = str(
+                output_dir / "independent-real-products"
+            )
             completed = subprocess.run(check["command"], cwd=ROOT, env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
             cache[key] = (completed.returncode, completed.stdout)
         exit_code, output = cache[key]

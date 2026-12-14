@@ -264,19 +264,24 @@ for an existing tag creates the platform archives and checksum manifest.
 H5Jive records versioned standards and scientific requirements in a shared
 [conformance framework](conformance/README.md). Each catalog states its scope,
 links requirements to implementation and named regression tests, and produces
-verification reports. Supported, partial, and unsupported behavior are documented
-explicitly; opening a dataset does not certify its conformance.
+verification reports, including independent checker runs where available.
+Supported, partial, and unsupported behavior are documented explicitly; opening
+a dataset does not certify its conformance.
 
 | Area | Coverage and evidence |
 | --- | --- |
 | CF 1.13 interpretation for supported workflows | [CF coverage, limitations, implementation, and tests](conformance/standards/cf-1.13/README.md) |
+| HDF5 backend interpretation for supported workflows | [HDF5 coverage, limitations, implementation, tests, and independent tool check](conformance/standards/hdf5-backend-1/README.md) |
+| NetCDF data-model interpretation for supported workflows | [NetCDF coverage, limitations, implementation, tests, and independent tool check](conformance/standards/netcdf-model-1/README.md) |
 | Scientific numeric correctness | [Numeric interpretation and export contracts](conformance/scientific/numeric/README.md) |
+| Reproducible subset-export provenance | [Export provenance contract, source hashing, and independent real-product check](conformance/scientific/reproducibility/README.md) |
+| Independent numerical and real-product validation | [Statistics reference behavior and independent ncdump recomputation](conformance/scientific/reference-validation/README.md) |
 
 See the [conformance guide](docs/src/conformance.md) for an overview,
 [verification instructions](conformance/README.md#verify-a-checkout) to reproduce
 the evidence, and the [catalog format](conformance/FORMAT.md) to add another
-standard or scientific contract. Future conformances will be listed here and in
-the [registry](conformance/registry.json).
+standard or scientific contract. The complete current set is registered in the
+[registry](conformance/registry.json).
 
 The Natural Earth map background uses
 [public-domain Natural Earth data](https://www.naturalearthdata.com/about/terms-of-use/).

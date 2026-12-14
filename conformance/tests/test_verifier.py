@@ -34,6 +34,8 @@ class EvidenceTests(unittest.TestCase):
             "standards/hdf5-backend-1/requirements.json",
             "standards/netcdf-model-1/requirements.json",
             "scientific/numeric/requirements.json",
+            "scientific/reproducibility/requirements.json",
+            "scientific/reference-validation/requirements.json",
         ]:
             v.load_catalog(v.BASE / name)
 
@@ -184,6 +186,7 @@ class IndependentAdapterTests(unittest.TestCase):
 BACKEND_TOOLS = {
     "hdf5-json": ("h5dump", "h5ls", "h5diff", "h5repack"),
     "netcdf-json": ("ncdump", "nccopy", "nc-config"),
+    "real-products-json": ("ncdump", "nc-config"),
 }
 BACKEND_FIXTURES = {
     "hdf5-json": (
@@ -205,6 +208,15 @@ BACKEND_FIXTURES = {
         "classic_mutated",
         "netcdf4_mutated",
         "netcdf4_copy_guard",
+    ),
+    "real-products-json": (
+        "provenance",
+        "era5_statistics",
+        "gridmet_statistics",
+        "era5_native",
+        "era5_series",
+        "era5_mosaic",
+        "gridmet_native",
     ),
 }
 

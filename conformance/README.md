@@ -12,6 +12,8 @@ The [guide](../docs/src/conformance.md) gives a shorter overview.
 | [HDF5 backend 1](standards/hdf5-backend-1/README.md) | Groups, links, supported datatypes, layouts/filters, typed attributes, guarded mutations, dimension scales, and copy safety | 11 scoped requirements with 12 named Rust checks and a 7-fixture independent HDF Group tool check. Not universal HDF5 validation |
 | [NetCDF model 1](standards/netcdf-model-1/README.md) | Classic/64-bit offset/CDF-5/NetCDF-4 containers, classic and enhanced model reads, user-defined type boundaries, metadata edits, fill/packing, and copy guard | 8 scoped requirements with 8 named Rust checks and a 9-fixture independent Unidata tool check. Not general NetCDF validation |
 | [Scientific numeric contract 1](scientific/numeric/README.md) | Missing markers, validity, exact integer masks, default fills, and physical export encoding | Implemented within the stated scope; execute checks to verify a revision |
+| [Reproducible export provenance](scientific/reproducibility/README.md) | H5Jive subset-export version, revision, timestamp, selection, source hashes, and mode-specific settings | 5 scoped requirements with named Rust checks and an independent real-product provenance check. Not arbitrary source-metadata validation |
+| [Independent reference validation](scientific/reference-validation/README.md) | Numerical reference behavior and independent ncdump recomputation of committed real-product statistics and exports | 6 scoped requirements with named Rust checks and a seven-fixture independent real-product adapter. Not NIST StRD certification or a universal dataset guarantee |
 
 ## Verify a checkout
 
@@ -35,12 +37,14 @@ conformance/independent/ioos/.venv/bin/python -m pip install \
 
 ```sh
 python3 conformance/verify.py scientific-numeric
+python3 conformance/verify.py scientific-reproducibility
+python3 conformance/verify.py scientific-reference-validation
 python3 conformance/verify.py cf-1.13
 python3 conformance/verify.py hdf5-backend-1
 python3 conformance/verify.py netcdf-model-1
 ```
 
-`verify.py cf-1.13` executes the 22 named Rust checks plus the `ioos-json`
+`verify.py cf-1.13` executes the 23 named Rust checks plus the `ioos-json`
 adapter over 14 generated exports. The adapter invokes the pinned IOOS
 compliance-checker at `ioos/compliance-checker@d07d07732` with its latest
 available suite, `cf:1.12`; no `cf:1.13` checker suite exists. It parses the
@@ -65,6 +69,15 @@ missing markers, NetCDF-4 special metadata, mutations, the group-copy guard,
 and `nccopy` round trips. The one skipped full data dump is the intentionally
 uninitialized `user_types` fixture and carries a written reason. Raw tool output
 is written under `independent-netcdf/` in the report directory.
+
+`verify.py scientific-reference-validation` and
+`verify.py scientific-reproducibility` execute named Rust checks plus the
+`real-products-json` adapter over seven fixtures. The adapter builds and runs
+the `real_product_reference` example on the committed ERA5, GridMET, and
+GOME-2 samples, then independently recomputes source hashes, provenance,
+statistics, coordinate selections, and exported arrays from `ncdump` output
+using the Python standard library. Raw ncdump logs and checker summaries are
+written under `independent-real-products/` in the report directory.
 
 The verifier writes JSON reports and complete check logs under
 `conformance/results/`. Reports identify the commit, local modifications,
@@ -94,9 +107,10 @@ python3 conformance/verify.py --all
 
 The Linux CI job installs Python 3.12, `hdf5-tools`, and `netcdf-bin`, and
 creates the pinned checker environment before running `verify.py --all`, so the
-independent HDF5, NetCDF, and CF checks are part of normal pull-request and push
-testing rather than optional manual steps. Raw tool output, checker JSON, and
-`summary.json` are included in the conformance artifact.
+independent HDF5, NetCDF, CF, and real-product checks are part of normal
+pull-request and push testing rather than optional manual steps. Raw tool
+output, checker JSON, and `summary.json` are included in the conformance
+artifact.
 
 `--check-implemented` is available for explicitly incomplete development catalogs,
 but is not used by the current CI gate. It allows exit 0 for INCOMPLETE coverage, while keeping
@@ -110,7 +124,7 @@ Follow the [catalog format and extension contract](FORMAT.md). Add a catalog
 under `standards/<name-version>/`, `scientific/<method>/`, or `engineering/`,
 and register it in `registry.json`. The verifier needs no standard-specific
 code. Examples of future catalogs include ACDD metadata, UGRID mesh handling,
-conservation in aggregation, footprint geometry, and reproducible export.
+conservation in aggregation, and footprint geometry.
 These examples are not claims of existing support.
 
 Keep scientific methods and their user-visible limitations documented in

@@ -1,0 +1,234 @@
+{
+  "schema_version": 1,
+  "id": "scientific-reference-validation",
+  "title": "Independent numerical and real-product reference validation",
+  "category": "scientific",
+  "target": "H5Jive statistics and export reference validation 1",
+  "scope": "Numerical reference behavior of H5Jive statistics and independent ncdump recomputation of statistics, coordinate subsets, and exported arrays for the committed ERA5, GridMET, and GOME-2 example products. This is a self-defined H5Jive contract, not NIST StRD certification or arbitrary-precision arithmetic. Coverage is limited to the named fixtures and committed sample files.",
+  "inventory_reviewed": true,
+  "sources": [],
+  "requirements": [
+    {
+      "id": "H5-REF-001",
+      "level": "required",
+      "statement": "Full-sample statistics on large-offset floating-point values preserve reference mean, population variance, standard deviation, quartiles, and outlier counts without catastrophic cancellation.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/statistics.rs"
+      ],
+      "checks": [
+        "high-precision"
+      ]
+    },
+    {
+      "id": "H5-REF-002",
+      "level": "required",
+      "statement": "Bounded statistical sampling is deterministic, marks quartiles and outlier counts as approximate, preserves exact min/max/mean/variance, and keeps estimated outlier counts within the valid-sample count.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/statistics.rs"
+      ],
+      "checks": [
+        "sampled-statistics"
+      ]
+    },
+    {
+      "id": "H5-REF-003",
+      "level": "required",
+      "statement": "Statistics for the committed ERA5 u10/v10 and GridMET air_temperature samples match values independently recomputed from ncdump output, including validity classes, fill counts, extrema, moments, quartiles, and outliers.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/statistics.rs",
+        "crates/data-source/examples/real_product_reference.rs",
+        "conformance/independent/real-products/run.py"
+      ],
+      "checks": [
+        "real-product-statistics",
+        "independent-statistics"
+      ]
+    },
+    {
+      "id": "H5-REF-004",
+      "level": "required",
+      "statement": "Native, combined-series, and mosaic exports of the committed ERA5 and GridMET samples match independently recomputed arrays, coordinate selections, output grid coordinates, and mosaic count fields.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/subset/native.rs",
+        "crates/data-source/src/subset/series.rs",
+        "crates/data-source/src/subset/mosaic.rs",
+        "crates/data-source/src/subset/dependencies.rs",
+        "crates/data-source/examples/real_product_reference.rs",
+        "conformance/independent/real-products/run.py"
+      ],
+      "checks": [
+        "independent-exports"
+      ]
+    },
+    {
+      "id": "H5-REF-005",
+      "level": "required",
+      "statement": "Real-product exports carry provenance consistent with independently recomputed source SHA-256 digests, byte sizes, canonical paths, requested variables, and export settings.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/subset/provenance.rs",
+        "crates/data-source/examples/real_product_reference.rs",
+        "conformance/independent/real-products/run.py"
+      ],
+      "checks": [
+        "independent-provenance"
+      ]
+    },
+    {
+      "id": "H5-REF-006",
+      "level": "required",
+      "statement": "Inspection of the committed GOME-2 sample produces a stable variable-path discovery baseline with the expected radiance shape, non-regular-grid classification, and coordinate references.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/subset/mod.rs",
+        "crates/data-source/examples/real_product_reference.rs"
+      ],
+      "checks": [
+        "gome2-baseline"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "high-precision",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "reference_validation_conformance",
+        "statistics_match_high_precision_reference_with_large_offsets",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "statistics_match_high_precision_reference_with_large_offsets"
+      ],
+      "test_files": [
+        "crates/data-source/tests/reference_validation_conformance.rs"
+      ]
+    },
+    {
+      "id": "sampled-statistics",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "reference_validation_conformance",
+        "sampled_statistics_are_deterministic_and_marked_approximate",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "sampled_statistics_are_deterministic_and_marked_approximate"
+      ],
+      "test_files": [
+        "crates/data-source/tests/reference_validation_conformance.rs"
+      ]
+    },
+    {
+      "id": "real-product-statistics",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "reference_validation_conformance",
+        "real_product_statistics_match_independent_reference",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "real_product_statistics_match_independent_reference"
+      ],
+      "test_files": [
+        "crates/data-source/tests/reference_validation_conformance.rs"
+      ]
+    },
+    {
+      "id": "gome2-baseline",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "reference_validation_conformance",
+        "real_product_gome2_discovery_has_stable_baseline",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "real_product_gome2_discovery_has_stable_baseline"
+      ],
+      "test_files": [
+        "crates/data-source/tests/reference_validation_conformance.rs"
+      ]
+    },
+    {
+      "id": "independent-statistics",
+      "adapter": "real-products-json",
+      "command": [
+        "python3",
+        "conformance/independent/real-products/run.py"
+      ],
+      "expected_tests": [
+        "era5_statistics",
+        "gridmet_statistics"
+      ],
+      "test_files": [
+        "conformance/independent/real-products/run.py",
+        "crates/data-source/examples/real_product_reference.rs"
+      ]
+    },
+    {
+      "id": "independent-exports",
+      "adapter": "real-products-json",
+      "command": [
+        "python3",
+        "conformance/independent/real-products/run.py"
+      ],
+      "expected_tests": [
+        "era5_native",
+        "era5_series",
+        "era5_mosaic",
+        "gridmet_native"
+      ],
+      "test_files": [
+        "conformance/independent/real-products/run.py",
+        "crates/data-source/examples/real_product_reference.rs"
+      ]
+    },
+    {
+      "id": "independent-provenance",
+      "adapter": "real-products-json",
+      "command": [
+        "python3",
+        "conformance/independent/real-products/run.py"
+      ],
+      "expected_tests": [
+        "provenance"
+      ],
+      "test_files": [
+        "conformance/independent/real-products/run.py",
+        "crates/data-source/examples/real_product_reference.rs"
+      ]
+    }
+  ]
+}
