@@ -28,7 +28,13 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(v.classify(catalog, {"a": {"passed": True}})[0], "PASS")
 
     def test_published_catalogs_have_traceable_code_and_tests(self):
-        for name in ["standards/cf-1.13/requirements.json", "standards/cf-1.13/reference-inventory.json", "scientific/numeric/requirements.json"]:
+        for name in [
+            "standards/cf-1.13/requirements.json",
+            "standards/cf-1.13/reference-inventory.json",
+            "standards/hdf5-backend-1/requirements.json",
+            "standards/netcdf-model-1/requirements.json",
+            "scientific/numeric/requirements.json",
+        ]:
             v.load_catalog(v.BASE / name)
 
     def test_incomplete_or_altered_evidence_is_rejected(self):
@@ -173,6 +179,160 @@ class IndependentAdapterTests(unittest.TestCase):
         )
         self.assertIsNone(runner.allowed_failure("§2.4 Dimensions", "unexpected order failure"))
         self.assertIsNone(runner.allowed_failure("§3.1 Units", "invalid units"))
+
+
+BACKEND_TOOLS = {
+    "hdf5-json": ("h5dump", "h5ls", "h5diff", "h5repack"),
+    "netcdf-json": ("ncdump", "nccopy", "nc-config"),
+}
+BACKEND_FIXTURES = {
+    "hdf5-json": (
+        "links_order",
+        "datatype_matrix",
+        "layouts_filters",
+        "typed_attributes",
+        "dimension_scales",
+        "mutation_result",
+        "netcdf4_boundary",
+    ),
+    "netcdf-json": (
+        "classic",
+        "offset64",
+        "cdf5",
+        "netcdf4_classic",
+        "netcdf4_enhanced",
+        "user_types",
+        "classic_mutated",
+        "netcdf4_mutated",
+        "netcdf4_copy_guard",
+    ),
+}
+
+
+def backend_fixture():
+    return {
+        "passed": True,
+        "possible_points": 1,
+        "assertions": [{"name": "fixture check", "passed": True, "detail": "matched"}],
+        "unexpected_failures": [],
+        "allowed_limitations": [],
+        "skipped_checks": [],
+    }
+
+
+def backend_summary(adapter):
+    return {
+        "schema_version": 1,
+        "adapter": adapter,
+        "checker": {
+            "package": "test command-line tools",
+            "version": "1.0",
+            "tools": {tool: f"{tool} 1.0" for tool in BACKEND_TOOLS[adapter]},
+        },
+        "checks": {name: backend_fixture() for name in BACKEND_FIXTURES[adapter]},
+    }
+
+
+class BackendAdapterTests(unittest.TestCase):
+    def check(self, adapter, summary, exit_code=0, expected=None):
+        expected = list(BACKEND_FIXTURES[adapter] if expected is None else expected)
+        return v.evaluate_check(
+            {
+                "id": f"independent-{adapter}",
+                "adapter": adapter,
+                "expected_tests": expected,
+            },
+            exit_code,
+            json.dumps(summary),
+        )
+
+    def test_bare_malformed_and_misidentified_output_cannot_pass(self):
+        for adapter in BACKEND_TOOLS:
+            with self.subTest(adapter=adapter):
+                check = {
+                    "id": f"independent-{adapter}",
+                    "adapter": adapter,
+                    "expected_tests": list(BACKEND_FIXTURES[adapter]),
+                }
+                self.assertFalse(v.evaluate_check(check, 0, "")[0])
+                self.assertFalse(v.evaluate_check(check, 0, "{not json")[0])
+                summary = backend_summary(adapter)
+                summary["checks"] = {}
+                self.assertFalse(self.check(adapter, summary)[0])
+                summary = backend_summary(adapter)
+                summary["adapter"] = "ioos-json"
+                self.assertFalse(self.check(adapter, summary)[0])
+                summary = backend_summary(adapter)
+                summary["checker"].pop("version")
+                self.assertFalse(self.check(adapter, summary)[0])
+                summary = backend_summary(adapter)
+                summary["checker"]["tools"].pop(BACKEND_TOOLS[adapter][0])
+                self.assertFalse(self.check(adapter, summary)[0])
+
+    def test_invalid_fixture_evidence_and_unreasoned_limits_are_rejected(self):
+        for adapter in BACKEND_TOOLS:
+            fixture = BACKEND_FIXTURES[adapter][0]
+            with self.subTest(adapter=adapter):
+                summary = backend_summary(adapter)
+                summary["checks"][fixture]["possible_points"] = 0
+                self.assertFalse(self.check(adapter, summary)[0])
+                summary = backend_summary(adapter)
+                summary["checks"][fixture]["possible_points"] = 2
+                self.assertFalse(self.check(adapter, summary)[0])
+                summary = backend_summary(adapter)
+                summary["checks"][fixture]["assertions"][0]["passed"] = False
+                self.assertFalse(self.check(adapter, summary)[0])
+                summary = backend_summary(adapter)
+                summary["checks"][fixture]["unexpected_failures"] = [
+                    {"check": "fixture check", "detail": "failed"}
+                ]
+                self.assertFalse(self.check(adapter, summary)[0])
+                summary = backend_summary(adapter)
+                summary["checks"][fixture]["allowed_limitations"] = [
+                    {"check": "fixture check", "reason": ""}
+                ]
+                self.assertFalse(self.check(adapter, summary)[0])
+                summary = backend_summary(adapter)
+                summary["checks"][fixture]["skipped_checks"] = [
+                    {"check": "fixture check", "reason": "  "}
+                ]
+                self.assertFalse(self.check(adapter, summary)[0])
+                summary = backend_summary(adapter)
+                summary["checks"][fixture]["passed"] = False
+                self.assertFalse(self.check(adapter, summary)[0])
+
+    def test_missing_expected_fixture_or_nonzero_exit_is_rejected(self):
+        for adapter in BACKEND_TOOLS:
+            with self.subTest(adapter=adapter):
+                expected = list(BACKEND_FIXTURES[adapter]) + ["missing_fixture"]
+                self.assertFalse(self.check(adapter, backend_summary(adapter), expected=expected)[0])
+                self.assertFalse(self.check(adapter, backend_summary(adapter), exit_code=1)[0])
+
+    def test_valid_backend_evidence_passes_with_identity(self):
+        for adapter in BACKEND_TOOLS:
+            with self.subTest(adapter=adapter):
+                summary = backend_summary(adapter)
+                passed, observed, missing, details, error = self.check(adapter, summary)
+                self.assertTrue(passed)
+                self.assertEqual(observed, set(BACKEND_FIXTURES[adapter]))
+                self.assertEqual(missing, [])
+                self.assertIsNone(error)
+                self.assertEqual(details["checker"]["version"], "1.0")
+                self.assertEqual(set(details["checker"]["tools"]), set(BACKEND_TOOLS[adapter]))
+
+    def test_reasoned_skipped_check_is_accepted(self):
+        summary = backend_summary("netcdf-json")
+        summary["checks"]["user_types"]["skipped_checks"] = [
+            {
+                "check": "full ncdump data dump",
+                "reason": "Uninitialized user-defined-type values cannot be serialized.",
+            }
+        ]
+        passed, observed, missing, _, error = self.check("netcdf-json", summary)
+        self.assertTrue(passed)
+        self.assertIn("user_types", observed)
+        self.assertEqual(missing, [])
+        self.assertIsNone(error)
 
 
 if __name__ == "__main__":

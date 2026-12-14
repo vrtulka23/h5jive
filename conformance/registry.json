@@ -8,6 +8,14 @@
     {
       "id": "scientific-numeric",
       "path": "scientific/numeric/requirements.json"
+    },
+    {
+      "id": "hdf5-backend-1",
+      "path": "standards/hdf5-backend-1/requirements.json"
+    },
+    {
+      "id": "netcdf-model-1",
+      "path": "standards/netcdf-model-1/requirements.json"
     }
   ]
 }

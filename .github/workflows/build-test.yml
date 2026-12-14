@@ -59,6 +59,11 @@ jobs:
         if: runner.os == 'Linux'
         run: ./scripts/check-layering.sh
 
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Linux'
+        with:
+          python-version: '3.12'
+
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
         run: |
@@ -66,7 +71,8 @@ jobs:
           sudo apt-get install -y build-essential clang cmake libclang-dev pkg-config \
             libhdf5-dev libnetcdf-dev libxcb1-dev libxrandr-dev libdbus-1-dev libx11-dev \
             libwayland-dev libegl-dev libxkbcommon-dev libxkbcommon-x11-dev \
-            libgl1-mesa-dev libvulkan-dev libgl1-mesa-dri xvfb xauth python3-venv
+            libgl1-mesa-dev libvulkan-dev libgl1-mesa-dri xvfb xauth python3-venv \
+            hdf5-tools netcdf-bin
 
       - name: Install macOS build dependencies
         if: runner.os == 'macOS'

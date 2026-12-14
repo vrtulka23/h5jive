@@ -20,7 +20,11 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "conformance"
 STATUSES = {"planned", "in_progress", "implemented", "not_applicable"}
-ADAPTERS = {"libtest", "ioos-json"}
+ADAPTERS = {"libtest", "ioos-json", "hdf5-json", "netcdf-json"}
+BACKEND_ADAPTERS = {
+    "hdf5-json": ("h5dump", "h5ls", "h5diff", "h5repack"),
+    "netcdf-json": ("ncdump", "nccopy", "nc-config"),
+}
 
 
 def identifier(value):
@@ -171,6 +175,83 @@ def ioos_json_results(output):
     return observed, details, None, None
 
 
+def nonempty_text(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def backend_json_results(output, adapter):
+    required_tools = BACKEND_ADAPTERS[adapter]
+    try:
+        summary = json.loads(output)
+    except json.JSONDecodeError as error:
+        return set(), {}, None, f"invalid independent checker JSON: {error}"
+    if not isinstance(summary, dict):
+        return set(), {}, None, "independent checker output is not a JSON object"
+    if summary.get("schema_version") != 1 or summary.get("adapter") != adapter:
+        return set(), {}, None, "unsupported independent checker summary"
+    checker = summary.get("checker")
+    tools = checker.get("tools") if isinstance(checker, dict) else None
+    if not (
+        isinstance(checker, dict)
+        and nonempty_text(checker.get("package"))
+        and nonempty_text(checker.get("version"))
+        and isinstance(tools, dict)
+        and all(nonempty_text(tools.get(name)) for name in required_tools)
+    ):
+        return set(), {}, None, "independent checker identity is missing"
+    checks = summary.get("checks")
+    if not isinstance(checks, dict) or not checks:
+        return set(), {"checker": checker}, None, "independent checker ran no fixtures"
+    observed = set()
+    problems = []
+    for name, result in checks.items():
+        if not isinstance(name, str) or not isinstance(result, dict):
+            problems.append(f"malformed result for {name!r}")
+            continue
+        assertions = result.get("assertions")
+        unexpected = result.get("unexpected_failures")
+        limitations = result.get("allowed_limitations")
+        skipped = result.get("skipped_checks")
+        possible_points = result.get("possible_points")
+        valid = (
+            result.get("passed") is True
+            and isinstance(assertions, list)
+            and bool(assertions)
+            and all(
+                isinstance(item, dict)
+                and item.get("passed") is True
+                and nonempty_text(item.get("name"))
+                for item in assertions
+            )
+            and isinstance(possible_points, int)
+            and not isinstance(possible_points, bool)
+            and possible_points > 0
+            and len(assertions) == possible_points
+            and isinstance(unexpected, list)
+            and not unexpected
+            and isinstance(limitations, list)
+            and all(
+                isinstance(item, dict) and nonempty_text(item.get("reason"))
+                for item in limitations
+            )
+            and isinstance(skipped, list)
+            and all(
+                isinstance(item, dict)
+                and nonempty_text(item.get("check"))
+                and nonempty_text(item.get("reason"))
+                for item in skipped
+            )
+        )
+        if valid:
+            observed.add(name)
+        else:
+            problems.append(f"{name} failed independent evidence validation")
+    details = {"checker": checker}
+    if problems:
+        return set(observed), details, None, "; ".join(problems)
+    return observed, details, None, None
+
+
 def evaluate_check(check, exit_code, output):
     adapter = check.get("adapter", "libtest")
     expected = set(check["expected_tests"])
@@ -180,15 +261,18 @@ def evaluate_check(check, exit_code, output):
         return exit_code == 0 and not missing, observed, missing, {"adapter": adapter}, None
     if adapter == "ioos-json":
         observed, details, _, problem = ioos_json_results(output)
-        missing = sorted(expected - observed)
-        if exit_code != 0:
-            return False, observed, missing, {"adapter": adapter, **details}, problem or f"independent checker exited {exit_code}"
-        if problem:
-            return False, observed, missing, {"adapter": adapter, **details}, problem
-        if missing:
-            return False, observed, missing, {"adapter": adapter, **details}, "expected independent evidence missing: " + ", ".join(missing)
-        return True, observed, missing, {"adapter": adapter, **details}, None
-    raise ValueError(f"Unsupported evidence adapter: {adapter}")
+    elif adapter in BACKEND_ADAPTERS:
+        observed, details, _, problem = backend_json_results(output, adapter)
+    else:
+        raise ValueError(f"Unsupported evidence adapter: {adapter}")
+    missing = sorted(expected - observed)
+    if exit_code != 0:
+        return False, observed, missing, {"adapter": adapter, **details}, problem or f"independent checker exited {exit_code}"
+    if problem:
+        return False, observed, missing, {"adapter": adapter, **details}, problem
+    if missing:
+        return False, observed, missing, {"adapter": adapter, **details}, "expected independent evidence missing: " + ", ".join(missing)
+    return True, observed, missing, {"adapter": adapter, **details}, None
 
 
 def classify(catalog, results):
@@ -217,6 +301,8 @@ def run_catalog(catalog, output_dir, cache):
         if key not in cache:
             environment = os.environ.copy()
             environment["H5JIVE_IOOS_REPORT_DIR"] = str(output_dir / "independent-ioos")
+            environment["H5JIVE_HDF5_REPORT_DIR"] = str(output_dir / "independent-hdf5")
+            environment["H5JIVE_NETCDF_REPORT_DIR"] = str(output_dir / "independent-netcdf")
             completed = subprocess.run(check["command"], cwd=ROOT, env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
             cache[key] = (completed.returncode, completed.stdout)
         exit_code, output = cache[key]

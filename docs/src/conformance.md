@@ -10,6 +10,8 @@ failed checks and incomplete coverage.
 | Target | Current coverage | Requirements and evidence |
 | --- | --- | --- |
 | CF 1.13 interpretation | Existing H5Jive workflows; 13 implemented requirements and 23 registered checks, with explicit capability limits | [Supported / partial / unsupported coverage and exact tests](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/cf-1.13) |
+| HDF5 backend 1 | 11 scoped requirements for groups, links, supported datatypes, layouts/filters, typed attributes, guarded mutations, dimension scales, and copy safety | [HDF5 coverage, exact tests, and independent tool check](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/hdf5-backend-1) |
+| NetCDF model 1 | 8 scoped requirements for classic/offset/CDF-5/NetCDF-4 containers, classic and enhanced model reads, user-defined type boundaries, metadata edits, fill/packing, and copy guard | [NetCDF coverage, exact tests, and independent tool check](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/netcdf-model-1) |
 | Scientific numeric contract 1 | Seven implemented requirements for stored-space validity, exact integer masks, default fills, and physical export encoding | [Numeric contract and exact tests](https://github.com/vrtulka23/h5jive/tree/main/conformance/scientific/numeric) |
 
 CF conformance applies to files. H5Jive's product contract covers interpretation
@@ -40,7 +42,9 @@ limitations. The checkout must contain the environment described below.
 
 ## Verify the checked-out revision
 
-With Python 3.9 or newer and the usual Rust/native build dependencies, run:
+Use Python 3.9 or newer for the verifier and the usual Rust/native build
+dependencies. Install the pinned IOOS checker into a Python 3.11 or newer
+environment (CI uses 3.12), then run:
 
 ```sh
 python3 -m venv conformance/independent/ioos/.venv
@@ -48,7 +52,14 @@ conformance/independent/ioos/.venv/bin/python -m pip install \
   -r conformance/independent/ioos/requirements.txt
 python3 conformance/verify.py scientific-numeric
 python3 conformance/verify.py cf-1.13
+python3 conformance/verify.py hdf5-backend-1
+python3 conformance/verify.py netcdf-model-1
 ```
+
+The HDF5 and NetCDF catalogs also require the independent command-line tools on
+`PATH`: HDF Group `h5dump`, `h5ls`, `h5diff`, `h5repack`, and Unidata `ncdump`,
+`nccopy`, `nc-config` with NetCDF-4 and CDF-5 support. Linux CI installs them
+from `hdf5-tools` and `netcdf-bin`.
 
 The verifier runs the exact named tests, checks source links and pinned source
 hashes, and writes JSON reports, check logs, and raw independent-checker output
@@ -57,16 +68,27 @@ evidence hashes, scope, commands, adapter results, checker identity, observed
 test results, and remaining requirements. Tests create local fixtures; no
 downloaded scientific dataset is required.
 
+The HDF5 adapter validates seven generated fixtures with the HDF Group tools,
+including XML inspection, link checks, layout/filter properties, and
+`h5repack`/`h5diff` round trips. The NetCDF adapter validates nine generated
+fixtures with Unidata tools, including container kinds, headers, data, missing
+markers, NetCDF-4 special metadata, mutation results, copy-guard integrity, and
+`nccopy` round trips. Both adapters reject zero-point runs, unexpected failures,
+failed assertions, missing tool identities, and unreasoned limitations or
+skipped checks. Their scope is H5Jive's backend workflows, not universal
+HDF5/NetCDF validation.
+
 PASS means the reviewed, explicitly scoped inventory has passing evidence for
 all required items or documented applicability exemptions. FAIL means evidence
 failed. INCOMPLETE means requirements or inventory review remain unfinished,
 even if every existing test passes. Their exit codes are 0, 1, and 2. A PASS
 for the numeric contract is not a PASS for CF or for every scientific method.
 
-CI builds the pinned checker environment on Linux and uses `--all` as a strict
-gate for the registered scoped contracts, so the independent checker runs in
-normal push and pull-request testing. Raw checker reports are retained with the
-conformance artifact.
+CI installs Python 3.12 plus the HDF5 and NetCDF command-line tools and builds
+the pinned checker environment on Linux, then uses `--all` as a strict gate for
+the registered scoped contracts. The independent HDF5, NetCDF, and CF checks
+therefore run in normal push and pull-request testing, and raw reports are
+retained with the conformance artifact.
 The optional development flag `--check-implemented` permits INCOMPLETE coverage
 and is not used by this CI gate. Neither mode certifies universal CF support. Skipped tests, zero-test invocations, and integrity checks alone
 cannot produce passing test evidence.

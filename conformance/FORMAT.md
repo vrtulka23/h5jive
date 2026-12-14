@@ -61,6 +61,21 @@ Supported adapters:
   allowed failure or skipped checker check. The summary must identify the
   checker version, pinned commit, and suite. Missing, empty, malformed, or
   partially failing output fails the check.
+- `hdf5-json`: the command prints a schema-version-1 JSON summary from the
+  independent HDF Group command-line adapter. `expected_tests` lists required
+  fixture names. Each fixture must report `passed: true`, a positive
+  `possible_points` count matching a nonempty `assertions` list whose entries
+  all passed, no `unexpected_failures`, and a written reason for every allowed
+  limitation or skipped check. The summary must identify nonempty checker
+  package and version data and tool identities for `h5dump`, `h5ls`, `h5diff`,
+  and `h5repack`. Missing, empty, malformed, or partially failing output fails
+  the check.
+- `netcdf-json`: the command prints the same schema-version-1 JSON summary
+  shape from the independent Unidata netCDF-C command-line adapter. Required
+  fixture names, per-fixture assertion counts, unexpected-failure checks, and
+  written limitation/skip reasons are enforced in the same way. Checker
+  identity must include nonempty package and version data and tool identities
+  for `ncdump`, `nccopy`, and `nc-config`.
 
 Only run catalogs from a trusted checkout: commands are executable repository
 code, just like build scripts.

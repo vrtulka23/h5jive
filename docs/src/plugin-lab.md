@@ -58,8 +58,11 @@ one path instead. The copy runs in the background and reloads the destination
 file afterward. Existing paths, including paths with different metadata, are
 left untouched. A copied group includes its children and attributes. HDF5
 object copying preserves links as links and includes referenced objects needed
-by the copy. Check external links before relying on a synchronized file as a
-standalone copy. When copying one nested dataset, any missing parent groups
+by the copy. Copying is refused before the destination is changed when a source
+object's attributes contain HDF5 object references (for example NetCDF-4
+dimension scales), because those references cannot be remapped safely. Check
+external links before relying on a synchronized file as a standalone copy. When
+copying one nested dataset, any missing parent groups
 are created without their source attributes; copy the parent group to preserve
 those attributes.
 

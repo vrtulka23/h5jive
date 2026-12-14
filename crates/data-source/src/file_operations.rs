@@ -132,8 +132,86 @@ pub struct CopyOutcome {
     pub error: Option<String>,
 }
 
-/// Copy an HDF5 object with optional reference-expansion properties.
-pub fn copy_hdf5_object(
+fn validate_attribute_references(
+    names: Vec<String>,
+    mut open: impl FnMut(&str) -> hdf5_metno::Result<hdf5_metno::Attribute>,
+    object_path: &str,
+) -> Result<()> {
+    for name in names {
+        let attribute = open(&name).map_err(error)?;
+        let dtype = attribute.dtype().map_err(error)?;
+        let has_references = hdf5_metno::sync::sync(|| unsafe {
+            H5Tdetect_class(dtype.id(), H5T_class_t::H5T_REFERENCE) > 0
+        });
+        if has_references {
+            return Err(error(format!(
+                "attribute {name} on {object_path} contains HDF5 object references (for example NetCDF-4 dimension scales), which cannot be remapped safely"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_group_copy_attributes(group: &Group, object_path: &str) -> Result<()> {
+    validate_attribute_references(
+        group.attr_names().map_err(error)?,
+        |name| group.attr(name),
+        object_path,
+    )?;
+    for (name, link) in group
+        .links(IndexType::Name, IterationOrder::Increasing)
+        .map_err(error)?
+    {
+        if link.link_type != LinkType::Hard {
+            continue;
+        }
+        let child_path = if object_path == "/" {
+            format!("/{name}")
+        } else {
+            format!("{object_path}/{name}")
+        };
+        let info = group.loc_info_by_name(&name).map_err(error)?;
+        match info.loc_type {
+            LocationType::Group => {
+                let child = group.group(&name).map_err(error)?;
+                validate_group_copy_attributes(&child, &child_path)?;
+            }
+            LocationType::Dataset => {
+                let child = group.dataset(&name).map_err(error)?;
+                validate_attribute_references(
+                    child.attr_names().map_err(error)?,
+                    |attribute| child.attr(attribute),
+                    &child_path,
+                )?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn validate_copy_source_object(
+    source: &H5File,
+    source_path: &str,
+    kind: Hdf5ObjectKind,
+) -> Result<()> {
+    match kind {
+        Hdf5ObjectKind::Group => {
+            let group = source.group(source_path).map_err(error)?;
+            validate_group_copy_attributes(&group, source_path)
+        }
+        Hdf5ObjectKind::Dataset => {
+            let dataset = source.dataset(source_path).map_err(error)?;
+            validate_attribute_references(
+                dataset.attr_names().map_err(error)?,
+                |name| dataset.attr(name),
+                source_path,
+            )
+        }
+    }
+}
+
+fn copy_hdf5_object_unchecked(
     source: &H5File,
     source_path: &str,
     destination_parent: &Group,
@@ -154,6 +232,26 @@ pub fn copy_hdf5_object(
         restore_copied_attributes(source, source_path, destination_parent, name, kind)?;
     }
     Ok(())
+}
+
+/// Copy an HDF5 object with optional reference-expansion properties.
+pub fn copy_hdf5_object(
+    source: &H5File,
+    source_path: &str,
+    destination_parent: &Group,
+    name: &str,
+    kind: Hdf5ObjectKind,
+    properties: Option<&ObjectCopy>,
+) -> Result<()> {
+    validate_copy_source_object(source, source_path, kind)?;
+    copy_hdf5_object_unchecked(
+        source,
+        source_path,
+        destination_parent,
+        name,
+        kind,
+        properties,
+    )
 }
 
 #[allow(deprecated)]
@@ -377,6 +475,10 @@ pub fn copy_missing_objects(
             .collect::<std::result::Result<Vec<_>, _>>()?;
         let (source, destination, copy_properties) =
             open_copy_files(source_path, destination_path)?;
+        for item in plan {
+            validate_copy_source_object(&source, &item.path, item.kind)
+                .map_err(|error| format!("{}: {error}", item.path))?;
+        }
         for (item, (parent_path, name)) in plan.iter().zip(paths) {
             if destination.link_exists(&item.path) {
                 continue;
@@ -387,7 +489,7 @@ pub fn copy_missing_objects(
                 destination.create_group(parent_path)
             }
             .map_err(|e| format!("{}: destination parent: {e}", item.path))?;
-            copy_hdf5_object(
+            copy_hdf5_object_unchecked(
                 &source,
                 &item.path,
                 &parent,

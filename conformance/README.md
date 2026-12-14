@@ -9,16 +9,23 @@ The [guide](../docs/src/conformance.md) gives a shorter overview.
 | Catalog | Scope | Current coverage |
 | --- | --- | --- |
 | [CF 1.13 interpretation](standards/cf-1.13/README.md) | Workflows H5Jive actually provides, with explicit supported / partial / unsupported coverage | All 13 registered requirements have evidence, including independent checking of 14 exports with the pinned IOOS `cf:1.12` suite. Universal CF coverage is not the product goal |
+| [HDF5 backend 1](standards/hdf5-backend-1/README.md) | Groups, links, supported datatypes, layouts/filters, typed attributes, guarded mutations, dimension scales, and copy safety | 11 scoped requirements with 12 named Rust checks and a 7-fixture independent HDF Group tool check. Not universal HDF5 validation |
+| [NetCDF model 1](standards/netcdf-model-1/README.md) | Classic/64-bit offset/CDF-5/NetCDF-4 containers, classic and enhanced model reads, user-defined type boundaries, metadata edits, fill/packing, and copy guard | 8 scoped requirements with 8 named Rust checks and a 9-fixture independent Unidata tool check. Not general NetCDF validation |
 | [Scientific numeric contract 1](scientific/numeric/README.md) | Missing markers, validity, exact integer masks, default fills, and physical export encoding | Implemented within the stated scope; execute checks to verify a revision |
 
 ## Verify a checkout
 
-Use Python 3.9 or newer, Rust, and the normal H5Jive native build dependencies.
-Commands run from the repository root. Tests generate their own small fixtures;
-no external datasets or checker services are needed. Cargo may need network
-access on the first build to retrieve locked dependencies. The CF catalog also
-runs an independent checker that must be installed once from the pinned
-requirements file:
+Use Python 3.9 or newer for the verifier, Rust, and the normal H5Jive native
+build dependencies. Commands run from the repository root. Tests generate their
+own small fixtures; no external datasets or checker services are needed. Cargo
+may need network access on the first build to retrieve locked dependencies.
+
+The HDF5 and NetCDF catalogs require the independent command-line tools on
+`PATH`: HDF Group `h5dump`, `h5ls`, `h5diff`, `h5repack`, and Unidata `ncdump`,
+`nccopy`, `nc-config` with NetCDF-4 and CDF-5 support. On Linux CI these come
+from the `hdf5-tools` and `netcdf-bin` packages. The CF catalog also runs an
+independent checker that must be installed once from the pinned requirements
+file; the pinned IOOS checker requires Python 3.11 or newer (CI uses 3.12):
 
 ```sh
 python3 -m venv conformance/independent/ioos/.venv
@@ -29,6 +36,8 @@ conformance/independent/ioos/.venv/bin/python -m pip install \
 ```sh
 python3 conformance/verify.py scientific-numeric
 python3 conformance/verify.py cf-1.13
+python3 conformance/verify.py hdf5-backend-1
+python3 conformance/verify.py netcdf-model-1
 ```
 
 `verify.py cf-1.13` executes the 22 named Rust checks plus the `ioos-json`
@@ -41,6 +50,21 @@ the dimension-order heuristic for auxiliary/trailing-channel dimensions, and a
 skipped grouped-file check whose upstream implementation does not test
 out-of-group references. These limits are documented in the
 [CF coverage report](standards/cf-1.13/README.md#independent-ioos-checker).
+
+`verify.py hdf5-backend-1` executes 12 named Rust checks plus the `hdf5-json`
+adapter over seven generated fixtures. The adapter uses `h5dump`, `h5ls`,
+`h5repack`, and `h5diff` to verify links, datatypes, layouts and filters,
+attributes, dimension scales, mutations, copying, and the NetCDF-4 boundary,
+including a repack-and-diff round trip for every fixture. Raw tool output is
+written under `independent-hdf5/` in the report directory.
+
+`verify.py netcdf-model-1` executes eight named Rust checks plus the
+`netcdf-json` adapter over nine generated fixtures. The adapter uses
+`ncdump`, `nccopy`, and `nc-config` to verify container kinds, headers, data,
+missing markers, NetCDF-4 special metadata, mutations, the group-copy guard,
+and `nccopy` round trips. The one skipped full data dump is the intentionally
+uninitialized `user_types` fixture and carries a written reason. Raw tool output
+is written under `independent-netcdf/` in the report directory.
 
 The verifier writes JSON reports and complete check logs under
 `conformance/results/`. Reports identify the commit, local modifications,
@@ -68,9 +92,10 @@ python3 -m unittest discover -s conformance/tests -v
 python3 conformance/verify.py --all
 ```
 
-The Linux CI job creates the pinned checker environment before running
-`verify.py --all`, so the independent check is part of normal pull-request and
-push testing rather than an optional manual step. Raw checker JSON and
+The Linux CI job installs Python 3.12, `hdf5-tools`, and `netcdf-bin`, and
+creates the pinned checker environment before running `verify.py --all`, so the
+independent HDF5, NetCDF, and CF checks are part of normal pull-request and push
+testing rather than optional manual steps. Raw tool output, checker JSON, and
 `summary.json` are included in the conformance artifact.
 
 `--check-implemented` is available for explicitly incomplete development catalogs,

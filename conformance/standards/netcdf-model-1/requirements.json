@@ -1,0 +1,358 @@
+{
+  "schema_version": 1,
+  "id": "netcdf-model-1",
+  "title": "NetCDF data-model interpretation for H5Jive backend workflows",
+  "category": "standard",
+  "target": "NetCDF Data Model, NetCDF-C 4.10.1 (H5Jive backend scope)",
+  "scope": "Detection and reading of NetCDF classic, 64-bit offset, CDF-5, NetCDF-4 classic-model, and NetCDF-4 enhanced-model files; dimensions, variables, groups, attributes, character data, and supported primitive types; visibility boundaries for user-defined types; metadata edits and protected attributes; fill, packing, and stored-versus-physical value handling; and reference-safe NetCDF-4 group copying. This is not a general NetCDF writer, a full NetCDF-4 user-defined-type codec, or a validator for arbitrary NetCDF files. Boundaries are documented in README.md.",
+  "inventory_reviewed": true,
+  "inventory_note": "Reviewed product scope: NetCDF data-model features H5Jive exposes through its backend. The catalog links the classic and enhanced model features the application reads, edits, and copies to named Rust tests and independent Unidata command-line tools. Unsupported features remain explicitly excluded in README.md.",
+  "sources": [
+    {
+      "path": "conformance/standards/netcdf-model-1/source/netcdf_data_model.html",
+      "url": "https://docs.unidata.ucar.edu/netcdf-c/current/netcdf_data_model.html",
+      "sha256": "8236980af1690d84acddaed19598709f2c49e3c6d8d5aded79fc1e07b2672279",
+      "retrieved": "2026-12-14",
+      "version": "NetCDF-C 4.10.1 The NetCDF Data Model (Unidata documentation snapshot)"
+    },
+    {
+      "path": "conformance/standards/cf-1.13/source/netcdf-attribute-conventions.html",
+      "url": "https://docs.unidata.ucar.edu/netcdf-c/current/attribute_conventions.html",
+      "sha256": "1b8af2d85f542654435007e117b069dd8914dd33bc5f7fd09b38257c77d55bd5",
+      "retrieved": "2026-12-14",
+      "version": "NetCDF-C 4.10.1 Attribute Conventions (Unidata documentation snapshot, shared with the CF catalog)"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "NC-MODEL-001",
+      "level": "required",
+      "statement": "Detect and label NetCDF classic, 64-bit offset, CDF-5, NetCDF-4 classic-model, and NetCDF-4 enhanced-model containers, and read primitive dataset values from each supported format.",
+      "status": "implemented",
+      "source": "https://docs.unidata.ucar.edu/netcdf-c/current/netcdf_data_model.html#classic_model",
+      "implementation": [
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "netcdf-formats",
+        "independent-netcdf"
+      ]
+    },
+    {
+      "id": "NC-MODEL-002",
+      "level": "required",
+      "statement": "Read classic-model dimensions and variables, including data stored along an unlimited dimension at its current length, together with numeric values, attributes, and fixed-width character labels through the appropriate numeric and text APIs.",
+      "status": "implemented",
+      "source": "https://docs.unidata.ucar.edu/netcdf-c/current/netcdf_data_model.html#classic_model",
+      "implementation": [
+        "crates/data-source/src/formats.rs",
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "netcdf-classic",
+        "independent-netcdf"
+      ]
+    },
+    {
+      "id": "NC-MODEL-003",
+      "level": "required",
+      "statement": "Read CDF-5 unsigned 8/16/32-bit and signed/unsigned 64-bit primitive variables while preserving their values.",
+      "status": "implemented",
+      "source": "https://docs.unidata.ucar.edu/netcdf-c/current/netcdf_data_model.html#classic_model",
+      "implementation": [
+        "crates/data-source/src/formats.rs",
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "netcdf-cdf5",
+        "independent-netcdf"
+      ]
+    },
+    {
+      "id": "NC-MODEL-004",
+      "level": "required",
+      "statement": "Discover NetCDF-4 enhanced-model groups and group-local dimensions, resolve variable dimensions to the correct group-local or ancestor scales, and expose group and dataset metadata.",
+      "status": "implemented",
+      "source": "https://docs.unidata.ucar.edu/netcdf-c/current/netcdf_data_model.html#enhanced_model",
+      "implementation": [
+        "crates/data-source/src/formats.rs",
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/metadata.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "netcdf4-groups",
+        "independent-netcdf"
+      ]
+    },
+    {
+      "id": "NC-MODEL-005",
+      "level": "required",
+      "statement": "Expose NetCDF-4 user-defined datatypes and variables safely: show committed datatypes and unsupported variables without treating them as numeric, read supported string variable data, mark enum variables as numeric, and reject unsupported numeric or edit operations.",
+      "status": "implemented",
+      "source": "https://docs.unidata.ucar.edu/netcdf-c/current/netcdf_data_model.html#enhanced_model",
+      "implementation": [
+        "crates/data-source/src/formats.rs",
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/metadata.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "netcdf-user-types",
+        "independent-netcdf"
+      ]
+    },
+    {
+      "id": "NC-MODEL-006",
+      "level": "required",
+      "statement": "Route metadata edits and deletions for classic and NetCDF-4 files without corruption, enforce stale-value guards, protect _NCProperties and dimension-scale attributes, and require dedicated handling for packing metadata.",
+      "status": "implemented",
+      "source": "https://docs.unidata.ucar.edu/netcdf-c/current/attribute_conventions.html",
+      "implementation": [
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/metadata.rs"
+      ],
+      "checks": [
+        "netcdf-metadata-edits",
+        "independent-netcdf"
+      ]
+    },
+    {
+      "id": "NC-MODEL-007",
+      "level": "required",
+      "statement": "Preserve _FillValue, missing_value, scale_factor, and add_offset semantics when reading stored and physical encodings and when reporting masked regions and fill values.",
+      "status": "implemented",
+      "source": "https://docs.unidata.ucar.edu/netcdf-c/current/attribute_conventions.html",
+      "implementation": [
+        "crates/data-source/src/formats.rs",
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/model.rs",
+        "crates/data-source/src/numeric.rs",
+        "crates/data-source/src/statistics.rs"
+      ],
+      "checks": [
+        "netcdf-packing",
+        "independent-netcdf"
+      ]
+    },
+    {
+      "id": "NC-MODEL-008",
+      "level": "required",
+      "statement": "Refuse NetCDF-4 group copies whose attributes contain HDF5 object references such as dimension-scale DIMENSION_LIST entries before mutating the destination, leaving destination metadata and data unchanged.",
+      "status": "implemented",
+      "source": "https://docs.unidata.ucar.edu/netcdf-c/current/netcdf_data_model.html#enhanced_model",
+      "implementation": [
+        "crates/data-source/src/file_operations.rs",
+        "crates/data-source/src/lib.rs"
+      ],
+      "checks": [
+        "netcdf-copy-guard",
+        "independent-netcdf"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "netcdf-formats",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "netcdf_conformance",
+        "netcdf_formats_are_detected_and_labeled",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "netcdf_formats_are_detected_and_labeled"
+      ],
+      "test_files": [
+        "crates/data-source/tests/netcdf_conformance.rs"
+      ]
+    },
+    {
+      "id": "netcdf-classic",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "netcdf_conformance",
+        "netcdf_classic_dimensions_values_and_attributes_are_read",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "netcdf_classic_dimensions_values_and_attributes_are_read"
+      ],
+      "test_files": [
+        "crates/data-source/tests/netcdf_conformance.rs"
+      ]
+    },
+    {
+      "id": "netcdf-cdf5",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "netcdf_conformance",
+        "netcdf_cdf5_wide_primitive_types_are_read",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "netcdf_cdf5_wide_primitive_types_are_read"
+      ],
+      "test_files": [
+        "crates/data-source/tests/netcdf_conformance.rs"
+      ]
+    },
+    {
+      "id": "netcdf4-groups",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "netcdf_conformance",
+        "netcdf4_enhanced_groups_and_local_dimensions_are_discovered",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "netcdf4_enhanced_groups_and_local_dimensions_are_discovered"
+      ],
+      "test_files": [
+        "crates/data-source/tests/netcdf_conformance.rs"
+      ]
+    },
+    {
+      "id": "netcdf-user-types",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "netcdf_conformance",
+        "netcdf_user_defined_types_are_visible_and_safely_handled",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "netcdf_user_defined_types_are_visible_and_safely_handled"
+      ],
+      "test_files": [
+        "crates/data-source/tests/netcdf_conformance.rs"
+      ]
+    },
+    {
+      "id": "netcdf-metadata-edits",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "netcdf_conformance",
+        "netcdf_classic_and_netcdf4_metadata_edits_route_without_corruption",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "netcdf_classic_and_netcdf4_metadata_edits_route_without_corruption"
+      ],
+      "test_files": [
+        "crates/data-source/tests/netcdf_conformance.rs"
+      ]
+    },
+    {
+      "id": "netcdf-packing",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "netcdf_conformance",
+        "netcdf_fill_packing_and_physical_values_are_preserved",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "netcdf_fill_packing_and_physical_values_are_preserved"
+      ],
+      "test_files": [
+        "crates/data-source/tests/netcdf_conformance.rs"
+      ]
+    },
+    {
+      "id": "netcdf-copy-guard",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "netcdf_conformance",
+        "netcdf4_group_copy_refuses_dimension_scale_references_before_mutation",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "netcdf4_group_copy_refuses_dimension_scale_references_before_mutation"
+      ],
+      "test_files": [
+        "crates/data-source/tests/netcdf_conformance.rs"
+      ]
+    },
+    {
+      "id": "independent-netcdf",
+      "adapter": "netcdf-json",
+      "command": [
+        "python3",
+        "conformance/independent/netcdf/run.py"
+      ],
+      "expected_tests": [
+        "classic",
+        "offset64",
+        "cdf5",
+        "netcdf4_classic",
+        "netcdf4_enhanced",
+        "user_types",
+        "classic_mutated",
+        "netcdf4_mutated",
+        "netcdf4_copy_guard"
+      ],
+      "test_files": [
+        "conformance/independent/netcdf/run.py",
+        "crates/data-source/examples/netcdf_conformance_fixtures.rs"
+      ]
+    }
+  ]
+}
