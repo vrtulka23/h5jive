@@ -2238,8 +2238,7 @@ impl App {
             Some(DualViewMode::Mirror) => 1,
             Some(DualViewMode::Split) => 2,
         };
-        let min_width = 2.0 * self.settings.viewer_min_width + self.settings.splitter_width;
-        let wide_enough = self.session.view_rect[2] >= min_width;
+        let wide_enough = self.view_layout_wide_enough(ui.io().display_size()[0]);
         let width = ui.content_region_avail()[0].max(1.0);
         let height = self.settings.view_button_height;
         let clicked = ui.invisible_button("##view_layout_control", [width, height]);
@@ -2403,6 +2402,18 @@ impl App {
                 "Choose one view pane or two independent view panes."
             },
         );
+    }
+
+    fn view_layout_wide_enough(&self, window_width: f32) -> bool {
+        let sidebar_width = self.workspace.sidebar_width.clamp(
+            self.settings.sidebar_min_width,
+            (window_width - self.settings.viewer_min_width)
+                .min(self.settings.sidebar_max_width)
+                .max(self.settings.sidebar_min_width),
+        );
+        let viewer_width = (window_width - sidebar_width - self.settings.splitter_width).max(1.0);
+        let min_width = 2.0 * self.settings.viewer_min_width + self.settings.splitter_width;
+        viewer_width >= min_width
     }
 
     #[cfg(test)]
@@ -3779,6 +3790,35 @@ mod dual_view_tests {
 
         assert!(app.workspace.dual_view.is_none());
         assert_eq!(app.session.selection, Some(file_a));
+    }
+
+    #[test]
+    fn two_pane_layout_switching_uses_the_viewer_width_not_a_pane_width() {
+        let file_a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let mut app = test_app(Some(file_a));
+        let min_two_pane_width = 2.0 * app.settings.viewer_min_width + app.settings.splitter_width;
+        let window_width =
+            app.workspace.sidebar_width + app.settings.splitter_width + min_two_pane_width + 100.0;
+        let viewer_width = window_width - app.workspace.sidebar_width - app.settings.splitter_width;
+        let pane_width = (viewer_width - app.settings.splitter_width) * 0.5;
+        assert!(pane_width < min_two_pane_width);
+
+        app.set_view_layout(Some(DualViewMode::Mirror));
+        app.session.view_rect = [0.0, 0.0, pane_width, 500.0];
+        assert!(app.view_layout_wide_enough(window_width));
+
+        app.set_view_layout(Some(DualViewMode::Split));
+        assert_eq!(
+            app.workspace.dual_view.as_ref().unwrap().mode,
+            DualViewMode::Split
+        );
+
+        let narrow_window_width =
+            app.workspace.sidebar_width + app.settings.splitter_width + min_two_pane_width - 1.0;
+        assert!(!app.view_layout_wide_enough(narrow_window_width));
     }
 
     fn test_find_dialog(selection: Selection) -> FindReplaceDialog {
