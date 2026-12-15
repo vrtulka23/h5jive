@@ -361,13 +361,10 @@ pub(super) fn draw_plot_navigation(
     center_available: Option<bool>,
 ) -> PlotNavAction {
     ui.set_cursor_screen_pos(origin);
-    let reset_width = if center_available.is_some() {
-        ((width - CONTROL_INLINE_GAP) * 0.5).max(1.0)
-    } else {
-        width.max(1.0)
-    };
+    let _padding = ui.push_style_var(StyleVar::FramePadding(CONTROL_FRAME_PADDING));
+    let reset_width = width.max(1.0);
     let reset = ui.button_with_size(
-        format!("Reset##plot_nav_{id}"),
+        format!("Zoom reset##plot_nav_{id}"),
         [reset_width, PLOT_BUTTON_HEIGHT],
     );
     item_tip(
@@ -377,7 +374,7 @@ pub(super) fn draw_plot_navigation(
         "Return to the initial zoom and position.",
     );
     let center = if let Some(available) = center_available {
-        ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
+        ui.set_cursor_screen_pos([origin[0], origin[1] + PLOT_BUTTON_HEIGHT + PLOT_CONTROL_GAP]);
         let _disabled = ui.begin_disabled_with_cond(!available);
         let clicked = ui.button_with_size(
             format!("Center##plot_nav_center_{id}"),
@@ -395,7 +392,9 @@ pub(super) fn draw_plot_navigation(
     };
     ui.set_cursor_screen_pos([
         origin[0],
-        origin[1] + PLOT_BUTTON_HEIGHT + CONTROL_INLINE_GAP,
+        origin[1]
+            + (1 + usize::from(center_available.is_some())) as f32
+                * (PLOT_BUTTON_HEIGHT + PLOT_CONTROL_GAP),
     ]);
     let label = format!("{zoom:.1}×");
     let button_width =
@@ -458,14 +457,20 @@ pub(super) fn draw_visibility_navigation(
     let nav = draw_plot_navigation(
         ui,
         id,
-        [origin[0], origin[1] + value_grid_height() + PANEL_GAP],
+        [
+            origin[0],
+            origin[1] + value_grid_height() + PLOT_CONTROL_GAP,
+        ],
         width,
         zoom,
         tutorial_tips,
         center_available,
     );
     if encoding_supported {
-        ui.set_cursor_screen_pos([origin[0], origin[1] + plot_nav_height(false)]);
+        ui.set_cursor_screen_pos([
+            origin[0],
+            origin[1] + plot_nav_height(false, center_available.is_some()),
+        ]);
         changed.encoding_changed = draw_value_encoding_toggle(
             ui,
             &mut visibility.encoding,
@@ -479,7 +484,7 @@ pub(super) fn draw_visibility_navigation(
 }
 
 pub(super) const COLOR_SCALE_LABELS: [&str; 2] = ["Linear", "Log"];
-pub(super) const COLOR_SCALE_TOGGLE_GAP: f32 = COMPACT_ITEM_SPACING[0];
+pub(super) const COLOR_SCALE_TOGGLE_GAP: f32 = PLOT_CONTROL_GAP;
 
 pub(super) const COLOR_SCALE_TOGGLE_HEIGHT: f32 = PLOT_BUTTON_HEIGHT;
 
@@ -604,8 +609,8 @@ mod navigation_tests {
                         .build(|| {
                             let normal = ui.style_color(StyleColor::Button);
                             let origin = [20.0, 40.0];
-                            let encoding_top = origin[1] + plot_nav_height(false);
-                            let scale_top = origin[1] + plot_nav_height(true);
+                            let encoding_top = origin[1] + plot_nav_height(false, false);
+                            let scale_top = origin[1] + plot_nav_height(true, false);
                             let (_, changed) = draw_visibility_navigation(
                                 ui,
                                 "modes",
@@ -628,7 +633,7 @@ mod navigation_tests {
                                 (encoding_max[1] - encoding_min[1] - PLOT_BUTTON_HEIGHT).abs()
                                     < 0.5
                             );
-                            assert!((scale_top - encoding_max[1] - PANEL_GAP).abs() < 0.5);
+                            assert!((scale_top - encoding_max[1] - PLOT_CONTROL_GAP).abs() < 0.5);
                             let scale_changed = draw_color_scale_toggle(
                                 ui,
                                 "scale",
@@ -831,7 +836,7 @@ mod navigation_tests {
             action
         };
         assert_eq!(draw(&mut context), PlotNavAction::None);
-        context.io_mut().add_mouse_pos_event([105.0, 50.0]);
+        context.io_mut().add_mouse_pos_event([105.0, 80.0]);
         assert_eq!(draw(&mut context), PlotNavAction::None);
         context
             .io_mut()
@@ -933,6 +938,9 @@ mod navigation_tests {
                         false,
                         &mut selected,
                         &mut geolocation_cache,
+                        &mut HashMap::new(),
+                        &mut NoticeCenter::default(),
+                        true,
                         &settings.dataset_rules,
                         true,
                         settings.tutorial_tips,
@@ -990,6 +998,9 @@ mod navigation_tests {
                         false,
                         selection,
                         geolocation_cache,
+                        &mut HashMap::new(),
+                        &mut NoticeCenter::default(),
+                        true,
                         &settings.dataset_rules,
                         true,
                         false,
@@ -1865,6 +1876,9 @@ pub(crate) fn draw_entry(
     has_parent: bool,
     selected: &mut Option<Selection>,
     geolocation_cache: &mut HashMap<(usize, String), Option<Geolocation>>,
+    label_cache: &mut HashMap<(usize, String), Result<DatasetLabelMetadata, String>>,
+    notices: &mut NoticeCenter,
+    show_metadata: bool,
     dataset_rules: &[GeolocationRule],
     show_shape: bool,
     tutorial_tips: bool,
@@ -1945,6 +1959,9 @@ pub(crate) fn draw_entry(
                     true,
                     selected,
                     geolocation_cache,
+                    label_cache,
+                    notices,
+                    show_metadata,
                     dataset_rules,
                     show_shape,
                     tutorial_tips,
@@ -1964,7 +1981,7 @@ pub(crate) fn draw_entry(
         let reload_requested = is_dataset
             && ui.is_item_hovered()
             && ui.is_mouse_double_clicked(dear_app::imgui::MouseButton::Left);
-        let normal_tip = if is_dimension {
+        let mut normal_tip = if is_dimension {
             "Dimension scale\nDouble-click to reload.".into()
         } else if is_dataset {
             geolocation
@@ -1979,6 +1996,25 @@ pub(crate) fn draw_entry(
         } else {
             String::new()
         };
+        if is_dataset && ui.is_item_hovered() && show_metadata {
+            let key = (file, entry.path.clone());
+            if reload_requested {
+                label_cache.remove(&key);
+            }
+            let metadata = label_cache.entry(key).or_insert_with(|| {
+                let result = DatasetLabelMetadata::read(source, &entry.path);
+                if let Err(error) = &result {
+                    notices.error(format!("Could not read dataset labels: {error}"));
+                }
+                result
+            });
+            if let Ok(metadata) = metadata {
+                let text = metadata.tooltip();
+                if !text.is_empty() {
+                    normal_tip = format!("{text}\n{normal_tip}");
+                }
+            }
+        }
         if clicked || reload_requested {
             *selected = Some(Selection {
                 file,

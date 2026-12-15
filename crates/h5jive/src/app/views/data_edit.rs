@@ -173,6 +173,7 @@ impl App {
             }
             return;
         }
+        let numeric_value = matches!(displayed, EditableCellValue::Numeric { .. });
         let (special, label) = match displayed {
             EditableCellValue::Numeric {
                 value,
@@ -233,10 +234,17 @@ impl App {
                 MouseCursor::TextInput
             }));
         }
+        let value_tip = if numeric_value {
+            self.dataset
+                .label_metadata
+                .value_tooltip(&label, special, &self.settings)
+        } else {
+            String::new()
+        };
         item_tip(
             ui,
             self.settings.tutorial_tips,
-            "",
+            &value_tip,
             if physical_values {
                 "Switch to Stored values to edit exact stored samples."
             } else {

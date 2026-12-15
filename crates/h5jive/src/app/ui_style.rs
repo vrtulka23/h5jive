@@ -189,7 +189,8 @@ pub(super) fn draw_choice_button(ui: &Ui, label: &str, size: [f32; 2], selected:
     ui.button_with_size(label, size)
 }
 
-pub(super) const SEGMENTED_TOGGLE_GAP: f32 = CONTROL_INLINE_GAP;
+pub(super) const PLOT_CONTROL_GAP: f32 = CONTROL_INLINE_GAP;
+pub(super) const SEGMENTED_TOGGLE_GAP: f32 = PLOT_CONTROL_GAP;
 
 pub(super) fn segmented_toggle_min_width(ui: &Ui, labels: [&str; 2]) -> f32 {
     let label_widths =
@@ -232,6 +233,7 @@ pub(super) fn draw_segmented_toggle(
     tutorial_tips: bool,
 ) -> bool {
     let _id = ui.push_id(id);
+    let _padding = ui.push_style_var(StyleVar::FramePadding(CONTROL_FRAME_PADDING));
     ui.set_cursor_screen_pos(origin);
     let current = usize::from(*selected);
     let segment_widths = segmented_toggle_segment_widths(ui, width, labels);

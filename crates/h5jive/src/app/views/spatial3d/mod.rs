@@ -26,6 +26,16 @@ fn volume_cell_size(data: &ExactVolumeData) -> f64 {
         .product()
 }
 
+fn volume_hover_is_idle(ui: &Ui, hovered: bool, exporting: bool) -> bool {
+    hovered
+        && !exporting
+        && !ui.is_item_active()
+        && ![MouseButton::Left, MouseButton::Right, MouseButton::Middle]
+            .into_iter()
+            .any(|button| ui.is_mouse_down(button))
+        && ui.io().mouse_wheel() == 0.0
+}
+
 impl App {
     fn poll_volume(&mut self, key: &VolumeKey, shape: &[usize], allow_refine: bool) {
         let overview_key = VolumeKey {
@@ -164,6 +174,45 @@ impl App {
         }
     }
 
+    pub(crate) fn volume_voxel_tooltip_text(
+        &mut self,
+        selection: &Selection,
+        hit: &VolumeVoxelHit,
+    ) -> Option<String> {
+        let region = self.cached_region(&RegionKey {
+            version: self.dataset_version(selection.file),
+            file: selection.file,
+            path: selection.path.clone(),
+            start: hit.coordinates.clone(),
+            count: vec![1; hit.coordinates.len()],
+        });
+        let region = region.as_ref().as_ref().ok()?;
+        let value = *region.data.first()?;
+        let special = SpecialValue::from_region(region, 0);
+        let mut lines = vec![if hit.sampled {
+            "Outer preview voxel (sampled)"
+        } else {
+            "Outer voxel"
+        }
+        .to_owned()];
+        for (axis, &index) in hit.coordinates.iter().enumerate() {
+            lines.push(format!(
+                "{}: {}",
+                axis_name(&self.dataset.axis_names, axis),
+                self.coordinate_label(selection, axis, index)
+            ));
+        }
+        lines.push(format!(
+            "Value: {}",
+            self.dataset.label_metadata.value_tooltip(
+                &format_value(value, self.settings.display_decimals),
+                special,
+                &self.settings
+            )
+        ));
+        Some(lines.join("\n"))
+    }
+
     fn draw_volume_canvas(
         &mut self,
         ui: &Ui,
@@ -177,6 +226,7 @@ impl App {
         let previous_camera = (self.volume.zoom, self.volume.pan, self.volume.rotation.0);
         let available = ui.content_region_avail();
         let legend_width = plot_value_panel_width(ui);
+        let value_label = self.value_label();
         if available[0] < legend_width + PANEL_GAP + 180.0 || available[1] < 150.0 {
             empty_state(
                 ui,
@@ -200,6 +250,8 @@ impl App {
             ),
         );
         let hovered = ui.is_item_hovered();
+        let hover_idle = self.settings.volume_hover_tooltip
+            && volume_hover_is_idle(ui, hovered, self.session.pending_export.is_some());
         let base_center = [origin[0] + size[0] * 0.5, origin[1] + size[1] * 0.5];
         let panning = ui.is_item_active()
             && (ui.is_mouse_dragging(MouseButton::Right)
@@ -294,6 +346,7 @@ impl App {
                 .colorbar
                 .resolve(&self.settings, None, self.volume.log_scale);
         let mut render_status = None;
+        let mut hover_hit = None;
         let mut layers = self
             .volume
             .refined_cache
@@ -381,7 +434,7 @@ impl App {
                     .as_ref()
                     .is_some_and(|(cached, _)| cached == &raster_key);
                 let preview = self.volume_raster_preview(&raster_key, &key);
-                if !raster_is_current {
+                if !raster_is_current || hover_idle {
                     let colors = std::array::from_fn(|index| {
                         continuous_color(
                             index as f32 / 255.0,
@@ -389,11 +442,25 @@ impl App {
                             palette,
                         )
                     });
-                    self.request_volume_raster(VolumeRasterRequest {
+                    let request = VolumeRasterRequest {
                         key: raster_key,
                         layers: layers.into_iter().map(|(_, data)| data).collect(),
                         colors,
-                    });
+                    };
+                    if hover_idle
+                        && raster_is_current
+                        && request.key.render_size == request.key.size
+                    {
+                        let mouse = ui.mouse_pos();
+                        hover_hit = pick_volume_voxel(
+                            &request,
+                            [mouse[0] - origin[0], mouse[1] - origin[1]],
+                            shape.len(),
+                        );
+                    }
+                    if !raster_is_current {
+                        self.request_volume_raster(request);
+                    }
                 }
                 if let Some((displayed, texture, preview_min, preview_max)) = preview {
                     draw.add_image(
@@ -501,19 +568,27 @@ impl App {
         drop(clip);
         // The legend toggle submits an ImGui widget that acquires its own draw list.
         drop(draw);
+        if let Some(hit) = hover_hit {
+            if let Some(text) = self.volume_voxel_tooltip_text(selection, &hit) {
+                show_plain_tip(ui, &text);
+            }
+        }
         let exporting = self.session.pending_export.is_some();
         let legend_x = origin[0] + size[0] + PANEL_GAP;
         let legend_origin = if exporting {
             [legend_x, origin[1]]
         } else {
-            [legend_x, origin[1] + plot_nav_height(encoding_supported)]
+            [
+                legend_x,
+                origin[1] + plot_nav_height(encoding_supported, false),
+            ]
         };
         let legend_size = if exporting {
             [legend_width, size[1]]
         } else {
             [
                 legend_width,
-                (size[1] - plot_nav_height(encoding_supported)).max(1.0),
+                (size[1] - plot_nav_height(encoding_supported, false)).max(1.0),
             ]
         };
         self.session.figure_legend_rect = Some([legend_x, origin[1], legend_width, size[1]]);
@@ -521,6 +596,12 @@ impl App {
             ui,
             legend_origin,
             legend_size,
+            &value_label,
+            self.dataset
+                .label_metadata
+                .units
+                .as_deref()
+                .filter(|_| self.settings.show_value_units),
             &mut self.volume.colorbar,
             &mut resolved,
             &mut self.volume.log_scale,

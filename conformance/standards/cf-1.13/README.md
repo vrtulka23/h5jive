@@ -19,6 +19,7 @@ or a requirement to add unsupported scientific workflows.
 | NetCDF default fills and implicit validity | Tested for backend interpretation | Type-specific NUG rules, floating-point spacing, signed-byte exception; plain HDF5 remains unaffected |
 | Exact 64-bit missing markers / validity | Tested in CF region API and statistics | Masking occurs before f64 conversion; returned numeric values remain f64 and may be rounded |
 | Wide integer subset exports | Restricted and tested | Masks are compared as integers. Valid 64-bit values not exactly representable as doubles are rejected before publication |
+| Scientific figure labels | Tested for existing inspector workflows | Available long names, dataset units, and discovered axis units are displayed and retained in figures; tree metadata tooltips, wrapping, pane isolation, and reloads are covered. No unit conversion or validation |
 | GUI missing-value classification | Tested | Tables/scalars, profiles, heatmaps, volumes, and shared world/globe data use explicit validity. Sampling, aggregation, and map caches preserve it |
 | Regular 1D geographic axes and static geolocated swaths | Supported, with focused tests | Generic NetCDF/CF dimension coordinates, geographic aliases and explicit / ancestor references take precedence; DIPL fills nonstandard metadata. No projected-coordinate transformation or dimension-aware lateral lookup |
 | Footprints and bounds | Partial | Rendering uses explicit quadrilaterals or configured regular-grid deduction. Bounds editing validates dimension identities and interval/polygon vertex counts; arbitrary polygons are not rendered |
@@ -34,7 +35,7 @@ or a requirement to add unsupported scientific workflows.
 | Meshes / UGRID, ragged discrete sampling, general geometries, CF aggregation and gathering | No semantic decoder | Opening underlying NetCDF objects does not establish interpretation of their scientific topology or compression conventions |
 | SGRID, ACDD and other conventions | Outside this CF interpretation contract | Add separately versioned catalogs when corresponding functionality is provided |
 
-**The supported-workflow contract has executable evidence for all 14 registered requirements.**
+**The supported-workflow contract has executable evidence for all 15 registered requirements.**
 Run the verifier to establish PASS/FAIL for a checkout. This does not certify
 arbitrary files or imply support for the excluded features below.
 
@@ -54,10 +55,10 @@ conformance/independent/ioos/.venv/bin/python -m pip install \
   -r conformance/independent/ioos/requirements.txt
 ```
 
-The verifier then executes 25 named Rust checks (20 in
+The verifier then executes 34 named Rust checks (20 in
 [cf_conformance.rs](../../../crates/data-source/tests/cf_conformance.rs) and
-five GUI/cache/color tests) plus the independent `ioos-json` adapter over 14 generated
-exports: 26 checks in total. The JSON catalog contains every exact command and
+fourteen GUI/cache/color/label tests) plus the independent `ioos-json` adapter over 14 generated
+exports: 35 checks in total. The JSON catalog contains every exact command and
 implementation link. Tests create deterministic local fixtures and include
 classic NetCDF, NetCDF-4 and CDF-5 where relevant. A passing test is evidence
 for its assertions, not proof of every clause in the referenced CF chapter.

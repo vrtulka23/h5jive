@@ -258,6 +258,37 @@
       "checks": [
         "placeholder-standard-name"
       ]
+    },
+    {
+      "id": "H5-CF-VIEW-002",
+      "level": "required",
+      "statement": "Supported inspector figures preserve available dataset long_name and units in value labels and exported colorbars, append discovered coordinate units to axis names, expose dataset labels in tree tooltips, and append available units to ordinary numeric hover values without changing displayed number text or special-value labels. Missing long names fall back to Data values. Label preferences, wrapping, pane changes, and reloads do not change samples or claim unit conversion or validation. 3D hover reports the outermost visible voxel using renderer-consistent ray traversal, source sample indexes, and masked source values; clicks, camera interaction, stale rasters, and exports suppress hover details.",
+      "status": "implemented",
+      "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#long-name",
+      "implementation": [
+        "crates/h5jive/src/app/labels.rs",
+        "crates/h5jive/src/app/view_state.rs",
+        "crates/h5jive/src/app/ui.rs",
+        "crates/h5jive/src/app/views/colorbar.rs",
+        "crates/h5jive/src/app/views/profiles.rs",
+        "crates/h5jive/src/app/views/data_edit.rs",
+        "crates/h5jive/src/app/views/slice2d/mod.rs",
+        "crates/h5jive/src/app/views/world_map/mod.rs",
+        "crates/h5jive/src/app/views/globe/mod.rs",
+        "crates/h5jive/src/app/volume_raycast.rs",
+        "crates/h5jive/src/app/views/spatial3d/mod.rs"
+      ],
+      "checks": [
+        "gui-dataset-labels",
+        "gui-label-panes",
+        "gui-netcdf-labels",
+        "gui-label-wrapping",
+        "gui-tree-labels",
+        "gui-export-labels",
+        "gui-voxel-hover",
+        "gui-voxel-hover-coordinates",
+        "gui-voxel-hover-interaction"
+      ]
     }
   ],
   "checks": [
@@ -828,6 +859,186 @@
       ],
       "test_files": [
         "crates/h5jive/src/app/views/geospatial.rs"
+      ]
+    },
+    {
+      "id": "gui-dataset-labels",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::labels::tests::dataset_labels_show_long_name_units_and_axis_units_without_changing_values",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::labels::tests::dataset_labels_show_long_name_units_and_axis_units_without_changing_values"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/labels.rs"
+      ]
+    },
+    {
+      "id": "gui-label-panes",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::labels::tests::label_metadata_stays_with_each_pane_and_refreshes_on_reload",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::labels::tests::label_metadata_stays_with_each_pane_and_refreshes_on_reload"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/labels.rs"
+      ]
+    },
+    {
+      "id": "gui-netcdf-labels",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::labels::tests::real_netcdf_labels_preserve_declared_units_and_missing_metadata_has_a_fallback",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::labels::tests::real_netcdf_labels_preserve_declared_units_and_missing_metadata_has_a_fallback"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/labels.rs"
+      ]
+    },
+    {
+      "id": "gui-label-wrapping",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::labels::tests::wrapped_figure_labels_keep_all_long_name_and_unit_characters",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::labels::tests::wrapped_figure_labels_keep_all_long_name_and_unit_characters"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/labels.rs"
+      ]
+    },
+    {
+      "id": "gui-tree-labels",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::labels::tests::dataset_tree_hover_shows_metadata_without_tutorial_tips",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::labels::tests::dataset_tree_hover_shows_metadata_without_tutorial_tips"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/labels.rs"
+      ]
+    },
+    {
+      "id": "gui-export-labels",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::views::colorbar::tests::exported_colorbar_uses_long_name_and_units_without_a_log_suffix",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::views::colorbar::tests::exported_colorbar_uses_long_name_and_units_without_a_log_suffix"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/views/colorbar.rs"
+      ]
+    },
+    {
+      "id": "gui-voxel-hover",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::volume_raycast::tests::hover_picks_outermost_visible_voxel_and_respects_opacity_and_special_filters",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::volume_raycast::tests::hover_picks_outermost_visible_voxel_and_respects_opacity_and_special_filters"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/volume_raycast.rs"
+      ]
+    },
+    {
+      "id": "gui-voxel-hover-coordinates",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::volume_raycast::tests::hover_picking_tracks_camera_remapping_pins_and_sampled_source_positions",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::volume_raycast::tests::hover_picking_tracks_camera_remapping_pins_and_sampled_source_positions"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/volume_raycast.rs"
+      ]
+    },
+    {
+      "id": "gui-voxel-hover-interaction",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::views::spatial3d::tests::voxel_tooltip_hides_immediately_on_click_and_during_rotation_or_translation",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::views::spatial3d::tests::voxel_tooltip_hides_immediately_on_click_and_during_rotation_or_translation"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/views/spatial3d/tests.rs"
       ]
     }
   ]

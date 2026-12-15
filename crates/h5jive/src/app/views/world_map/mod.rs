@@ -547,6 +547,7 @@ impl App {
         let key = self.ensure_geo_data(source.as_ref(), options, max_points);
         let available = ui.content_region_avail();
         let legend_width = plot_value_panel_width(ui);
+        let value_label = self.value_label();
         if available[0] <= legend_width + PANEL_GAP {
             empty_state(
                 ui,
@@ -830,14 +831,17 @@ impl App {
             let legend_origin = if exporting {
                 [legend_x, cursor[1]]
             } else {
-                [legend_x, cursor[1] + plot_nav_height(encoding_supported)]
+                [
+                    legend_x,
+                    cursor[1] + plot_nav_height(encoding_supported, false),
+                ]
             };
             let legend_size = if exporting {
                 [legend_width, map_area[1]]
             } else {
                 [
                     legend_width,
-                    (map_area[1] - plot_nav_height(encoding_supported)).max(1.0),
+                    (map_area[1] - plot_nav_height(encoding_supported, false)).max(1.0),
                 ]
             };
             export_legend_rect = Some([legend_x, cursor[1], legend_width, map_area[1]]);
@@ -846,6 +850,12 @@ impl App {
                 "world",
                 legend_origin,
                 legend_size,
+                &value_label,
+                self.dataset
+                    .label_metadata
+                    .units
+                    .as_deref()
+                    .filter(|_| self.settings.show_value_units),
                 &mut self.geo.map_colorbar,
                 &mut resolved,
                 &mut log_scale,
@@ -865,9 +875,10 @@ impl App {
                         latitude,
                         longitude,
                         if aggregated { "Mean value" } else { "Value" },
-                        special.map_or_else(
-                            || format_value(value, self.settings.display_decimals),
-                            |kind| kind.label().into()
+                        self.dataset.label_metadata.value_tooltip(
+                            &format_value(value, self.settings.display_decimals),
+                            special,
+                            &self.settings
                         )
                     ),
                 );

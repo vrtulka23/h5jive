@@ -1,0 +1,484 @@
+use super::*;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct DatasetLabelMetadata {
+    pub(super) long_name: Option<String>,
+    pub(super) units: Option<String>,
+}
+
+impl DatasetLabelMetadata {
+    pub(super) fn read(file: &File, path: &str) -> Result<Self, String> {
+        let attributes = file.attributes(path).map_err(|error| error.to_string())?;
+        let text = |name| {
+            attributes
+                .iter()
+                .find(|attribute| attribute.name == name)
+                .map(|attribute| {
+                    attribute
+                        .value
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .filter(|value| !value.is_empty())
+        };
+        Ok(Self {
+            long_name: text("long_name"),
+            units: text("units"),
+        })
+    }
+
+    pub(super) fn value_label(&self, settings: &Settings) -> String {
+        let name = self
+            .long_name
+            .as_deref()
+            .filter(|_| settings.show_long_name)
+            .unwrap_or("Data values");
+        label_with_units(
+            name,
+            self.units.as_deref().filter(|_| settings.show_value_units),
+        )
+    }
+
+    pub(super) fn tooltip(&self) -> String {
+        let mut lines = Vec::new();
+        if let Some(name) = &self.long_name {
+            lines.push(format!("Long name: {name}"));
+        }
+        if let Some(units) = &self.units {
+            lines.push(format!("Units: {units}"));
+        }
+        lines.join("\n")
+    }
+
+    pub(super) fn value_tooltip(
+        &self,
+        value: &str,
+        special: Option<SpecialValue>,
+        settings: &Settings,
+    ) -> String {
+        if let Some(special) = special {
+            return special.label().to_owned();
+        }
+        value_with_units(
+            value,
+            self.units.as_deref().filter(|_| settings.show_value_units),
+        )
+    }
+}
+
+pub(super) fn value_with_units(value: &str, units: Option<&str>) -> String {
+    match units.map(str::trim).filter(|units| !units.is_empty()) {
+        Some(units) => format!("{value} {units}"),
+        None => value.to_owned(),
+    }
+}
+
+pub(super) fn label_with_units(name: &str, units: Option<&str>) -> String {
+    match units.map(str::trim).filter(|units| !units.is_empty()) {
+        Some(units) => format!("{name} ({units})"),
+        None => name.to_owned(),
+    }
+}
+
+/// Wrap every character, including long unbroken unit expressions, without ellipses.
+pub(super) fn wrap_plot_label(
+    text: &str,
+    width: f32,
+    measure: impl Fn(&str) -> f32,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        let candidate = if line.is_empty() {
+            word.to_owned()
+        } else {
+            format!("{line} {word}")
+        };
+        if measure(&candidate) <= width {
+            line = candidate;
+            continue;
+        }
+        if !line.is_empty() {
+            lines.push(std::mem::take(&mut line));
+        }
+        for character in word.chars() {
+            let mut candidate = line.clone();
+            candidate.push(character);
+            if !line.is_empty() && measure(&candidate) > width {
+                lines.push(std::mem::take(&mut line));
+            }
+            line.push(character);
+        }
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
+}
+
+impl App {
+    pub(super) fn value_label(&self) -> String {
+        self.dataset.label_metadata.value_label(&self.settings)
+    }
+
+    pub(super) fn refresh_dataset_labels(&mut self, selection: Option<Selection>) {
+        self.dataset.axis_names.clear();
+        self.dataset.label_metadata = DatasetLabelMetadata::default();
+        let Some(selection) = selection else {
+            return;
+        };
+        let file = &self.session.files[selection.file];
+        match file.axis_names(&selection.path) {
+            Ok(names) => self.dataset.axis_names = names,
+            Err(error) => self
+                .session
+                .notices
+                .error(format!("Could not read dataset axis metadata: {error}")),
+        }
+        if self.settings.show_axis_units {
+            match file.coordinate_axes(&selection.path) {
+                Ok(axes) => {
+                    for (name, axis) in self.dataset.axis_names.iter_mut().zip(&axes) {
+                        *name = label_with_units(name, axis.units.as_deref());
+                    }
+                    self.dataset.coordinates_cache = Some(Ok(axes));
+                }
+                Err(error) => self
+                    .session
+                    .notices
+                    .error(format!("Could not read axis units: {error}")),
+            }
+        }
+        let key = (selection.file, selection.path.clone());
+        if !self.dataset.tree_label_cache.contains_key(&key) {
+            let result = DatasetLabelMetadata::read(file, &selection.path);
+            if let Err(error) = &result {
+                self.session
+                    .notices
+                    .error(format!("Could not read dataset labels: {error}"));
+            }
+            self.dataset.tree_label_cache.insert(key.clone(), result);
+        }
+        if let Some(Ok(metadata)) = self.dataset.tree_label_cache.get(&key) {
+            self.dataset.label_metadata = metadata.clone();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{path::Path, str::FromStr};
+
+    struct Fixture(PathBuf);
+    impl Fixture {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "h5jive-labels-{}-{}.h5",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            ));
+            {
+                let file = hdf5_metno::File::create(&path).unwrap();
+                let dataset = file
+                    .new_dataset::<f64>()
+                    .shape([3])
+                    .create("signal")
+                    .unwrap();
+                dataset.write_raw(&[1.234567890123, 2.0, 3.0]).unwrap();
+                for (key, text) in [
+                    ("long_name", "Calibrated spectral radiance"),
+                    ("units", "W m-2 sr-1 nm-1"),
+                    ("dimensions", "distance"),
+                ] {
+                    dataset
+                        .new_attr::<hdf5_metno::types::VarLenUnicode>()
+                        .create(key)
+                        .unwrap()
+                        .write_scalar(&hdf5_metno::types::VarLenUnicode::from_str(text).unwrap())
+                        .unwrap();
+                }
+                let coordinates = file.create_group("coordinates").unwrap();
+                let distance = coordinates
+                    .new_dataset::<f64>()
+                    .shape([3])
+                    .create("distance")
+                    .unwrap();
+                distance.write_raw(&[0.0, 10.0, 20.0]).unwrap();
+                distance
+                    .new_attr::<hdf5_metno::types::VarLenUnicode>()
+                    .create("units")
+                    .unwrap()
+                    .write_scalar(&hdf5_metno::types::VarLenUnicode::from_str("km").unwrap())
+                    .unwrap();
+                file.new_dataset::<f64>()
+                    .shape([3])
+                    .create("plain")
+                    .unwrap();
+            }
+            Self(path)
+        }
+        fn app(&self) -> App {
+            let settings = Settings::load().unwrap();
+            App {
+                session: SessionState::new(
+                    vec![File::open(&self.0).unwrap()],
+                    &[(self.0.clone(), None)],
+                    Some(Selection {
+                        file: 0,
+                        path: "/signal".into(),
+                    }),
+                ),
+                workspace: WorkspaceState::new(&settings, None),
+                dataset: DatasetState::new(),
+                metadata: MetadataState::default(),
+                heatmap: HeatmapState::new(&settings),
+                profile: ProfileState::new(&settings),
+                volume: VolumeState::new(&settings),
+                geo: GeoState::new(&settings),
+                resource_monitor: ResourceMonitor::new(),
+                gpu_initialized: Arc::new(AtomicBool::new(false)),
+                wayland_session: false,
+                forwarded_x11: false,
+                display_backend: None,
+                settings,
+            }
+        }
+    }
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    #[test]
+    fn dataset_labels_show_long_name_units_and_axis_units_without_changing_values() {
+        let fixture = Fixture::new();
+        let mut app = fixture.app();
+        app.refresh_selected_view();
+        assert_eq!(
+            app.value_label(),
+            "Calibrated spectral radiance (W m-2 sr-1 nm-1)"
+        );
+        assert_eq!(app.dataset.axis_names, ["distance (km)"]);
+        assert_eq!(
+            app.dataset
+                .label_metadata
+                .value_tooltip("1.25", None, &app.settings),
+            "1.25 W m-2 sr-1 nm-1"
+        );
+        assert_eq!(
+            app.dataset
+                .label_metadata
+                .value_tooltip("9007199254740993", None, &app.settings),
+            "9007199254740993 W m-2 sr-1 nm-1"
+        );
+        for special in [
+            SpecialValue::Nan,
+            SpecialValue::Fill,
+            SpecialValue::PositiveInf,
+            SpecialValue::NegativeInf,
+        ] {
+            assert_eq!(
+                app.dataset
+                    .label_metadata
+                    .value_tooltip("1.25", Some(special), &app.settings),
+                special.label()
+            );
+        }
+        assert_eq!(
+            DatasetLabelMetadata::default().value_tooltip("1.25", None, &app.settings),
+            "1.25"
+        );
+        assert_eq!(value_with_units("1.25", Some("  K  ")), "1.25 K");
+        assert_eq!(value_with_units("1.25", Some("  ")), "1.25");
+
+        assert_eq!(
+            app.dataset.label_metadata.tooltip(),
+            "Long name: Calibrated spectral radiance\nUnits: W m-2 sr-1 nm-1"
+        );
+        assert_eq!(
+            app.session.files[0]
+                .region("/signal", &[0], &[3])
+                .unwrap()
+                .data,
+            [1.234567890123, 2.0, 3.0]
+        );
+        app.settings.display_decimals = 10;
+        let voxel_text = app
+            .volume_voxel_tooltip_text(
+                &Selection {
+                    file: 0,
+                    path: "/signal".into(),
+                },
+                &VolumeVoxelHit {
+                    coordinates: vec![0],
+                    sampled: false,
+                },
+            )
+            .unwrap();
+        assert!(voxel_text.starts_with("Outer voxel\n"));
+        assert!(voxel_text.contains("Value: 1.2345678901 W m-2 sr-1 nm-1"));
+        app.settings.show_value_units = false;
+        assert_eq!(
+            app.dataset
+                .label_metadata
+                .value_tooltip("1.25", None, &app.settings),
+            "1.25"
+        );
+
+        app.settings.show_axis_units = false;
+        app.settings.show_long_name = false;
+        app.refresh_dataset_labels(app.session.selection.clone());
+        assert_eq!(app.value_label(), "Data values");
+        assert_eq!(app.dataset.axis_names, ["distance"]);
+        // Metadata tooltips retain the source information independently of plot preferences.
+        assert!(app
+            .dataset
+            .label_metadata
+            .tooltip()
+            .contains("Units: W m-2 sr-1 nm-1"));
+    }
+
+    #[test]
+    fn label_metadata_stays_with_each_pane_and_refreshes_on_reload() {
+        let fixture = Fixture::new();
+        let mut app = fixture.app();
+        app.refresh_selected_view();
+        let expected = app.value_label();
+        let mut pane = PaneViewState::new(&app.settings, ViewMode::Slice2d);
+        pane.swap_with_app(&mut app);
+        app.session.selection = Some(Selection {
+            file: 0,
+            path: "/plain".into(),
+        });
+        app.refresh_selected_view();
+        assert_eq!(app.value_label(), "Data values");
+        assert!(app
+            .dataset
+            .axis_names
+            .iter()
+            .all(|name| !name.contains("km")));
+        pane.swap_with_app(&mut app);
+        app.session.selection = Some(Selection {
+            file: 0,
+            path: "/signal".into(),
+        });
+        assert_eq!(app.value_label(), expected);
+        assert_eq!(app.dataset.axis_names, ["distance (km)"]);
+        let key = (0, "/signal".to_owned());
+        app.dataset.tree_label_cache.insert(
+            key.clone(),
+            Ok(DatasetLabelMetadata {
+                long_name: Some("Stale metadata".into()),
+                units: None,
+            }),
+        );
+        app.reload_selected_dataset();
+        assert_eq!(app.value_label(), expected);
+        assert_eq!(
+            app.dataset.tree_label_cache[&key]
+                .as_ref()
+                .unwrap()
+                .long_name
+                .as_deref(),
+            Some("Calibrated spectral radiance")
+        );
+    }
+
+    #[test]
+    fn real_netcdf_labels_preserve_declared_units_and_missing_metadata_has_a_fallback() {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/climate/tmmn_2025.nc");
+        let file = File::open(&path).unwrap();
+        let settings = Settings::load().unwrap();
+        let labels = DatasetLabelMetadata::read(&file, "/air_temperature").unwrap();
+        assert_eq!(labels.value_label(&settings), "tmmn (K)");
+        let axes = file.coordinate_axes("/air_temperature").unwrap();
+        assert_eq!(
+            label_with_units(&axes[1].name, axes[1].units.as_deref()),
+            "lat (degrees_north)"
+        );
+        let empty = DatasetLabelMetadata::default();
+        assert_eq!(empty.value_label(&settings), "Data values");
+        assert!(empty.tooltip().is_empty());
+        assert_eq!(label_with_units("x", Some("  ")), "x");
+        assert_eq!(label_with_units("x", Some("1")), "x (1)");
+    }
+
+    #[test]
+    fn wrapped_figure_labels_keep_all_long_name_and_unit_characters() {
+        let text = "Spectral radiance measured at the top of the atmosphere (W·m⁻²·sr⁻¹·nm⁻¹)";
+        let lines = wrap_plot_label(text, 18.0, |text| text.chars().count() as f32);
+        assert!(lines.len() > 1);
+        assert!(lines.iter().all(|line| line.chars().count() <= 18));
+        let compact = |text: &str| {
+            text.chars()
+                .filter(|ch| !ch.is_whitespace())
+                .collect::<String>()
+        };
+        assert_eq!(compact(&lines.concat()), compact(text));
+    }
+    #[test]
+    fn dataset_tree_hover_shows_metadata_without_tutorial_tips() {
+        use dear_app::imgui::{Condition, Context};
+        let fixture = Fixture::new();
+        let source = File::open(&fixture.0).unwrap();
+        let entry = find_entry(&source.tree, "/signal").unwrap();
+        let settings = Settings::load().unwrap();
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([500.0, 300.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let mut selection = None;
+        let mut geolocation = HashMap::new();
+        let mut labels = HashMap::new();
+        let mut notices = NoticeCenter::default();
+        let mut draw = |context: &mut Context, show_metadata: bool| {
+            let ui = context.frame();
+            ui.window("Dataset tree labels")
+                .position([0.0, 0.0], Condition::Always)
+                .size([450.0, 200.0], Condition::Always)
+                .build(|| {
+                    ui.set_cursor_screen_pos([20.0, 40.0]);
+                    draw_entry(
+                        ui,
+                        entry,
+                        &source,
+                        0,
+                        false,
+                        &mut selection,
+                        &mut geolocation,
+                        &mut labels,
+                        &mut notices,
+                        show_metadata,
+                        &settings.dataset_rules,
+                        true,
+                        false,
+                        &settings.palette,
+                    );
+                });
+            context.end_frame();
+        };
+        draw(&mut context, true);
+        context.io_mut().add_mouse_pos_event([80.0, 46.0]);
+        draw(&mut context, false);
+        draw(&mut context, true);
+        drop(draw);
+        let metadata = labels[&(0, "/signal".to_owned())].as_ref().unwrap();
+        assert_eq!(
+            metadata.tooltip(),
+            "Long name: Calibrated spectral radiance\nUnits: W m-2 sr-1 nm-1"
+        );
+        assert!(selection.is_none(), "hovering does not select a dataset");
+    }
+}

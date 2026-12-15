@@ -549,21 +549,7 @@ impl App {
             self.heatmap.navigation_at = None;
             self.volume.navigation_at = None;
             self.clear_selected_dataset_views();
-            self.dataset.axis_names = match self.dataset.selection_key.clone() {
-                Some(selection) => {
-                    match self.session.files[selection.file].axis_names(&selection.path) {
-                        Ok(names) => names,
-                        Err(error) => {
-                            self.show_notice(
-                                NoticeKind::Error,
-                                format!("Could not read dataset axis metadata: {error}"),
-                            );
-                            Vec::new()
-                        }
-                    }
-                }
-                None => Vec::new(),
-            };
+            self.refresh_dataset_labels(self.dataset.selection_key.clone());
         }
         self.dataset.numeric_packing = self.dataset.selection_key.as_ref().and_then(|selection| {
             self.session.files[selection.file]

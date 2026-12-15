@@ -8,6 +8,7 @@ mod file_drop;
 mod file_path_field;
 mod geo_texture;
 mod jobs;
+mod labels;
 mod layout;
 mod lifecycle;
 mod model;
@@ -36,6 +37,7 @@ use export::*;
 use file_drop::*;
 use file_path_field::*;
 use geo_texture::*;
+use labels::*;
 use model::*;
 use monitor::*;
 use mutations::*;
@@ -87,21 +89,13 @@ use std::{
 const REFINEMENT_IDLE: Duration = Duration::from_millis(150);
 
 fn value_grid_height() -> f32 {
-    4.0 * PLOT_BUTTON_HEIGHT + 3.0 * PANEL_GAP
+    4.0 * PLOT_BUTTON_HEIGHT + 3.0 * PLOT_CONTROL_GAP
 }
 
-/// Height before the Linear/Log row, including optional adjacent encoding choices.
-fn plot_nav_height(encoding_supported: bool) -> f32 {
-    value_grid_height()
-        + PANEL_GAP
-        + 2.0 * PLOT_BUTTON_HEIGHT
-        + CONTROL_INLINE_GAP
-        + PANEL_GAP
-        + if encoding_supported {
-            PLOT_BUTTON_HEIGHT + PANEL_GAP
-        } else {
-            0.0
-        }
+/// Height before Linear/Log, including optional center and encoding rows.
+fn plot_nav_height(encoding_supported: bool, center_available: bool) -> f32 {
+    let rows = 2 + usize::from(center_available) + usize::from(encoding_supported);
+    value_grid_height() + rows as f32 * (PLOT_BUTTON_HEIGHT + PLOT_CONTROL_GAP) + PLOT_CONTROL_GAP
 }
 
 fn redraw_mode_for_display(forwarded_x11: bool) -> RedrawMode {

@@ -951,6 +951,7 @@ fn theme_colors_pop_in_reverse_scope_order() {
                 &data,
                 &slice,
                 &["Index".into()],
+                "Temperature (K)",
                 &test_settings().palette,
                 &std::collections::HashMap::from([(0, "0 (12.5)".into()), (1, "1 (13.5)".into())]),
                 &["Value".into()],

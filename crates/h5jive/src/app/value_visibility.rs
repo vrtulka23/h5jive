@@ -107,9 +107,10 @@ impl ValueVisibility {
     ) -> ValueVisibilityChange {
         let mut changed = false;
         let origin = ui.cursor_screen_pos();
-        let spacing = ui.clone_style().item_spacing();
-        let button_width = ((width - spacing[0]) * 0.5).max(1.0);
-        let row_height = PLOT_BUTTON_HEIGHT + spacing[1];
+        let _padding = ui.push_style_var(StyleVar::FramePadding(CONTROL_FRAME_PADDING));
+        let _spacing = ui.push_style_var(StyleVar::ItemSpacing([PLOT_CONTROL_GAP; 2]));
+        let button_width = ((width - PLOT_CONTROL_GAP) * 0.5).max(1.0);
+        let row_height = PLOT_BUTTON_HEIGHT + PLOT_CONTROL_GAP;
         let row = |index: f32| [origin[0], origin[1] + index * row_height];
         ui.set_cursor_screen_pos(row(0.0));
         changed |= self.draw_all_button(ui, button_width, tutorial_tips);

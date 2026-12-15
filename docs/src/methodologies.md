@@ -266,6 +266,24 @@ view; crop the axis ranges to inspect native voxels. The preview limit is
 `viewer.views.spatial_3d.preview_max_voxels`, subject to the compiled resource
 ceiling in `settings/build/resource_limits.dip`.
 
+The 3D hover picker follows the same perspective ray, voxel boundaries, and
+fine-over-coarse layer precedence as rendering. It selects the outermost voxel
+that contributes visible color: value filters and zero alpha/opacity are
+respected; translucent views still report the first contributing voxel rather
+than a blended value. The selected source cell is read through the masked
+Stored/Physical region API and cached, so the tooltip retains source read
+precision instead of reporting the renderer's f32 copy. Source indexes respect
+axis remapping, crops, and the pinned fourth dimension. Sampled previews map
+the display voxel back to the preview loader's source sample and label it as
+sampled; they do not imply native resolution between samples.
+
+`viewer.views.spatial_3d.hover_tooltip` defaults to `true`. Hover details are
+always suppressed while any figure mouse button is down, during wheel zoom,
+while the displayed raster is stale or at reduced screen resolution, and during
+figure export. Picking does not change rendering, source values, masks, or
+statistics. The shared traversal and picker are in `app/volume_raycast.rs`;
+interaction gating and tooltip composition are in `app/views/spatial3d/mod.rs`.
+
 ## Interpolation policy
 
 H5Jive does not create interpolated scientific values for analysis or export.
@@ -285,6 +303,36 @@ default, settings, limitations, and effect on derived statistics before it is
 presented as a data product.
 
 ## Visualizations and color
+
+### Scientific labels
+
+Inspector colorbars and profile value axes use the selected dataset's
+`long_name`, or **Data values** when it is absent or blank. Available `units`
+are appended in parentheses. Coordinate units discovered by the backend are
+appended to axis names and dimension selectors. The file tree exposes the same
+dataset long name and units on hover, even with Tutorial tips disabled.
+Labels are cached per dataset and pane and refreshed on file replacement,
+metadata writes, and explicit reload. Long figure labels wrap without ellipses
+inside the compact value panel; exported figures use that same rendering and
+retain the name and units. Log mode does not add a suffix to the heading.
+Existing table-cell, 2D-slice (including sampled and native tiles), map, and globe
+value tooltips append source units to ordinary numeric values. They preserve
+the displayed number, including exact staged table-edit text, and keep Fill,
+NaN, and infinity class labels unchanged. Missing units add no suffix.
+Colorbar handle tooltips also append these units to each range endpoint.
+
+All four `viewer.labels` switches default to `true`: `show_value_units`,
+`show_axis_units`, `show_long_name`, and `tree_metadata_tooltips`. These choices
+affect presentation only. Unit text is taken from source metadata, with
+whitespace normalized; there is no unit conversion, global-attribute fallback,
+dimensional analysis, or unit validation. Stored mode still shows declared
+source units alongside its explicit Stored selector. Index-based geometry and
+ticks retain their existing meaning; adding coordinate units does not turn
+index spacing into physical-distance spacing. Samples, masks, and derived
+statistics are unchanged. Implementation: `app/labels.rs`,
+`app/views/colorbar.rs`, `app/views/profiles.rs`, and `app/ui.rs`.
+
+### Data presentation
 
 - **Profiles (1D):** source samples against an index or coordinate axis, linear
   or logarithmic value scaling, optional top-to-bottom value origin via

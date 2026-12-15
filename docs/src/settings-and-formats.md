@@ -141,6 +141,29 @@ error instead of silently producing low-contrast cells.
 Use **Help > Appearances...** for copy-ready examples of overriding bundled
 profiles and registering new GUI or data color profiles in `settings/user/`.
 
+## Scientific labels
+
+Dataset `long_name` and `units` are shown in plot value labels and exported
+colorbars by default. Numeric hover values in tables, 2D slices, maps, and globes
+also show available units; `show_value_units` controls those suffixes as well.
+Coordinate units are appended to discovered axis names.
+The file-tree tooltip also shows dataset long names and units, independently of
+Tutorial tips. Configure these choices in `settings/user/overrides.dip`:
+
+```dipl
+viewer.labels.show_value_units = true
+viewer.labels.show_axis_units = true
+viewer.labels.show_long_name = true
+viewer.labels.tree_metadata_tooltips = true
+```
+
+Missing or blank long names fall back to **Data values**; missing units add no
+parentheses. Disabling long names uses the same fallback. These are source
+metadata labels, with whitespace normalized for display. H5Jive does not infer
+units from a filename or file-global attribute, convert them, or validate their
+scientific meaning. Stored/Physical selection and logarithmic scaling retain
+their existing numeric behavior. See [Methodologies](methodologies.md).
+
 ## Dataset browser
 
 A `dataset_sources[...]` entry registers one local repository in its own DIP

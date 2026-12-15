@@ -30,6 +30,8 @@ Use the File A and File B tabs in the left tree, expand groups, and select a
 dataset to inspect it. The details panel reports its shape, storage size,
 datatype, fill value, summary statistics, and attributes. Dataset and group
 markers indicate whether geographic coordinates were discovered.
+Hover over a dataset in the tree to see its `long_name` and `units` when
+available. These metadata tooltips remain visible when Tutorial tips are off.
 
 The **File** tab opens by default and summarizes the file's location, format,
 size, and timestamps. **Attributes** lists the selected object's attributes;
@@ -74,6 +76,17 @@ Replace require Stored mode so writes remain exact.
 
 The sampling, aggregation, interpolation, and rendering methods behind the
 views are summarized in [Methodologies](methodologies.md).
+
+Colorbar headings use the dataset's `long_name`, falling back to **Data values**,
+and append available units in parentheses. Profiles use the same value label.
+Discovered coordinate units appear beside axis names and dimension selectors,
+for example **distance (km)**. Saved figures retain these names and units;
+long labels wrap within the compact legend. Logarithmic scaling is shown by the
+**Linear / Log** selector without adding a suffix to the heading. See
+[label settings](settings-and-formats.md#scientific-labels) to adjust visibility.
+Numeric table-cell, 2D-slice, world-map, and globe hover tooltips append available
+dataset units to ordinary values, for example **283.15 K**. Special-value labels
+such as Fill and NaN remain unchanged. Colorbar range tooltips use the same units.
 
 The layout toggle below the view buttons offers three modes. **Single** shows
 one pane. **Mirror** shows two panes that both use the active File A or File B
@@ -180,6 +193,12 @@ the splitter is dragged.
   alpha when ordinary values are made transparent. Near voxels keep their full
   color, while distant voxels are dimmed for depth. Lower opacity to see
   special values behind ordinary data.
+  Hover without pressing a mouse button to inspect the outermost visible voxel
+  under the pointer. The tooltip shows its source indexes, coordinate labels,
+  and value with available units. It is hidden immediately on a click and
+  throughout rotation, translation, or zoom, and waits for the current image
+  before returning. Sampled previews identify the picked source sample.
+  Set `viewer.views.spatial_3d.hover_tooltip = false` to disable it.
 - **Flat world map:** view geolocated samples as point locations, pixel edges,
   or filled pixel footprints. Footprint modes require latitude and longitude
   bounds. Filled footprints and 50% opacity are the initial settings when bounds
@@ -223,8 +242,8 @@ source file changes. Set `H5JIVE_MAP_CACHE=off` to disable it, or set
 `H5JIVE_MAP_CACHE_DIR` to choose its location. The 3D view uses its own
 separate in-memory overview and refinement caches.
 
-Each plot view has Reset and zoom controls below the value buttons and above
-its legend. They act immediately. Reset restores the initial plot limits or
+Each plot view has **Zoom reset** and zoom controls below the value buttons and above
+its legend. They act immediately. **Zoom reset** restores the initial plot limits or
 camera position and orientation.
 
 Choose **Files > Save current view...** to save the displayed view as PNG, JPEG,

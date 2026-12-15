@@ -86,6 +86,16 @@ followed by NaN/Fill and +Inf/-Inf. Special-value filters retain their
 data-profile colors. Changing encoding still reports `encoding_changed` through
 the shared navigation result and invalidates caches.
 
+The right value panel uses `control_frame_padding_x/y` for button interiors and
+`control_inline_gap` for every horizontal and vertical gap between filter,
+navigation, encoding, and scale buttons. **Zoom reset** fills one row; the globe's
+**Center** action occupies its own row so both labels fit the compact panel.
+`plot_nav_height` accounts for that optional row. Scientific headings wrap to
+the available width; they do not widen the panel. `app/labels.rs` owns dataset
+name/unit text and the tree metadata cache. Pane state swaps the selected label
+metadata with its axis labels; file writes and replacements invalidate the
+shared tree metadata cache.
+
 The Metadata inspector validates and applies one typed attribute change at a
 time. Scalar values use their ordinary text form. Numeric arrays use
 `[value, value, ...]` syntax. Text arrays use JSON-style quoted values such as

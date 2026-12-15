@@ -205,9 +205,10 @@ impl App {
                             ui,
                             &format!(
                                 "Row {row}, column {column}: {}",
-                                special.map_or_else(
-                                    || format_value(value, self.settings.display_decimals),
-                                    |special| special.label().to_owned()
+                                self.dataset.label_metadata.value_tooltip(
+                                    &format_value(value, self.settings.display_decimals),
+                                    special,
+                                    &self.settings
                                 )
                             ),
                         );
@@ -292,6 +293,7 @@ impl App {
         let range_provisional = !resolved.fixed && display_range.is_none();
         let available = ui.content_region_avail();
         let legend_width = plot_value_panel_width(ui);
+        let value_label = self.value_label();
         let plot_width = (available[0] - legend_width - PANEL_GAP).max(1.0);
         let panel_origin = ui.cursor_screen_pos();
         let encoding_supported = self.dataset.numeric_packing.is_some();
@@ -550,13 +552,7 @@ impl App {
                                                 ui,
                                                 &format!(
                                                     "Row {row_label}, column {column_label}: {}",
-                                                    special.map_or_else(
-                                                        || format_value(
-                                                            value,
-                                                            self.settings.display_decimals
-                                                        ),
-                                                        |special| special.label().to_owned()
-                                                    )
+                                                    self.dataset.label_metadata.value_tooltip(&format_value(value, self.settings.display_decimals), special, &self.settings)
                                                 ),
                                             );
                                         }
@@ -752,10 +748,7 @@ impl App {
                                                 ui,
                                                 &format!(
                                         "Sampled row {row_label}, column {column_label}: {}",
-                                        special.map_or_else(
-                                            || format_value(value, self.settings.display_decimals),
-                                            |special| special.label().to_owned()
-                                        )
+                                        self.dataset.label_metadata.value_tooltip(&format_value(value, self.settings.display_decimals), special, &self.settings)
                                     ),
                                             );
                                         }
@@ -874,7 +867,7 @@ impl App {
             resolved.range = provisional;
         }
         let exporting = self.session.pending_export.is_some();
-        let legend_top = origin[1] + plot_nav_height(encoding_supported);
+        let legend_top = origin[1] + plot_nav_height(encoding_supported, false);
         let legend_height =
             (plot_frame_bottom.unwrap_or(panel_origin[1] + available[1]) - legend_top).max(1.0);
         let legend_origin = if exporting {
@@ -898,6 +891,12 @@ impl App {
             "heatmap",
             legend_origin,
             legend_size,
+            &value_label,
+            self.dataset
+                .label_metadata
+                .units
+                .as_deref()
+                .filter(|_| self.settings.show_value_units),
             &mut self.heatmap.colorbar,
             &mut resolved,
             &mut self.heatmap.log_scale,

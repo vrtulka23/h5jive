@@ -224,6 +224,8 @@ pub(super) struct DatasetState {
     pub(super) selection_key: Option<Selection>,
     pub(super) numeric_packing: Option<h5jive_data::NumericPacking>,
     pub(super) axis_names: Vec<String>,
+    pub(super) label_metadata: DatasetLabelMetadata,
+    pub(super) tree_label_cache: HashMap<(usize, String), Result<DatasetLabelMetadata, String>>,
     pub(super) region_cache: Vec<(RegionKey, Arc<Result<Region, String>>)>,
     pub(super) pending_cell_edits: HashMap<CellKey, PendingCellEdit>,
     pub(super) cell_editor: Option<CellEditor>,
@@ -463,6 +465,7 @@ pub(super) struct PaneViewState {
     selection_key: Option<Selection>,
     numeric_packing: Option<h5jive_data::NumericPacking>,
     axis_names: Vec<String>,
+    label_metadata: DatasetLabelMetadata,
     draft_table: Option<TableSlice>,
     applied_table: Option<TableSlice>,
     table_column_page: usize,
@@ -491,6 +494,7 @@ impl PaneViewState {
             selection_key: None,
             numeric_packing: None,
             axis_names: Vec::new(),
+            label_metadata: DatasetLabelMetadata::default(),
             draft_table: None,
             applied_table: None,
             table_column_page: 0,
@@ -526,6 +530,7 @@ impl PaneViewState {
         std::mem::swap(&mut self.selection_key, &mut app.dataset.selection_key);
         std::mem::swap(&mut self.numeric_packing, &mut app.dataset.numeric_packing);
         std::mem::swap(&mut self.axis_names, &mut app.dataset.axis_names);
+        std::mem::swap(&mut self.label_metadata, &mut app.dataset.label_metadata);
         std::mem::swap(&mut self.draft_table, &mut app.dataset.draft_table);
         std::mem::swap(&mut self.applied_table, &mut app.dataset.applied_table);
         std::mem::swap(

@@ -8,6 +8,10 @@ default_log_scale bool = false
   ?descr "Start the 3D color scale in logarithmic mode using positive finite values."
   !setup
 
+hover_tooltip bool = true
+  ?descr "Show the outermost visible voxel's source indexes and value on hover; always hide during mouse-button presses, camera motion, stale renders, and figure export."
+  !setup
+
 max_zoom float = 32.0
   ?descr "Maximum magnification of the 3D preview."
   !condition ({.} >= 1 && {.} <= 128)

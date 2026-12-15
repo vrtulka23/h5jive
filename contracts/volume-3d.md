@@ -23,6 +23,12 @@
 - Ordinary and special values occupy their native voxel positions and are
   composited through the volume with the selected opacity. Near voxels retain
   full brightness and distant voxels dim according to the depth setting.
+- Hover identifies the outermost visible voxel along the pointer's perspective
+  ray, using the same finest-layer precedence and visibility as rendering. It
+  reports source indexes and a source-read value with units, not a blended ray
+  color. Sampled previews identify the sampled source position. No tooltip may
+  cover the figure while a mouse button is held or the camera is being moved;
+  exports and stale or reduced-resolution rasters also suppress hover details.
 
 ## Regression sequence
 
@@ -32,3 +38,7 @@ image while loading and after it settles: axes and volume move together, no
 newly visible region is cut away after rendering, and fine data stays visible
 over coarse data only within its bounds. Compare equal-sized near and far faces
 and confirm the near face projects larger without separating from its axis box.
+Hover a known front voxel, hide its value class, and check the next visible
+voxel. Hold each of the left, right, and middle buttons, including Shift+left
+translation: the tooltip disappears on press, stays absent during motion, and
+returns only after release and a current render.

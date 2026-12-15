@@ -154,6 +154,7 @@ impl App {
         };
         self.session.files[slot] = file;
         self.session.file_revisions[slot] = self.session.file_revisions[slot].wrapping_add(1);
+        self.dataset.tree_label_cache.clear();
         self.dataset
             .tree_geolocation_cache
             .retain(|(file, _), _| *file != slot);

@@ -719,6 +719,9 @@ impl App {
                                                         false,
                                                         selection,
                                                         &mut self.dataset.tree_geolocation_cache,
+                                                        &mut self.dataset.tree_label_cache,
+                                                        &mut self.session.notices,
+                                                        self.settings.tree_metadata_tooltips,
                                                         &self.settings.dataset_rules,
                                                         self.settings.show_dataset_shape,
                                                         self.settings.tutorial_tips,
@@ -4832,6 +4835,7 @@ impl App {
         self.session.file_paths.truncate(1);
         self.session.file_path_inputs[1].clear();
         self.session.pending_browser_b = None;
+        self.dataset.tree_label_cache.clear();
         self.dataset
             .tree_geolocation_cache
             .retain(|(file, _), _| *file != 1);
@@ -4943,6 +4947,7 @@ impl App {
             self.session.file_paths.push(path);
         }
         self.session.file_path_inputs[slot] = display_path(&self.session.file_paths[slot]);
+        self.dataset.tree_label_cache.clear();
         self.dataset
             .tree_geolocation_cache
             .retain(|(file, _), _| *file != slot);
@@ -5123,6 +5128,8 @@ impl App {
         self.dataset.details_key = None;
         self.clear_selection_details();
         self.dataset.tree_geolocation_cache.clear();
+        self.dataset.tree_label_cache.clear();
+        self.dataset.label_metadata = DatasetLabelMetadata::default();
         self.dataset.axis_names.clear();
         self.clear_selected_dataset_views();
         self.heatmap.overview_cache = None;

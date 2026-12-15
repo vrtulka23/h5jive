@@ -16,17 +16,10 @@ impl App {
         self.dataset
             .tree_geolocation_cache
             .remove(&(selection.file, selection.path.clone()));
-        self.dataset.axis_names =
-            match self.session.files[selection.file].axis_names(&selection.path) {
-                Ok(names) => names,
-                Err(error) => {
-                    self.show_notice(
-                        NoticeKind::Error,
-                        format!("Could not reload dataset axis metadata: {error}"),
-                    );
-                    Vec::new()
-                }
-            };
+        self.dataset
+            .tree_label_cache
+            .remove(&(selection.file, selection.path.clone()));
+        self.refresh_dataset_labels(Some(selection));
         self.dataset.details_key = None;
         self.clear_selected_dataset_views();
         self.geo.globe_auto_center_source = None;

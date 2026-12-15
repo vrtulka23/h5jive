@@ -234,6 +234,7 @@ impl App {
                 )
             })
             .collect::<Vec<_>>();
+        let value_label = self.value_label();
         let data = self.profile.cache.as_ref().unwrap().1.as_ref().unwrap();
         let mut log_scale = self.profile.log_scale;
         let mut figure_rect = [0.0; 4];
@@ -243,6 +244,7 @@ impl App {
             data,
             &slice,
             &self.dataset.axis_names,
+            &value_label,
             &self.settings.palette,
             &x_labels,
             &line_labels,
@@ -281,6 +283,7 @@ pub(crate) fn draw_profile_plot(
     data: &ProfileData,
     slice: &ProfileSlice,
     axis_names: &[String],
+    value_label: &str,
     palette: &Palette,
     x_labels: &HashMap<usize, String>,
     line_labels: &[String],
@@ -315,6 +318,7 @@ pub(crate) fn draw_profile_plot(
                     data,
                     slice,
                     axis_names,
+                    value_label,
                     palette,
                     x_labels,
                     decimals,
@@ -356,7 +360,7 @@ pub(crate) fn draw_profile_plot(
                     None,
                     encoding_supported,
                 );
-                let toggle_top = origin[1] + plot_nav_height(encoding_supported);
+                let toggle_top = origin[1] + plot_nav_height(encoding_supported, false);
                 draw_color_scale_toggle(
                     ui,
                     "profile_color_scale",
@@ -425,6 +429,7 @@ pub(crate) fn draw_profile_canvas(
     data: &ProfileData,
     slice: &ProfileSlice,
     axis_names: &[String],
+    value_label: &str,
     palette: &Palette,
     x_labels: &HashMap<usize, String>,
     decimals: usize,
@@ -444,12 +449,7 @@ pub(crate) fn draw_profile_canvas(
         .fold(0.0_f32, f32::max);
     let side_padding = (tick_width * 0.5 + 8.0).clamp(16.0, 100.0);
     let right = size[0] - side_padding;
-    let top = 28.0;
     let bottom = size[1] - (line_height * 3.0 + 24.0).max(64.0);
-    if bottom <= top + 20.0 || right <= side_padding + 40.0 {
-        empty_state(ui, palette, "Enlarge this panel to see the profile plot.");
-        return;
-    }
     if logarithmic && data.log_range.is_none() {
         empty_state(
             ui,
@@ -498,7 +498,11 @@ pub(crate) fn draw_profile_canvas(
         .map(|label| ui.calc_text_size(label)[0])
         .fold(0.0_f32, f32::max);
     let left = 68.0_f32.max(side_padding).max(y_label_width + 14.0);
-    if right <= left + 20.0 {
+    let title_lines = wrap_plot_label(value_label, (right - left).max(1.0), |text| {
+        ui.calc_text_size(text)[0]
+    });
+    let top = (title_lines.len() as f32 * ui.text_line_height_with_spacing() + 8.0).max(28.0);
+    if right <= left + 20.0 || bottom <= top + 20.0 {
         empty_state(ui, palette, "Enlarge this panel to see the profile plot.");
         return;
     }
@@ -537,11 +541,16 @@ pub(crate) fn draw_profile_canvas(
         Some(y1 - plot_fraction(fraction, invert_value_axis) * (y1 - y0))
     };
     let draw = ui.get_window_draw_list();
-    draw.add_text(
-        [x0, origin[1] + 1.0],
-        palette.text,
-        if logarithmic { "Value (log)" } else { "Value" },
-    );
+    for (index, line) in title_lines.iter().enumerate() {
+        draw.add_text(
+            [
+                x0,
+                origin[1] + 1.0 + index as f32 * ui.text_line_height_with_spacing(),
+            ],
+            palette.text,
+            line,
+        );
+    }
     draw.add_line([x0, y0], [x0, y1], palette.text).build();
     draw.add_line([x0, y1], [x1, y1], palette.text).build();
     for (step, label) in y_tick_labels.iter().enumerate() {

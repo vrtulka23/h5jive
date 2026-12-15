@@ -3,6 +3,8 @@ default_opacity float = 1.0
 
 default_log_scale bool = false
 
+hover_tooltip bool = true
+
 max_zoom float = 32.0
 
 back_brightness float = 0.45

@@ -436,3 +436,60 @@ fn exact_gome2_radiance_reads_all_voxels() {
         assert_eq!(exact.values[index], source.data[0] as f32);
     }
 }
+
+#[test]
+fn voxel_tooltip_hides_immediately_on_click_and_during_rotation_or_translation() {
+    use dear_app::imgui::{Condition, Context};
+    let mut context = Context::create();
+    context.set_ini_filename(None::<String>).unwrap();
+    context.io_mut().set_display_size([400.0, 300.0]);
+    context.io_mut().set_delta_time(1.0 / 60.0);
+    context
+        .font_atlas()
+        .try_claim_legacy_renderer()
+        .unwrap()
+        .build();
+    let draw = |context: &mut Context, exporting: bool| {
+        let ui = context.frame();
+        let mut allowed = false;
+        ui.window("Voxel hover")
+            .position([0.0, 0.0], Condition::Always)
+            .size([350.0, 250.0], Condition::Always)
+            .build(|| {
+                ui.set_cursor_screen_pos([20.0, 40.0]);
+                ui.invisible_button_options(
+                    "volume",
+                    [200.0, 150.0],
+                    InvisibleButtonOptions::new().mouse_buttons(
+                        InvisibleButtonMouseButtons::LEFT
+                            | InvisibleButtonMouseButtons::RIGHT
+                            | InvisibleButtonMouseButtons::MIDDLE,
+                    ),
+                );
+                allowed = volume_hover_is_idle(ui, ui.is_item_hovered(), exporting);
+            });
+        context.end_frame();
+        allowed
+    };
+    draw(&mut context, false);
+    context.io_mut().add_mouse_pos_event([80.0, 80.0]);
+    assert!(draw(&mut context, false));
+    assert!(!draw(&mut context, true));
+    for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+        context.io_mut().add_mouse_button_event(button, true);
+        assert!(
+            !draw(&mut context, false),
+            "a click hides the tooltip before dragging"
+        );
+        context.io_mut().add_mouse_pos_event([100.0, 100.0]);
+        assert!(
+            !draw(&mut context, false),
+            "rotation and translation keep it hidden"
+        );
+        context.io_mut().add_mouse_button_event(button, false);
+        assert!(draw(&mut context, false));
+        context.io_mut().add_mouse_pos_event([80.0, 80.0]);
+    }
+    context.io_mut().add_mouse_pos_event([390.0, 290.0]);
+    assert!(!draw(&mut context, false));
+}
