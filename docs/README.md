@@ -12,6 +12,8 @@ Install mdBook with `cargo install mdbook` if it is not already available.
 
 - [Getting started](src/getting-started.md)
 - [Exploring data](src/exploring-data.md)
+- [Methodologies](src/methodologies.md)
+- [Conformance and scientific assurance](src/conformance.md)
 - [Settings and data formats](src/settings-and-formats.md)
 - [Architecture](src/development.md)
 - [Plugin Lab](src/plugin-lab.md)

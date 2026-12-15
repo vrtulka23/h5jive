@@ -46,7 +46,7 @@ python3 conformance/verify.py cf-1.13
 
 The independent checker environment is pinned in
 [requirements.txt](../../independent/ioos/requirements.txt). Create it once with
-Python 3.9 or newer:
+Python 3.11 or newer (CI uses 3.12):
 
 ```sh
 python3 -m venv conformance/independent/ioos/.venv

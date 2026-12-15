@@ -20,6 +20,7 @@
 .lab-plugin-media{margin:0;overflow:hidden;border:1px solid #78acbc77;background:#0d2a40;box-shadow:0 28px 80px #0007}
 .lab-plugin-media>a{display:block}
 .lab-plugin-media img{display:block;width:100%;height:auto}
+.lab-plugin-media pre{margin:0;padding:32px 24px;overflow-x:auto;color:#d6eef1;font:13px/1.8 'DM Mono',monospace}
 .lab-plugin-media figcaption{display:flex;justify-content:space-between;gap:16px;padding:13px 18px;border-top:1px solid #ffffff20;color:#9fbcc8;font:10px 'DM Mono',monospace;letter-spacing:.08em}
 .lab-plugin-copy .eyebrow{margin-bottom:15px}
 .lab-plugin-copy h2{margin:0;font:600 clamp(34px,4.2vw,52px)/1.08 Manrope,sans-serif;letter-spacing:-.05em}

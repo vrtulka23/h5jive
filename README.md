@@ -105,9 +105,9 @@ executable starts a deferred update that finishes after it exits. AppImage
 users should download the latest AppImage, and source checkouts should be
 updated with Git and Cargo rather than the self-updater.
 
-The **H5Jive** menu also provides **Check for updates...**, installs an
-available release through the same installer, and moves **About H5Jive** there
-from the Help menu. Automatic startup checks are enabled by default; an
+The **H5Jive** menu provides **Check for updates...**, installs an
+available release through the same installer, and contains **About H5Jive**.
+Automatic startup checks are enabled by default; an
 available release is shown at the top of the welcome page with an **Update
 now** button. Configure this in `settings/user/overrides.dip`:
 
@@ -179,7 +179,8 @@ display a different view; click either pane to make it active.
 
 The top mode bar offers a dataset browser, a data inspector, and Plugin Lab.
 The [Plugin Lab guide](docs/src/plugin-lab.md) covers A/B path comparison,
-dataset value comparison, dataset manipulation, and spatiotemporal subsetting.
+dataset value comparison, dataset manipulation, spatiotemporal subsetting,
+and DIPL data pattern export and comparison.
 The [exploring data guide](docs/src/exploring-data.md) explains the available
 views and controls.
 
@@ -212,9 +213,9 @@ upgrades.
 
 ## Build from source
 
-Install Rust/Cargo 1.95 or newer, CMake, a C/C++ toolchain, and the HDF5 C
-library. On Linux, also install the graphics development libraries listed in
-the [getting started guide](docs/src/getting-started.md).
+Install Rust/Cargo 1.95 or newer, CMake, a C/C++ toolchain, and the HDF5 and
+NetCDF C libraries. On Linux, also install the graphics development libraries
+listed in the [getting started guide](docs/src/getting-started.md).
 
 ```sh
 ./h5jive.sh --build
@@ -226,7 +227,8 @@ target/release/h5jive --view-globe examples/satellite/gome2_band3_20130106_gome.
 
 Both the script and executable accept `--view-data`, `--view-1d-profiles`,
 `--view-2d-slice`, `--view-3d`, `--view-world-map`, and `--view-globe` when a
-`FILE:/DATASET` selection is supplied.
+`FILE:/DATASET` selection is supplied. The executable also accepts
+`--view-metadata` for a selected object's attributes.
 
 The repository includes a deterministic [HDF5 demo](examples/arrays/space_demo.hdf5),
 a [GOME-2 Band 3 sample](examples/satellite/gome2_band3_20130106_gome.nc)
@@ -247,6 +249,8 @@ cargo run -p h5jive -- --inspect examples/arrays/space_demo.hdf5
 
 - [Getting started](docs/src/getting-started.md): build, launch, and examples
 - [Exploring data](docs/src/exploring-data.md): views and controls
+- [Methodologies](docs/src/methodologies.md): numeric interpretation, coordinates, sampling, aggregation, color mapping, and figure export
+- [Plugin Lab](docs/src/plugin-lab.md): bundled tools and source extensions
 - [View contracts](contracts/README.md): expected behavior and regression sequences for every view
 - [Conformance and scientific assurance](conformance/README.md): versioned requirements, implementation links, named tests, and verification reports
 - [Settings and data formats](docs/src/settings-and-formats.md): DIPL, dataset sources, and format discovery

@@ -2,10 +2,10 @@
 
 ## DIPL settings
 
-The [settings tree](../../settings/README.md) has a README in each source
+The [settings tree](https://github.com/vrtulka23/h5jive/blob/main/settings/README.md) has a README in each source
 directory, connecting the DIPL projects, their schemas, and their values.
 `settings/runtime/` is the release-owned bundled project.
-[`settings/user/`](../../settings/user/README.md) is the preserved local
+[`settings/user/`](https://github.com/vrtulka23/h5jive/blob/main/settings/user/README.md) is the preserved local
 project: its `DIPfile` applies `overrides.dip` and registers new local files
 under `code[]`. The app creates the user project on first launch and composes it
 with the runtime project. Installers preserve the whole user directory during

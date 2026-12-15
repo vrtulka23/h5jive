@@ -98,8 +98,9 @@ the first selection in the second picker. Choose **Left − Right** or
 **Left ÷ Right**, then select two displayed dimensions; every other dimension
 gets a pinned index. The 2D view uses the same bounded sampling and heatmap
 drawing components as the inspector while keeping its own selection and cache.
-Invalid values, fill values, and ratio cells with a zero denominator are
-excluded. For large planes, the preview samples matching positions from both
+Fill, NaN, and infinite inputs retain separate special-value display classes;
+ratios with a zero denominator appear as NaN. Only ordinary finite results
+contribute to the numeric color range. For large planes, the preview samples matching positions from both
 datasets, up to `plugins.value_comparison.preview_max_cells` in DIPL.
 The buttons beside the heatmap filter positive, zero, and negative finite
 results, as well as NaN, fill, and infinite values.
@@ -108,7 +109,7 @@ ranges remain centered on zero; choose an RdBu profile for a diverging color
 presentation. See [Visualizations and color](methodologies.md#visualizations-and-color)
 for the shared mapping and special-value validation rules.
 
-The [value comparison demo](../../examples/plugins/value_comparison/README.md)
+The [value comparison demo](https://github.com/vrtulka23/h5jive/blob/main/examples/plugins/value_comparison/README.md)
 contains smooth peaks that shift between files, visible special-value patches,
 a 3D array for pinning, and an incompatible shape. Generate it with:
 
@@ -170,7 +171,7 @@ its value or attributes. Use a `__flags` group for group-scoped controls such
 as allowing extra child groups and datasets. The parser rejects flags on the
 wrong node type and conflicting `optional`/`required` pairs.
 
-The [data pattern demo](../../examples/plugins/dipl_data_pattern/README.md)
+The [data pattern demo](https://github.com/vrtulka23/h5jive/blob/main/examples/plugins/dipl_data_pattern/README.md)
 generates two HDF5 files with changed values and an extra dataset:
 
 ```sh
@@ -192,7 +193,7 @@ involving 64-bit floating point values produce a 64-bit result. Source metadata
 attributes are not copied. The plugin reads HDF5 and NetCDF-4 inputs; classic
 NetCDF inputs need conversion to HDF5 first.
 
-The [dataset manipulation demo](../../examples/plugins/dataset_manipulation/README.md)
+The [dataset manipulation demo](https://github.com/vrtulka23/h5jive/blob/main/examples/plugins/dataset_manipulation/README.md)
 shows reproducible slices and arithmetic operations.
 
 ## Spatiotemporal subset
@@ -211,14 +212,15 @@ to seconds since 1970-01-01; products are ordered by time, and overlaps are
 rejected. When there is no time coordinate, name the leading index dimension
 (for example, `product`). The optional group name places the series under one
 NetCDF group; leaving it blank writes variables at the root. Regular grid
-coordinates, selected variable units, calendars, and packing (`scale_factor` and
-`add_offset`) must match. Differently packed products can be kept separate with
-Native products or combined as physical values in a gridded mosaic. **Gridded mosaic**
+coordinates, selected variable units and quantity metadata, and calendars must
+match. Different packing (`scale_factor` and `add_offset`) is supported: native,
+combined-series, and mosaic exports decode physical values and write doubles,
+with compatible validity metadata and without stale packing attributes. **Gridded mosaic**
 combines valid samples on one regular grid using Mean, Newest, Oldest, Minimum,
-or Maximum. Mean gives every valid
-sample equal weight. Newest and Oldest follow Dataset Browser date/orbit order
+or Maximum. Mean uses overlap-area weights with **Footprint overlap**, or equal
+weights with **Pixel centers**. Newest and Oldest follow Dataset Browser date/orbit order
 and CF time within each product. The companion count records all valid samples,
-and the output includes grid cell bounds. For 4D variables such as radiance,
+and the output includes grid cell bounds. For 4D mosaic variables such as radiance,
 the **Channels** field accepts one 1-based channel (`12`) or an inclusive range
 (`480-543`); leaving it empty exports every channel. Only selected channels are
 read, mosaicked, counted, and written. Where the product format defines a
@@ -261,11 +263,11 @@ shows the gridded mosaic shape, the per-variable final-array shape, and the
 used/available value count. A count at or above its limit is highlighted before
 export.
 
-The first version supports NetCDF products with 2D swath coordinates or 1D
+The plugin supports NetCDF products with 2D swath coordinates or 1D
 regular latitude and longitude axes, numeric 2D fields, and 3D fields with a
 leading CF time coordinate. Latitude and longitude coordinates must remain
 static within each product; time-varying coordinates are rejected before an
-output is published. Native export keeps every channel of 4D
+output is published. Native and combined-series exports keep every channel of 4D
 geolocated fields such as GOME-2 radiance, while mosaic export averages each
 channel separately. Native and mosaic outputs can be reopened in World map and
 Globe view.
@@ -273,7 +275,7 @@ Mosaic cells have new footprints and do not carry source scan direction; the
 scan selector only masks source pixels before they are accumulated. The plugin
 does not reproject curvilinear grids, preserve source numeric
 storage types, or write into existing A/B files. See the
-[subset demo](../../examples/plugins/spatiotemporal_subset/README.md) for a
+[subset demo](https://github.com/vrtulka23/h5jive/blob/main/examples/plugins/spatiotemporal_subset/README.md) for a
 reproducible source and export.
 
 Filesystem paths throughout H5Jive use the same text field with an attached
@@ -312,7 +314,7 @@ sample file. For example:
 
 > In H5Jive's Plugin Lab, add a plugin that computes the mean of the selected
 > numeric HDF5 dataset and shows the result beside its path. Use the existing
-> file and bounded region APIs; keep the code in `src/plugins`. Add a separate
+> file and bounded region APIs; keep the code in `crates/h5jive/src/plugins/`. Add a separate
 > DIPL schema and settings file, a central enabled switch, a tiny example in
 > `examples/`, and a test. Explain how to run the demo.
 

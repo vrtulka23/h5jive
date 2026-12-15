@@ -21,3 +21,7 @@ collected in [Conformance and scientific assurance](conformance.md).
 - Map datasets with CF style latitude and longitude coordinates, including
   pixel footprints when coordinate bounds are available.
 - Customize the interface and view defaults through DIPL settings.
+- Compare files in Dual or inspect two selections from one file in Mirror.
+- Edit attributes in Metadata and stage stored numeric cell edits in the table.
+- Use Plugin Lab for path and value comparisons, dataset manipulation,
+  spatiotemporal exports, and DIPL data patterns.

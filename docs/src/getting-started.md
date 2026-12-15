@@ -107,7 +107,8 @@ values such as local dataset roots. Add new sources and formats under
 
 ## Requirements
 
-Builds need Rust and Cargo, CMake, a C++ compiler, and the HDF5 C library. The
+Builds need Rust/Cargo 1.95 or newer, CMake, a C++ compiler, and the HDF5 and
+NetCDF C libraries. The
 SNT3 0.12.1 Rust binding uses the matching release SDK and rebuilds its HDF5
 adapter against the local HDF5. On macOS, the launch script uses the system
 graphics backend; Linux also needs a working graphics backend to run the app. On
@@ -116,7 +117,7 @@ Ubuntu 22.04, install build dependencies with:
 ```sh
 sudo apt-get update
 sudo apt-get install -y build-essential ca-certificates clang cmake curl git \
-  pkg-config libhdf5-dev libclang-dev libxcb1-dev libxrandr-dev \
+  pkg-config libhdf5-dev libnetcdf-dev libclang-dev libxcb1-dev libxrandr-dev \
   libdbus-1-dev libx11-dev libwayland-dev libegl-dev libxkbcommon-dev \
   libxkbcommon-x11-dev libgl1-mesa-dev libvulkan-dev
 ```
@@ -265,10 +266,10 @@ sample extracted from a real GOME-2 Level 1B product. Select
 `MODE_NADIR/BAND_3/OBSERVATIONS/radiance` and open the world map or globe to
 inspect its geolocated pixels. The sample retains all 625 scan lines, 32 ground
 pixels, four-corner bounds, scan direction, and 64 radiance channels. See its
-[data attribution and licence](../../examples/satellite/LICENSE.md).
+[data attribution and licence](https://github.com/vrtulka23/h5jive/blob/main/examples/satellite/LICENSE.md).
 
 The bundled `examples/climate/tmmn_2025.nc` contains two consecutive full-CONUS
 days of GridMET daily minimum temperature. It preserves the packed `ushort`
 storage, scale factor, offset, fill values, and descending latitude, so it
 exercises both physical/stored value switching and fill handling. See its
-[data licence and citation](../../examples/climate/LICENSE.md).
+[data licence and citation](https://github.com/vrtulka23/h5jive/blob/main/examples/climate/LICENSE.md).

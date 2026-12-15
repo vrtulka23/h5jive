@@ -6,14 +6,14 @@ runtime service.
 
 From the repository root, start the local site with `./h5jive.sh --website`.
 Astro prints the preview URL (normally `http://127.0.0.1:4321/`); press Ctrl+C
-to stop the server. Install dependencies first if needed:
+to stop the server. Install the locked dependencies first if needed:
 
 ```sh
-cd website && npm install
+cd website
+npm ci
 ```
 
 ```sh
-npm install
 npm run dev
 npm run build
 npm run preview
@@ -26,6 +26,10 @@ local website preview.
 The [Pages workflow](../.github/workflows/pages.yml) builds both and publishes
 the guide at `/guide/`. It runs when the root README, documentation, or website
 changes on `main`.
+
+Page copy for views, features, and plugins lives in `src/data/`; the page
+templates render those catalogs. Keep descriptions aligned with the app and
+link scientific methods to the guide's central methodologies reference.
 
 ## Keeping screenshots in sync
 

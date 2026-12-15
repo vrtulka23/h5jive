@@ -244,10 +244,16 @@ ceilings, not scientific thresholds.
 
 Large geolocated datasets first show a labeled sampled preview and then replace
 it with the full map when loading finishes. When the map is zoomed out, reduced
-detail is represented by area-averaged cells rather than by dropping values at
-random. Zooming in loads finer detail and returns to native samples when the
-source resolution is reached. The map cache stores decoded source planes and is
-invalidated when the file changes.
+detail groups neighboring bounded pixels into display cells. Each cell uses the
+arithmetic mean of finite, non-missing source values and the block's outer
+corners; this is not an area-weighted mean. Datasets without bounds use point
+sampling. Zooming in loads finer detail and returns to native samples when the
+source resolution is reached. `viewer.views.world_map.max_points` (30,000 by
+default) sets the whole-world display budget; `zoom_detail_factor` (4 by default)
+controls its growth as zoom doubles. Both settings apply to map and globe.
+Display aggregation changes the preview values, not source statistics or subset
+export methods. The map cache stores decoded source planes and is invalidated
+when the file changes. Main implementation: `core/geospatial.rs`.
 
 The latitude/longitude graticule labels are presentation aids. Their positions
 follow the visible grid lines and do not change the underlying coordinates.
@@ -271,7 +277,7 @@ In particular:
   tiles or voxels; the final view identifies when a preview is still in use.
 - Gridded mosaics accumulate overlapping source samples and leave uncovered
   cells as NaN. They do not fill gaps by interpolation.
-- Map and globe reduced-detail cells use area averages for display, not
+- Map and globe reduced-detail cells use arithmetic means for display, not
   interpolation of missing observations.
 
 Any future interpolation or smoothing method must be added here with its
@@ -306,7 +312,7 @@ CIELAB chroma of at least `data_color_profiles[<name>].min_special_chroma`
 colors are rejected. The default Viridis profile uses `#FF00D4` for NaN,
 `#FF9800` for +Inf, `#125BFF` for -Inf, and `#FFB3A1` for fill. Other bundled
 profiles choose chromatic special colors separated from their own colormap;
-see the [data profile defaults](../../settings/runtime/data_colors/README.md).
+see the [data profile defaults](https://github.com/vrtulka23/h5jive/blob/main/settings/runtime/data_colors/README.md).
 The same colors identify visibility filters across inspector views and plugins,
 with an unchanged full-color edge even when hidden or unavailable. GUI profile
 changes do not change these data colors. These are presentation and filtering

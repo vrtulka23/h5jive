@@ -31,6 +31,12 @@ dataset to inspect it. The details panel reports its shape, storage size,
 datatype, fill value, summary statistics, and attributes. Dataset and group
 markers indicate whether geographic coordinates were discovered.
 
+The **File** tab opens by default and summarizes the file's location, format,
+size, and timestamps. **Attributes** lists the selected object's attributes;
+**Coordinates** shows dataset axis metadata. Open **Statistics** or
+**Distribution** to load those calculations. Use the **Metadata** view to edit
+attributes.
+
 The Statistics tab shows population variance and standard deviation for finite,
 non-fill values. Count rows include each count's percentage of all dataset
 elements. The Attributes tab resolves HDF5 `DIMENSION_LIST` references to axis
@@ -119,7 +125,7 @@ the splitter is dragged.
   `scale_factor`, `add_offset`, and `calendar` remain read-only until dedicated
   editors exist. **Delete attribute** asks for confirmation and removes only the
   selected attribute; dataset values are not changed. The
-  [`examples/metadata/`](../../examples/metadata/README.md) fixtures cover every
+  [`examples/metadata/`](https://github.com/vrtulka23/h5jive/blob/main/examples/metadata/README.md) fixtures cover every
   editable scalar and array kind, read-only fixed strings, protected NetCDF
   conventions, and fill-marked dataset values.
 - **Profiles:** plot a single line from the selected dataset against an index
@@ -129,7 +135,7 @@ the splitter is dragged.
   starts pinned. Long profiles first show sampled source positions while the
   full line loads. The plot badge shows the sample count per line and changes
   from **Overview** to **Settled** when the full read finishes. The
-  **Lin** / **Log** toggle above the line legend changes the value-axis scaling;
+  **Linear** / **Log** selector above the line legend changes the value-axis scaling;
   logarithmic mode uses positive finite values. The value origin is at the
   bottom-left by default; set `viewer.views.profiles_1d.invert_value_axis` to
   `true` in DIPL to draw values from top to bottom instead. Descending
@@ -138,13 +144,13 @@ the splitter is dragged.
   value range, and select the colormap and special-value colors from
   **Appearance > Data colors**. Large arrays first show a sampled overview; visible
   zoom tiles load in the background. Automatic colors use the overview range
-  for these arrays, avoiding a second full-plane read. The **Lin** / **Log** toggle
+  for these arrays, avoiding a second full-plane read. The **Linear** / **Log** selector
   above the colorbar changes the color scale; logarithmic mode uses positive
   finite values and limits. Drag the upper or lower handle on the colorbar to
   set a fixed display range; the colormap stretches between the two handles, so
   values outside that range clamp to the endpoint colors and features inside it
   gain contrast. **Auto** restores the automatic data range, and switching
-  **Lin** / **Log** resets any fixed limits for the newly selected scale. Set
+  **Linear** / **Log** resets any fixed limits for the newly selected scale. Set
   `viewer.views.slice_2d.colorbar_range_drag` to `false` to hide the handles.
   Row 0 is shown at the top by default so the image
   matches the data table; set `viewer.views.slice_2d.invert_row_axis` to
@@ -161,13 +167,13 @@ the splitter is dragged.
   exact loader. Larger selections use a bounded sampled preview, labeled in
   the view; crop the axis ranges to inspect native voxels. The preview limit is
   `viewer.views.spatial_3d.preview_max_voxels` in DIPL, subject to the compiled
-  ceiling in `settings/build/resource_limits.dip`. Use the **Lin** / **Log** toggle
+  ceiling in `settings/build/resource_limits.dip`. Use the **Linear** / **Log** selector
   above the colorbar to change the color scale. Linear automatic colors use
   the central 5–95% of ordinary voxel values so rare extremes do not flatten
   the colors; logarithmic colors use the positive finite range. The colorbar
   shows the selected display range. Drag its upper and lower handles to set a
   fixed display range and stretch the colormap between them; **Auto** returns to
-  the automatic range, and switching **Lin** / **Log** resets any fixed display
+  the automatic range, and switching **Linear** / **Log** resets any fixed display
   range. Fill values start hidden in this view; NaN
   and infinite values start visible. Use the value buttons to change their
   visibility. Special values occupy their native voxels and keep their own
@@ -183,11 +189,11 @@ the splitter is dragged.
   in. Latitude and longitude labels mark the visible grid lines in both the flat
   map and globe, with crowded labels omitted automatically; disable them with
   `viewer.views.world_map.grid_labels`. **Data opacity** lets the Earth image
-  show through the observations. The **Lin** / **Log** toggle above the colorbar
+  show through the observations. The **Linear** / **Log** selector above the colorbar
   changes the color scale; logarithmic mode uses positive finite values. Drag
   the colorbar handles to set a fixed display range that stretches the colormap
   between them, use **Auto** to return to the automatic range, and switch
-  **Lin** / **Log** to reset the limits for the new scale. Press
+  **Linear** / **Log** to reset the limits for the new scale. Press
   **Update** to apply color, opacity, and PICS visibility. For 4D data it also
   loads the chosen pinned fourth-axis plane.
 - **Globe:** rotate the geolocated samples and PICS regions on a sphere by
@@ -199,14 +205,16 @@ the splitter is dragged.
   Grid lines outside the visible viewport are not labeled.
   Pixel style buttons apply immediately; color, opacity, PICS, and data
   controls apply when **Update** is clicked. **Dummy color** replaces ordinary
-  observation colors with one picked color. The **Lin** / **Log** toggle above
-  the colorbar change the color scale; logarithmic mode uses positive finite
+  observation colors with one picked color. The **Linear** / **Log** selector above
+  the colorbar changes the color scale; logarithmic mode uses positive finite
   values. Drag the colorbar handles to set a fixed display range that stretches
   the colormap between them, use **Auto** to return to the automatic range, and
-  switch **Lin** / **Log** to reset the limits for the new scale.
+  switch **Linear** / **Log** to reset the limits for the new scale.
 
 For large geolocated datasets, the map and globe first show a labeled sampled
-preview, then replace it with the full map (area-averaged at reduced detail).
+preview, then replace it with the full map. At reduced detail, bounded pixels
+are grouped into display cells using the arithmetic mean of valid source
+values; this display mean is not weighted by footprint area.
 Zoom changes reuse
 the decoded radiance plane in memory; selecting a different dataset releases
 that plane. A local disk cache also speeds up later visits to the same source,

@@ -29,11 +29,11 @@ export const viewPages = [
     caption: 'EXPLORE A SLICE OF THE ARRAY',
     points: [
       ['Pick the plane', 'Choose horizontal and vertical axes; pin the remaining dimensions to the indexes you want to inspect.'],
-      ['See the value range', 'Adjust the colormap and display range. Special values use their own colors and visibility controls.'],
+      ['See the value range', 'Choose a Data colors profile and drag the colorbar handles to set the display range. Physical/Stored and Linear/Log selectors keep encoding and color scale in reach.'],
       ['Zoom into detail', 'Large arrays show a sampled overview first. The visible area then loads finer cells while the best available image stays on screen.'],
     ],
     workflow: ['Select a numeric dataset with at least two dimensions.', 'Open the 2D slice and choose its axes and pinned indexes.', 'Zoom or pan to inspect a region; hover to relate colored cells to source values.'],
-    note: 'The horizontal axis increases rightward and the vertical axis upward, with their origin at the lower left.',
+    note: 'Row 0 appears at the top by default to match the table. Set viewer.views.slice_2d.invert_row_axis to false for a bottom-left origin.',
   },
   {
     slug: '1d',
@@ -101,7 +101,7 @@ export const viewPages = [
     caption: 'INSPECT THE UNDERLYING VALUES',
     points: [
       ['Arrange the table', 'Choose row and column axes and pin other dimensions to the indexes you need.'],
-      ['Check the metadata', 'The Attributes tab opens first with shape, coordinates, dimension names, and source attributes.'],
+      ['Check the metadata', 'The File tab opens first with location, format, size, and timestamps. Attributes and Coordinates describe the selected object; the Metadata view edits attributes.'],
       ['Measure the data', 'Open Statistics or Distribution when needed. Statistics include counts, percentages, variance, and standard deviation.'],
     ],
     workflow: ['Select a 1D to 4D numeric dataset in the file tree.', 'Use the table axes and pinned indexes to reach the values you want.', 'Open Attributes, Statistics, or Distribution to understand the selected dataset.'],

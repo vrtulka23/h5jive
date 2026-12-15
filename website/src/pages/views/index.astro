@@ -26,7 +26,7 @@ import TopNav from '../../components/TopNav.astro';
     <main class="views-page wrap">
       <section class="views-intro" aria-labelledby="views-title">
         <div><p class="eyebrow">H5JIVE / VIEWS</p><h1 id="views-title">One dataset.<br /><em>Many ways to see it.</em></h1></div>
-        <p>Move between source values, profiles, slices, 3D projections, and geographic views. Each view keeps the selected dataset in context while showing a different part of its shape or location.</p>
+        <p>Move between source values, profiles, slices, 3D projections, and geographic views. Use Single for one pane, Mirror for two independent panes on the active file, or Dual for files A and B side by side. The Metadata view edits file, group, and dataset attributes.</p>
       </section>
 
       <div class="views-sections">
@@ -39,9 +39,10 @@ import TopNav from '../../components/TopNav.astro';
               <figcaption><span>H5JIVE <span class="caption-divider">/</span> {view.title.toUpperCase()}</span><span>{view.caption}</span></figcaption>
             </figure>
             <div class="view-section-copy">
-              <p class="eyebrow">VIEW 0{index + 1} / 06 · {view.kicker.toUpperCase()}</p>
+              <p class="eyebrow">VIEW {String(index + 1).padStart(2, '0')} / {String(viewPages.length).padStart(2, '0')} · {view.kicker.toUpperCase()}</p>
               <h2 id={`view-title-${view.slug}`}>{view.title}<span class="view-title-dot">.</span></h2>
               <p class="view-section-summary">{view.summary}</p>
+              <p>{view.note}</p>
               <ul class="view-section-highlights">
                 {view.points.map(([title, body]) => (
                   <li><strong>{title}</strong><span>{body}</span></li>
@@ -53,7 +54,7 @@ import TopNav from '../../components/TopNav.astro';
         ))}
       </div>
 
-      <div class="views-guide"><p>Want the full list of controls and examples?</p><a class="button primary" href="../guide/exploring-data.html">Read the exploring data guide <span>→</span></a></div>
+      <div class="views-guide"><p>Find controls and examples in the guide, and sampling, color mapping, and export details in the <a href="../guide/methodologies.html">methodologies reference</a>.</p><a class="button primary" href="../guide/exploring-data.html">Read the exploring data guide <span>→</span></a></div>
       <p class="sample-credit">Screenshots show modified EUMETSAT Metop-B GOME-2 Level 1B data (2013). © EUMETSAT 2013. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Map backgrounds: <a href="https://www.naturalearthdata.com/about/terms-of-use/">Natural Earth</a>.</p>
     </main>
     <footer class="footer wrap"><a class="brand" href="../"><img class="brand-icon" src="../h5jive.png" width="32" height="32" alt="" /> H5Jive</a><span>Dig into your data.</span><span>© H5Jive contributors</span></footer>

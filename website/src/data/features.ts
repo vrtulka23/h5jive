@@ -29,7 +29,7 @@ export const featurePages = [
   },
   {
     title: 'Edit, review, then apply.',
-    body: 'Click a numeric table cell to change it. Staged values stay highlighted while you inspect the table, and you can apply or discard the changes together.',
+    body: 'In Stored mode, click a numeric HDF5 or NetCDF-4 table cell to change it. Staged values stay highlighted while you inspect the table, and you can apply or discard the changes together.',
     image: 'feature-value-edit.png',
     imageWidth: 1314,
     imageHeight: 648,
@@ -59,7 +59,7 @@ export const featurePages = [
   },
   {
     title: 'Keep an eye on resources.',
-    body: 'The top bar shows process memory, UI time, and the selected dataset’s raw size while you work.',
+    body: 'The top bar shows the dataset’s raw size, process memory and I/O, UI build time, framerate, graphics backend, and window system. Hover for details; narrow windows move some values into the tooltip.',
     image: 'feature-process-stats.png',
     imageWidth: 1086,
     imageHeight: 344,

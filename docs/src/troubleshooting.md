@@ -3,8 +3,10 @@
 ## Startup errors
 
 If H5Jive cannot load its DIPL settings or start the main window, it shows a
-native error dialog with the full error chain. The same text is written to
-standard error when H5Jive is launched from a terminal. For DIPL errors, check
+native error dialog with the full error chain. Startup diagnostics are also
+written to standard error where available. Windows GUI launches do not attach
+to the launching terminal; explicit CLI modes such as `--inspect` and
+`--version` attach to a parent console. For DIPL errors, check
 `settings/runtime/DIPfile` and the machine-local `settings/user/` project.
 
 ## `h5jive update` reports an I/O error
