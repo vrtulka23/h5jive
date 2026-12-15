@@ -54,12 +54,13 @@ every value class, then changes to **None** to hide them all. The data table alw
 the special-value colors.
 
 Numeric datasets that declare `scale_factor` or `add_offset` also show a
-**Physical** / **Stored** toggle button. Physical mode displays
+**Physical** / **Stored** two-segment selector. Physical mode displays
 `stored * scale_factor + add_offset`; fill and missing markers stay untouched.
-Plot views place it immediately above the **Lin** / **Log** toggle beside the
-color scale. Each button shows its current mode and switches to the other when
-clicked. All five figure views share a compact fixed-width value panel. The
-data table places the encoding toggle beside **Update**. The initial mode comes from
+Both options remain visible, the selected segment is highlighted, and clicking
+either segment selects it directly. Plot views place it immediately above the
+**Linear** / **Log** selector beside the color scale. All five figure views
+share a compact fixed-width value panel. The data table places the encoding
+selector beside **Update**. The initial mode comes from
 `viewer.data.value_encoding` (`physical` by default). Cell edits, Find, and
 Replace require Stored mode so writes remain exact.
 

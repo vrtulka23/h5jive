@@ -91,7 +91,7 @@ fn value_grid_height() -> f32 {
     4.0 * PLOT_BUTTON_HEIGHT + 3.0 * PANEL_GAP
 }
 
-/// Height before the Lin/Log row, including optional adjacent encoding choices.
+/// Height before the Linear/Log row, including optional adjacent encoding choices.
 fn plot_nav_height(encoding_supported: bool) -> f32 {
     value_grid_height()
         + PANEL_GAP

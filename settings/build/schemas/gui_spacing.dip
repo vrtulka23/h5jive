@@ -68,9 +68,9 @@ tip_section_gap float = 10.0
   !condition ({.} >= 0 && {.} <= 64)
 
 plot_button_height float = 26.0
-  ?descr "Shared height of plot value filters, zoom actions, and Lin/Log buttons"
+  ?descr "Shared height of plot value filters, zoom actions, and Linear/Log selectors"
   !condition ({.} >= 20 && {.} <= 48)
 
 plot_value_panel_width float = 107.0
-  ?descr "Fixed value/control/legend panel width shared by 1D, 2D, 3D, world map, and globe views; enlarged only if the font needs more room for Physical/Stored"
+  ?descr "Minimum value/control/legend panel width shared by 1D, 2D, 3D, world map, and globe views; enlarged only when needed to fit both full labels of the segmented Physical/Stored control"
   !condition ({.} >= 96 && {.} <= 400)

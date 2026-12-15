@@ -23,16 +23,17 @@ workflow.
 Inspector numeric views default to physical values
 (`viewer.data.value_encoding = "physical"`): stored samples are decoded
 as `stored * scale_factor + add_offset`. The Physical/Stored choice selects
-the alternative stored representation. In plot views one full-width button
-shows the current encoding (Physical or Stored) and toggles it on each click.
-It sits immediately above an identical Lin/Log toggle beside the color scale.
-The 1D, 2D, 3D, world-map, and globe views share a fixed-width value/control
-panel. Its compiled `gui_spacing.plot_value_panel_width` default is 107 logical
-pixels, enlarged only when the font/control padding needs more room for either
-encoding label; it does not shrink with the canvas. This replaces the old
-per-view legend fractions. Both toggles use the shared GUI button theme.
-The control layout does not change numeric decoding, scale defaults, samples,
-or derived statistics.
+the alternative stored representation. In plot views a two-segment control
+always shows both Physical and Stored; the selected segment is highlighted and
+clicking either segment selects it directly. It sits immediately above an
+identical Linear/Log selector beside the color scale. The 1D, 2D, 3D, world-map,
+and globe views share a fixed-width value/control panel. Its compiled
+`gui_spacing.plot_value_panel_width` default is 107 logical pixels as a floor,
+enlarged only when needed to fit both full labels of the wider segmented
+control with the global button padding; it does not shrink with the canvas.
+This replaces the old per-view legend fractions. Both selectors use the shared
+GUI button theme. The control layout does not change numeric decoding, scale
+defaults, samples, or derived statistics.
 
 Missing markers and explicit `valid_range`, `valid_min`, and `valid_max` limits
 are recognized in stored space before decoding. Both `_FillValue` and every

@@ -478,12 +478,12 @@ pub(super) fn draw_visibility_navigation(
     (nav, changed)
 }
 
-pub(super) const COLOR_SCALE_LABELS: [&str; 2] = ["Lin", "Log"];
+pub(super) const COLOR_SCALE_LABELS: [&str; 2] = ["Linear", "Log"];
 pub(super) const COLOR_SCALE_TOGGLE_GAP: f32 = COMPACT_ITEM_SPACING[0];
 
 pub(super) const COLOR_SCALE_TOGGLE_HEIGHT: f32 = PLOT_BUTTON_HEIGHT;
 
-/// One native button toggles between linear and logarithmic scaling.
+/// Two native segments select linear or logarithmic scaling.
 pub(super) fn draw_color_scale_toggle(
     ui: &Ui,
     id: &str,
@@ -492,7 +492,7 @@ pub(super) fn draw_color_scale_toggle(
     logarithmic: &mut bool,
     tutorial_tips: bool,
 ) -> bool {
-    draw_mode_toggle(
+    draw_segmented_toggle(
         ui,
         id,
         origin,
@@ -500,8 +500,8 @@ pub(super) fn draw_color_scale_toggle(
         logarithmic,
         COLOR_SCALE_LABELS,
         [
-            "Linear color/value scaling",
-            "Logarithmic scaling from positive finite values",
+            "Use equal value spacing.",
+            "Use logarithmic spacing over positive finite values.",
         ],
         tutorial_tips,
     )
@@ -577,14 +577,24 @@ mod navigation_tests {
     #[test]
     fn encoding_and_scale_choices_are_adjacent_and_keep_independent_state() {
         let settings = Settings::load().unwrap();
-        for width in [80.0, 107.0, 160.0] {
+        let panel_width = {
+            let mut measurement_context = plot_controls_context();
+            let ui = measurement_context.frame();
+            let width = {
+                let _style = apply_gui_style(&ui, &settings);
+                plot_value_panel_width(&ui)
+            };
+            measurement_context.end_frame();
+            width
+        };
+        for width in [panel_width, panel_width + 32.0] {
             let mut context = plot_controls_context();
             let mut visibility = ValueVisibility::default();
             let mut logarithmic = false;
             let draw = |context: &mut Context,
                         visibility: &mut ValueVisibility,
                         logarithmic: &mut bool| {
-                let mut result = (ValueVisibilityChange::default(), false, [0.0; 2], [0.0; 2]);
+                let mut result = (ValueVisibilityChange::default(), false, [[0.0; 2]; 4]);
                 {
                     let ui = context.frame();
                     let _style = apply_gui_style(ui, &settings);
@@ -593,10 +603,13 @@ mod navigation_tests {
                         .size([300.0, 600.0], Condition::Always)
                         .build(|| {
                             let normal = ui.style_color(StyleColor::Button);
+                            let origin = [20.0, 40.0];
+                            let encoding_top = origin[1] + plot_nav_height(false);
+                            let scale_top = origin[1] + plot_nav_height(true);
                             let (_, changed) = draw_visibility_navigation(
                                 ui,
                                 "modes",
-                                [20.0, 40.0],
+                                origin,
                                 width,
                                 1.0,
                                 visibility,
@@ -607,26 +620,25 @@ mod navigation_tests {
                             );
                             let encoding_min = ui.item_rect_min();
                             let encoding_max = ui.item_rect_max();
-                            if width == plot_value_panel_width(ui) {
-                                assert!((encoding_min[1] - 40.0 - plot_nav_height(false)).abs() < 0.5,
-                                    "Physical/Stored must stay on one row at the shared figure-panel width");
-                            }
-                            let scale_top = 40.0 + plot_nav_height(true);
+                            assert!(
+                                (encoding_min[1] - encoding_top).abs() < 0.5,
+                                "Physical/Stored must stay on one row at the shared figure-panel width"
+                            );
+                            assert!(
+                                (encoding_max[1] - encoding_min[1] - PLOT_BUTTON_HEIGHT).abs()
+                                    < 0.5
+                            );
                             assert!((scale_top - encoding_max[1] - PANEL_GAP).abs() < 0.5);
                             let scale_changed = draw_color_scale_toggle(
                                 ui,
                                 "scale",
-                                [20.0, scale_top],
+                                [origin[0], scale_top],
                                 width,
                                 logarithmic,
                                 false,
                             );
                             let scale_min = ui.item_rect_min();
                             let scale_max = ui.item_rect_max();
-                            assert!(
-                                (encoding_max[1] - encoding_min[1] - PLOT_BUTTON_HEIGHT).abs()
-                                    < 0.5
-                            );
                             assert!((scale_max[1] - scale_min[1] - PLOT_BUTTON_HEIGHT).abs() < 0.5);
                             assert!(
                                 (scale_max[1] - scale_top - COLOR_SCALE_TOGGLE_HEIGHT)
@@ -634,16 +646,32 @@ mod navigation_tests {
                                     < 0.5
                             );
                             assert_eq!(ui.style_color(StyleColor::Button), normal);
+                            let encoding_layout =
+                                segmented_toggle_segment_widths(ui, width, VALUE_ENCODING_LABELS);
+                            let scale_layout =
+                                segmented_toggle_segment_widths(ui, width, COLOR_SCALE_LABELS);
+                            let center = |left: f32, segment_width: f32, top: f32| {
+                                [
+                                    origin[0] + left + segment_width * 0.5,
+                                    top + PLOT_BUTTON_HEIGHT * 0.5,
+                                ]
+                            };
                             result = (
                                 changed,
                                 scale_changed,
                                 [
-                                    (encoding_min[0] + encoding_max[0]) * 0.5,
-                                    (encoding_min[1] + encoding_max[1]) * 0.5,
-                                ],
-                                [
-                                    (scale_min[0] + scale_max[0]) * 0.5,
-                                    (scale_min[1] + scale_max[1]) * 0.5,
+                                    center(0.0, encoding_layout[0], encoding_top),
+                                    center(
+                                        encoding_layout[0] + SEGMENTED_TOGGLE_GAP,
+                                        encoding_layout[1],
+                                        encoding_top,
+                                    ),
+                                    center(0.0, scale_layout[0], scale_top),
+                                    center(
+                                        scale_layout[0] + SEGMENTED_TOGGLE_GAP,
+                                        scale_layout[1],
+                                        scale_top,
+                                    ),
                                 ],
                             );
                         });
@@ -651,7 +679,8 @@ mod navigation_tests {
                 context.end_frame();
                 result
             };
-            let (_, _, stored, log) = draw(&mut context, &mut visibility, &mut logarithmic);
+            let (_, _, points) = draw(&mut context, &mut visibility, &mut logarithmic);
+            let [physical, stored, linear, log] = points;
             let click = |context: &mut Context,
                          visibility: &mut ValueVisibility,
                          logarithmic: &mut bool,
@@ -667,21 +696,36 @@ mod navigation_tests {
                     .add_mouse_button_event(MouseButton::Left, false);
                 draw(context, visibility, logarithmic)
             };
-            let (changed, scale_changed, _, _) =
+            let (changed, scale_changed, _) =
                 click(&mut context, &mut visibility, &mut logarithmic, stored);
             assert!(changed.encoding_changed && changed.changed);
             assert!(!scale_changed && !logarithmic);
             assert_eq!(visibility.encoding, h5jive_data::ValueEncoding::Stored);
-            let (changed, _, _, _) = click(&mut context, &mut visibility, &mut logarithmic, stored);
+            let (changed, scale_changed, _) =
+                click(&mut context, &mut visibility, &mut logarithmic, stored);
+            assert!(!changed.encoding_changed && !changed.changed);
+            assert!(!scale_changed && !logarithmic);
+            assert_eq!(visibility.encoding, h5jive_data::ValueEncoding::Stored);
+            let (changed, scale_changed, _) =
+                click(&mut context, &mut visibility, &mut logarithmic, physical);
             assert!(changed.encoding_changed && changed.changed);
+            assert!(!scale_changed && !logarithmic);
             assert_eq!(visibility.encoding, h5jive_data::ValueEncoding::Physical);
-            let (changed, scale_changed, _, _) =
+            let (changed, scale_changed, _) =
+                click(&mut context, &mut visibility, &mut logarithmic, physical);
+            assert!(!changed.encoding_changed && !changed.changed);
+            assert!(!scale_changed && !logarithmic);
+            let (changed, scale_changed, _) =
                 click(&mut context, &mut visibility, &mut logarithmic, log);
             assert!(scale_changed && logarithmic);
             assert!(!changed.encoding_changed);
             assert_eq!(visibility.encoding, h5jive_data::ValueEncoding::Physical);
-            let (changed, scale_changed, _, _) =
+            let (changed, scale_changed, _) =
                 click(&mut context, &mut visibility, &mut logarithmic, log);
+            assert!(!scale_changed && logarithmic);
+            assert!(!changed.encoding_changed);
+            let (changed, scale_changed, _) =
+                click(&mut context, &mut visibility, &mut logarithmic, linear);
             assert!(scale_changed && !logarithmic);
             assert!(!changed.encoding_changed);
         }

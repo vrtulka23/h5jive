@@ -446,8 +446,7 @@ impl App {
         let button_width = control_action_width(ui, &self.settings);
         let encoding_supported =
             self.workspace.view == ViewMode::Data && self.dataset.numeric_packing.is_some();
-        let encoding_width = mode_toggle_min_width(ui, VALUE_ENCODING_LABELS)
-            .min(ui.content_region_avail()[0] * 0.35);
+        let encoding_width = segmented_toggle_min_width(ui, VALUE_ENCODING_LABELS);
         const MIN_CONTROLS_WIDTH: f32 = 230.0;
         let controls = if encoding_supported {
             begin_control_columns_with_special(

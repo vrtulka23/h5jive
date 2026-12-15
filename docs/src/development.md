@@ -71,19 +71,20 @@ reuse `begin_property_table`; specialized coordinate and data tables retain
 their own layouts. Help popups continue through the `ui.rs` help helpers and
 `App::draw_help_popup`. Transient status still belongs in the notice stack.
 
-Plot toolbars use `draw_mode_toggle`/`draw_choice_button` for non-data controls,
-with the global button colors, rounding, hover, pressed, and focus states.
-`gui_spacing.plot_button_height` gives value, zoom, encoding, and scale buttons
-the same compiled height. One full-width button toggles Physical/Stored and
-another directly below toggles Lin/Log; each displays its current mode and uses
-a stable widget ID. All five figure views share a fixed-width value/control
-panel. `gui_spacing.plot_value_panel_width` defaults to 107 px, with a
-font-derived minimum that fits either encoding label. The panel never shrinks
-with the canvas; undersized views ask for more room. Value filters put None/All
-and Zero on the first row, Positive and Negative on the second, followed by
-NaN/Fill and +Inf/-Inf. Special-value filters retain their data-profile colors.
-Changing encoding still reports `encoding_changed` through the shared
-navigation result and invalidates caches.
+Plot toolbars use `draw_segmented_toggle`/`draw_choice_button` for non-data
+controls, with the global button colors, rounding, hover, pressed, and focus
+states. `gui_spacing.plot_button_height` gives value, zoom, encoding, and scale
+buttons the same compiled height. The Physical/Stored and Linear/Log controls
+are two-segment selectors: both options stay visible, the selected segment is
+highlighted, and clicking either segment selects it directly. All five figure
+views share a fixed-width value/control panel. `gui_spacing.plot_value_panel_width`
+defaults to 107 px as a floor; the panel grows only to the font-derived minimum
+needed for both full labels and the global button padding. The panel never
+shrinks with the canvas; undersized views ask for more room. Value filters put
+None/All and Zero on the first row, Positive and Negative on the second,
+followed by NaN/Fill and +Inf/-Inf. Special-value filters retain their
+data-profile colors. Changing encoding still reports `encoding_changed` through
+the shared navigation result and invalidates caches.
 
 The Metadata inspector validates and applies one typed attribute change at a
 time. Scalar values use their ordinary text form. Numeric arrays use

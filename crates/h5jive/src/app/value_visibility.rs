@@ -220,7 +220,7 @@ pub(super) fn draw_value_encoding_toggle(
     id: &str,
 ) -> bool {
     let mut stored = *encoding == ValueEncoding::Stored;
-    let changed = draw_mode_toggle(
+    let changed = draw_segmented_toggle(
         ui,
         id,
         ui.cursor_screen_pos(),

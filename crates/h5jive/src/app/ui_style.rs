@@ -189,24 +189,39 @@ pub(super) fn draw_choice_button(ui: &Ui, label: &str, size: [f32; 2], selected:
     ui.button_with_size(label, size)
 }
 
-pub(super) fn mode_toggle_min_width(ui: &Ui, labels: [&str; 2]) -> f32 {
-    let label_width = labels
-        .into_iter()
-        .map(|label| ui.calc_text_size(label)[0])
-        .fold(0.0, f32::max);
-    label_width + 2.0 * ui.clone_style().frame_padding()[0]
+pub(super) const SEGMENTED_TOGGLE_GAP: f32 = CONTROL_INLINE_GAP;
+
+pub(super) fn segmented_toggle_min_width(ui: &Ui, labels: [&str; 2]) -> f32 {
+    let label_widths =
+        labels.map(|label| ui.calc_text_size(label)[0] + 2.0 * ui.clone_style().frame_padding()[0]);
+    label_widths[0] + label_widths[1] + SEGMENTED_TOGGLE_GAP
 }
 
-/// The same fixed width in every figure view, with room for either mode label.
+pub(super) fn segmented_toggle_segment_widths(ui: &Ui, width: f32, labels: [&str; 2]) -> [f32; 2] {
+    let padding = 2.0 * ui.clone_style().frame_padding()[0];
+    let minimum = labels.map(|label| ui.calc_text_size(label)[0] + padding);
+    let available = (width - SEGMENTED_TOGGLE_GAP).max(2.0);
+    let required = minimum[0] + minimum[1];
+    if available >= required {
+        let extra = (available - required) * 0.5;
+        [minimum[0] + extra, minimum[1] + extra]
+    } else {
+        let scale = available / required;
+        [minimum[0] * scale, minimum[1] * scale]
+    }
+}
+
+/// The same fixed width in every figure view, with room for both segmented labels.
 pub(super) fn plot_value_panel_width(ui: &Ui) -> f32 {
     GUI_SPACING
         .plot_value_panel_width
-        .max(mode_toggle_min_width(ui, VALUE_ENCODING_LABELS))
+        .max(segmented_toggle_min_width(ui, VALUE_ENCODING_LABELS))
+        .max(segmented_toggle_min_width(ui, COLOR_SCALE_LABELS))
 }
 
-/// One native button displays the current mode; every click selects the other.
-/// The widget ID stays stable when its visible label changes.
-pub(super) fn draw_mode_toggle(
+/// Two native segmented buttons show both modes and highlight the selected one.
+/// Clicking either segment selects it directly instead of cycling.
+pub(super) fn draw_segmented_toggle(
     ui: &Ui,
     id: &str,
     origin: [f32; 2],
@@ -219,20 +234,30 @@ pub(super) fn draw_mode_toggle(
     let _id = ui.push_id(id);
     ui.set_cursor_screen_pos(origin);
     let current = usize::from(*selected);
-    let clicked = ui.button_with_size(
-        format!("{}###mode", labels[current]),
-        [width.max(1.0), PLOT_BUTTON_HEIGHT],
-    );
-    let tooltip = format!(
-        "{} Click to switch to {}.",
-        tips[current],
-        labels[1 - current]
-    );
-    item_tip(ui, tutorial_tips, &tooltip, &tooltip);
-    if clicked {
-        *selected = !*selected;
+    let segment_widths = segmented_toggle_segment_widths(ui, width, labels);
+    let mut changed = false;
+    for (index, label) in labels.into_iter().enumerate() {
+        if index > 0 {
+            ui.same_line_with_spacing(0.0, SEGMENTED_TOGGLE_GAP);
+        }
+        let clicked = draw_choice_button(
+            ui,
+            label,
+            [segment_widths[index], PLOT_BUTTON_HEIGHT],
+            index == current,
+        );
+        let tutorial = if index == current {
+            format!("Current selection: {label}.")
+        } else {
+            format!("Click to select {label}.")
+        };
+        item_tip(ui, tutorial_tips, tips[index], &tutorial);
+        if clicked && index != current {
+            *selected = index == 1;
+            changed = true;
+        }
     }
-    clicked
+    changed
 }
 
 pub(super) fn section_title(ui: &Ui, palette: &Palette, text: impl AsRef<str>) {
@@ -309,7 +334,7 @@ mod tests {
     }
 
     #[test]
-    fn figure_value_panel_stays_fixed_and_fits_encoding_on_one_row() {
+    fn figure_value_panel_stays_fixed_and_fits_both_encoding_segments_on_one_row() {
         let mut context = context();
         let settings = Settings::load().unwrap();
         let ui = context.frame();
@@ -324,9 +349,24 @@ mod tests {
                         .size([width, 400.0])
                         .build(&ui, || {
                             let inner_width = ui.content_region_avail()[0];
-                            assert!(
-                                inner_width >= mode_toggle_min_width(&ui, VALUE_ENCODING_LABELS)
+                            let segment_widths = segmented_toggle_segment_widths(
+                                &ui,
+                                inner_width,
+                                VALUE_ENCODING_LABELS,
                             );
+                            assert!(
+                                (segment_widths[0] + segment_widths[1] + SEGMENTED_TOGGLE_GAP
+                                    - inner_width)
+                                    .abs()
+                                    < 0.5
+                            );
+                            for (width, label) in
+                                segment_widths.into_iter().zip(VALUE_ENCODING_LABELS)
+                            {
+                                let required = ui.calc_text_size(label)[0]
+                                    + 2.0 * ui.clone_style().frame_padding()[0];
+                                assert!(width >= required - 0.5);
+                            }
                             let mut encoding = h5jive_data::ValueEncoding::Physical;
                             draw_value_encoding_toggle(
                                 &ui,
@@ -335,7 +375,10 @@ mod tests {
                                 false,
                                 "fixed_panel_encoding",
                             );
-                            assert_eq!(ui.item_rect_size(), [inner_width, PLOT_BUTTON_HEIGHT]);
+                            assert_eq!(
+                                ui.item_rect_size(),
+                                [segment_widths[1], PLOT_BUTTON_HEIGHT]
+                            );
                         });
                     widths.push(width);
                 });

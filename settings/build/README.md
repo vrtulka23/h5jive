@@ -35,13 +35,14 @@ visual density. These parameters are independent of runtime GUI and data color
 profiles and cannot be changed through `settings/user/overrides.dip`.
 
 `plot_button_height` (26 px by default) sets the common height of plot value
-filters, zoom actions, the Physical/Stored toggle, and the Lin/Log toggle.
-Each mode toggle occupies one full-width button and displays the current mode;
-clicking switches to its other option.
+filters, zoom actions, and the Physical/Stored and Linear/Log selectors. Each
+selector occupies one row with two visible segments; the selected segment is
+highlighted and clicking either segment selects it directly.
 
-`plot_value_panel_width` (107 px by default) fixes the value/control/legend
-panel width across 1D, 2D, 3D, world-map, and globe views. It does not scale with
-the available canvas width. The measured width of either encoding label is a
-minimum, so a larger font or control padding cannot clip the current mode.
+`plot_value_panel_width` (107 px by default) is the minimum width of the
+value/control/legend panel shared across 1D, 2D, 3D, world-map, and globe views.
+It does not scale with the available canvas width. The panel is enlarged when
+the font or control padding requires more room for both full labels of the
+Physical/Stored selector, which is the wider of the two segmented controls.
 Legacy runtime `viewer.views.slice_2d.legend_width` and `legend_fraction`
 overrides remain accepted for compatibility and no longer control figure layout.
