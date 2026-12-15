@@ -68,86 +68,6 @@ impl App {
         }
         let menu_height = ui
             .main_menu_bar(|| {
-                if let Some(_menu) = ui.begin_menu("H5Jive") {
-                    let status = self.workspace.updater.status.clone();
-                    let checking = self.workspace.updater.check_job.is_busy();
-                    let installing = self.workspace.updater.install_job.is_busy();
-                    let check_label = if checking {
-                        "Checking for updates..."
-                    } else {
-                        "Check for updates..."
-                    };
-                    if ui.menu_item_enabled_selected_no_shortcut(
-                        check_label,
-                        false,
-                        !checking && !installing,
-                    ) {
-                        self.start_manual_update_check();
-                    }
-                    item_tip(
-                        ui,
-                        tutorial_tips,
-                        &self.settings.update_repository,
-                        "Check the configured GitHub repository for a newer release.",
-                    );
-                    match status {
-                        UpdateStatus::Available { tag, version } => {
-                            let label = format!("Update to v{version}...");
-                            if ui.menu_item(&label) {
-                                self.start_update_install(tag, version);
-                            }
-                            item_tip(
-                                ui,
-                                tutorial_tips,
-                                "",
-                                "Install the available release through the same checksum-verifying installer as the command line.",
-                            );
-                        }
-                        UpdateStatus::Installing { version } => {
-                            ui.text_disabled(format!("Installing v{version}..."));
-                        }
-                        UpdateStatus::Installed { version } => {
-                            ui.text_disabled(format!("v{version} installed - restart H5Jive"));
-                        }
-                        UpdateStatus::Deferred { version } => {
-                            ui.text_disabled(format!("Close H5Jive to finish v{version}"));
-                        }
-                        UpdateStatus::UpToDate { .. }
-                        | UpdateStatus::Idle
-                        | UpdateStatus::Checking => {}
-                        UpdateStatus::Failed => {
-                            ui.text_disabled("Last update action failed");
-                        }
-                    }
-                    ui.separator();
-                    let automatic = self.settings.update_check_on_startup;
-                    if ui.menu_item_enabled_selected_no_shortcut(
-                        "Check automatically at startup",
-                        automatic,
-                        !installing,
-                    ) {
-                        if let Err(error) = self
-                            .settings
-                            .set_update_check_on_startup(!automatic)
-                        {
-                            self.show_notice(
-                                NoticeKind::Error,
-                                format!("Could not save update settings: {error}"),
-                            );
-                        }
-                    }
-                    item_tip(
-                        ui,
-                        tutorial_tips,
-                        "Saved in settings/user/overrides.dip.",
-                        "Check the configured repository once when H5Jive starts.",
-                    );
-                    ui.separator();
-                    if ui.menu_item("About H5Jive") {
-                        self.workspace.show_about = true;
-                    }
-                    item_tip(ui, tutorial_tips, "", "See the installed version and maintainer.");
-                }
                 if let Some(_menu) = ui.begin_menu("Files") {
                     ui.text("Input file A");
                     if file_path_field(ui,"input_a",&mut self.session.file_path_inputs[0],360.0) {
@@ -456,6 +376,86 @@ impl App {
                         }
                     }
                     item_tip(ui, tutorial_tips, "Extra guidance on hover", "Adds methodology and consequences to the short tooltip. Saved in DIPL overrides; uncheck to keep only normal tooltips.");
+                }
+                if let Some(_menu) = ui.begin_menu("H5Jive") {
+                    let status = self.workspace.updater.status.clone();
+                    let checking = self.workspace.updater.check_job.is_busy();
+                    let installing = self.workspace.updater.install_job.is_busy();
+                    let check_label = if checking {
+                        "Checking for updates..."
+                    } else {
+                        "Check for updates..."
+                    };
+                    if ui.menu_item_enabled_selected_no_shortcut(
+                        check_label,
+                        false,
+                        !checking && !installing,
+                    ) {
+                        self.start_manual_update_check();
+                    }
+                    item_tip(
+                        ui,
+                        tutorial_tips,
+                        &self.settings.update_repository,
+                        "Check the configured GitHub repository for a newer release.",
+                    );
+                    match status {
+                        UpdateStatus::Available { tag, version } => {
+                            let label = format!("Update to v{version}...");
+                            if ui.menu_item(&label) {
+                                self.start_update_install(tag, version);
+                            }
+                            item_tip(
+                                ui,
+                                tutorial_tips,
+                                "",
+                                "Install the available release through the same checksum-verifying installer as the command line.",
+                            );
+                        }
+                        UpdateStatus::Installing { version } => {
+                            ui.text_disabled(format!("Installing v{version}..."));
+                        }
+                        UpdateStatus::Installed { version } => {
+                            ui.text_disabled(format!("v{version} installed - restart H5Jive"));
+                        }
+                        UpdateStatus::Deferred { version } => {
+                            ui.text_disabled(format!("Close H5Jive to finish v{version}"));
+                        }
+                        UpdateStatus::UpToDate { .. }
+                        | UpdateStatus::Idle
+                        | UpdateStatus::Checking => {}
+                        UpdateStatus::Failed => {
+                            ui.text_disabled("Last update action failed");
+                        }
+                    }
+                    ui.separator();
+                    let automatic = self.settings.update_check_on_startup;
+                    if ui.menu_item_enabled_selected_no_shortcut(
+                        "Check automatically at startup",
+                        automatic,
+                        !installing,
+                    ) {
+                        if let Err(error) = self
+                            .settings
+                            .set_update_check_on_startup(!automatic)
+                        {
+                            self.show_notice(
+                                NoticeKind::Error,
+                                format!("Could not save update settings: {error}"),
+                            );
+                        }
+                    }
+                    item_tip(
+                        ui,
+                        tutorial_tips,
+                        "Saved in settings/user/overrides.dip.",
+                        "Check the configured repository once when H5Jive starts.",
+                    );
+                    ui.separator();
+                    if ui.menu_item("About H5Jive") {
+                        self.workspace.show_about = true;
+                    }
+                    item_tip(ui, tutorial_tips, "", "See the installed version and maintainer.");
                 }
                 ui.same_line();
                 self.resource_monitor.draw(ui, &palette, self.display_backend);
