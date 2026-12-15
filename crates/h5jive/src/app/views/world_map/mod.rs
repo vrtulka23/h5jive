@@ -680,19 +680,21 @@ impl App {
         let mut nearest: Option<(&MapPoint, f32)> = None;
         let map_data = self.visible_geo_data(key.as_ref());
         let mut log_scale = self.geo.map_log_scale;
+        let map_auto_range = map_data
+            .and_then(|result| result.as_ref().ok())
+            .and_then(|data| data.ranges.select(log_scale));
+        let mut resolved = self
+            .geo
+            .map_colorbar
+            .resolve(&self.settings, map_auto_range, log_scale);
+        let range = resolved.range;
+        let aggregated = map_data
+            .and_then(|result| result.as_ref().ok())
+            .is_some_and(|data| data.aggregated);
+        let map_ok = matches!(map_data, Some(Ok(_)));
+        let map_error = map_data.and_then(|result| result.as_ref().err()).cloned();
         let mut export_legend_rect = None;
         if let Some(Ok(data)) = map_data {
-            let range = if self.settings.heatmap_auto_range {
-                data.ranges.select(log_scale)
-            } else {
-                sanitize_color_range(
-                    Some((
-                        self.settings.heatmap_value_min,
-                        self.settings.heatmap_value_max,
-                    )),
-                    log_scale,
-                )
-            };
             let stride = geo_point_stride(data.points.len(), max_points);
             let dense = data.points.len().div_ceil(stride) > DENSE_GEO_POINT_THRESHOLD;
             for special_pass in [false, true] {
@@ -805,6 +807,8 @@ impl App {
                 draw_render_badge(ui, &draw, frame_min, frame_max, status, &detail, palette);
             }
         }
+        let nearest =
+            nearest.map(|(point, _)| (point.latitude, point.longitude, point.value, point.special));
         if self.settings.map_grid_labels {
             draw_world_grid_labels(
                 ui, &draw, frame_min, frame_size, origin, map_size, view, grid_step, palette,
@@ -828,20 +832,7 @@ impl App {
         } else {
             false
         };
-        if let Some(Ok(data)) = map_data {
-            let range = if self.settings.heatmap_auto_range {
-                data.ranges.select(log_scale)
-            } else {
-                sanitize_color_range(
-                    Some((
-                        self.settings.heatmap_value_min,
-                        self.settings.heatmap_value_max,
-                    )),
-                    log_scale,
-                )
-            };
-            let fixed_log_range_invalid =
-                !self.settings.heatmap_auto_range && log_scale && range.is_none();
+        if map_ok {
             let legend_x = cursor[0] + map_area[0] + legend_gap;
             let legend_origin = if exporting {
                 [legend_x, cursor[1]]
@@ -859,51 +850,48 @@ impl App {
             export_legend_rect = Some([legend_x, cursor[1], legend_width, map_area[1]]);
             draw_heatmap_legend(
                 ui,
+                "world",
                 legend_origin,
                 legend_size,
-                range,
+                &mut self.geo.map_colorbar,
+                &mut resolved,
                 &mut log_scale,
                 false,
-                fixed_log_range_invalid,
                 self.settings.data_colormap(),
                 palette,
                 self.settings.display_decimals,
                 self.settings.tutorial_tips,
                 !exporting,
+                self.settings.colorbar_range_drag,
             );
-            if let Some((point, _)) = nearest.filter(|_| !hovered_pics) {
+            if let Some((latitude, longitude, value, special)) = nearest.filter(|_| !hovered_pics) {
                 show_plain_tip(
                     ui,
                     &format!(
                         "Lat {:.3}°, Lon {:.3}°\n{}: {}",
-                        point.latitude,
-                        point.longitude,
-                        if data.aggregated {
-                            "Mean value"
-                        } else {
-                            "Value"
-                        },
-                        point.special.map_or_else(
-                            || format_value(point.value, self.settings.display_decimals),
+                        latitude,
+                        longitude,
+                        if aggregated { "Mean value" } else { "Value" },
+                        special.map_or_else(
+                            || format_value(value, self.settings.display_decimals),
                             |kind| kind.label().into()
                         )
                     ),
                 );
             }
         }
-        match map_data {
-            Some(Ok(_)) => {}
-            Some(Err(error)) => inline_error(
+        if let Some(error) = map_error {
+            inline_error(
                 ui,
                 &self.settings.palette,
                 format!("Map unavailable: {error}"),
-            ),
-            None if source.is_none() => empty_state(
+            );
+        } else if !map_ok && source.is_none() {
+            empty_state(
                 ui,
                 &self.settings.palette,
                 "Select a geolocated dataset to show observations.",
-            ),
-            None => {}
+            );
         }
         self.session.figure_legend_rect = export_legend_rect;
         self.geo.map_log_scale = log_scale;

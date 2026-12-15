@@ -499,79 +499,31 @@ pub(super) fn draw_volume_legend(
     ui: &Ui,
     origin: [f32; 2],
     size: [f32; 2],
-    range: Option<(f64, f64)>,
+    state: &mut ColorbarState,
+    resolved: &mut ResolvedColorRange,
     logarithmic: &mut bool,
-    fixed_log_range_invalid: bool,
     palette: &Palette,
     preset: ColormapPreset,
     decimals: usize,
     tutorial_tips: bool,
     show_toggle: bool,
-) {
-    if show_toggle {
-        draw_color_scale_toggle(
-            ui,
-            "volume_color_scale",
-            [origin[0], origin[1] + 4.0],
-            size[0],
-            logarithmic,
-            tutorial_tips,
-        );
-    }
-    let draw = ui.get_window_draw_list();
-    let logarithmic = *logarithmic;
-    let range = sanitize_color_range(range, logarithmic);
-    let title_y = if show_toggle {
-        origin[1] + COLOR_SCALE_TOGGLE_HEIGHT + COLOR_SCALE_TOGGLE_GAP
-    } else {
-        origin[1]
-    };
-    draw.add_text(
-        [origin[0], title_y],
-        palette.text,
-        if logarithmic {
-            "Data values (log)"
-        } else {
-            "Data values"
-        },
-    );
-    let top = title_y + 24.0;
-    let bar_height = (size[1] - (top - origin[1]) - 28.0).max(30.0);
-    let color_scale = VolumeColorScale::new(range, logarithmic);
-    if let Some((min, _max)) = range {
-        let steps = bar_height.ceil().min(256.0) as usize;
-        for step in 0..steps {
-            let y = top + bar_height * step as f32 / steps as f32;
-            let fraction = 1.0 - (step as f32 + 0.5) / steps as f32;
-            let color = continuous_color(fraction, preset, palette);
-            draw.add_rect(
-                [origin[0] + 2.0, y],
-                [origin[0] + 22.0, y + bar_height / steps as f32 + 0.5],
-                color,
-            )
-            .filled(true)
-            .build();
-        }
-        for (y, fraction) in [
-            (top, 1.0),
-            (top + bar_height * 0.5, 0.5),
-            (top + bar_height, 0.0),
-        ] {
-            let value = color_scale.value(fraction).unwrap_or(min);
-            draw.add_text(
-                [origin[0] + 29.0, y - 7.0],
-                palette.text,
-                format_value(value, decimals),
-            );
-        }
-    } else {
-        let message = if fixed_log_range_invalid {
-            "Choose positive fixed limits for log scale"
-        } else if logarithmic {
-            "No positive finite values"
-        } else {
-            "No finite values"
-        };
-        draw.add_text([origin[0], top], palette.text, message);
-    }
+    drag_enabled: bool,
+) -> bool {
+    draw_colorbar(
+        ui,
+        "volume",
+        origin,
+        size,
+        28.0,
+        state,
+        resolved,
+        logarithmic,
+        false,
+        preset,
+        palette,
+        decimals,
+        tutorial_tips,
+        show_toggle,
+        drag_enabled,
+    )
 }

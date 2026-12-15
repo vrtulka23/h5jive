@@ -289,7 +289,10 @@ impl App {
             &self.settings.palette,
             self.settings.volume_back_brightness,
         );
-        let mut displayed_range = None;
+        let mut resolved =
+            self.volume
+                .colorbar
+                .resolve(&self.settings, None, self.volume.log_scale);
         let mut render_status = None;
         let mut layers = self
             .volume
@@ -315,35 +318,29 @@ impl App {
         match layers.first().map(|(_, data)| Arc::clone(data)) {
             Some(data) => {
                 let log_scale = self.volume.log_scale;
-                let range = if self.settings.heatmap_auto_range {
-                    let overview = self
-                        .volume
-                        .overview_cache
-                        .as_ref()
-                        .and_then(|(_, result)| result.as_ref().ok())
-                        .map(|overview| {
-                            if log_scale {
-                                overview.log_color_range
-                            } else {
-                                overview.color_range
-                            }
-                        })
-                        .flatten();
-                    overview.or(if log_scale {
-                        data.log_color_range
-                    } else {
-                        data.color_range
+                let overview = self
+                    .volume
+                    .overview_cache
+                    .as_ref()
+                    .and_then(|(_, result)| result.as_ref().ok())
+                    .map(|overview| {
+                        if log_scale {
+                            overview.log_color_range
+                        } else {
+                            overview.color_range
+                        }
                     })
+                    .flatten();
+                let auto_range = overview.or(if log_scale {
+                    data.log_color_range
                 } else {
-                    sanitize_color_range(
-                        Some((
-                            self.settings.heatmap_value_min,
-                            self.settings.heatmap_value_max,
-                        )),
-                        log_scale,
-                    )
-                };
-                displayed_range = range;
+                    data.color_range
+                });
+                resolved = self
+                    .volume
+                    .colorbar
+                    .resolve(&self.settings, auto_range, log_scale);
+                let range = resolved.range;
                 let palette = &self.settings.palette;
                 let canvas_size = [
                     size[0].ceil().max(1.0) as u32,
@@ -504,8 +501,6 @@ impl App {
         drop(clip);
         // The legend toggle submits an ImGui widget that acquires its own draw list.
         drop(draw);
-        let fixed_log_range_invalid =
-            !self.settings.heatmap_auto_range && self.volume.log_scale && displayed_range.is_none();
         let exporting = self.session.pending_export.is_some();
         let legend_x = origin[0] + size[0] + PANEL_GAP;
         let legend_origin = if exporting {
@@ -522,19 +517,23 @@ impl App {
             ]
         };
         self.session.figure_legend_rect = Some([legend_x, origin[1], legend_width, size[1]]);
-        draw_volume_legend(
+        let range_changed = draw_volume_legend(
             ui,
             legend_origin,
             legend_size,
-            displayed_range,
+            &mut self.volume.colorbar,
+            &mut resolved,
             &mut self.volume.log_scale,
-            fixed_log_range_invalid,
             &self.settings.palette,
             self.settings.data_colormap(),
             self.settings.display_decimals,
             self.settings.tutorial_tips,
             !exporting,
+            self.settings.colorbar_range_drag,
         );
+        if range_changed || self.volume.colorbar.is_dragging() {
+            self.volume.navigation_at = Some(Instant::now());
+        }
         let (nav, visibility_changed) = if exporting {
             (PlotNavAction::None, ValueVisibilityChange::default())
         } else {

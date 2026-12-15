@@ -242,15 +242,17 @@ impl GeoViewOptions {
 pub(crate) struct GeoViewControls {
     pub(crate) draft: GeoViewOptions,
     pub(crate) applied: GeoViewOptions,
+    pub(crate) show_dummy_color: bool,
     source: Option<(usize, String)>,
 }
 
 impl GeoViewControls {
-    pub(crate) fn new(show_pics: bool) -> Self {
+    pub(crate) fn new(show_pics: bool, show_dummy_color: bool) -> Self {
         let options = GeoViewOptions::new(show_pics);
         Self {
             draft: options,
             applied: options,
+            show_dummy_color,
             source: None,
         }
     }

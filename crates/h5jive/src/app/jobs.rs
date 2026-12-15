@@ -304,8 +304,9 @@ impl App {
         selection: &Selection,
         shape: &[usize],
         slice: &TableSlice,
+        automatic: bool,
     ) {
-        if !self.settings.heatmap_auto_range {
+        if !automatic {
             return;
         }
         let key = HeatmapRangeKey {

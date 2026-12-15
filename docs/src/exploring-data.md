@@ -140,7 +140,13 @@ the splitter is dragged.
   zoom tiles load in the background. Automatic colors use the overview range
   for these arrays, avoiding a second full-plane read. The **Lin** / **Log** toggle
   above the colorbar changes the color scale; logarithmic mode uses positive
-  finite values and limits. Row 0 is shown at the top by default so the image
+  finite values and limits. Drag the upper or lower handle on the colorbar to
+  set a fixed display range; the colormap stretches between the two handles, so
+  values outside that range clamp to the endpoint colors and features inside it
+  gain contrast. **Auto** restores the automatic data range, and switching
+  **Lin** / **Log** resets any fixed limits for the newly selected scale. Set
+  `viewer.views.slice_2d.colorbar_range_drag` to `false` to hide the handles.
+  Row 0 is shown at the top by default so the image
   matches the data table; set `viewer.views.slice_2d.invert_row_axis` to
   `false` in DIPL for a conventional bottom-left origin. Tick labels show the
   index first and the coordinate value below it. Zooming out stops at the full
@@ -159,7 +165,10 @@ the splitter is dragged.
   above the colorbar to change the color scale. Linear automatic colors use
   the central 5–95% of ordinary voxel values so rare extremes do not flatten
   the colors; logarithmic colors use the positive finite range. The colorbar
-  shows the selected display range. Fill values start hidden in this view; NaN
+  shows the selected display range. Drag its upper and lower handles to set a
+  fixed display range and stretch the colormap between them; **Auto** returns to
+  the automatic range, and switching **Lin** / **Log** resets any fixed display
+  range. Fill values start hidden in this view; NaN
   and infinite values start visible. Use the value buttons to change their
   visibility. Special values occupy their native voxels and keep their own
   alpha when ordinary values are made transparent. Near voxels keep their full
@@ -169,13 +178,16 @@ the splitter is dragged.
   or filled pixel footprints. Footprint modes require latitude and longitude
   bounds. Filled footprints and 50% opacity are the initial settings when bounds
   are available. Icon buttons to the left of **Update** switch pixel styles
-  immediately, and **Dummy color** offers a color picker. Wheel zoom is centered
-  on the pointer; drag to pan. Use the zoom arrows or select a PICS site to zoom
+  immediately. Wheel zoom is centered on the pointer; drag to pan. Use the zoom
+  arrows or select a PICS site to zoom
   in. Latitude and longitude labels mark the visible grid lines in both the flat
   map and globe, with crowded labels omitted automatically; disable them with
   `viewer.views.world_map.grid_labels`. **Data opacity** lets the Earth image
   show through the observations. The **Lin** / **Log** toggle above the colorbar
-  changes the color scale; logarithmic mode uses positive finite values. Press
+  changes the color scale; logarithmic mode uses positive finite values. Drag
+  the colorbar handles to set a fixed display range that stretches the colormap
+  between them, use **Auto** to return to the automatic range, and switch
+  **Lin** / **Log** to reset the limits for the new scale. Press
   **Update** to apply color, opacity, and PICS visibility. For 4D data it also
   loads the chosen pinned fourth-axis plane.
 - **Globe:** rotate the geolocated samples and PICS regions on a sphere by
@@ -186,9 +198,12 @@ the splitter is dragged.
   beyond the globe edge, they snap to the viewport border at the grid crossings.
   Grid lines outside the visible viewport are not labeled.
   Pixel style buttons apply immediately; color, opacity, PICS, and data
-  controls apply when **Update** is clicked. The **Lin** / **Log** toggle above the
-  colorbar change the color scale; logarithmic mode uses positive finite
-  values.
+  controls apply when **Update** is clicked. **Dummy color** replaces ordinary
+  observation colors with one picked color. The **Lin** / **Log** toggle above
+  the colorbar change the color scale; logarithmic mode uses positive finite
+  values. Drag the colorbar handles to set a fixed display range that stretches
+  the colormap between them, use **Auto** to return to the automatic range, and
+  switch **Lin** / **Log** to reset the limits for the new scale.
 
 For large geolocated datasets, the map and globe first show a labeled sampled
 preview, then replace it with the full map (area-averaged at reduced detail).

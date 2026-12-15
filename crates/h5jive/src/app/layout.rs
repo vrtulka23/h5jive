@@ -2839,6 +2839,12 @@ fn draw_inspector_help_details(view: ViewMode, ui: &Ui, palette: &Palette) {
                 palette,
                 "Choose two dimensions for the heatmap and pin an index for each remaining dimension. Pan and zoom to inspect cells; large datasets are loaded in bounded regions. Use the range, colormap, and value-visibility controls to focus the numeric range and special values.",
             );
+            help_heading(ui, palette, "Color range");
+            help_paragraph(
+                ui,
+                palette,
+                "Drag the upper or lower handle on the colorbar to set a fixed display range. The colormap stretches between the handles so features inside the range gain contrast; values outside clamp to the endpoint colors. Click Auto to restore the automatic range. Switching Linear/Log resets the fixed limits for the new scale. Set viewer.views.slice_2d.colorbar_range_drag to false to disable the handles.",
+            );
         }
         ViewMode::Profiles1d => {
             help_heading(ui, palette, "Dimensions and loading");
@@ -2855,6 +2861,12 @@ fn draw_inspector_help_details(view: ViewMode, ui: &Ui, palette: &Palette) {
                 palette,
                 "Choose the displayed dimensions and pin any remaining dimensions to select a volume. Use the projection, rotation, zoom, and range controls to focus it; large volumes use a bounded preview before higher detail is available.",
             );
+            help_heading(ui, palette, "Color range");
+            help_paragraph(
+                ui,
+                palette,
+                "Drag the upper or lower handle on the colorbar to set a fixed display range. The colormap stretches between the handles so features inside the range gain contrast; values outside clamp to the endpoint colors. Click Auto to restore the automatic range. Switching Linear/Log resets the fixed limits for the new scale.",
+            );
         }
         ViewMode::WorldMap | ViewMode::Globe => {
             help_heading(ui, palette, "Coordinates and navigation");
@@ -2866,6 +2878,12 @@ fn draw_inspector_help_details(view: ViewMode, ui: &Ui, palette: &Palette) {
                 } else {
                     "Select a dataset with usable latitude and longitude coordinates. Use the map controls to pan, zoom, choose a time or spectral selection, and adjust value visibility."
                 },
+            );
+            help_heading(ui, palette, "Color range");
+            help_paragraph(
+                ui,
+                palette,
+                "Drag the upper or lower handle on the colorbar to set a fixed display range. The colormap stretches between the handles so features inside the range gain contrast; values outside clamp to the endpoint colors. Click Auto to restore the automatic range. Switching Linear/Log resets the fixed limits for the new scale.",
             );
         }
         ViewMode::Metadata => {
@@ -5114,9 +5132,8 @@ impl App {
         self.heatmap.range_job.reset();
         self.volume.draft_slice = None;
         self.volume.applied_slice = None;
-        self.geo.map_controls = GeoViewControls::new(self.settings.map_show_pics)
-            .with_dummy_rgb(self.settings.palette.accent);
-        self.geo.globe_controls = GeoViewControls::new(self.settings.map_show_pics)
+        self.geo.map_controls = GeoViewControls::new(self.settings.map_show_pics, false);
+        self.geo.globe_controls = GeoViewControls::new(self.settings.map_show_pics, true)
             .with_dummy_rgb(self.settings.palette.accent);
         self.geo.map_viewport = MapViewport::default();
         self.geo.globe_auto_center_source = None;

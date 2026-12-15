@@ -338,6 +338,7 @@ impl VolumeColorScale {
         color_fraction(value, self.range, self.logarithmic)
     }
 
+    #[cfg(test)]
     pub(super) fn value(self, fraction: f64) -> Option<f64> {
         color_value_at_fraction(fraction, self.range, self.logarithmic)
     }

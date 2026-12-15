@@ -841,22 +841,19 @@ impl App {
         }
         let map_data = self.visible_geo_data(key.as_ref());
         let mut log_scale = self.geo.globe_log_scale;
-        let visible_range = map_data
+        let auto_range = map_data
             .and_then(|result| result.as_ref().ok())
             .and_then(|data| data.ranges.select(log_scale));
-        let range = if self.settings.heatmap_auto_range {
-            visible_range
-        } else {
-            sanitize_color_range(
-                Some((
-                    self.settings.heatmap_value_min,
-                    self.settings.heatmap_value_max,
-                )),
-                log_scale,
-            )
-        };
-        let fixed_log_range_invalid =
-            !self.settings.heatmap_auto_range && log_scale && range.is_none();
+        let mut resolved = self
+            .geo
+            .globe_colorbar
+            .resolve(&self.settings, auto_range, log_scale);
+        let range = resolved.range;
+        let aggregated = map_data
+            .and_then(|result| result.as_ref().ok())
+            .is_some_and(|data| data.aggregated);
+        let map_ok = matches!(map_data, Some(Ok(_)));
+        let map_error = map_data.and_then(|result| result.as_ref().err()).cloned();
         let mut nearest: Option<(&MapPoint, f32)> = None;
         let mut export_legend_rect = None;
         if let Some(Ok(data)) = map_data {
@@ -1063,7 +1060,9 @@ impl App {
         }
         drop(clip);
         drop(draw);
-        if let Some(Ok(data)) = map_data {
+        let nearest =
+            nearest.map(|(point, _)| (point.latitude, point.longitude, point.value, point.special));
+        if map_ok {
             let legend_x = cursor[0] + area[0] + legend_gap;
             let legend_origin = if exporting {
                 [legend_x, cursor[1]]
@@ -1081,44 +1080,42 @@ impl App {
             export_legend_rect = Some([legend_x, cursor[1], legend_width, area[1]]);
             draw_heatmap_legend(
                 ui,
+                "globe",
                 legend_origin,
                 legend_size,
-                range,
+                &mut self.geo.globe_colorbar,
+                &mut resolved,
                 &mut log_scale,
                 false,
-                fixed_log_range_invalid,
                 self.settings.data_colormap(),
                 palette,
                 self.settings.display_decimals,
                 self.settings.tutorial_tips,
                 !exporting,
+                self.settings.colorbar_range_drag,
             );
-            if let Some((p, _)) = nearest.filter(|_| !hovered_pics) {
+            if let Some((latitude, longitude, value, special)) = nearest.filter(|_| !hovered_pics) {
                 show_plain_tip(
                     ui,
                     &format!(
                         "Lat {:.3}°, Lon {:.3}°\n{}: {}",
-                        p.latitude,
-                        p.longitude,
-                        if data.aggregated {
-                            "Mean value"
-                        } else {
-                            "Value"
-                        },
-                        p.special.map_or_else(
-                            || format_value(p.value, self.settings.display_decimals),
+                        latitude,
+                        longitude,
+                        if aggregated { "Mean value" } else { "Value" },
+                        special.map_or_else(
+                            || format_value(value, self.settings.display_decimals),
                             |v| v.label().into()
                         )
                     ),
                 );
             }
-        } else if let Some(Err(error)) = map_data {
+        } else if let Some(error) = map_error {
             inline_error(
                 ui,
                 &self.settings.palette,
                 format!("Globe data unavailable: {error}"),
             );
-        } else if source.is_none() {
+        } else if !map_ok && source.is_none() {
             empty_state(
                 ui,
                 &self.settings.palette,

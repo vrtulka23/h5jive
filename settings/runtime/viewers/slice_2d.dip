@@ -5,6 +5,8 @@ default_log_scale bool = false
 
 range_mode str = "auto"
 
+colorbar_range_drag bool = true
+
 cell_size int = 2
 
 value_min float = -1.0

@@ -330,6 +330,23 @@ colors use the central 5–95% of ordinary values so rare extremes do not flatte
 the palette; logarithmic colors use the positive finite range. NaN, infinity,
 and fill colors are data-semantic colors, not GUI chrome colors.
 
+In the 2D, 3D, world-map, and globe views, the vertical colorbar also sets the
+display range directly. Dragging the upper or lower handle creates a fixed
+display range and stretches the active colormap between the two handles so
+values inside that interval use the full color scale; values outside it clamp
+to the endpoint colors. Linear handles move in equal value increments and
+logarithmic handles move in geometric increments over positive finite values.
+Handles cannot cross and keep a small visual separation. **Auto** restores the
+automatic range, including the 2D background scan when needed. Switching
+**Linear** / **Log** resets any fixed colorbar limits and returns to the
+automatic range for the selected scale. The handles and
+**Auto** control are interactive-only and are omitted from exported figures,
+which retain the selected fixed range. The behavior defaults to enabled through
+`viewer.views.slice_2d.colorbar_range_drag` and can be disabled to hide the
+handles. Colorbar limits, clamp colors, and logarithmic spacing affect
+presentation only; they do not change source samples, masks, or derived
+statistics. The shared implementation is `app/views/colorbar.rs`.
+
 ## Figure export
 
 Exported figures are composed separately from the application chrome. They

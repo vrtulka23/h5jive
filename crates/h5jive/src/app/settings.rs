@@ -1243,6 +1243,7 @@ pub(super) struct Settings {
     pub(super) heatmap_auto_range: bool,
     pub(super) heatmap_value_min: f64,
     pub(super) heatmap_value_max: f64,
+    pub(super) colorbar_range_drag: bool,
     pub(super) heatmap_max_cells: usize,
     pub(super) distribution_min_width: f32,
     pub(super) distribution_min_height: f32,
@@ -1659,6 +1660,7 @@ impl Settings {
             "fixed" => false,
             _ => unreachable!("DIPL validates viewer.views.slice_2d.range_mode"),
         };
+        let colorbar_range_drag = values.boolean("views.slice_2d.colorbar_range_drag")?;
         let sidebar_min_width = values.pixels("layout.sidebar_min_width")?;
         let sidebar_max_width = values.pixels("layout.sidebar_max_width")?;
         let sidebar_width = values.pixels("layout.sidebar_width")?;
@@ -1800,6 +1802,7 @@ impl Settings {
             heatmap_auto_range,
             heatmap_value_min,
             heatmap_value_max,
+            colorbar_range_drag,
             heatmap_default_log_scale: values.boolean("views.slice_2d.default_log_scale")?,
             heatmap_invert_row_axis: values.boolean("views.slice_2d.invert_row_axis")?,
             heatmap_max_cells: bounded_count(

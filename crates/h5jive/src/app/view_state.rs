@@ -291,6 +291,7 @@ pub(super) struct HeatmapState {
     pub(super) applied_slice: Option<TableSlice>,
     pub(super) slice_footer_height: f32,
     pub(super) log_scale: bool,
+    pub(super) colorbar: ColorbarState,
 }
 
 impl HeatmapState {
@@ -353,6 +354,7 @@ pub(super) struct VolumeState {
     pub(super) range_drag: Option<(usize, bool)>,
     pub(super) footer_height: f32,
     pub(super) visibility: ValueVisibility,
+    pub(super) colorbar: ColorbarState,
 }
 
 impl VolumeState {
@@ -386,6 +388,7 @@ impl VolumeState {
                 fill: false,
                 ..ValueVisibility::default()
             },
+            colorbar: ColorbarState::default(),
         }
     }
 }
@@ -412,6 +415,8 @@ pub(super) struct GeoState {
     pub(super) globe_rotation: Option<GlobeRotation>,
     pub(super) map_log_scale: bool,
     pub(super) globe_log_scale: bool,
+    pub(super) map_colorbar: ColorbarState,
+    pub(super) globe_colorbar: ColorbarState,
 }
 
 impl GeoState {
@@ -421,9 +426,8 @@ impl GeoState {
             map_job: ProgressJob::default(),
             map_plane: None,
             map_load_generation: Arc::new(AtomicU64::new(0)),
-            map_controls: GeoViewControls::new(settings.map_show_pics)
-                .with_dummy_rgb(settings.palette.accent),
-            globe_controls: GeoViewControls::new(settings.map_show_pics)
+            map_controls: GeoViewControls::new(settings.map_show_pics, false),
+            globe_controls: GeoViewControls::new(settings.map_show_pics, true)
                 .with_dummy_rgb(settings.palette.accent),
             selected_pics: 0,
             selected_site_group: None,
@@ -439,6 +443,8 @@ impl GeoState {
             globe_rotation: None,
             map_log_scale: settings.map_default_log_scale,
             globe_log_scale: settings.globe_default_log_scale,
+            map_colorbar: ColorbarState::default(),
+            globe_colorbar: ColorbarState::default(),
         }
     }
 }

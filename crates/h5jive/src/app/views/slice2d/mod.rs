@@ -244,48 +244,52 @@ impl App {
         let columns = slice.columns(shape);
         let max_cells = self.settings.heatmap_max_cells;
         let large_plane = rows.saturating_mul(columns) > max_cells;
-        if !large_plane {
-            self.poll_heatmap_range(selection, shape, &slice);
-        } else {
+        let automatic = self.heatmap.colorbar.is_auto(&self.settings);
+        if large_plane {
             self.heatmap.range_job.cancel();
+        } else {
+            self.poll_heatmap_range(selection, shape, &slice, automatic);
         }
         let log_scale = self.heatmap.log_scale;
-        let mut display_range = if self.settings.heatmap_auto_range {
-            if large_plane {
-                self.heatmap
-                    .overview_cache
-                    .as_ref()
-                    .and_then(|(key, result)| {
-                        if key.file != selection.file
-                            || key.path != selection.path
-                            || key.slice != slice
-                        {
-                            return None;
-                        }
-                        result
-                            .as_ref()
-                            .ok()
-                            .and_then(|image| image.ranges.select(log_scale))
-                    })
-            } else {
-                self.heatmap
-                    .range_cache
-                    .as_ref()
-                    .and_then(|(_, result)| result.as_ref().ok())
-                    .and_then(|ranges| ranges.select(log_scale))
-            }
-        } else {
-            sanitize_color_range(
-                Some((
-                    self.settings.heatmap_value_min,
-                    self.settings.heatmap_value_max,
-                )),
-                log_scale,
-            )
+        let range_key = HeatmapRangeKey {
+            version: self.dataset_version(selection.file),
+            file: selection.file,
+            path: selection.path.clone(),
+            slice: slice.clone(),
         };
+        let auto_range = if large_plane {
+            self.heatmap
+                .overview_cache
+                .as_ref()
+                .and_then(|(key, result)| {
+                    if key.version != range_key.version
+                        || key.file != range_key.file
+                        || key.path != range_key.path
+                        || key.slice != range_key.slice
+                    {
+                        return None;
+                    }
+                    result
+                        .as_ref()
+                        .ok()
+                        .and_then(|image| image.ranges.select(log_scale))
+                })
+        } else {
+            self.heatmap
+                .range_cache
+                .as_ref()
+                .filter(|(key, _)| key == &range_key)
+                .and_then(|(_, result)| result.as_ref().ok())
+                .and_then(|ranges| ranges.select(log_scale))
+        };
+        let mut resolved = self
+            .heatmap
+            .colorbar
+            .resolve(&self.settings, auto_range, log_scale);
+        let mut display_range = resolved.range;
         let idle_plot_bg = self.settings.palette.background;
         let axis_hover = self.settings.palette.view_selected;
-        let range_provisional = self.settings.heatmap_auto_range && display_range.is_none();
+        let range_provisional = !resolved.fixed && display_range.is_none();
         let available = ui.content_region_avail();
         let legend_width = plot_value_panel_width(ui);
         let plot_width = (available[0] - legend_width - PANEL_GAP).max(1.0);
@@ -864,8 +868,11 @@ impl App {
             panel_origin[1],
         ]);
         let origin = ui.cursor_screen_pos();
-        let fixed_log_range_invalid =
-            !self.settings.heatmap_auto_range && log_scale && display_range.is_none();
+        if !resolved.fixed && resolved.range.is_none() {
+            let provisional = sanitize_color_range(display_range, log_scale);
+            resolved.auto_range = provisional;
+            resolved.range = provisional;
+        }
         let exporting = self.session.pending_export.is_some();
         let legend_top = origin[1] + plot_nav_height(encoding_supported);
         let legend_height =
@@ -888,17 +895,19 @@ impl App {
         ]);
         draw_heatmap_legend(
             ui,
+            "heatmap",
             legend_origin,
             legend_size,
-            display_range,
+            &mut self.heatmap.colorbar,
+            &mut resolved,
             &mut self.heatmap.log_scale,
             range_provisional,
-            fixed_log_range_invalid,
             self.settings.data_colormap(),
             &self.settings.palette,
             self.settings.display_decimals,
             self.settings.tutorial_tips,
             !exporting,
+            self.settings.colorbar_range_drag,
         );
         ui.dummy([legend_width, available[1] - 2.0]);
         let x_span = (limits.X.Max - limits.X.Min).max(1.0);
