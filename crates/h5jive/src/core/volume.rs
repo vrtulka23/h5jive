@@ -99,7 +99,14 @@ pub(crate) fn load_exact_volume(
     shape: &[usize],
     slice: &VolumeSlice,
 ) -> Result<ExactVolumeData, String> {
-    load_exact_volume_with_cancel(file, path, shape, slice, &|| false)
+    load_exact_volume_with_cancel(
+        file,
+        path,
+        shape,
+        slice,
+        h5jive_data::ValueEncoding::Stored,
+        &|| false,
+    )
 }
 
 fn load_exact_volume_with_cancel(
@@ -107,6 +114,7 @@ fn load_exact_volume_with_cancel(
     path: &str,
     shape: &[usize],
     slice: &VolumeSlice,
+    encoding: h5jive_data::ValueEncoding,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<ExactVolumeData, String> {
     if shape.iter().any(|&length| length == 0) {
@@ -154,6 +162,8 @@ fn load_exact_volume_with_cancel(
     let mut specials = Vec::with_capacity(total);
     let mut minimum = f64::INFINITY;
     let mut maximum = f64::NEG_INFINITY;
+    let mut positive_minimum = f64::INFINITY;
+    let mut positive_maximum = f64::NEG_INFINITY;
     for offset in (0..full_count).step_by(chunk_size) {
         if cancelled() {
             return Err("3D loading cancelled".into());
@@ -161,10 +171,10 @@ fn load_exact_volume_with_cancel(
         start[slow_axis] = full_start + offset;
         count[slow_axis] = chunk_size.min(full_count - offset);
         let region = file
-            .masked_region(path, &start, &count)
+            .masked_region_with_encoding(path, &start, &count, encoding)
             .map_err(|err| err.to_string())?;
-        for value in region.data {
-            let special = SpecialValue::from_value(value, region.fill_value);
+        for (index, &value) in region.data.iter().enumerate() {
+            let special = SpecialValue::from_region(&region, index);
             specials.push(match special {
                 None => 0,
                 Some(SpecialValue::Fill) => 1,
@@ -175,6 +185,10 @@ fn load_exact_volume_with_cancel(
             if special.is_none() {
                 minimum = minimum.min(value);
                 maximum = maximum.max(value);
+                if value > 0.0 {
+                    positive_minimum = positive_minimum.min(value);
+                    positive_maximum = positive_maximum.max(value);
+                }
             }
             values.push(value as f32);
         }
@@ -191,6 +205,8 @@ fn load_exact_volume_with_cancel(
     let bounds = volume_visible_bounds(slice, shape);
     let range = (minimum <= maximum).then_some((minimum, maximum));
     let color_range = volume_auto_color_range(&values, &specials, range);
+    let log_color_range =
+        (positive_minimum <= positive_maximum).then_some((positive_minimum, positive_maximum));
     Ok(ExactVolumeData {
         values,
         specials,
@@ -198,6 +214,7 @@ fn load_exact_volume_with_cancel(
         strides,
         bounds,
         color_range,
+        log_color_range,
         sampled: false,
     })
 }
@@ -210,7 +227,15 @@ pub(crate) fn load_volume_data(
     slice: &VolumeSlice,
     preview_limit: usize,
 ) -> Result<ExactVolumeData, String> {
-    load_volume_data_with_cancel(file, path, shape, slice, preview_limit, &|| false)
+    load_volume_data_with_cancel(
+        file,
+        path,
+        shape,
+        slice,
+        preview_limit,
+        h5jive_data::ValueEncoding::Stored,
+        &|| false,
+    )
 }
 
 pub(crate) fn load_volume_data_with_cancel(
@@ -219,6 +244,7 @@ pub(crate) fn load_volume_data_with_cancel(
     shape: &[usize],
     slice: &VolumeSlice,
     preview_limit: usize,
+    encoding: h5jive_data::ValueEncoding,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<ExactVolumeData, String> {
     if cancelled() {
@@ -239,7 +265,7 @@ pub(crate) fn load_volume_data_with_cancel(
         .ok_or("Volume dimensions overflow")?;
     let plane = total / lengths[0];
     if total <= 64_000_000 && plane <= 1_000_000 {
-        return load_exact_volume_with_cancel(file, path, shape, slice, cancelled);
+        return load_exact_volume_with_cancel(file, path, shape, slice, encoding, cancelled);
     }
     let factor = (preview_limit as f64 / total as f64)
         .powf(1.0 / native_axes.len() as f64)
@@ -304,6 +330,8 @@ pub(crate) fn load_volume_data_with_cancel(
     let mut specials = Vec::with_capacity(values.capacity());
     let mut minimum = f64::INFINITY;
     let mut maximum = f64::NEG_INFINITY;
+    let mut positive_minimum = f64::INFINITY;
+    let mut positive_maximum = f64::NEG_INFINITY;
     let mut push_region = |start: &[usize], count: &[usize], region: &Region| {
         let mut stride = 1;
         let mut region_strides = vec![1; shape.len()];
@@ -313,7 +341,7 @@ pub(crate) fn load_volume_data_with_cancel(
         }
         let mut push = |offset: usize| {
             let value = region.data[offset];
-            let special = SpecialValue::from_value(value, region.fill_value);
+            let special = SpecialValue::from_region(region, offset);
             specials.push(match special {
                 None => 0,
                 Some(SpecialValue::Fill) => 1,
@@ -324,6 +352,10 @@ pub(crate) fn load_volume_data_with_cancel(
             if special.is_none() {
                 minimum = minimum.min(value);
                 maximum = maximum.max(value);
+                if value > 0.0 {
+                    positive_minimum = positive_minimum.min(value);
+                    positive_maximum = positive_maximum.max(value);
+                }
             }
             values.push(value as f32);
         };
@@ -367,7 +399,7 @@ pub(crate) fn load_volume_data_with_cancel(
         match remaining_axes {
             [] => {
                 let region = file
-                    .masked_region(path, &start, &count)
+                    .masked_region_with_encoding(path, &start, &count, encoding)
                     .map_err(|err| err.to_string())?;
                 push_region(&start, &count, &region);
             }
@@ -376,7 +408,7 @@ pub(crate) fn load_volume_data_with_cancel(
                     start[*axis_a] = remaining_bases[0].0 + offset_a;
                     count[*axis_a] = length_a;
                     let region = file
-                        .masked_region(path, &start, &count)
+                        .masked_region_with_encoding(path, &start, &count, encoding)
                         .map_err(|err| err.to_string())?;
                     push_region(&start, &count, &region);
                 }
@@ -389,7 +421,7 @@ pub(crate) fn load_volume_data_with_cancel(
                         start[*axis_b] = remaining_bases[1].0 + offset_b;
                         count[*axis_b] = length_b;
                         let region = file
-                            .masked_region(path, &start, &count)
+                            .masked_region_with_encoding(path, &start, &count, encoding)
                             .map_err(|err| err.to_string())?;
                         push_region(&start, &count, &region);
                     }
@@ -410,6 +442,8 @@ pub(crate) fn load_volume_data_with_cancel(
         std::array::from_fn(|slot| slice.axes[slot].map_or(0, |axis| sampled_strides[axis]));
     let range = (minimum <= maximum).then_some((minimum, maximum));
     let color_range = volume_auto_color_range(&values, &specials, range);
+    let log_color_range =
+        (positive_minimum <= positive_maximum).then_some((positive_minimum, positive_maximum));
     Ok(ExactVolumeData {
         values,
         specials,
@@ -417,6 +451,7 @@ pub(crate) fn load_volume_data_with_cancel(
         strides,
         bounds: volume_visible_bounds(slice, shape),
         color_range,
+        log_color_range,
         sampled: true,
     })
 }

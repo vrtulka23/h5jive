@@ -11,7 +11,7 @@ import { featurePages } from '../../data/features';
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#081b2d" />
-    <meta name="description" content="Explore H5Jive's file shortcuts, table editing, tutorial tips, and geographic coverage preview." />
+    <meta name="description" content="Explore H5Jive's DIPL settings and schemas, file shortcuts, table editing, tutorial tips, and geographic coverage preview." />
     <link rel="icon" type="image/png" href="../h5jive-icon.png" />
     <link rel="stylesheet" href="../site.css" />
     <link rel="stylesheet" href="../layout.css" />
@@ -28,7 +28,7 @@ import { featurePages } from '../../data/features';
     <main class="features-page wrap">
       <section class="features-intro" aria-labelledby="features-title">
         <div><p class="eyebrow">H5JIVE / FEATURES</p><h1 id="features-title">Small details.<br /><em>Smoother exploring.</em></h1></div>
-        <p>Alongside the main views, H5Jive has a few shortcuts that make everyday work with scientific files easier.</p>
+        <p>From file shortcuts to DIPL settings with schema validation, tailor H5Jive to the way you work with scientific files.</p>
       </section>
 
       <div class="feature-sections">
@@ -41,7 +41,7 @@ import { featurePages } from '../../data/features';
               <figcaption><span>H5JIVE <span class="caption-divider">/</span> {feature.title.toUpperCase()}</span><a href={`../${feature.image}`}>View full size <span aria-hidden="true">↗</span></a></figcaption>
             </figure>
             <div class="feature-section-copy">
-              <p class="eyebrow">FEATURE 0{index + 1} / 06</p>
+              <p class="eyebrow">FEATURE {String(index + 1).padStart(2, '0')} / {String(featurePages.length).padStart(2, '0')}</p>
               <h2 id={`feature-title-${index + 1}`}>{feature.title}</h2>
               <p class="feature-section-body">{feature.body}</p>
               {feature.link && <a class="text-link" href={feature.link}>{feature.linkLabel} <span aria-hidden="true">↗</span></a>}

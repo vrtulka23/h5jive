@@ -17,6 +17,10 @@ themes[light] : appearance_profile
 
   accent = "#E99448"
 
+  status_same = "#1E8A45"
+
+  status_different = "#C03030"
+
   notice_info = "#1F5FCC"
 
   notice_success = "#1E8A45"

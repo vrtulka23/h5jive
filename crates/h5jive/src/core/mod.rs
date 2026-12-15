@@ -1,9 +1,14 @@
 //! Dataset selection, loading, and value logic independent of the GUI.
-use h5jive_data::{AttributeValue, File, Geolocation, OpenOptions, Region, ScanDirectionClass};
+use h5jive_data::{
+    AttributeValue, CoordinateAxis, File, Geolocation, OpenOptions, Region, ScanDirectionClass,
+};
 
+#[cfg(test)]
+mod cf_conformance;
 mod data_toolkit;
 mod dataset_catalog;
 mod dataset_index;
+mod dipl_data_pattern;
 mod geographic_projection;
 mod geospatial;
 mod heatmap;
@@ -20,6 +25,7 @@ mod volume;
 pub(crate) use data_toolkit::*;
 pub(crate) use dataset_catalog::*;
 pub(crate) use dataset_index::*;
+pub(crate) use dipl_data_pattern::*;
 pub(crate) use geographic_projection::*;
 pub(crate) use geospatial::*;
 pub(crate) use heatmap::*;

@@ -141,6 +141,7 @@ fn exact_quartiles_outlier_and_group_attribute() {
     assert!((statistics.variance.unwrap() - 1537.04).abs() < 1e-10);
     assert!((statistics.standard_deviation.unwrap() - 1537.04_f64.sqrt()).abs() < 1e-10);
     assert_eq!(statistics.outliers, 1);
+    assert!(!statistics.approximate_outliers);
     assert_eq!(statistics.positive, 5);
     let distribution = file
         .distribution("/measurements/sample", &statistics, 32)
@@ -150,7 +151,21 @@ fn exact_quartiles_outlier_and_group_attribute() {
     assert_eq!(distribution.upper_whisker, 3.0);
     let sampled = file.statistics("/measurements/sample", 2).unwrap();
     assert!(sampled.approximate_quartiles);
+    assert!(sampled.approximate_outliers);
+    assert!(sampled.outliers <= sampled.valid);
     assert_eq!(sampled.valid, 5);
+    let analysis = file
+        .statistics_and_distribution("/measurements/sample", 10, 32)
+        .unwrap();
+    assert_eq!(analysis.statistics.outliers, 1);
+    assert_eq!(analysis.distribution.bins.iter().sum::<u128>(), 5);
+    assert!(!analysis.distribution.approximate);
+    let sampled_analysis = file
+        .statistics_and_distribution("/measurements/sample", 2, 8)
+        .unwrap();
+    assert!(sampled_analysis.statistics.approximate_quartiles);
+    assert!(sampled_analysis.distribution.approximate);
+    assert_eq!(sampled_analysis.distribution.bins.len(), 8);
     let special = file.statistics("/measurements/special", 10).unwrap();
     assert_eq!(
         (special.positive, special.zero, special.negative),
@@ -202,5 +217,41 @@ fn exact_quartiles_outlier_and_group_attribute() {
         Some(-9999.0)
     );
     drop(file);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn statistics_cancellation_stops_between_bounded_reads() {
+    use h5jive_data::ValueEncoding;
+    use std::cell::Cell;
+    let path = std::env::temp_dir().join(format!(
+        "h5jive-statistics-cancel-{}.h5",
+        std::process::id()
+    ));
+    let file = hdf5_metno::File::create(&path).unwrap();
+    file.new_dataset::<f64>()
+        .shape([1_000_001])
+        .create("values")
+        .unwrap();
+    drop(file);
+    let reader = File::open(&path).unwrap();
+    let checkpoints = Cell::new(0);
+    let cancelled = || {
+        let n = checkpoints.get();
+        checkpoints.set(n + 1);
+        n >= 3
+    };
+    let error = reader
+        .statistics_and_distribution_with_cancel(
+            "/values",
+            100,
+            8,
+            ValueEncoding::Stored,
+            &cancelled,
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("cancelled"));
+    assert_eq!(checkpoints.get(), 4);
+    drop(reader);
     std::fs::remove_file(path).unwrap();
 }

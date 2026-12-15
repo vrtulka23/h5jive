@@ -7,12 +7,13 @@ cd "$(dirname "$0")"
 usage() {
   cat <<'EOF'
 Usage: ./h5jive.sh [-b|--build] [-r|--run] [--view-VIEW] [--backtrace|--no-backtrace] [-c|--clean] [FILE_A[:/DATASET] [FILE_B[:/DATASET]]]
+       ./h5jive.sh update [--version TAG]
        ./h5jive.sh -t|--test
        ./h5jive.sh -v|--version
        ./h5jive.sh --website
 
   -b, --build   Build the release viewer; run it if file paths or --run are supplied
-  -r, --run     Run the existing build; use the bundled demo if no files are supplied
+  -r, --run     Run the existing build; with no files, start with A and B unassigned
   --backtrace   Show a stack trace if the viewer panics
   --no-backtrace  Disable stack traces for this run
   --view-VIEW   Open the selected dataset in a specific view (requires :/DATASET)
@@ -23,9 +24,10 @@ Usage: ./h5jive.sh [-b|--build] [-r|--run] [--view-VIEW] [--backtrace|--no-backt
   --website     Start the local website preview server (Ctrl+C to stop)
   -h, --help    Show this help
 
-With no options or file paths, this help is shown. Supply one or two HDF5 or
-NetCDF files with --run (or directly) to open them. Add :/path/to/dataset to
-select a dataset at startup. Paths containing spaces are supported.
+With no options or file paths, this help is shown. Use --run to start with file
+slots A and B unassigned, or supply one or two HDF5 or NetCDF files with --run
+(or directly) to open them. Add :/path/to/dataset to select a dataset at
+startup. Paths containing spaces are supported.
 EOF
 }
 
@@ -38,6 +40,16 @@ website=false
 backtrace_override=
 view_override=
 files=()
+
+if [[ ${1:-} == update ]]; then
+  shift
+  if [[ ! -x target/release/h5jive ]]; then
+    echo "H5Jive is not built. Run ./h5jive.sh --build first." >&2
+    exit 1
+  fi
+  exec target/release/h5jive update "$@"
+fi
+
 while (($#)); do
   case "$1" in
     -b|--build) build=true ;;
@@ -117,10 +129,6 @@ if ! "$build" && ! "$run" && ((${#files[@]} == 0)) && [[ -z $view_override ]]; t
   exit 0
 fi
 
-if "$run" && ((${#files[@]} == 0)) && [[ -z $view_override ]]; then
-  files=("$PWD/examples/arrays/space_demo.hdf5")
-fi
-
 dataset_selected=false
 for i in "${!files[@]}"; do
   input=${files[$i]}
@@ -152,7 +160,7 @@ if "$build"; then
   cargo build --release -p h5jive
 fi
 
-if ((${#files[@]} == 0)); then
+if ((${#files[@]} == 0)) && ! "$run"; then
   exit 0
 fi
 
@@ -165,10 +173,12 @@ if [[ -n $backtrace_override ]]; then
   export RUST_BACKTRACE=$backtrace_override
 fi
 
+launch_args=()
 if [[ -n $view_override ]]; then
-  launch_args=("$view_override" "${files[@]}")
-else
-  launch_args=("${files[@]}")
+  launch_args+=("$view_override")
+fi
+if ((${#files[@]} > 0)); then
+  launch_args+=("${files[@]}")
 fi
 
 if [[ $(uname -s) == Darwin && ${H5JIVE_LAUNCH_DIRECT:-0} != 1 ]]; then
@@ -200,9 +210,17 @@ EOF
 </dict></plist>
 EOF
   plutil -lint "$app/Contents/Info.plist" >/dev/null
-  open -n "$app" --args "${launch_args[@]}"
+  if ((${#launch_args[@]} > 0)); then
+    open -n "$app" --args "${launch_args[@]}"
+  else
+    open -n "$app"
+  fi
   exit 0
 fi
 
-exec target/release/h5jive "${launch_args[@]}"
+if ((${#launch_args[@]} > 0)); then
+  exec target/release/h5jive "${launch_args[@]}"
+else
+  exec target/release/h5jive
+fi
 

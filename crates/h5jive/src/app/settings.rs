@@ -1,4 +1,5 @@
 use super::*;
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WorkspaceMode {
@@ -28,27 +29,57 @@ pub(super) fn parse_graphics_backend(key: &str) -> Option<wgpu::Backends> {
     }
 }
 
-pub(super) fn default_wgpu_backends(forwarded_x11: wgpu::Backends) -> wgpu::Backends {
+pub(super) fn default_wgpu_backends(
+    forwarded_x11: bool,
+    forwarded_backend: wgpu::Backends,
+) -> wgpu::Backends {
     #[cfg(target_os = "linux")]
     {
         // SSH forwards X11 windows. Allow the configured backends to try an
         // adapter that the remote host can actually use for that display.
-        let is_forwarded_x11 = env::var_os("WAYLAND_DISPLAY").is_none()
-            && env::var("DISPLAY").is_ok_and(|display| {
-                display.starts_with("localhost:")
-                    || display.starts_with("127.0.0.1:")
-                    || display.starts_with("[::1]:")
-            });
-        if is_forwarded_x11 {
-            return forwarded_x11;
+        if forwarded_x11 {
+            return forwarded_backend;
         }
         return wgpu::Backends::VULKAN | wgpu::Backends::GL;
     }
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = forwarded_x11;
+        let _ = (forwarded_x11, forwarded_backend);
         wgpu::Backends::PRIMARY
     }
+}
+
+pub(super) fn is_forwarded_x11() -> bool {
+    let wayland = ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
+        .iter()
+        .any(|name| env::var_os(name).is_some_and(|value| !value.is_empty()));
+    let ssh_session = ["SSH_CONNECTION", "SSH_CLIENT"]
+        .iter()
+        .any(|name| env::var_os(name).is_some_and(|value| !value.is_empty()));
+    forwarded_x11_from_env(
+        cfg!(target_os = "linux"),
+        env::var("DISPLAY").ok().as_deref(),
+        wayland,
+        ssh_session,
+    )
+}
+
+fn forwarded_x11_from_env(
+    linux: bool,
+    display: Option<&str>,
+    wayland: bool,
+    ssh_session: bool,
+) -> bool {
+    if !linux || wayland {
+        return false;
+    }
+    let Some(display) = display.filter(|display| !display.is_empty()) else {
+        return false;
+    };
+    let loopback_display = display.starts_with("localhost:")
+        || display.starts_with("127.0.0.1:")
+        || display.starts_with("[::1]:");
+    loopback_display || ssh_session
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,6 +124,23 @@ impl ViewMode {
             Self::Metadata => "Metadata",
         }
     }
+    pub(super) fn requires_array_dataset(self) -> bool {
+        matches!(self, Self::Spatial3d | Self::Slice2d | Self::Profiles1d)
+    }
+    pub(super) fn available_for(
+        self,
+        has_selection: bool,
+        has_dataset: bool,
+        has_array_dataset: bool,
+        has_geo_source: bool,
+    ) -> bool {
+        match self {
+            Self::Metadata => has_selection,
+            Self::WorldMap | Self::Globe => has_geo_source,
+            Self::Spatial3d | Self::Slice2d | Self::Profiles1d => has_array_dataset,
+            Self::Data => has_dataset,
+        }
+    }
     pub(super) fn description(self) -> &'static str {
         match self {
             Self::Spatial3d => "Interactive voxel preview",
@@ -118,6 +166,9 @@ pub(super) struct Palette {
     pub(super) muted: [f32; 4],
     pub(super) text: [f32; 4],
     pub(super) accent: [f32; 4],
+    pub(super) status_same: [f32; 4],
+    pub(super) status_different: [f32; 4],
+    pub(super) pics_region: [f32; 4],
     pub(super) notice_info: [f32; 4],
     pub(super) notice_success: [f32; 4],
     pub(super) notice_warning: [f32; 4],
@@ -127,6 +178,7 @@ pub(super) struct Palette {
     pub(super) heatmap_low: [f32; 4],
     pub(super) heatmap_mid: [f32; 4],
     pub(super) heatmap_high: [f32; 4],
+    pub(super) series: [[f32; 4]; 6],
     pub(super) nan: [f32; 4],
     pub(super) positive_inf: [f32; 4],
     pub(super) negative_inf: [f32; 4],
@@ -143,28 +195,211 @@ pub(super) struct Palette {
 pub(super) enum ColormapPreset {
     Theme,
     Viridis,
-    Grayscale,
+    Plasma,
+    Cividis,
+    RdBu,
+    Spectral,
+    Greys,
 }
 impl ColormapPreset {
     pub(super) fn from_key(key: &str) -> Option<Self> {
         match key {
             "theme" => Some(Self::Theme),
             "viridis" => Some(Self::Viridis),
-            "grayscale" => Some(Self::Grayscale),
+            "plasma" => Some(Self::Plasma),
+            "cividis" => Some(Self::Cividis),
+            "rdbu" => Some(Self::RdBu),
+            "spectral" => Some(Self::Spectral),
+            "greys" | "grayscale" => Some(Self::Greys),
             _ => None,
         }
     }
-    pub(super) fn apply(self, palette: &mut Palette) {
-        let rgb = |r: u8, g: u8, b: u8| [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0];
-        let stops = match self {
-            Self::Theme => return,
-            Self::Viridis => [rgb(68, 1, 84), rgb(33, 145, 140), rgb(253, 231, 37)],
-            Self::Grayscale => [rgb(32, 32, 32), rgb(136, 136, 136), rgb(240, 240, 240)],
-        };
-        palette.heatmap_low = stops[0];
-        palette.heatmap_mid = stops[1];
-        palette.heatmap_high = stops[2];
+
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            Self::Theme => "theme",
+            Self::Viridis => "viridis",
+            Self::Plasma => "plasma",
+            Self::Cividis => "cividis",
+            Self::RdBu => "rdbu",
+            Self::Spectral => "spectral",
+            Self::Greys => "greys",
+        }
     }
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Theme => "Theme colors",
+            Self::Viridis => "Viridis",
+            Self::Plasma => "Plasma",
+            Self::Cividis => "Cividis (colorblind-safe)",
+            Self::RdBu => "RdBu (diverging)",
+            Self::Spectral => "Spectral",
+            Self::Greys => "Greys",
+        }
+    }
+
+    fn stops(self) -> Option<&'static [[f32; 4]]> {
+        match self {
+            Self::Theme => None,
+            Self::Viridis => Some(&viridis_stops::COLORS),
+            Self::Plasma => Some(&plasma_stops::COLORS),
+            Self::Cividis => Some(&cividis_stops::COLORS),
+            Self::RdBu => Some(&rdbu_stops::COLORS),
+            Self::Spectral => Some(&spectral_stops::COLORS),
+            Self::Greys => Some(&greys_stops::COLORS),
+        }
+    }
+
+    pub(super) fn sample(self, fraction: f32, palette: &Palette) -> [f32; 4] {
+        match self.stops() {
+            Some(stops) => sample_stops(stops, fraction),
+            None => sample_stops(
+                &[
+                    palette.heatmap_low,
+                    palette.heatmap_mid,
+                    palette.heatmap_high,
+                ],
+                fraction,
+            ),
+        }
+    }
+
+    pub(super) fn table(self, palette: &Palette, count: usize) -> Vec<[f32; 4]> {
+        let count = count.max(2);
+        (0..count)
+            .map(|index| self.sample(index as f32 / (count - 1) as f32, palette))
+            .collect()
+    }
+}
+
+fn sample_stops(stops: &[[f32; 4]], fraction: f32) -> [f32; 4] {
+    let fraction = fraction.clamp(0.0, 1.0);
+    let position = fraction * (stops.len() - 1) as f32;
+    let index = (position as usize).min(stops.len() - 2);
+    mix_color(stops[index], stops[index + 1], position - index as f32)
+}
+
+mod viridis_stops {
+    pub(super) const COLORS: [[f32; 4]; 11] = [
+        super::rgb8(68, 1, 84),
+        super::rgb8(72, 36, 117),
+        super::rgb8(65, 68, 135),
+        super::rgb8(53, 95, 141),
+        super::rgb8(42, 120, 142),
+        super::rgb8(33, 145, 140),
+        super::rgb8(34, 168, 132),
+        super::rgb8(68, 191, 112),
+        super::rgb8(122, 209, 81),
+        super::rgb8(189, 223, 38),
+        super::rgb8(253, 231, 37),
+    ];
+}
+
+mod plasma_stops {
+    pub(super) const COLORS: [[f32; 4]; 11] = [
+        super::rgb8(13, 8, 135),
+        super::rgb8(65, 4, 157),
+        super::rgb8(106, 0, 168),
+        super::rgb8(143, 13, 164),
+        super::rgb8(177, 42, 144),
+        super::rgb8(204, 71, 120),
+        super::rgb8(225, 100, 98),
+        super::rgb8(242, 132, 75),
+        super::rgb8(252, 166, 54),
+        super::rgb8(252, 206, 37),
+        super::rgb8(240, 249, 33),
+    ];
+}
+
+mod cividis_stops {
+    pub(super) const COLORS: [[f32; 4]; 11] = [
+        super::rgb8(0, 32, 77),
+        super::rgb8(18, 53, 112),
+        super::rgb8(59, 73, 108),
+        super::rgb8(87, 93, 109),
+        super::rgb8(112, 113, 115),
+        super::rgb8(138, 134, 120),
+        super::rgb8(165, 156, 116),
+        super::rgb8(195, 179, 105),
+        super::rgb8(225, 204, 85),
+        super::rgb8(254, 232, 56),
+        super::rgb8(255, 234, 70),
+    ];
+}
+
+mod rdbu_stops {
+    pub(super) const COLORS: [[f32; 4]; 11] = [
+        super::rgb8(103, 0, 31),
+        super::rgb8(178, 24, 43),
+        super::rgb8(214, 96, 77),
+        super::rgb8(244, 165, 130),
+        super::rgb8(253, 219, 199),
+        super::rgb8(247, 247, 247),
+        super::rgb8(209, 229, 240),
+        super::rgb8(146, 197, 222),
+        super::rgb8(67, 147, 195),
+        super::rgb8(33, 102, 172),
+        super::rgb8(5, 48, 97),
+    ];
+}
+
+mod spectral_stops {
+    pub(super) const COLORS: [[f32; 4]; 11] = [
+        super::rgb8(158, 1, 66),
+        super::rgb8(213, 62, 79),
+        super::rgb8(244, 109, 67),
+        super::rgb8(253, 174, 97),
+        super::rgb8(254, 224, 139),
+        super::rgb8(255, 255, 191),
+        super::rgb8(230, 245, 152),
+        super::rgb8(171, 221, 164),
+        super::rgb8(102, 194, 165),
+        super::rgb8(50, 136, 189),
+        super::rgb8(94, 79, 162),
+    ];
+}
+
+mod greys_stops {
+    pub(super) const COLORS: [[f32; 4]; 2] = [super::rgb8(255, 255, 255), super::rgb8(0, 0, 0)];
+}
+
+const fn rgb8(r: u8, g: u8, b: u8) -> [f32; 4] {
+    [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0]
+}
+
+#[derive(Clone)]
+pub(super) struct DataColorProfile {
+    pub(super) min_special_chroma: f32,
+    pub(super) name: String,
+    pub(super) colormap: ColormapPreset,
+    pub(super) series: [[f32; 4]; 6],
+    pub(super) nan: [f32; 4],
+    pub(super) positive_inf: [f32; 4],
+    pub(super) negative_inf: [f32; 4],
+    pub(super) fill: [f32; 4],
+}
+
+impl DataColorProfile {
+    pub(super) fn label(&self) -> &str {
+        match self.name.as_str() {
+            "viridis_high_contrast" => "Viridis (high contrast)",
+            "plasma_high_contrast" => "Plasma (high contrast)",
+            "cividis_accessible" => "Cividis (colorblind-safe)",
+            "rdbu_high_contrast" => "RdBu (diverging)",
+            "spectral_high_contrast" => "Spectral (high contrast)",
+            "greys_high_contrast" => "Greys (high contrast)",
+            _ => &self.name,
+        }
+    }
+}
+
+fn apply_data_colors(palette: &mut Palette, profile: &DataColorProfile) {
+    palette.series = profile.series;
+    palette.nan = profile.nan;
+    palette.positive_inf = profile.positive_inf;
+    palette.negative_inf = profile.negative_inf;
+    palette.fill = profile.fill;
 }
 #[derive(Clone)]
 pub(super) struct ThemeProfile {
@@ -194,6 +429,261 @@ pub(super) struct PicsSite {
     pub(super) status: String,
     pub(super) notes: String,
     pub(super) source_url: String,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct FileShortcut {
+    pub(super) label: String,
+    pub(super) path: PathBuf,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct ExampleFile {
+    pub(super) group: &'static str,
+    pub(super) label: &'static str,
+    pub(super) path: PathBuf,
+    pub(super) description: &'static str,
+}
+
+pub(super) struct ExamplePair {
+    pub(super) group: &'static str,
+    pub(super) label: &'static str,
+    pub(super) paths: [PathBuf; 2],
+    pub(super) description: &'static str,
+}
+
+struct BundledExample {
+    group: &'static str,
+    label: &'static str,
+    path: &'static str,
+    description: &'static str,
+}
+
+struct BundledExamplePair {
+    group: &'static str,
+    label: &'static str,
+    paths: [&'static str; 2],
+    description: &'static str,
+}
+
+const BUNDLED_EXAMPLES: &[BundledExample] = &[
+    BundledExample {
+        group: "Arrays and views",
+        label: "Space demo (HDF5)",
+        path: "arrays/space_demo.hdf5",
+        description: "1D-4D datasets for data, slice, profile, and 3D views.",
+    },
+    BundledExample {
+        group: "Arrays and views",
+        label: "Lin/Log scaling (NetCDF-4)",
+        path: "scaling/lin_log_scaling.nc",
+        description:
+            "1D, 2D, and 3D fields over nine decades; CF lat/lon opens world map and globe.",
+    },
+    BundledExample {
+        group: "Metadata",
+        label: "HDF5 metadata",
+        path: "metadata/hdf5_metadata.hdf5",
+        description: "Editable scalar, array, and text attributes.",
+    },
+    BundledExample {
+        group: "Metadata",
+        label: "NetCDF-4 metadata",
+        path: "metadata/netcdf4_metadata.nc",
+        description: "Editable NetCDF attributes and convention metadata.",
+    },
+    BundledExample {
+        group: "Geospatial",
+        label: "GOME-2 Band 3",
+        path: "satellite/gome2_band3_20130106_gome.nc",
+        description: "A real satellite swath extract for world map and globe views.",
+    },
+    BundledExample {
+        group: "Geospatial",
+        label: "GridMET temperature (2 days)",
+        path: "climate/tmmn_2025.nc",
+        description: "A packed full-CONUS grid with fill cells and descending latitude.",
+    },
+];
+
+const BUNDLED_EXAMPLE_PAIRS: &[BundledExamplePair] = &[
+    BundledExamplePair {
+        group: "Plugin Lab",
+        label: "Path comparison A + B",
+        paths: [
+            "plugins/path_comparison/plugin_demo_a.hdf5",
+            "plugins/path_comparison/plugin_demo_b.hdf5",
+        ],
+        description: "Load both structure and metadata comparison examples into files A and B.",
+    },
+    BundledExamplePair {
+        group: "Plugin Lab",
+        label: "Value comparison A + B",
+        paths: [
+            "plugins/value_comparison/value_demo_a.hdf5",
+            "plugins/value_comparison/value_demo_b.hdf5",
+        ],
+        description: "Load both numeric difference and ratio examples into files A and B.",
+    },
+];
+
+fn setting_path(root: &std::path::Path, value: &str) -> PathBuf {
+    let path = PathBuf::from(value);
+    let path = if path.is_absolute() {
+        path
+    } else {
+        root.join(path)
+    };
+    canonical_path(&path)
+}
+
+fn read_file_shortcuts(
+    dip: &Project,
+    root: &std::path::Path,
+) -> Result<Vec<FileShortcut>, Box<dyn std::error::Error>> {
+    let mut shortcuts = Vec::new();
+    for (id, _) in dip.node("viewer.application.file_shortcuts")?.entries()? {
+        let prefix = format!("viewer.application.file_shortcuts[{id}]");
+        let label = dip.node(&format!("{prefix}.label"))?.as_string()?;
+        let path = dip.node(&format!("{prefix}.path"))?.as_string()?;
+        if path.trim().is_empty() {
+            continue;
+        }
+        shortcuts.push(FileShortcut {
+            label: if label.trim().is_empty() { id } else { label },
+            path: setting_path(root, &path),
+        });
+    }
+    shortcuts.sort_by(|left, right| {
+        left.label
+            .to_lowercase()
+            .cmp(&right.label.to_lowercase())
+            .then_with(|| left.path.cmp(&right.path))
+    });
+    Ok(shortcuts)
+}
+
+fn read_example_files(project: &std::path::Path) -> Vec<ExampleFile> {
+    let Some(root) = bundled_examples_root(project) else {
+        return Vec::new();
+    };
+    BUNDLED_EXAMPLES
+        .iter()
+        .map(|example| ExampleFile {
+            group: example.group,
+            label: example.label,
+            path: canonical_path(&root.join(example.path)),
+            description: example.description,
+        })
+        .collect()
+}
+
+fn read_example_pairs(project: &std::path::Path) -> Vec<ExamplePair> {
+    let Some(root) = bundled_examples_root(project) else {
+        return Vec::new();
+    };
+    BUNDLED_EXAMPLE_PAIRS
+        .iter()
+        .map(|pair| ExamplePair {
+            group: pair.group,
+            label: pair.label,
+            paths: pair.paths.map(|path| canonical_path(&root.join(path))),
+            description: pair.description,
+        })
+        .collect()
+}
+
+fn bundled_examples_root(project: &std::path::Path) -> Option<PathBuf> {
+    let adjacent = project
+        .parent()
+        .and_then(std::path::Path::parent)
+        .and_then(std::path::Path::parent)
+        .map(|root| root.join("examples"))
+        .filter(|directory| directory.is_dir());
+    if let Some(directory) = adjacent {
+        return Some(canonical_path(&directory));
+    }
+
+    packaged_examples_root().or_else(|| {
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        source.is_dir().then(|| canonical_path(&source))
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn packaged_examples_root() -> Option<PathBuf> {
+    std::env::var_os("APPDIR")
+        .map(|directory| PathBuf::from(directory).join("usr/share/h5jive/examples"))
+        .filter(|directory| directory.is_dir())
+        .map(|directory| canonical_path(&directory))
+}
+
+#[cfg(target_os = "macos")]
+fn packaged_examples_root() -> Option<PathBuf> {
+    let executable = std::env::current_exe().ok()?;
+    let directory = executable
+        .parent()
+        .and_then(std::path::Path::parent)
+        .map(|contents| contents.join("Resources/examples"))
+        .filter(|directory| directory.is_dir())?;
+    Some(canonical_path(&directory))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn packaged_examples_root() -> Option<PathBuf> {
+    None
+}
+
+fn remember_recent_file(recent_files: &mut Vec<PathBuf>, path: &std::path::Path, limit: usize) {
+    let path = canonical_path(path);
+    recent_files.retain(|existing| existing != &path);
+    recent_files.insert(0, path);
+    recent_files.truncate(limit);
+}
+
+const RECENT_FILES_CACHE: &str = ".cache/recent_files.json";
+const RECENT_FILES_LIMIT: usize = 12;
+
+#[derive(Default, Deserialize, Serialize)]
+struct RecentFilesCache {
+    #[serde(default)]
+    paths: Vec<PathBuf>,
+}
+
+fn recent_files_cache_path(user_directory: &std::path::Path) -> PathBuf {
+    user_directory.join(RECENT_FILES_CACHE)
+}
+
+fn read_recent_files_cache(path: &std::path::Path, limit: usize) -> Vec<PathBuf> {
+    let Ok(contents) = std::fs::read(path) else {
+        return Vec::new();
+    };
+    let Ok(cache) = serde_json::from_slice::<RecentFilesCache>(&contents) else {
+        return Vec::new();
+    };
+    let mut recent_files = Vec::new();
+    for path in cache.paths {
+        let path = canonical_path(&path);
+        if recent_files.len() < limit && !recent_files.contains(&path) {
+            recent_files.push(path);
+        }
+    }
+    recent_files
+}
+
+fn write_recent_files_cache(
+    path: &std::path::Path,
+    recent_files: &[PathBuf],
+) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let cache = RecentFilesCache {
+        paths: recent_files.to_vec(),
+    };
+    let contents = serde_json::to_vec_pretty(&cache)
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
+    std::fs::write(path, contents)
 }
 
 fn read_pics_sites(dip: &Project) -> Result<Vec<PicsSite>, Box<dyn std::error::Error>> {
@@ -346,6 +836,12 @@ fn read_dataset_rules(dip: &Project) -> Result<Vec<GeolocationRule>, Box<dyn std
             latitude_bounds: field("latitude_bounds")?,
             longitude_bounds: field("longitude_bounds")?,
             time_coordinate: field("time_coordinate")?,
+            deduce_bounds: dip
+                .node(&format!("dataset_formats[{id}].deduce_bounds"))?
+                .as_bool()?,
+            default_time: dip
+                .node(&format!("dataset_formats[{id}].default_time"))?
+                .as_i64()? as usize,
             scan_direction,
         };
         let layout_node = dip.node(&format!("dataset_formats[{id}].layouts"))?;
@@ -370,6 +866,16 @@ fn read_dataset_rules(dip: &Project) -> Result<Vec<GeolocationRule>, Box<dyn std
                 if !time.is_empty() {
                     rule.time_coordinate = time;
                 }
+                rule.deduce_bounds = dip
+                    .node(&format!(
+                        "dataset_formats[{id}].layouts[{index}].deduce_bounds"
+                    ))?
+                    .as_bool()?;
+                rule.default_time = dip
+                    .node(&format!(
+                        "dataset_formats[{id}].layouts[{index}].default_time"
+                    ))?
+                    .as_i64()? as usize;
                 rules.push(rule);
             }
         }
@@ -417,6 +923,9 @@ fn read_profile(dip: &Project, name: &str) -> Result<ThemeProfile, Box<dyn std::
             muted,
             text,
             accent,
+            status_same: read_color(dip, &key("status_same"))?,
+            status_different: read_color(dip, &key("status_different"))?,
+            pics_region: read_color(dip, &key("fill"))?,
             notice_info: read_color(dip, &key("notice_info"))?,
             notice_success: read_color(dip, &key("notice_success"))?,
             notice_warning: read_color(dip, &key("notice_warning"))?,
@@ -426,6 +935,7 @@ fn read_profile(dip: &Project, name: &str) -> Result<ThemeProfile, Box<dyn std::
             heatmap_low: read_color(dip, &key("heatmap_low"))?,
             heatmap_mid: read_color(dip, &key("heatmap_mid"))?,
             heatmap_high: read_color(dip, &key("heatmap_high"))?,
+            series: [[0.0; 4]; 6],
             nan: read_color(dip, &key("nan"))?,
             positive_inf: read_color(dip, &key("positive_inf"))?,
             negative_inf: read_color(dip, &key("negative_inf"))?,
@@ -451,6 +961,150 @@ fn read_color(dip: &Project, path: &str) -> Result<[f32; 4], Box<dyn std::error:
     ])
 }
 
+fn read_data_color_profiles(
+    dip: &Project,
+) -> Result<Vec<DataColorProfile>, Box<dyn std::error::Error>> {
+    let mut profiles = dip
+        .node("data_color_profiles")?
+        .entries()?
+        .into_iter()
+        .map(|(name, _)| read_data_color_profile(dip, &name))
+        .collect::<Result<Vec<_>, _>>()?;
+    profiles.sort_by_key(|profile| data_color_profile_order(&profile.name));
+    for profile in &profiles {
+        validate_data_color_profile(profile).map_err(|error| {
+            std::io::Error::other(format!("Data color profile {}: {error}", profile.name))
+        })?;
+    }
+    Ok(profiles)
+}
+
+fn data_color_profile_order(name: &str) -> usize {
+    match name {
+        "viridis_high_contrast" => 0,
+        "plasma_high_contrast" => 1,
+        "cividis_accessible" => 2,
+        "rdbu_high_contrast" => 3,
+        "spectral_high_contrast" => 4,
+        "greys_high_contrast" => 5,
+        _ => usize::MAX,
+    }
+}
+
+fn read_data_color_profile(
+    dip: &Project,
+    name: &str,
+) -> Result<DataColorProfile, Box<dyn std::error::Error>> {
+    let key = |field: &str| format!("data_color_profiles[{name}].{field}");
+    let colormap = dip.node(&key("colormap"))?.as_string()?;
+    let colormap = ColormapPreset::from_key(&colormap)
+        .filter(|preset| *preset != ColormapPreset::Theme)
+        .ok_or_else(|| {
+            std::io::Error::other(format!(
+                "Data color profile {name} uses unsupported colormap {colormap}"
+            ))
+        })?;
+    Ok(DataColorProfile {
+        min_special_chroma: dip.node(&key("min_special_chroma"))?.as_f64()? as f32,
+        name: name.to_owned(),
+        colormap,
+        series: [
+            read_color(dip, &key("series_1"))?,
+            read_color(dip, &key("series_2"))?,
+            read_color(dip, &key("series_3"))?,
+            read_color(dip, &key("series_4"))?,
+            read_color(dip, &key("series_5"))?,
+            read_color(dip, &key("series_6"))?,
+        ],
+        nan: read_color(dip, &key("nan"))?,
+        positive_inf: read_color(dip, &key("positive_inf"))?,
+        negative_inf: read_color(dip, &key("negative_inf"))?,
+        fill: read_color(dip, &key("fill"))?,
+    })
+}
+
+const MIN_DATA_COLOR_CONTRAST: f32 = 30.0;
+
+pub(super) fn validate_data_color_profile(profile: &DataColorProfile) -> Result<(), String> {
+    let stops = profile
+        .colormap
+        .stops()
+        .ok_or_else(|| "Theme colors are not a concrete colormap".to_owned())?;
+    let colormap_lab = (0..256)
+        .map(|index| color_lab(sample_stops(stops, index as f32 / 255.0)))
+        .collect::<Vec<_>>();
+    let specials = [
+        ("NaN", profile.nan),
+        ("+Inf", profile.positive_inf),
+        ("-Inf", profile.negative_inf),
+        ("Fill", profile.fill),
+    ];
+    for (name, color) in specials {
+        let lab = color_lab(color);
+        let chroma = lab[1].hypot(lab[2]);
+        if chroma < profile.min_special_chroma {
+            return Err(format!(
+                "{name} color has only {chroma:.1} CIELAB chroma; at least {:.1} is required (use a chromatic color, not grey, white, or black)",
+                profile.min_special_chroma
+            ));
+        }
+        let minimum = colormap_lab
+            .iter()
+            .copied()
+            .map(|sample| lab_distance(lab, sample))
+            .fold(f32::INFINITY, f32::min);
+        if minimum < MIN_DATA_COLOR_CONTRAST {
+            return Err(format!(
+                "{name} color is only {minimum:.1} dE from the {} colormap",
+                profile.colormap.label()
+            ));
+        }
+    }
+    for (index, (name, color)) in specials.iter().enumerate() {
+        for (other_name, other) in &specials[index + 1..] {
+            let distance = lab_distance(color_lab(*color), color_lab(*other));
+            if distance < MIN_DATA_COLOR_CONTRAST {
+                return Err(format!(
+                    "{name} and {other_name} colors are only {distance:.1} dE apart"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn color_lab(color: [f32; 4]) -> [f32; 3] {
+    let linear = |channel: f32| {
+        if channel <= 0.04045 {
+            channel / 12.92
+        } else {
+            ((channel + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let r = linear(color[0]);
+    let g = linear(color[1]);
+    let b = linear(color[2]);
+    let x = 0.4124564 * r + 0.3575761 * g + 0.1804375 * b;
+    let y = 0.2126729 * r + 0.7151522 * g + 0.0721750 * b;
+    let z = 0.0193339 * r + 0.1191920 * g + 0.9503041 * b;
+    let f = |value: f32| {
+        if value > 0.008856 {
+            value.cbrt()
+        } else {
+            7.787 * value + 16.0 / 116.0
+        }
+    };
+    let fx = f(x / 0.95047);
+    let fy = f(y);
+    let fz = f(z / 1.08883);
+    [116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)]
+}
+
+fn lab_distance(left: [f32; 3], right: [f32; 3]) -> f32 {
+    ((left[0] - right[0]).powi(2) + (left[1] - right[1]).powi(2) + (left[2] - right[2]).powi(2))
+        .sqrt()
+}
+
 struct ViewerValues<'a>(&'a Project);
 
 mod compiled_limits {
@@ -463,6 +1117,7 @@ pub(super) struct ResourceLimits {
     pub(super) statistics_sample_values: usize,
     pub(super) slice_max_cells: usize,
     pub(super) volume_preview_max_voxels: usize,
+    pub(super) map_render_max_points: usize,
 }
 
 fn check_compiled_limit(path: &str, value: usize, max: usize) -> Result<usize, String> {
@@ -515,7 +1170,19 @@ impl ViewerValues<'_> {
 pub(super) struct Settings {
     pub(super) tutorial_tips: bool,
     pub(super) show_hidden_files: bool,
-    tutorial_override_path: PathBuf,
+    pub(super) update_check_on_startup: bool,
+    pub(super) update_repository: String,
+    pub(super) figure_export_directory: PathBuf,
+    pub(super) figure_export_format: String,
+    pub(super) figure_export_white_background: bool,
+    pub(super) figure_export_include_title: bool,
+    user_override_path: PathBuf,
+    user_directory: PathBuf,
+    pub(super) recent_files: Vec<PathBuf>,
+    recent_files_cache_path: PathBuf,
+    pub(super) file_shortcuts: Vec<FileShortcut>,
+    pub(super) example_files: Vec<ExampleFile>,
+    pub(super) example_pairs: Vec<ExamplePair>,
     pub(super) path_comparison_enabled: bool,
     pub(super) path_comparison_show_groups: bool,
     pub(super) value_comparison_enabled: bool,
@@ -524,13 +1191,26 @@ pub(super) struct Settings {
     pub(super) dataset_manipulation_chunk_elements: usize,
     pub(super) spatiotemporal_subset_enabled: bool,
     pub(super) spatiotemporal_subset_preview_max_points: usize,
+    pub(super) spatiotemporal_subset_mosaic_max_cells: usize,
+    pub(super) spatiotemporal_subset_mosaic_max_values: usize,
+    pub(super) dipl_data_pattern_enabled: bool,
+    pub(super) dipl_data_pattern_include_dataset_values: bool,
+    pub(super) dipl_data_pattern_include_attributes: bool,
+    pub(super) dipl_data_pattern_include_attribute_values: bool,
+    pub(super) dipl_data_pattern_include_dimensions: bool,
+    pub(super) dipl_data_pattern_include_unlimited_dimensions: bool,
+    pub(super) dipl_data_pattern_max_dataset_values: usize,
+    pub(super) dipl_data_pattern_max_attribute_values: usize,
     pub(super) dataset_rules: Vec<GeolocationRule>,
     pub(super) dataset_sources: Vec<DatasetSource>,
     pub(super) profiles: Vec<ThemeProfile>,
     pub(super) active_profile: usize,
+    pub(super) data_color_profiles: Vec<DataColorProfile>,
+    pub(super) active_data_colors: usize,
     pub(super) default_view: ViewMode,
     pub(super) graphics_backend: Option<wgpu::Backends>,
     pub(super) forwarded_x11_backend: wgpu::Backends,
+    pub(super) forwarded_x11_redraw_interval: Duration,
     pub(super) sidebar_width: f32,
     pub(super) sidebar_min_width: f32,
     pub(super) sidebar_max_width: f32,
@@ -547,6 +1227,7 @@ pub(super) struct Settings {
     pub(super) tree_max_depth: usize,
     pub(super) tree_max_objects: usize,
     pub(super) pinned_default: PinnedDefault,
+    pub(super) value_encoding: h5jive_data::ValueEncoding,
     pub(super) display_decimals: usize,
     pub(super) region_cache_entries: usize,
     pub(super) statistics_sample_values: usize,
@@ -557,28 +1238,34 @@ pub(super) struct Settings {
     pub(super) table_value_column_width: f32,
     pub(super) table_scrollbar_padding: f32,
     pub(super) heatmap_cell_size: f32,
-    pub(super) heatmap_colormap_preset: ColormapPreset,
+    pub(super) heatmap_default_log_scale: bool,
+    pub(super) heatmap_invert_row_axis: bool,
     pub(super) heatmap_auto_range: bool,
     pub(super) heatmap_value_min: f64,
     pub(super) heatmap_value_max: f64,
-    pub(super) heatmap_legend_width: f32,
-    pub(super) heatmap_legend_fraction: f32,
+    pub(super) colorbar_range_drag: bool,
     pub(super) heatmap_max_cells: usize,
     pub(super) distribution_min_width: f32,
     pub(super) distribution_min_height: f32,
     pub(super) distribution_x_tick_spacing: f32,
     pub(super) distribution_y_tick_intervals: usize,
+    pub(super) profile_default_log_scale: bool,
+    pub(super) profile_invert_value_axis: bool,
     pub(super) volume_default_opacity: f32,
     pub(super) volume_default_log_scale: bool,
     pub(super) volume_max_zoom: f32,
     pub(super) volume_back_brightness: f32,
     pub(super) volume_preview_max_voxels: usize,
     pub(super) map_max_points: usize,
+    pub(super) map_render_max_points: usize,
+    pub(super) map_default_log_scale: bool,
     pub(super) map_zoom_detail_factor: f32,
     pub(super) map_point_radius: f32,
     pub(super) map_show_pics: bool,
+    pub(super) map_grid_labels: bool,
     pub(super) map_pinned_default: PinnedDefault,
     pub(super) globe_pinned_default: PinnedDefault,
+    pub(super) globe_default_log_scale: bool,
     pub(super) map_max_zoom: f32,
     pub(super) map_site_zoom: f32,
     pub(super) map_zoom_factor: f32,
@@ -589,6 +1276,86 @@ pub(super) struct Settings {
     pub(super) show_dataset_shape: bool,
     pub(super) title: String,
     pub(super) palette: Palette,
+}
+
+fn expand_home_prefix(value: &str, home: Option<&std::path::Path>) -> PathBuf {
+    let Some(home) = home else {
+        return PathBuf::from(value);
+    };
+    if matches!(value, "~" | "$HOME" | "${HOME}") {
+        return home.to_path_buf();
+    }
+    for prefix in ["~/", "~\\", "$HOME/", "$HOME\\", "${HOME}/", "${HOME}\\"] {
+        if let Some(remainder) = value.strip_prefix(prefix) {
+            return home.join(remainder);
+        }
+    }
+    PathBuf::from(value)
+}
+
+fn resolve_configured_directory(value: &str, home: Option<&std::path::Path>) -> PathBuf {
+    let path = expand_home_prefix(value, home);
+    match home {
+        Some(home) if !path.is_absolute() => home.join(path),
+        _ => path,
+    }
+}
+
+fn resolve_export_directory(
+    configured: &str,
+    home: Option<&std::path::Path>,
+    pictures: Option<&std::path::Path>,
+) -> PathBuf {
+    let configured = configured.trim();
+    if !configured.is_empty() {
+        return canonical_path(&resolve_configured_directory(configured, home));
+    }
+    pictures
+        .filter(|path| path.is_dir())
+        .or_else(|| home.filter(|path| path.is_dir()))
+        .map(canonical_path)
+        .unwrap_or_else(|| canonical_path(std::path::Path::new(".")))
+}
+
+#[cfg(target_os = "linux")]
+fn system_pictures_directory(home: Option<&std::path::Path>) -> Option<PathBuf> {
+    let home = home?;
+    if let Some(value) = std::env::var_os("XDG_PICTURES_DIR").filter(|value| !value.is_empty()) {
+        let path = resolve_configured_directory(&value.to_string_lossy(), Some(home));
+        if path.is_dir() {
+            return Some(canonical_path(&path));
+        }
+    }
+    let config_root = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(".config"));
+    let user_dirs = std::fs::read_to_string(config_root.join("user-dirs.dirs")).ok()?;
+    user_dirs.lines().find_map(|line| {
+        let value = line
+            .trim()
+            .strip_prefix("XDG_PICTURES_DIR=")?
+            .trim()
+            .trim_matches('"');
+        let path = resolve_configured_directory(value, Some(home));
+        path.is_dir().then(|| canonical_path(&path))
+    })
+}
+
+#[cfg(target_os = "windows")]
+fn system_pictures_directory(home: Option<&std::path::Path>) -> Option<PathBuf> {
+    let home = std::env::var_os("USERPROFILE")
+        .map(PathBuf::from)
+        .or_else(|| home.map(std::path::Path::to_path_buf))?;
+    let pictures = home.join("Pictures");
+    pictures.is_dir().then(|| canonical_path(&pictures))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+fn system_pictures_directory(home: Option<&std::path::Path>) -> Option<PathBuf> {
+    let pictures = home?.join("Pictures");
+    pictures.is_dir().then(|| canonical_path(&pictures))
 }
 fn load_runtime_project() -> Result<(Project, PathBuf), Box<dyn std::error::Error>> {
     let local_project = std::path::Path::new("settings/runtime/DIPfile");
@@ -631,6 +1398,17 @@ fn load_runtime_project() -> Result<(Project, PathBuf), Box<dyn std::error::Erro
 
 const USER_DIPFILE: &str = "DIPfile";
 const USER_OVERRIDE: &str = "overrides.dip";
+const USER_OVERRIDE_HEADER: &str = concat!(
+    "# Local settings overrides\n",
+    "# Set a source's enabled switch to false to hide it from the Dataset Browser.\n",
+    "# These switches are created on first install; later launches preserve your edits.\n",
+    "\n",
+    "# Example: point a bundled source at your dataset directory.\n",
+    "# Use an absolute path, or a path relative to settings/runtime/.\n",
+    "# dataset_sources[gome].root = \"/data/GOME\"\n",
+    "\n",
+    "# Bundled dataset sources\n",
+);
 const USER_DIPFILE_TEMPLATE: &str = concat!(
     "# Local H5Jive state for this installation.\n",
     "# Paths resolve relative to this file.\n",
@@ -654,6 +1432,31 @@ fn user_settings_directory(project: &std::path::Path) -> PathBuf {
     } else {
         directory.join("user")
     }
+}
+
+fn initial_user_overrides(project_file: &std::path::Path) -> std::io::Result<String> {
+    // Read the runtime catalog rather than maintaining a second list of source IDs.
+    let mut defaults = Project::new().map_err(|error| std::io::Error::other(error.to_string()))?;
+    defaults
+        .add_project(project_file)
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
+    defaults
+        .parse()
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
+    let mut contents = USER_OVERRIDE_HEADER.to_owned();
+    if let Ok(sources) = defaults.node("dataset_sources") {
+        let mut ids: Vec<_> = sources
+            .entries()
+            .map_err(|error| std::io::Error::other(error.to_string()))?
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        ids.sort();
+        for id in ids {
+            contents.push_str(&format!("dataset_sources[{id}].enabled = true\n"));
+        }
+    }
+    Ok(contents)
 }
 
 fn ensure_user_project(
@@ -695,17 +1498,20 @@ fn migrate_legacy_user_state(
         runtime_directory.join(USER_OVERRIDE),
         settings_directory.join(USER_OVERRIDE),
     ];
-    if override_is_blank(&user_override) {
-        for legacy in &legacy_overrides {
-            if legacy == &user_override || !legacy.is_file() || override_is_blank(legacy) {
-                continue;
-            }
-            std::fs::copy(&legacy, &user_override)?;
-            break;
+    if let Some(legacy) = legacy_overrides
+        .iter()
+        .find(|legacy| **legacy != user_override && legacy.is_file() && !override_is_blank(legacy))
+    {
+        // Release archives already contain the starter file. It must not block
+        // migration of an older installation's actual user choices.
+        let pristine = override_is_blank(&user_override)
+            || std::fs::read_to_string(&user_override)? == initial_user_overrides(project)?;
+        if pristine {
+            std::fs::copy(legacy, &user_override)?;
         }
     }
     if !user_override.exists() {
-        std::fs::write(&user_override, "# Local settings overrides\n")?;
+        std::fs::write(&user_override, initial_user_overrides(project)?)?;
     }
     for legacy in legacy_overrides {
         if !project_is_settings_root && legacy != user_override && legacy.is_file() {
@@ -836,9 +1642,17 @@ impl Settings {
         let forwarded_x11_backend =
             parse_graphics_backend(&values.string("graphics.forwarded_x11_backend")?)
                 .expect("DIPL validates viewer.graphics.forwarded_x11_backend");
+        let forwarded_x11_redraw_hz = values.count("graphics.forwarded_x11_redraw_hz")?;
+        let forwarded_x11_redraw_interval =
+            Duration::from_millis((1000 / forwarded_x11_redraw_hz as u64).max(1));
         let pinned_default = values.string("data.pinned_default")?;
         let pinned_default = PinnedDefault::from_key(&pinned_default)
             .expect("DIPL validates viewer.data.pinned_default");
+        let value_encoding = match values.string("data.value_encoding")?.as_str() {
+            "stored" => h5jive_data::ValueEncoding::Stored,
+            "physical" => h5jive_data::ValueEncoding::Physical,
+            _ => unreachable!("DIPL validates viewer.data.value_encoding"),
+        };
         let heatmap_value_min = values.decimal("views.slice_2d.value_min")?;
         let heatmap_value_max = values.decimal("views.slice_2d.value_max")?;
         let heatmap_auto_range = match values.string("views.slice_2d.range_mode")?.as_str() {
@@ -846,31 +1660,61 @@ impl Settings {
             "fixed" => false,
             _ => unreachable!("DIPL validates viewer.views.slice_2d.range_mode"),
         };
+        let colorbar_range_drag = values.boolean("views.slice_2d.colorbar_range_drag")?;
         let sidebar_min_width = values.pixels("layout.sidebar_min_width")?;
         let sidebar_max_width = values.pixels("layout.sidebar_max_width")?;
         let sidebar_width = values.pixels("layout.sidebar_width")?;
-        let colormap_key = values.string("views.slice_2d.colormap")?;
-        let colormap = ColormapPreset::from_key(&colormap_key)
-            .expect("DIPL validates viewer.views.slice_2d.colormap");
-        let mut profiles = dip
+        let update_repository =
+            super::update::normalize_repository(&values.string("application.update_repository")?)
+                .map_err(|error| format!("viewer.application.update_repository: {error}"))?;
+        let profiles = dip
             .node("themes")?
             .entries()?
             .into_iter()
             .map(|(name, _)| read_profile(&dip, &name))
             .collect::<Result<Vec<_>, _>>()?;
-        for profile in &mut profiles {
-            colormap.apply(&mut profile.palette);
-        }
+        let data_color_profiles = read_data_color_profiles(&dip)?;
         let profile_name = values.string("appearance.profile")?;
         let active_profile = profiles
             .iter()
             .position(|profile| profile.name == profile_name)
             .ok_or_else(|| format!("Appearance profile {profile_name} is not loaded"))?;
-        let palette = profiles[active_profile].palette.clone();
+        let data_profile_name = values.string("data_colors.profile")?;
+        let active_data_colors = data_color_profiles
+            .iter()
+            .position(|profile| profile.name == data_profile_name)
+            .ok_or_else(|| format!("Data color profile {data_profile_name} is not loaded"))?;
+        let mut palette = profiles[active_profile].palette.clone();
+        apply_data_colors(&mut palette, &data_color_profiles[active_data_colors]);
+        let settings_root = project.parent().unwrap_or(std::path::Path::new("."));
+        let recent_files_cache_path = recent_files_cache_path(&user_directory);
+        let recent_files = read_recent_files_cache(&recent_files_cache_path, RECENT_FILES_LIMIT);
+        let file_shortcuts = read_file_shortcuts(&dip, settings_root)?;
+        let example_files = read_example_files(&project);
+        let example_pairs = read_example_pairs(&project);
+        let home_directory = super::user_home_directory();
+        let pictures_directory = system_pictures_directory(home_directory.as_deref());
+        let figure_export_directory = resolve_export_directory(
+            &values.string("export.figure_directory")?,
+            home_directory.as_deref(),
+            pictures_directory.as_deref(),
+        );
         let settings = Self {
             tutorial_tips: values.boolean("application.tutorial_tips")?,
             show_hidden_files: values.boolean("application.show_hidden_files")?,
-            tutorial_override_path: user_directory.join(USER_OVERRIDE),
+            update_check_on_startup: values.boolean("application.update_check_on_startup")?,
+            update_repository,
+            figure_export_directory,
+            figure_export_format: values.string("export.format")?,
+            figure_export_white_background: values.boolean("export.white_background")?,
+            figure_export_include_title: values.boolean("export.include_title")?,
+            user_override_path: user_directory.join(USER_OVERRIDE),
+            user_directory: canonical_path(&user_directory),
+            recent_files,
+            recent_files_cache_path,
+            file_shortcuts,
+            example_files,
+            example_pairs,
             path_comparison_enabled: values.boolean("plugins.path_comparison_enabled")?,
             path_comparison_show_groups: values.boolean("plugins.path_comparison.show_groups")?,
             value_comparison_enabled: values.boolean("plugins.value_comparison_enabled")?,
@@ -883,6 +1727,25 @@ impl Settings {
                 .boolean("plugins.spatiotemporal_subset_enabled")?,
             spatiotemporal_subset_preview_max_points: values
                 .count("plugins.spatiotemporal_subset.preview_max_points")?,
+            spatiotemporal_subset_mosaic_max_cells: values
+                .count("plugins.spatiotemporal_subset.mosaic_max_cells")?,
+            spatiotemporal_subset_mosaic_max_values: values
+                .count("plugins.spatiotemporal_subset.mosaic_max_values")?,
+            dipl_data_pattern_enabled: values.boolean("plugins.dipl_data_pattern_enabled")?,
+            dipl_data_pattern_include_dataset_values: values
+                .boolean("plugins.dipl_data_pattern.include_dataset_values")?,
+            dipl_data_pattern_include_attributes: values
+                .boolean("plugins.dipl_data_pattern.include_attributes")?,
+            dipl_data_pattern_include_attribute_values: values
+                .boolean("plugins.dipl_data_pattern.include_attribute_values")?,
+            dipl_data_pattern_include_dimensions: values
+                .boolean("plugins.dipl_data_pattern.include_dimensions")?,
+            dipl_data_pattern_include_unlimited_dimensions: values
+                .boolean("plugins.dipl_data_pattern.include_unlimited_dimensions")?,
+            dipl_data_pattern_max_dataset_values: values
+                .count("plugins.dipl_data_pattern.max_dataset_values")?,
+            dipl_data_pattern_max_attribute_values: values
+                .count("plugins.dipl_data_pattern.max_attribute_values")?,
             dataset_rules: read_dataset_rules(&dip)?,
             dataset_sources: read_dataset_sources(
                 &dip,
@@ -891,9 +1754,12 @@ impl Settings {
             )?,
             profiles,
             active_profile,
+            data_color_profiles,
+            active_data_colors,
             default_view,
             graphics_backend,
             forwarded_x11_backend,
+            forwarded_x11_redraw_interval,
             sidebar_width,
             sidebar_min_width,
             sidebar_max_width,
@@ -918,6 +1784,7 @@ impl Settings {
                 compiled_limits::RESOURCE_LIMITS.tree_max_objects,
             )?,
             pinned_default,
+            value_encoding,
             display_decimals: values.count("format.decimals")?,
             region_cache_entries: values.count("data.region_cache_entries")?,
             statistics_sample_values: bounded_count(
@@ -932,12 +1799,12 @@ impl Settings {
             table_value_column_width: values.pixels("views.data.table.value_column_width")?,
             table_scrollbar_padding: values.pixels("views.data.table.scrollbar_padding")?,
             heatmap_cell_size: values.pixels("views.slice_2d.cell_size")?,
-            heatmap_colormap_preset: colormap,
             heatmap_auto_range,
             heatmap_value_min,
             heatmap_value_max,
-            heatmap_legend_width: values.pixels("views.slice_2d.legend_width")?,
-            heatmap_legend_fraction: values.fraction("views.slice_2d.legend_fraction")?,
+            colorbar_range_drag,
+            heatmap_default_log_scale: values.boolean("views.slice_2d.default_log_scale")?,
+            heatmap_invert_row_axis: values.boolean("views.slice_2d.invert_row_axis")?,
             heatmap_max_cells: bounded_count(
                 &values,
                 "views.slice_2d.max_cells",
@@ -947,6 +1814,8 @@ impl Settings {
             distribution_min_height: values.pixels("views.profiles_1d.min_height")?,
             distribution_x_tick_spacing: values.pixels("views.profiles_1d.x_tick_spacing")?,
             distribution_y_tick_intervals: values.count("views.profiles_1d.y_tick_intervals")?,
+            profile_default_log_scale: values.boolean("views.profiles_1d.default_log_scale")?,
+            profile_invert_value_axis: values.boolean("views.profiles_1d.invert_value_axis")?,
             volume_default_opacity: values.fraction("views.spatial_3d.default_opacity")?,
             volume_default_log_scale: values.boolean("views.spatial_3d.default_log_scale")?,
             volume_max_zoom: values.fraction("views.spatial_3d.max_zoom")?,
@@ -957,9 +1826,12 @@ impl Settings {
                 compiled_limits::RESOURCE_LIMITS.volume_preview_max_voxels,
             )?,
             map_max_points: values.count("views.world_map.max_points")?,
+            map_render_max_points: compiled_limits::RESOURCE_LIMITS.map_render_max_points,
+            map_default_log_scale: values.boolean("views.world_map.default_log_scale")?,
             map_zoom_detail_factor: values.fraction("views.world_map.zoom_detail_factor")?,
             map_point_radius: values.fraction("views.world_map.point_radius")?,
             map_show_pics: values.boolean("views.world_map.show_pics")?,
+            map_grid_labels: values.boolean("views.world_map.grid_labels")?,
             map_pinned_default: PinnedDefault::from_key(
                 &values.string("views.world_map.pinned_default")?,
             )
@@ -968,6 +1840,7 @@ impl Settings {
                 &values.string("views.globe.pinned_default")?,
             )
             .expect("DIPL validates globe pinned_default"),
+            globe_default_log_scale: values.boolean("views.globe.default_log_scale")?,
             map_max_zoom: values.fraction("views.world_map.max_zoom")?,
             map_site_zoom: values.fraction("views.world_map.site_zoom")?,
             map_zoom_factor: values.fraction("views.world_map.zoom_factor")?,
@@ -983,25 +1856,120 @@ impl Settings {
     }
 
     pub(super) fn set_tutorial_tips(&mut self, enabled: bool) -> std::io::Result<()> {
-        write_tutorial_tip_override(&self.tutorial_override_path, enabled)?;
+        write_tutorial_tip_override(&self.user_override_path, enabled)?;
         self.tutorial_tips = enabled;
         Ok(())
+    }
+
+    pub(super) fn set_update_check_on_startup(&mut self, enabled: bool) -> std::io::Result<()> {
+        write_update_check_override(&self.user_override_path, enabled)?;
+        self.update_check_on_startup = enabled;
+        Ok(())
+    }
+
+    pub(super) fn set_active_profile(&mut self, index: usize) -> std::io::Result<()> {
+        let Some(profile) = self.profiles.get(index) else {
+            return Ok(());
+        };
+        write_profile_override(&self.user_override_path, &profile.name)?;
+        self.active_profile = index;
+        self.palette = self.profiles[index].palette.clone();
+        self.apply_data_colors_to_palette();
+        Ok(())
+    }
+
+    pub(super) fn set_data_color_profile(&mut self, index: usize) -> std::io::Result<()> {
+        let Some(profile) = self.data_color_profiles.get(index) else {
+            return Ok(());
+        };
+        write_data_color_profile_override(&self.user_override_path, &profile.name)?;
+        self.active_data_colors = index;
+        self.apply_data_colors_to_palette();
+        Ok(())
+    }
+
+    pub(super) fn data_colors(&self) -> &DataColorProfile {
+        &self.data_color_profiles[self.active_data_colors]
+    }
+
+    pub(super) fn data_colormap(&self) -> ColormapPreset {
+        self.data_colors().colormap
+    }
+
+    fn apply_data_colors_to_palette(&mut self) {
+        let colors = self.data_colors().clone();
+        apply_data_colors(&mut self.palette, &colors);
+    }
+
+    pub(super) fn record_recent_file(&mut self, path: &std::path::Path) -> std::io::Result<()> {
+        self.record_recent_files(std::iter::once(path.to_path_buf()))
+    }
+
+    pub(super) fn record_recent_files(
+        &mut self,
+        paths: impl IntoIterator<Item = PathBuf>,
+    ) -> std::io::Result<()> {
+        let previous = self.recent_files.clone();
+        for path in paths {
+            remember_recent_file(&mut self.recent_files, &path, RECENT_FILES_LIMIT);
+        }
+        if self.recent_files == previous {
+            return Ok(());
+        }
+        write_recent_files_cache(&self.recent_files_cache_path, &self.recent_files)
+    }
+
+    pub(super) fn user_settings_directory(&self) -> PathBuf {
+        self.user_directory.clone()
     }
 }
 
 fn write_tutorial_tip_override(path: &std::path::Path, enabled: bool) -> std::io::Result<()> {
     const KEY: &str = "viewer.application.tutorial_tips";
+    write_dipl_override(path, KEY, &enabled.to_string())
+}
+
+fn write_update_check_override(path: &std::path::Path, enabled: bool) -> std::io::Result<()> {
+    const KEY: &str = "viewer.application.update_check_on_startup";
+    write_dipl_override(path, KEY, &enabled.to_string())
+}
+
+fn write_profile_override(path: &std::path::Path, name: &str) -> std::io::Result<()> {
+    write_dipl_override(path, "viewer.appearance.profile", &format!("\"{name}\""))
+}
+
+fn write_data_color_profile_override(path: &std::path::Path, name: &str) -> std::io::Result<()> {
+    write_dipl_override(path, "viewer.data_colors.profile", &format!("\"{name}\""))
+}
+
+fn write_dipl_override(path: &std::path::Path, key: &str, value: &str) -> std::io::Result<()> {
+    use std::io::Write;
+
     let existing = std::fs::read_to_string(path)?;
     let mut lines = existing
         .lines()
         .filter(|line| {
             line.split_once('=')
-                .is_none_or(|(name, _)| name.trim() != KEY)
+                .is_none_or(|(name, _)| name.trim() != key)
         })
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    lines.push(format!("{KEY} = {enabled}"));
-    std::fs::write(path, format!("{}\n", lines.join("\n")))
+    lines.push(format!("{key} = {value}"));
+    let contents = format!("{}\n", lines.join("\n"));
+
+    let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let temporary = parent.join(format!(".{name}.{}.tmp", std::process::id()));
+    let write_result = (|| {
+        let mut file = std::fs::File::create(&temporary)?;
+        file.write_all(contents.as_bytes())?;
+        file.sync_all()?;
+        std::fs::rename(&temporary, path)
+    })();
+    if write_result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+    }
+    write_result
 }
 
 fn packaged_settings_project(
@@ -1073,13 +2041,111 @@ fn copy_packaged_settings(
 #[cfg(test)]
 mod settings_tests {
     use super::{
-        ensure_user_project, load_project_with_user_resources, user_settings_directory, Settings,
+        default_wgpu_backends, ensure_user_project, forwarded_x11_from_env, initial_user_overrides,
+        load_project_with_user_resources, read_example_files, read_example_pairs,
+        read_file_shortcuts, read_recent_files_cache, recent_files_cache_path,
+        remember_recent_file, resolve_export_directory, user_settings_directory,
+        write_recent_files_cache, Settings,
     };
+    use dear_app::wgpu;
+    use scinumtools3::Project;
     use std::path::Path;
+
+    #[test]
+    fn profile_and_slice_origin_defaults_match_conventions() {
+        let settings = Settings::load().unwrap();
+        assert!(!settings.profile_invert_value_axis);
+        assert!(settings.heatmap_invert_row_axis);
+    }
+
+    #[test]
+    fn forwarded_x11_detection_uses_loopback_displays_and_ssh_sessions() {
+        for display in ["localhost:10.0", "127.0.0.1:10.0", "[::1]:10.0"] {
+            assert!(forwarded_x11_from_env(true, Some(display), false, false));
+        }
+        assert!(forwarded_x11_from_env(true, Some(":0"), false, true));
+        assert!(!forwarded_x11_from_env(true, Some(":0"), false, false));
+        assert!(!forwarded_x11_from_env(
+            true,
+            Some("localhost:10.0"),
+            true,
+            true
+        ));
+        assert!(!forwarded_x11_from_env(
+            false,
+            Some("localhost:10.0"),
+            false,
+            true
+        ));
+        assert!(!forwarded_x11_from_env(true, None, false, true));
+        assert!(!forwarded_x11_from_env(true, Some(""), false, true));
+    }
+
+    #[test]
+    fn forwarded_x11_uses_the_configured_backend_only_on_linux() {
+        let forwarded = wgpu::Backends::GL;
+        if cfg!(target_os = "linux") {
+            assert_eq!(default_wgpu_backends(true, forwarded), wgpu::Backends::GL);
+            assert_eq!(
+                default_wgpu_backends(false, forwarded),
+                wgpu::Backends::VULKAN | wgpu::Backends::GL
+            );
+        } else {
+            assert_eq!(
+                default_wgpu_backends(true, forwarded),
+                wgpu::Backends::PRIMARY
+            );
+        }
+    }
 
     #[test]
     fn file_picker_hides_dot_prefixed_entries_by_default() {
         assert!(!Settings::load().unwrap().show_hidden_files);
+    }
+
+    #[test]
+    fn update_defaults_are_loaded_from_dipl() {
+        let settings = Settings::load().unwrap();
+        assert!(settings.update_check_on_startup);
+        assert_eq!(settings.update_repository, "vrtulka23/h5jive");
+    }
+
+    #[test]
+    fn figure_export_defaults_are_loaded_from_dipl() {
+        let settings = Settings::load().unwrap();
+        assert_eq!(settings.figure_export_format, "png");
+        assert!(!settings.figure_export_white_background);
+        assert!(settings.figure_export_include_title);
+    }
+
+    #[test]
+    fn figure_export_directory_prefers_pictures_then_home() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-export-directory-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let home = root.join("home");
+        let pictures = home.join("Pictures");
+        std::fs::create_dir_all(&pictures).unwrap();
+
+        assert_eq!(
+            resolve_export_directory("", Some(&home), Some(&pictures)),
+            super::canonical_path(&pictures)
+        );
+        assert_eq!(
+            resolve_export_directory("", Some(&home), Some(&root.join("missing"))),
+            super::canonical_path(&home)
+        );
+        assert_eq!(
+            resolve_export_directory("figures/exports", Some(&home), Some(&pictures)),
+            super::canonical_path(&home.join("figures/exports"))
+        );
+
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1092,6 +2158,125 @@ mod settings_tests {
             user_settings_directory(Path::new("/repo/settings/runtime/DIPfile")),
             Path::new("/repo/settings/user")
         );
+    }
+
+    #[test]
+    fn active_user_settings_directory_is_canonical_and_exists() {
+        let settings = Settings::load().unwrap();
+        let directory = settings.user_settings_directory();
+        assert!(directory.is_absolute());
+        assert!(directory.is_dir());
+        assert_eq!(directory.file_name(), Some(std::ffi::OsStr::new("user")));
+        assert_eq!(
+            super::canonical_path(settings.user_override_path.parent().unwrap()),
+            directory
+        );
+    }
+
+    #[test]
+    fn recent_files_cache_keeps_newest_unique_paths_up_to_the_limit() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-recent-files-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let cache_path = recent_files_cache_path(&root);
+        let first = root.join("h5jive-recent-a.h5");
+        let second = root.join("h5jive-recent-b.h5");
+        let third = root.join("h5jive-recent-c.h5");
+        let fourth = root.join("h5jive-recent-d.h5");
+        let mut recent = Vec::new();
+        remember_recent_file(&mut recent, &first, 3);
+        remember_recent_file(&mut recent, &second, 3);
+        remember_recent_file(&mut recent, &first, 3);
+        assert_eq!(
+            recent,
+            vec![
+                super::canonical_path(&first),
+                super::canonical_path(&second)
+            ]
+        );
+
+        remember_recent_file(&mut recent, &third, 3);
+        remember_recent_file(&mut recent, &fourth, 3);
+        write_recent_files_cache(&cache_path, &recent).unwrap();
+        assert_eq!(
+            read_recent_files_cache(&cache_path, 3),
+            vec![
+                super::canonical_path(&fourth),
+                super::canonical_path(&third),
+                super::canonical_path(&first),
+            ]
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn file_shortcuts_are_loaded_from_the_dipl_collection() {
+        let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile");
+        let root = runtime.parent().unwrap();
+        let mut project = Project::new().unwrap();
+        project.add_project(&runtime).unwrap();
+        project
+            .add_override(
+                "viewer.application.file_shortcuts[zeta]\n  label = \"Zulu\"\n  path = \"relative/data.h5\"\n\nviewer.application.file_shortcuts[alpha]\n  label = \"Alpha\"\n  path = \"/tmp/alpha.h5\"\n\nviewer.application.file_shortcuts[fallback]\n  path = \"/tmp/fallback.h5\"\n",
+            )
+            .unwrap();
+        project.parse().unwrap();
+
+        let shortcuts = read_file_shortcuts(&project, root).unwrap();
+        assert_eq!(
+            shortcuts
+                .iter()
+                .map(|shortcut| shortcut.label.as_str())
+                .collect::<Vec<_>>(),
+            ["Alpha", "fallback", "Zulu"]
+        );
+        assert_eq!(
+            shortcuts[0].path,
+            super::canonical_path(Path::new("/tmp/alpha.h5"))
+        );
+        assert_eq!(
+            shortcuts[2].path,
+            super::canonical_path(&root.join("relative/data.h5"))
+        );
+    }
+
+    #[test]
+    fn bundled_example_catalog_resolves_to_existing_files() {
+        let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile");
+        let examples = read_example_files(&runtime);
+
+        assert!(!examples.is_empty());
+        for example in &examples {
+            assert!(
+                example.path.is_file(),
+                "missing bundled example {} at {}",
+                example.label,
+                example.path.display()
+            );
+            assert!(!example.description.is_empty());
+        }
+        assert_eq!(examples.first().unwrap().group, "Arrays and views");
+        assert_eq!(examples.last().unwrap().group, "Geospatial");
+
+        let pairs = read_example_pairs(&runtime);
+        assert_eq!(pairs.len(), 2);
+        for pair in &pairs {
+            assert_eq!(pair.group, "Plugin Lab");
+            for path in &pair.paths {
+                assert!(
+                    path.is_file(),
+                    "missing bundled example pair {} path {}",
+                    pair.label,
+                    path.display()
+                );
+            }
+            assert!(!pair.description.is_empty());
+        }
     }
 
     #[test]
@@ -1123,7 +2308,61 @@ mod settings_tests {
     }
 
     #[test]
-    fn legacy_runtime_override_moves_to_the_user_project() {
+    fn first_install_seeds_all_bundled_source_switches_and_preserves_user_choices() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-source-switches-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile");
+        let user = root.join("user");
+        ensure_user_project(&runtime, &user).unwrap();
+        let override_path = user.join("overrides.dip");
+        let contents = std::fs::read_to_string(&override_path).unwrap();
+        assert!(contents.contains("# dataset_sources[gome].root = \"/data/GOME\""));
+        let project = load_project_with_user_resources(&runtime, &user).unwrap();
+        let sources_node = project.node("dataset_sources").unwrap();
+        let sources = sources_node.entries().unwrap();
+        assert!(!sources.is_empty());
+        assert_eq!(
+            contents
+                .lines()
+                .filter(|line| line.starts_with("dataset_sources["))
+                .count(),
+            sources.len()
+        );
+        for (id, _) in sources {
+            assert!(contents.contains(&format!("dataset_sources[{id}].enabled = true\n")));
+            assert!(project
+                .node(&format!("dataset_sources[{id}].enabled"))
+                .unwrap()
+                .as_bool()
+                .unwrap());
+        }
+        drop(sources_node);
+        drop(project);
+        let edited = contents.replace(
+            "dataset_sources[gome].enabled = true",
+            "dataset_sources[gome].enabled = false",
+        );
+        std::fs::write(&override_path, &edited).unwrap();
+        ensure_user_project(&runtime, &user).unwrap();
+        assert_eq!(std::fs::read_to_string(&override_path).unwrap(), edited);
+        let project = load_project_with_user_resources(&runtime, &user).unwrap();
+        assert!(!project
+            .node("dataset_sources[gome].enabled")
+            .unwrap()
+            .as_bool()
+            .unwrap());
+        drop(project);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn legacy_override_migrates_over_starter_but_preserves_user_edits() {
         let root = std::env::temp_dir().join(format!(
             "h5jive-user-override-migration-test-{}-{}",
             std::process::id(),
@@ -1142,6 +2381,14 @@ mod settings_tests {
         )
         .unwrap();
 
+        // Simulate the untouched starter file shipped in a release archive.
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::write(
+            user.join("overrides.dip"),
+            initial_user_overrides(&runtime.join("DIPfile")).unwrap(),
+        )
+        .unwrap();
+
         ensure_user_project(&runtime.join("DIPfile"), &user).unwrap();
 
         assert_eq!(
@@ -1149,6 +2396,19 @@ mod settings_tests {
             "viewer.data.pinned_default = \"end\"\n"
         );
         assert!(!runtime.join("overrides.dip").exists());
+
+        let edited = "dataset_sources[gome].enabled = false\n";
+        std::fs::write(user.join("overrides.dip"), edited).unwrap();
+        std::fs::write(
+            runtime.join("overrides.dip"),
+            "viewer.data.pinned_default = \"end\"\n",
+        )
+        .unwrap();
+        ensure_user_project(&runtime.join("DIPfile"), &user).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(user.join("overrides.dip")).unwrap(),
+            edited
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -1277,6 +2537,7 @@ mod limit_tests {
         assert!(settings.statistics_sample_values <= limits.statistics_sample_values);
         assert!(settings.heatmap_max_cells <= limits.slice_max_cells);
         assert!(settings.volume_preview_max_voxels <= limits.volume_preview_max_voxels);
+        assert_eq!(settings.map_render_max_points, limits.map_render_max_points);
         assert_eq!(
             check_compiled_limit(
                 "tree.max_depth",
@@ -1295,7 +2556,10 @@ mod limit_tests {
 
 #[cfg(test)]
 mod package_tests {
-    use super::{copy_packaged_settings, write_tutorial_tip_override};
+    use super::{
+        copy_packaged_settings, write_data_color_profile_override, write_profile_override,
+        write_tutorial_tip_override,
+    };
 
     #[cfg(target_os = "macos")]
     #[test]
@@ -1337,6 +2601,161 @@ mod package_tests {
             1
         );
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn appearance_choice_preserves_other_dipl_overrides() {
+        let path = std::env::temp_dir().join(format!(
+            "h5jive-appearance-overrides-{}-{}.dip",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(
+            &path,
+            "# keep this\nviewer.appearance.profile = \"dark\"\nviewer.application.tutorial_tips = false\n",
+        )
+        .unwrap();
+        write_profile_override(&path, "dark").unwrap();
+        write_profile_override(&path, "light").unwrap();
+        write_tutorial_tip_override(&path, false).unwrap();
+        write_profile_override(&path, "soft_slate").unwrap();
+        let result = std::fs::read_to_string(&path).unwrap();
+        assert!(result.contains("# keep this"));
+        assert!(result.contains("viewer.application.tutorial_tips = false"));
+        assert_eq!(
+            result
+                .matches("viewer.appearance.profile = \"soft_slate\"")
+                .count(),
+            1
+        );
+        assert!(!result.contains("viewer.appearance.profile = \"light\""));
+        assert!(!result.contains("viewer.appearance.profile = \"dark\""));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn data_color_choice_preserves_other_dipl_overrides() {
+        let path = std::env::temp_dir().join(format!(
+            "h5jive-data-color-overrides-{}-{}.dip",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(
+            &path,
+            "# keep this\nviewer.appearance.profile = \"dark\"\nviewer.data_colors.profile = \"viridis_high_contrast\"\n",
+        )
+        .unwrap();
+        write_data_color_profile_override(&path, "plasma_high_contrast").unwrap();
+        write_data_color_profile_override(&path, "cividis_accessible").unwrap();
+        let result = std::fs::read_to_string(&path).unwrap();
+        assert!(result.contains("# keep this"));
+        assert!(result.contains("viewer.appearance.profile = \"dark\""));
+        assert_eq!(
+            result
+                .matches("viewer.data_colors.profile = \"cividis_accessible\"")
+                .count(),
+            1
+        );
+        assert!(!result.contains("viewer.data_colors.profile = \"viridis_high_contrast\""));
+        assert!(!result.contains("viewer.data_colors.profile = \"plasma_high_contrast\""));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn data_color_profile_override_is_accepted() {
+        use scinumtools3::Project;
+
+        let runtime =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile");
+        let parse = |override_text: &str| {
+            let mut project = Project::new().unwrap();
+            project.add_project(&runtime).unwrap();
+            project.add_override(override_text).unwrap();
+            project.parse()
+        };
+        assert!(parse("viewer.data_colors.profile = \"cividis_accessible\"\n").is_ok());
+    }
+
+    #[test]
+    fn special_colors_reject_neutrals_and_colormap_collisions() {
+        let settings = super::Settings::load().unwrap();
+        let original = &settings.data_color_profiles[0];
+        for neutral in [
+            super::rgb8(0, 0, 0),
+            super::rgb8(255, 255, 255),
+            super::rgb8(80, 80, 80),
+        ] {
+            for index in 0..4 {
+                let mut profile = original.clone();
+                match index {
+                    0 => profile.nan = neutral,
+                    1 => profile.positive_inf = neutral,
+                    2 => profile.negative_inf = neutral,
+                    _ => profile.fill = neutral,
+                }
+                assert!(super::validate_data_color_profile(&profile)
+                    .unwrap_err()
+                    .contains("chroma"));
+            }
+        }
+        let mut profile = original.clone();
+        profile.nan = profile.colormap.sample(0.0, &settings.palette);
+        assert!(super::validate_data_color_profile(&profile)
+            .unwrap_err()
+            .contains("colormap"));
+        profile = original.clone();
+        profile.fill = profile.nan;
+        assert!(super::validate_data_color_profile(&profile)
+            .unwrap_err()
+            .contains("apart"));
+    }
+
+    #[test]
+    fn comparison_colors_and_chroma_are_runtime_dipl_parameters() {
+        let runtime =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile");
+        let mut project = scinumtools3::Project::new().unwrap();
+        project.add_project(&runtime).unwrap();
+        project.add_override(
+            "themes[dark].status_same = \"#00AA00\"\nthemes[dark].status_different = \"#CC0000\"\nthemes[dark].heatmap_mid = \"#FFFFFF\"\nthemes[dark].positive_inf = \"#000000\"\ndata_color_profiles[viridis_high_contrast].min_special_chroma = 31.0\n",
+        ).unwrap();
+        project.parse().unwrap();
+        let theme = super::read_profile(&project, "dark").unwrap();
+        assert_eq!(theme.palette.status_same, super::rgb8(0, 170, 0));
+        assert_eq!(theme.palette.status_different, super::rgb8(204, 0, 0));
+        let data = super::read_data_color_profile(&project, "viridis_high_contrast").unwrap();
+        assert_eq!(data.min_special_chroma, 31.0);
+        super::validate_data_color_profile(&data).unwrap();
+    }
+
+    #[test]
+    fn profile_series_colors_are_loaded_from_runtime_overrides() {
+        let runtime =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile");
+        let mut project = scinumtools3::Project::new().unwrap();
+        project.add_project(&runtime).unwrap();
+        project
+            .add_override("data_color_profiles[viridis_high_contrast].series_1 = \"#123456\"\n")
+            .unwrap();
+        project.parse().unwrap();
+        let data = super::read_data_color_profile(&project, "viridis_high_contrast").unwrap();
+        assert_eq!(
+            data.series[0],
+            [18.0 / 255.0, 52.0 / 255.0, 86.0 / 255.0, 1.0]
+        );
+        let settings = super::Settings::load().unwrap();
+        for theme in &settings.profiles {
+            let mut palette = theme.palette.clone();
+            super::apply_data_colors(&mut palette, &data);
+            assert_eq!(palette.series, data.series);
+            assert_eq!(palette.nan, data.nan);
+        }
     }
 
     #[test]

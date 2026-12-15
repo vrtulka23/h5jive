@@ -12,12 +12,16 @@ mod layout;
 mod lifecycle;
 mod model;
 mod monitor;
+mod mutations;
 #[path = "plugins/mod.rs"]
 mod plugins;
 mod settings;
+mod startup_error;
 mod state;
 mod tutorial_tips;
 mod ui;
+mod ui_style;
+mod update;
 mod value_visibility;
 mod view_state;
 mod views;
@@ -34,10 +38,15 @@ use file_path_field::*;
 use geo_texture::*;
 use model::*;
 use monitor::*;
+use mutations::*;
+use plugins::PluginLoadingTask;
 use settings::*;
+pub(crate) use startup_error::report_startup_error;
 use state::*;
 use tutorial_tips::*;
 use ui::*;
+use ui_style::*;
+use value_visibility::*;
 use view_state::*;
 use views::*;
 use volume_raycast::*;
@@ -50,18 +59,18 @@ use dear_app::{
         WindowFlags,
     },
     run as run_app, wgpu, AppConfig, Application, EventContext, FrameContext, InitContext,
-    PrepareFrameContext, RunError, Theme,
+    PrepareFrameContext, RedrawMode, RunError, Theme,
 };
 use dear_implot::{
-    AxisFlags, Colormap, HeatmapPlot, ImPlotExt, ImPlotPoint, ItemFlags, Plot, PlotCond,
-    PlotContext, PlotScope, PlotUi, XAxis, YAxis,
+    Axis, AxisFlags, HeatmapPlot, ImPlotExt, ImPlotPoint, ItemFlags, Plot, PlotColorElement,
+    PlotCond, PlotContext, PlotScope, PlotUi, XAxis, YAxis,
 };
 use h5jive_data::{
     apply_metadata_delete, apply_metadata_edit, canonical_path, display_path, inspect_metadata,
-    same_file, validate_metadata_delete, validate_metadata_edit, AttributeValue, CoordinateAxis,
-    DatasetDistribution, DatasetStatistics, Entry, File, Geolocation, GeolocationRule, Kind,
-    MetadataDelete, MetadataEdit, MetadataFormat, MetadataKind, MetadataSnapshot, NumericEdit,
-    OpenOptions, Region, ScanFilter,
+    same_file, validate_metadata_delete, validate_metadata_edit, AttributeValue, CellEdit,
+    CoordinateAxis, DatasetAnalysis, DatasetDistribution, DatasetStatistics, Entry, File,
+    Geolocation, GeolocationRule, Kind, MetadataDelete, MetadataEdit, MetadataFormat, MetadataKind,
+    MetadataSnapshot, OpenOptions, Region, ScanFilter,
 };
 use scinumtools3::Project;
 use std::{
@@ -76,16 +85,53 @@ use std::{
     time::{Duration, Instant},
 };
 
-const TABLE_CELL_PADDING: [f32; 2] = [8.0, 5.0];
-const PANEL_PADDING: [f32; 2] = [8.0, 8.0];
-const BROWSER_PANEL_PADDING: [f32; 2] = [16.0, 12.0];
-const PANEL_GAP: f32 = 8.0;
-const CONTROL_INLINE_GAP: f32 = 4.0;
-const CONTROL_FRAME_PADDING: [f32; 2] = [6.0, 3.0];
-const CONTROL_INNER_SPACING: [f32; 2] = [6.0, 4.0];
-const VALUE_GRID_HEIGHT: f32 = 4.0 * 26.0 + 3.0 * PANEL_GAP;
-const PLOT_NAV_HEIGHT: f32 = VALUE_GRID_HEIGHT + PANEL_GAP + 58.0;
 const REFINEMENT_IDLE: Duration = Duration::from_millis(150);
+
+fn value_grid_height() -> f32 {
+    4.0 * PLOT_BUTTON_HEIGHT + 3.0 * PANEL_GAP
+}
+
+/// Height before the Linear/Log row, including optional adjacent encoding choices.
+fn plot_nav_height(encoding_supported: bool) -> f32 {
+    value_grid_height()
+        + PANEL_GAP
+        + 2.0 * PLOT_BUTTON_HEIGHT
+        + CONTROL_INLINE_GAP
+        + PANEL_GAP
+        + if encoding_supported {
+            PLOT_BUTTON_HEIGHT + PANEL_GAP
+        } else {
+            0.0
+        }
+}
+
+fn redraw_mode_for_display(forwarded_x11: bool) -> RedrawMode {
+    if forwarded_x11 {
+        RedrawMode::Wait
+    } else {
+        RedrawMode::Poll
+    }
+}
+
+fn redraw_interval_for_display(
+    forwarded_x11: bool,
+    interval: Duration,
+    forwarded_interval: Duration,
+) -> Duration {
+    if forwarded_x11 {
+        interval.max(forwarded_interval)
+    } else {
+        interval
+    }
+}
+
+fn present_mode_for_display(forwarded_x11: bool) -> wgpu::PresentMode {
+    if forwarded_x11 {
+        wgpu::PresentMode::AutoNoVsync
+    } else {
+        wgpu::PresentMode::Fifo
+    }
+}
 
 fn volume_camera_distance(scale: [f32; 3]) -> f32 {
     (scale.iter().sum::<f32>() * 2.0).max(1.0)
@@ -114,6 +160,7 @@ struct GlobeRotation {
 
 #[derive(Clone, PartialEq, Eq)]
 struct ProfileKey {
+    version: DatasetVersion,
     selection: Selection,
     slice: ProfileSlice,
     visibility: ValueVisibility,
@@ -132,18 +179,41 @@ struct App {
     resource_monitor: ResourceMonitor,
     gpu_initialized: Arc<AtomicBool>,
     wayland_session: bool,
+    forwarded_x11: bool,
     display_backend: Option<&'static str>,
+}
+
+impl App {
+    fn request_periodic_redraw(&self, frame: &mut FrameContext<'_>, interval: Duration) {
+        let interval = redraw_interval_for_display(
+            self.forwarded_x11,
+            interval,
+            self.settings.forwarded_x11_redraw_interval,
+        );
+        let _ = frame
+            .wake_handle()
+            .request_redraw_at(Instant::now() + interval);
+    }
 }
 
 impl Application for App {
     fn initialized(
         &mut self,
         _context: &mut dear_app::InitializedContext<'_>,
-        _gpu: &mut dear_app::GpuContext<'_>,
+        gpu: &mut dear_app::GpuContext<'_>,
     ) -> Result<(), RunError> {
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         _context.window().set_window_icon(runtime_window_icon());
         self.gpu_initialized.store(true, Ordering::Relaxed);
+        self.resource_monitor
+            .set_graphics_adapter(gpu.gpu().device().adapter_info());
+        self.start_automatic_update_check();
+        Ok(())
+    }
+
+    fn gpu_recreated(&mut self, context: &mut dear_app::GpuContext<'_>) -> Result<(), RunError> {
+        self.resource_monitor
+            .set_graphics_adapter(context.gpu().device().adapter_info());
         Ok(())
     }
 
@@ -187,12 +257,11 @@ impl Application for App {
 
     fn frame(&mut self, frame: &mut FrameContext<'_>) -> Result<(), RunError> {
         if self.session.file_drop.hovering {
-            let _ = frame
-                .wake_handle()
-                .request_redraw_at(Instant::now() + Duration::from_millis(33));
+            self.request_periodic_redraw(frame, Duration::from_millis(33));
         }
         self.advance_export();
         self.expire_notices(Instant::now());
+        self.poll_update_jobs();
         self.ensure_earth_texture(frame.gpu());
         if self.workspace.dual_view.is_some() {
             let _ = self.with_inactive_view_state(|app| app.ensure_earth_texture(frame.gpu()));
@@ -224,17 +293,13 @@ impl Application for App {
         if (self.workspace.view == ViewMode::Globe && self.geo.globe_rotation.is_some())
             || inactive_globe_rotating
         {
-            let _ = frame
-                .wake_handle()
-                .request_redraw_at(Instant::now() + Duration::from_millis(16));
+            self.request_periodic_redraw(frame, Duration::from_millis(16));
         }
         let _ = frame
             .wake_handle()
             .request_redraw_at(self.resource_monitor.next_sample_at());
         if self.session.pending_export.is_some() {
-            let _ = frame.wake_handle().request_redraw_at(
-                std::time::Instant::now() + std::time::Duration::from_millis(80),
-            );
+            self.request_periodic_redraw(frame, Duration::from_millis(80));
         }
         if let Some(deadline) = self.next_notice_deadline() {
             let _ = frame.wake_handle().request_redraw_at(deadline);
@@ -246,8 +311,7 @@ impl Application for App {
             .and_then(|dual| dual.inactive.as_ref())
             .is_some_and(PaneViewState::jobs_busy);
         if self.workspace.plugins.poll(&mut self.session.notices)
-            || self.dataset.cell_edit_job.is_some()
-            || self.dataset.bulk_replace_job.is_some()
+            || self.file_mutation_busy()
             || self
                 .session
                 .file_open_jobs
@@ -263,11 +327,11 @@ impl Application for App {
             || self.profile.job.is_busy()
             || self.volume.raster_job.is_some()
             || self.geo.map_job.is_busy()
+            || self.workspace.updater.check_job.is_busy()
+            || self.workspace.updater.install_job.is_busy()
             || inactive_busy
         {
-            let _ = frame.wake_handle().request_redraw_at(
-                std::time::Instant::now() + std::time::Duration::from_millis(80),
-            );
+            self.request_periodic_redraw(frame, Duration::from_millis(80));
         }
         let inactive_navigation = self
             .workspace
@@ -312,19 +376,23 @@ enum FilePickerTarget {
     ViewExport,
     ManipulationOutput,
     SubsetOutput,
+    DataPatternInput,
+    DataPatternOutput,
 }
 
 impl FilePickerTarget {
     fn is_save(self) -> bool {
-        !matches!(self, Self::Input(_))
+        !matches!(self, Self::Input(_) | Self::DataPatternInput)
     }
     fn title(self) -> &'static str {
         match self {
             Self::Input(0) => "Open File A",
             Self::Input(_) => "Open File B",
-            Self::ViewExport => "Choose image path",
+            Self::ViewExport => "Choose figure path",
             Self::ManipulationOutput => "Choose HDF5 path",
             Self::SubsetOutput => "Choose NetCDF path",
+            Self::DataPatternInput => "Open DIPL data pattern",
+            Self::DataPatternOutput => "Choose DIPL data pattern path",
         }
     }
     fn accepts(self, path: &std::path::Path) -> bool {
@@ -337,9 +405,10 @@ impl FilePickerTarget {
             .map(str::to_ascii_lowercase)
             .as_deref()
         {
-            Some("png" | "jpg" | "jpeg") if self == Self::ViewExport => true,
+            Some("png" | "jpg" | "jpeg" | "pdf") if self == Self::ViewExport => true,
             Some("h5" | "hdf5") if self == Self::ManipulationOutput => true,
             Some("nc") if self == Self::SubsetOutput => true,
+            Some("dip") if matches!(self, Self::DataPatternInput | Self::DataPatternOutput) => true,
             _ => false,
         }
     }
@@ -365,7 +434,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        println!("H5Jive [--inspect] [--view-VIEW] [FILE_A[:/DATASET]] [FILE_B[:/DATASET]]\nH5Jive --settings-help DIPL_PATH\nH5Jive -v|--version\nVIEW: data, 1d-profiles, 2d-slice, 3d, world-map, globe (requires :/DATASET)\nReads HDF5 and NetCDF files. DIPL: settings/runtime/DIPfile; local overrides and resources are registered in settings/user/");
+        println!("H5Jive [--inspect] [--view-VIEW] [FILE_A[:/DATASET]] [FILE_B[:/DATASET]]\nH5Jive update [--version TAG]\nH5Jive --settings-help DIPL_PATH\nH5Jive -v|--version\nVIEW: data, 1d-profiles, 2d-slice, 3d, world-map, globe (requires :/DATASET)\nReads HDF5 and NetCDF files. DIPL: settings/runtime/DIPfile; local overrides and resources are registered in settings/user/");
         return Ok(());
     }
     if args.first().is_some_and(|arg| arg == "--settings-help") {
@@ -380,7 +449,8 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     if !inspect {
         prefer_xwayland_for_file_drops();
     }
-    let settings = Settings::load()?;
+    let forwarded_x11 = is_forwarded_x11();
+    let mut settings = Settings::load()?;
     let files: Vec<File> = inputs
         .iter()
         .map(|(path, _)| {
@@ -404,16 +474,21 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
+    if let Err(error) = settings.record_recent_files(inputs.iter().map(|(path, _)| path.clone())) {
+        eprintln!("Could not update recent files: {error}");
+    }
     let mut config = AppConfig {
         window_title: format!("{} v{}", settings.title, env!("CARGO_PKG_VERSION")),
         theme: Some(settings.profiles[settings.active_profile].base),
         clear_color: settings.palette.background,
+        present_mode: present_mode_for_display(forwarded_x11),
+        redraw: redraw_mode_for_display(forwarded_x11),
         ..Default::default()
     };
     config.addons.with_implot = true;
     config.wgpu.backends = settings
         .graphics_backend
-        .unwrap_or_else(|| default_wgpu_backends(settings.forwarded_x11_backend))
+        .unwrap_or_else(|| default_wgpu_backends(forwarded_x11, settings.forwarded_x11_backend))
         .with_env();
     let retry_with_gl = cfg!(target_os = "linux")
         && settings.graphics_backend.is_none()
@@ -424,18 +499,30 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             .backends
             .contains(wgpu::Backends::VULKAN | wgpu::Backends::GL);
     let gpu_initialized = Arc::new(AtomicBool::new(false));
+    let mut resource_monitor = ResourceMonitor::new();
+    resource_monitor.configure_graphics(
+        config.wgpu.backends,
+        graphics_settings_status(
+            settings.graphics_backend,
+            settings.forwarded_x11_backend,
+            forwarded_x11,
+            wgpu::Backends::from_env().is_some(),
+            env::var_os("H5JIVE_GL_RETRY").is_some(),
+        ),
+    );
     let app = App {
         session: SessionState::new(files, &inputs, selection),
         workspace: WorkspaceState::new(&settings, view_override),
         dataset: DatasetState::new(),
         metadata: MetadataState::default(),
-        heatmap: HeatmapState::new(),
-        profile: ProfileState::new(),
+        heatmap: HeatmapState::new(&settings),
+        profile: ProfileState::new(&settings),
         volume: VolumeState::new(&settings),
         geo: GeoState::new(&settings),
-        resource_monitor: ResourceMonitor::new(),
+        resource_monitor,
         gpu_initialized: Arc::clone(&gpu_initialized),
         wayland_session,
+        forwarded_x11,
         display_backend: None,
         settings,
     };
@@ -469,6 +556,45 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             Err(error.into())
         }
     }
+}
+
+/// Returns true for command-line invocations that write to stdout or stderr.
+///
+/// On Windows this decides whether to attach to the parent console. GUI
+/// launches stay detached so closing the launching terminal does not terminate
+/// the application.
+#[cfg(any(target_os = "windows", test))]
+pub(crate) fn uses_parent_console(args: &[String]) -> bool {
+    if args.first().is_some_and(|argument| argument == "update") {
+        return true;
+    }
+    if args
+        .iter()
+        .any(|argument| matches!(argument.as_str(), "--version" | "-v" | "--help" | "-h"))
+    {
+        return true;
+    }
+    if args
+        .first()
+        .is_some_and(|argument| argument == "--settings-help")
+    {
+        return true;
+    }
+    let mut literal_paths = false;
+    for argument in args {
+        if !literal_paths && argument == "--" {
+            literal_paths = true;
+        } else if !literal_paths && argument == "--inspect" {
+            return true;
+        }
+    }
+    false
+}
+
+pub(crate) fn run_update_if_requested(args: &[String]) -> Option<Result<(), String>> {
+    args.first()
+        .is_some_and(|argument| argument == "update")
+        .then(|| update::run(&args[1..]))
 }
 
 #[cfg(target_os = "linux")]
@@ -577,6 +703,23 @@ fn parse_input_spec(arg: &str) -> Result<(PathBuf, Option<String>), String> {
     } else {
         Ok((PathBuf::from(arg), None))
     }
+}
+
+fn user_home_directory() -> Option<PathBuf> {
+    let home = if cfg!(windows) {
+        env::var_os("USERPROFILE")
+            .or_else(|| env::var_os("HOME"))
+            .or_else(|| {
+                let drive = env::var_os("HOMEDRIVE")?;
+                let path = env::var_os("HOMEPATH")?;
+                let mut home = PathBuf::from(drive);
+                home.push(path);
+                Some(home.into_os_string())
+            })
+    } else {
+        env::var_os("HOME")
+    };
+    home.map(PathBuf::from).filter(|path| path.is_dir())
 }
 
 fn resolve_startup_selection(

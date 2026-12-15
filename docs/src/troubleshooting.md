@@ -1,5 +1,29 @@
 # Troubleshooting
 
+## Startup errors
+
+If H5Jive cannot load its DIPL settings or start the main window, it shows a
+native error dialog with the full error chain. The same text is written to
+standard error when H5Jive is launched from a terminal. For DIPL errors, check
+`settings/runtime/DIPfile` and the machine-local `settings/user/` project.
+
+## `h5jive update` reports an I/O error
+
+If `h5jive update` fails with `I/O error: No such file or directory`, the
+installed launcher and executable predate the self-updater. Older releases treat
+`update` as a data-file path instead of a command. Reinstall once with the
+one-line installer from [Getting started](getting-started.md), then verify with
+`h5jive --version`. Subsequent updates work in place on Linux, macOS, and
+Windows.
+
+If H5Jive was installed with a custom `H5JIVE_BIN_DIR`, the launcher records that
+directory and reuses it for updates. For a direct executable invocation, set
+`H5JIVE_BIN_DIR` to the same absolute directory used during installation.
+
+On Windows, close every H5Jive window before updating. The updater waits for
+running H5Jive processes, and the installer retries the directory replacement,
+but Windows cannot replace an executable that is still loaded.
+
 ## Build cannot find HDF5
 
 Install the HDF5 development library and make it visible to `pkg-config`. If
@@ -8,9 +32,11 @@ SNT3's build cannot find a nonstandard HDF5 installation, set
 
 ## Native SNT3 mismatch
 
-The workspace pins `scinumtools3` 0.11.1, whose `scinumtools3-sys` crate builds
-the matching bundled native source by default. Check that `SNT3_PREFIX` or
-`SNT3_BUILD_DIR` is not forcing an older installation.
+The workspace pins `scinumtools3` 0.12.1, whose `scinumtools3-sys` crate uses
+the matching release SDK and rebuilds the DIP HDF5 adapter against the local
+HDF5. Check that `SNT3_PREFIX` or `SNT3_BUILD_DIR` is not forcing an older
+installation. On Windows, source `scripts/stage-snt3-sdk.sh` from an MSYS2 shell
+before Cargo if Cargo reports an HDF5 identifier or runtime mismatch.
 
 ## World map has no pixels
 

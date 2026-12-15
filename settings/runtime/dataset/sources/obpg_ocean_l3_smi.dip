@@ -8,4 +8,23 @@ dataset_sources[obpg_ocean_l3_smi] : dataset_source
 
   tags = "nasa, obdaac, ocean-color, gridded, l3"
 
-  product_regex = "^(?:.*/)?[^/]+[.](?P<year>[12][0-9]{3})(?P<month>[01][0-9])(?P<day>[0-3][0-9])(?:_[0-9]{8})?[.]L3m[.][^/]+[.]nc$"
+  path_fields = "auto"
+
+  product_regex = (
+    "^"
+
+    "(?:.*/)?"
+
+    "[^/]+[.]"
+
+    "(?P<year>[12][0-9]{3})(?P<month>[01][0-9])(?P<day>[0-3][0-9])"
+
+    "(?:_[0-9]{8})?"
+
+    "[.]L3m[.][^/]+"
+
+    "[.]nc"
+
+    "$"
+
+  )

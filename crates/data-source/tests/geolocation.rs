@@ -34,6 +34,7 @@ fn bundled_band3_has_real_geolocation_bounds_and_scan_flags() {
             backward_groups: vec![],
             default_filter: ScanFilter::Forward,
         }),
+        ..Default::default()
     };
     let geo = file
         .geolocation_with_rules(RADIANCE, &[rule])
@@ -117,6 +118,7 @@ fn level2_group_layouts_resolve_pixel_centers() {
             longitude_bounds: String::new(),
             time_coordinate: String::new(),
             scan_direction: None,
+            ..Default::default()
         };
         let observation = format!("/{observation_group}/{variable}");
         let geolocation = file
@@ -179,6 +181,7 @@ fn ancestor_groups_classify_scan_direction_without_pixel_flags() {
             backward_groups: vec!["MODE_NARROW_SWATH_BACKSCAN".into()],
             default_filter: ScanFilter::Both,
         }),
+        ..Default::default()
     };
     let file = File::open(&path).unwrap();
     for (mode, expected) in [

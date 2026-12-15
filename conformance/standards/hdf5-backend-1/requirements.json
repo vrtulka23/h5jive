@@ -1,0 +1,490 @@
+{
+  "schema_version": 1,
+  "id": "hdf5-backend-1",
+  "title": "HDF5 format interpretation for H5Jive backend workflows",
+  "category": "standard",
+  "target": "HDF5 File Format Specification 3.0 and H5DS dimension scales (H5Jive backend scope)",
+  "scope": "Discovery of HDF5 groups, datasets, and links; numeric and text reads for supported primitive, enum, and string datatypes; explicit non-numeric handling of unsupported datatypes; storage-layout and filter reporting; typed attribute inspection, editing, deletion, and protection; guarded dataset cell edits and slices; dimension-scale interpretation and NetCDF-4 boundary handling; and HDF5 object copying with reference safety. This is not universal HDF5 validation, a general HDF5 writer, or support for every datatype, filter, link mode, or storage feature. Boundaries are documented in README.md.",
+  "inventory_reviewed": true,
+  "inventory_note": "Reviewed product scope: HDF5 behaviors H5Jive exposes through its backend. The HDF5 File Format Specification describes disk storage; H5Jive's contract is the subset its backend reads, reports, mutates, and copies, verified by named Rust tests and independent HDF Group command-line tools. Unsupported features remain explicitly excluded in README.md.",
+  "sources": [
+    {
+      "path": "conformance/standards/hdf5-backend-1/source/hdf5_file_format_spec_v3.html",
+      "url": "https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html",
+      "sha256": "2a6ccb66a772246aa36ac66e6e8058cabe533f062cfd61c12a87a3b08fc69eca",
+      "retrieved": "2026-12-14",
+      "version": "HDF5 File Format Specification Version 3.0 (HDF Group documentation snapshot)"
+    },
+    {
+      "path": "conformance/standards/hdf5-backend-1/source/hdf5_dimension_scales.html",
+      "url": "https://support.hdfgroup.org/documentation/hdf5/latest/group___h5_d_s.html",
+      "sha256": "6fd683e847584e8d32c02f20d073cf3255ad82ffcd694c72634ee89f0c4a00fd",
+      "retrieved": "2026-12-14",
+      "version": "HDF5 Dimension Scales APIs (H5DS) (HDF Group documentation snapshot)"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "H5-BACK-001",
+      "level": "required",
+      "statement": "Discover groups and datasets in deterministic group-first, name-sorted order, resolve hard, soft, and external links to readable objects, and expose broken links as non-openable entries without failing file discovery.",
+      "status": "implemented",
+      "source": "https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html#subsec_fmt3_dataobject_hdr_msg_link",
+      "implementation": [
+        "crates/data-source/src/formats.rs",
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "hdf5-links",
+        "independent-hdf5"
+      ]
+    },
+    {
+      "id": "H5-BACK-002",
+      "level": "required",
+      "statement": "Read primitive signed and unsigned integers (8-64 bit), IEEE 32/64-bit floats including big-endian storage, booleans as text, and fixed/variable-length ASCII/Unicode text datasets through their supported numeric and text APIs.",
+      "status": "implemented",
+      "source": "https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html#subsubsec_fmt3_dataobject_hdr_msg_dtmessage",
+      "implementation": [
+        "crates/data-source/src/formats.rs",
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "hdf5-datatypes",
+        "independent-hdf5"
+      ]
+    },
+    {
+      "id": "H5-BACK-003",
+      "level": "required",
+      "statement": "Expose enumeration datasets as visible numeric datasets and read their underlying numeric values, while rejecting unsupported text reads and cell edits.",
+      "status": "implemented",
+      "source": "https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html#FMT3ClassEnum",
+      "implementation": [
+        "crates/data-source/src/formats.rs",
+        "crates/data-source/src/lib.rs"
+      ],
+      "checks": [
+        "hdf5-enums",
+        "independent-hdf5"
+      ]
+    },
+    {
+      "id": "H5-BACK-004",
+      "level": "required",
+      "statement": "Keep compound, opaque, and bitfield datasets visible as non-numeric entries and reject numeric reads, text reads, cell reads, and edits instead of misinterpreting their storage.",
+      "status": "implemented",
+      "source": "https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html#FMT3ClassCompound",
+      "implementation": [
+        "crates/data-source/src/formats.rs",
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "hdf5-unsupported-datatypes",
+        "independent-hdf5"
+      ]
+    },
+    {
+      "id": "H5-BACK-005",
+      "level": "required",
+      "statement": "Report compact, contiguous, and chunked storage layouts, chunk shapes, and filter pipelines (shuffle, deflate, Fletcher32, N-bit, and scale-offset), and read data through those supported pipelines.",
+      "status": "implemented",
+      "source": "https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html#subsubsec_fmt3_dataobject_hdr_msg_layout",
+      "implementation": [
+        "crates/data-source/src/formats.rs",
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "hdf5-layouts-filters",
+        "independent-hdf5"
+      ]
+    },
+    {
+      "id": "H5-BACK-006",
+      "level": "required",
+      "statement": "Inspect typed scalar and array HDF5 attributes, preserve attribute type and shape across guarded scalar edits, delete attributes with a stale-value guard, and reject stale or over-capacity values before writing.",
+      "status": "implemented",
+      "source": "https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html#subsubsec_fmt3_dataobject_hdr_msg_attribute",
+      "implementation": [
+        "crates/data-source/src/formats.rs",
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/metadata.rs"
+      ],
+      "checks": [
+        "hdf5-attributes",
+        "independent-hdf5"
+      ]
+    },
+    {
+      "id": "H5-BACK-007",
+      "level": "required",
+      "statement": "Preserve dataset datatype, shape, sibling values, and unrelated attributes when applying guarded cell edits and sliced dataset operations.",
+      "status": "implemented",
+      "source": "https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html#subsubsec_fmt3_dataobject_hdr_msg_dtmessage",
+      "implementation": [
+        "crates/data-source/src/dataset_operations.rs",
+        "crates/data-source/src/formats.rs",
+        "crates/data-source/src/lib.rs"
+      ],
+      "checks": [
+        "hdf5-mutations",
+        "independent-hdf5"
+      ]
+    },
+    {
+      "id": "H5-BACK-008",
+      "level": "required",
+      "statement": "Identify HDF5 dimension-scale datasets, resolve dataset axis names from attached scales, and present dimension-list metadata as non-editable.",
+      "status": "implemented",
+      "source": "https://support.hdfgroup.org/documentation/hdf5/latest/group___h5_d_s.html",
+      "implementation": [
+        "crates/data-source/src/formats.rs",
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/metadata.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "hdf5-dimension-scales",
+        "independent-hdf5"
+      ]
+    },
+    {
+      "id": "H5-BACK-009",
+      "level": "required",
+      "statement": "Copy missing HDF5 groups and datasets while preserving hard, soft, and external links, attributes, and referenced dataset objects, and avoid re-copying existing paths.",
+      "status": "implemented",
+      "source": "https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html#subsec_fmt3_dataobject_hdr_msg_link",
+      "implementation": [
+        "crates/data-source/src/file_operations.rs",
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "hdf5-group-copy",
+        "hdf5-dataset-references",
+        "independent-hdf5"
+      ]
+    },
+    {
+      "id": "H5-BACK-010",
+      "level": "required",
+      "statement": "Reject copying HDF5 objects whose attributes contain object references (such as NetCDF-4 dimension scales) before mutating the destination, preventing unsafe reference remapping.",
+      "status": "implemented",
+      "source": "https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html#FMT3ClassReference",
+      "implementation": [
+        "crates/data-source/src/file_operations.rs"
+      ],
+      "checks": [
+        "hdf5-copy-reference-guard"
+      ]
+    },
+    {
+      "id": "H5-BACK-011",
+      "level": "required",
+      "statement": "Expose NetCDF-4 managed HDF5 attributes such as _NCProperties and DIMENSION_LIST, keep them read-only, and allow ordinary non-protected attributes to be edited without corrupting the NetCDF-4 boundary.",
+      "status": "implemented",
+      "source": "https://support.hdfgroup.org/documentation/hdf5/latest/group___h5_d_s.html",
+      "implementation": [
+        "crates/data-source/src/formats.rs",
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/metadata.rs"
+      ],
+      "checks": [
+        "hdf5-netcdf4-boundary",
+        "hdf5-dimension-scales",
+        "independent-hdf5"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "hdf5-links",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "hdf5_conformance",
+        "hdf5_links_order_and_broken_links_are_discovered",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "hdf5_links_order_and_broken_links_are_discovered"
+      ],
+      "test_files": [
+        "crates/data-source/tests/hdf5_conformance.rs"
+      ]
+    },
+    {
+      "id": "hdf5-datatypes",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "hdf5_conformance",
+        "hdf5_primitive_numeric_and_text_datatypes_are_read",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "hdf5_primitive_numeric_and_text_datatypes_are_read"
+      ],
+      "test_files": [
+        "crates/data-source/tests/hdf5_conformance.rs"
+      ]
+    },
+    {
+      "id": "hdf5-enums",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "hdf5_conformance",
+        "hdf5_enum_datasets_are_visible_and_read_as_numeric_values",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "hdf5_enum_datasets_are_visible_and_read_as_numeric_values"
+      ],
+      "test_files": [
+        "crates/data-source/tests/hdf5_conformance.rs"
+      ]
+    },
+    {
+      "id": "hdf5-unsupported-datatypes",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "hdf5_conformance",
+        "hdf5_unsupported_datatypes_are_visible_but_not_numeric",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "hdf5_unsupported_datatypes_are_visible_but_not_numeric"
+      ],
+      "test_files": [
+        "crates/data-source/tests/hdf5_conformance.rs"
+      ]
+    },
+    {
+      "id": "hdf5-layouts-filters",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "hdf5_conformance",
+        "hdf5_storage_layouts_and_filter_pipelines_are_reported_and_read",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "hdf5_storage_layouts_and_filter_pipelines_are_reported_and_read"
+      ],
+      "test_files": [
+        "crates/data-source/tests/hdf5_conformance.rs"
+      ]
+    },
+    {
+      "id": "hdf5-attributes",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "hdf5_conformance",
+        "hdf5_typed_attributes_are_inspected_edited_and_deleted_with_stale_guard",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "hdf5_typed_attributes_are_inspected_edited_and_deleted_with_stale_guard"
+      ],
+      "test_files": [
+        "crates/data-source/tests/hdf5_conformance.rs"
+      ]
+    },
+    {
+      "id": "hdf5-mutations",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "hdf5_conformance",
+        "hdf5_cell_edit_and_slice_preserve_type_and_untouched_values",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "hdf5_cell_edit_and_slice_preserve_type_and_untouched_values"
+      ],
+      "test_files": [
+        "crates/data-source/tests/hdf5_conformance.rs"
+      ]
+    },
+    {
+      "id": "hdf5-dimension-scales",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "hdf5_conformance",
+        "hdf5_dimension_scales_are_identified_and_axis_names_resolve",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "hdf5_dimension_scales_are_identified_and_axis_names_resolve"
+      ],
+      "test_files": [
+        "crates/data-source/tests/hdf5_conformance.rs"
+      ]
+    },
+    {
+      "id": "hdf5-group-copy",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "hdf5_conformance",
+        "hdf5_group_copy_preserves_links_and_attributes",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "hdf5_group_copy_preserves_links_and_attributes"
+      ],
+      "test_files": [
+        "crates/data-source/tests/hdf5_conformance.rs"
+      ]
+    },
+    {
+      "id": "hdf5-dataset-references",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "hdf5_conformance",
+        "hdf5_dataset_references_survive_copy",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "hdf5_dataset_references_survive_copy"
+      ],
+      "test_files": [
+        "crates/data-source/tests/hdf5_conformance.rs"
+      ]
+    },
+    {
+      "id": "hdf5-copy-reference-guard",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "hdf5_conformance",
+        "hdf5_copy_rejects_reference_attributes_before_mutating_destination",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "hdf5_copy_rejects_reference_attributes_before_mutating_destination"
+      ],
+      "test_files": [
+        "crates/data-source/tests/hdf5_conformance.rs"
+      ]
+    },
+    {
+      "id": "hdf5-netcdf4-boundary",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "hdf5_conformance",
+        "hdf5_netcdf4_hidden_attributes_are_visible_and_protected",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "hdf5_netcdf4_hidden_attributes_are_visible_and_protected"
+      ],
+      "test_files": [
+        "crates/data-source/tests/hdf5_conformance.rs"
+      ]
+    },
+    {
+      "id": "independent-hdf5",
+      "adapter": "hdf5-json",
+      "command": [
+        "python3",
+        "conformance/independent/hdf5/run.py"
+      ],
+      "expected_tests": [
+        "links_order",
+        "datatype_matrix",
+        "layouts_filters",
+        "typed_attributes",
+        "dimension_scales",
+        "mutation_result",
+        "netcdf4_boundary"
+      ],
+      "test_files": [
+        "conformance/independent/hdf5/run.py",
+        "crates/data-source/examples/hdf5_conformance_fixtures.rs"
+      ]
+    }
+  ]
+}

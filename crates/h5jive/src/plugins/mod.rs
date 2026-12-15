@@ -3,6 +3,7 @@
 //! render it through `PluginContext`. A plugin can return a core Selection to
 //! open any of the existing inspector views for that dataset.
 mod dataset_manipulation;
+mod dipl_data_pattern;
 mod path_comparison;
 mod spatiotemporal_subset;
 mod value_comparison;
@@ -19,7 +20,7 @@ pub(crate) struct PluginLayout {
 }
 
 pub(super) struct PluginContext<'a> {
-    pub files: &'a mut [File],
+    pub files: &'a [File],
     pub file_paths: &'a [PathBuf],
     pub settings: &'a Settings,
     pub selection: Option<&'a Selection>,
@@ -29,20 +30,92 @@ pub(super) struct PluginContext<'a> {
     pub notices: &'a mut NoticeCenter,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum PluginLoadingTask {
+    PathComparison,
+    PathSynchronization,
+    DatasetContentComparison,
+    ValueComparison,
+    DatasetWrite,
+    ProductInspection,
+    CoveragePreview,
+    SubsetExport,
+    DataPatternExport,
+    DataPatternComparison,
+    DataPatternPreview,
+}
+
+impl PluginLoadingTask {
+    pub(super) fn id(self) -> &'static str {
+        match self {
+            Self::PathComparison => "path-comparison",
+            Self::PathSynchronization => "path-synchronization",
+            Self::DatasetContentComparison => "dataset-content-comparison",
+            Self::ValueComparison => "value-comparison",
+            Self::DatasetWrite => "dataset-write",
+            Self::ProductInspection => "product-inspection",
+            Self::CoveragePreview => "coverage-preview",
+            Self::SubsetExport => "subset-export",
+            Self::DataPatternExport => "data-pattern-export",
+            Self::DataPatternComparison => "data-pattern-comparison",
+            Self::DataPatternPreview => "data-pattern-preview",
+        }
+    }
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::PathComparison => "Loading path comparison",
+            Self::PathSynchronization => "Saving path synchronization",
+            Self::DatasetContentComparison => "Loading dataset content comparison",
+            Self::ValueComparison => "Loading value comparison",
+            Self::DatasetWrite => "Saving dataset",
+            Self::ProductInspection => "Loading product inspection",
+            Self::CoveragePreview => "Loading coverage preview",
+            Self::SubsetExport => "Saving subset export",
+            Self::DataPatternExport => "Saving DIPL data pattern",
+            Self::DataPatternComparison => "Loading DIPL data pattern comparison",
+            Self::DataPatternPreview => "Loading DIPL data pattern preview",
+        }
+    }
+
+    pub(super) fn cancellable(self) -> bool {
+        !matches!(
+            self,
+            Self::PathSynchronization
+                | Self::DatasetWrite
+                | Self::SubsetExport
+                | Self::DataPatternExport
+        )
+    }
+}
+
 struct PluginDefinition {
     key: &'static str,
     title: &'static str,
     description: &'static str,
     help: &'static str,
+    help_details: Option<fn(&Ui, &Palette)>,
     enabled: fn(&Settings) -> bool,
     icon: fn(&DrawListMut<'_>, [f32; 2], [f32; 2], [f32; 4]),
-    draw: fn(&mut PluginLab, &Ui, &PlotUi<'_>, PluginContext<'_>) -> Option<Selection>,
+    draw:
+        fn(&mut PluginLab, &Ui, &PlotUi<'_>, &PlotContext, PluginContext<'_>) -> Option<Selection>,
+}
+
+pub(super) fn draw_help_details(key: &str, ui: &Ui, palette: &Palette) {
+    if let Some(details) = PLUGINS
+        .iter()
+        .find(|plugin| plugin.key == key)
+        .and_then(|plugin| plugin.help_details)
+    {
+        details(ui, palette);
+    }
 }
 
 fn draw_path_comparison(
     lab: &mut PluginLab,
     ui: &Ui,
     _plot_ui: &PlotUi<'_>,
+    _plot_context: &PlotContext,
     context: PluginContext<'_>,
 ) -> Option<Selection> {
     path_comparison::draw(lab, ui, context)
@@ -52,6 +125,7 @@ fn draw_dataset_manipulation(
     lab: &mut PluginLab,
     ui: &Ui,
     _plot_ui: &PlotUi<'_>,
+    _plot_context: &PlotContext,
     context: PluginContext<'_>,
 ) -> Option<Selection> {
     dataset_manipulation::draw(lab, ui, context)
@@ -61,17 +135,29 @@ fn draw_spatiotemporal_subset(
     lab: &mut PluginLab,
     ui: &Ui,
     _plot_ui: &PlotUi<'_>,
+    _plot_context: &PlotContext,
     context: PluginContext<'_>,
 ) -> Option<Selection> {
     spatiotemporal_subset::draw(lab, ui, context)
+}
+
+fn draw_dipl_data_pattern(
+    lab: &mut PluginLab,
+    ui: &Ui,
+    _plot_ui: &PlotUi<'_>,
+    _plot_context: &PlotContext,
+    context: PluginContext<'_>,
+) -> Option<Selection> {
+    dipl_data_pattern::draw(lab, ui, context)
 }
 
 const PLUGINS: &[PluginDefinition] = &[
     PluginDefinition {
         key: "path_comparison",
         title: "A/B path comparison",
-        description: "Compare paths, shapes, datatypes, and attributes in files A and B.",
-        help: "Compare the loaded files A and B by path, object kind, shape, datatype, and displayed attributes. Use the status buttons to filter paths; click a path to expand its details on both sides. Click a missing-path arrow to copy one object, or use Copy missing A -> B / B -> A for all missing objects. Click a Different icon to choose which side should replace the other at that path. Replacing a dataset also copies its values; replacing a group also replaces its children. Dataset values are not compared here.",
+        description: "Compare metadata paths in A and B, with optional on-demand dataset value checks.",
+        help: "Compare matching paths and metadata in files A and B, then check or resolve selected differences on demand.",
+        help_details: Some(path_comparison::draw_help_details),
         enabled: |settings| settings.path_comparison_enabled,
         icon: path_comparison::draw_icon,
         draw: draw_path_comparison,
@@ -80,7 +166,8 @@ const PLUGINS: &[PluginDefinition] = &[
         key: "value_comparison",
         title: "Dataset value comparison",
         description: "Compare matching numeric arrays from A or B as a 2D difference or ratio.",
-        help: "Choose a numeric dataset on the left, then pick a same-shaped dataset on the right from either file. Compare their difference or ratio in a 2D view. Select two dimensions to display and pin the others. Invalid values, fill values, and division by zero are excluded from the calculation. The buttons beside the plot show or hide positive, zero, and negative results and special classes; their counts refer to cells in the sampled 2D preview.",
+        help: "Compare two same-shaped numeric datasets as a 2D difference or ratio.",
+        help_details: Some(value_comparison::draw_help_details),
         enabled: |settings| settings.value_comparison_enabled,
         icon: value_comparison::draw_icon,
         draw: value_comparison::draw,
@@ -89,7 +176,8 @@ const PLUGINS: &[PluginDefinition] = &[
         key: "dataset_manipulation",
         title: "Dataset manipulation",
         description: "Create a new dataset from a slice or arithmetic on two datasets.",
-        help: "Choose a numeric dataset and slice it with independent start, stop, and step controls, or combine two matching datasets by addition, subtraction, multiplication, or division. Give the result a new dataset path in file A or B, or save it in a new HDF5 file. Existing datasets and files are protected. Slices keep their numeric datatype; integer addition, subtraction, and multiplication write i64 when the result fits, while division writes floating point values. Metadata attributes are not copied.",
+        help: "Create a dataset from a slice or arithmetic and write it to a new path or file.",
+        help_details: Some(dataset_manipulation::draw_help_details),
         enabled: |settings| settings.dataset_manipulation_enabled,
         icon: dataset_manipulation::draw_icon,
         draw: draw_dataset_manipulation,
@@ -98,37 +186,55 @@ const PLUGINS: &[PluginDefinition] = &[
         key: "spatiotemporal_subset",
         title: "Spatiotemporal subset",
         description: "Preview product coverage and export geographic and time subsets to NetCDF-4.",
-        help: "Choose a Dataset Browser source, a date or orbit range, and fields from a representative NetCDF product. Open Preview selected coverage for a static world map and two globe hemispheres. Enter latitude and longitude bounds in the spatial fields. The Native products view keeps each selected product in its own NetCDF group, with cropped spatial dimensions, coordinates, attributes, and an optional time subset. Combined time series joins grids or swaths along one leading dimension. Swaths keep per-sample coordinates, bounds, and scan direction; unequal scan lengths are padded with missing values. It reuses a CF time coordinate and orders products chronologically; without time, name the leading index dimension. The output group name is optional. Incompatible regular grids, variable units, calendars, and overlapping timestamps are rejected. Gridded mosaic combines valid samples in each grid cell using Mean, Newest, Oldest, Minimum, or Maximum. Newest and Oldest follow Dataset Browser product date/orbit order and CF time within each product. The companion count records all valid samples. Mosaic outputs include grid cell bounds. These methods do not apply quality flags or uncertainty weights, so combine scientifically comparable observations. Exports create a new .nc file and never replace an existing file.",
+        help: "Select indexed products and export a geographic and time subset as NetCDF-4.",
+        help_details: Some(spatiotemporal_subset::draw_help_details),
         enabled: |settings| settings.spatiotemporal_subset_enabled,
         icon: spatiotemporal_subset::draw_icon,
         draw: draw_spatiotemporal_subset,
+    },
+    PluginDefinition {
+        key: "dipl_data_pattern",
+        title: "DIPL data pattern",
+        description: "Export a strict DIPL data pattern or compare a selected file with one.",
+        help: "Export HDF5 or NetCDF structure and selected metadata as a DIPL data pattern, then strictly compare another file with it.",
+        help_details: Some(dipl_data_pattern::draw_help_details),
+        enabled: |settings| settings.dipl_data_pattern_enabled,
+        icon: dipl_data_pattern::draw_icon,
+        draw: draw_dipl_data_pattern,
     },
 ];
 
 #[derive(Default)]
 pub(super) struct PluginLab {
     selected: usize,
+    pending_file_pair: Option<(PathBuf, PathBuf)>,
     comparison: path_comparison::State,
     value_comparison: value_comparison::State,
     dataset_manipulation: dataset_manipulation::State,
     spatiotemporal_subset: spatiotemporal_subset::State,
+    dipl_data_pattern: dipl_data_pattern::State,
 }
 
 impl PluginLab {
+    fn request_file_pair(&mut self, a: PathBuf, b: PathBuf) {
+        self.pending_file_pair = Some((a, b));
+    }
+
+    pub(super) fn take_file_pair(&mut self) -> Option<(PathBuf, PathBuf)> {
+        self.pending_file_pair.take()
+    }
+
     pub fn set_picker_path(&mut self, target: FilePickerTarget, path: String) {
         match target {
             FilePickerTarget::ManipulationOutput => self.dataset_manipulation.new_file = path,
             FilePickerTarget::SubsetOutput => self.spatiotemporal_subset.output = path,
+            FilePickerTarget::DataPatternOutput => self.dipl_data_pattern.output = path,
+            FilePickerTarget::DataPatternInput => self.dipl_data_pattern.pattern = path,
             _ => {}
         }
     }
     pub fn help_topic(&self, settings: &Settings) -> (&'static str, &'static str) {
-        let available: Vec<_> = PLUGINS
-            .iter()
-            .filter(|plugin| (plugin.enabled)(settings))
-            .collect();
-        available
-            .get(self.selected.min(available.len().saturating_sub(1)))
+        self.help_plugin(settings)
             .map_or(
                 (
                     "Plugin Lab",
@@ -137,65 +243,78 @@ impl PluginLab {
                 |plugin| (plugin.title, plugin.help),
             )
     }
-    pub fn has_sync_request(&self) -> bool {
-        self.comparison.has_sync_request()
+    pub fn help_plugin_key(&self, settings: &Settings) -> Option<&'static str> {
+        self.help_plugin(settings).map(|plugin| plugin.key)
     }
-
-    pub fn is_syncing(&self) -> bool {
-        self.comparison.is_syncing()
+    fn help_plugin(&self, settings: &Settings) -> Option<&PluginDefinition> {
+        let available: Vec<_> = PLUGINS
+            .iter()
+            .filter(|plugin| (plugin.enabled)(settings))
+            .collect();
+        available
+            .get(self.selected.min(available.len().saturating_sub(1)))
+            .copied()
     }
-
-    pub fn start_requested_sync(&mut self, paths: &[PathBuf]) {
-        self.comparison.start_requested_sync(paths);
-    }
-    pub fn take_reload(&mut self) -> Option<(usize, PathBuf)> {
-        self.comparison.take_reload().or_else(|| {
-            self.dataset_manipulation
-                .take_reload()
-                .then(|| (0, PathBuf::new()))
-        })
+    pub(super) fn take_mutation_request(
+        &mut self,
+        paths: &[PathBuf],
+    ) -> Option<PluginMutationRequest> {
+        self.comparison
+            .take_mutation_request(paths)
+            .or_else(|| self.dataset_manipulation.take_mutation_request())
     }
     pub fn invalidate(&mut self) {
         self.comparison.invalidate();
         self.value_comparison.invalidate();
         self.dataset_manipulation.invalidate();
         self.spatiotemporal_subset.invalidate();
+        self.dipl_data_pattern.invalidate();
     }
 
     pub fn poll(&mut self, notices: &mut NoticeCenter) -> bool {
         self.comparison.poll(notices);
         self.value_comparison.poll(notices);
-        let manipulation_busy = self.dataset_manipulation.poll(notices);
         let subset_busy = self.spatiotemporal_subset.poll(notices);
+        let pattern_busy = self.dipl_data_pattern.poll(notices);
         self.comparison.is_busy()
             || self.value_comparison.is_busy()
-            || manipulation_busy
             || subset_busy
+            || pattern_busy
             || self.comparison.take_redraw()
             || self.value_comparison.take_redraw()
     }
 
-    pub fn is_busy(&self) -> bool {
-        self.comparison.is_busy()
-            || self.value_comparison.is_busy()
-            || self.dataset_manipulation.is_busy()
-            || self.spatiotemporal_subset.is_busy()
+    pub fn active_tasks(&self) -> Vec<PluginLoadingTask> {
+        let mut tasks = Vec::new();
+        tasks.extend(self.comparison.active_tasks());
+        tasks.extend(self.value_comparison.active_tasks());
+        tasks.extend(self.spatiotemporal_subset.active_tasks());
+        tasks.extend(self.dipl_data_pattern.active_tasks());
+        tasks
     }
 
-    pub fn active_task_labels(&self) -> Vec<&'static str> {
-        let mut labels = Vec::new();
-        labels.extend(self.comparison.active_task_labels());
-        labels.extend(self.value_comparison.active_task_labels());
-        labels.extend(self.dataset_manipulation.active_task_labels());
-        labels.extend(self.spatiotemporal_subset.active_task_labels());
-        labels
+    pub fn cancel_task(&mut self, task: PluginLoadingTask) {
+        match task {
+            PluginLoadingTask::PathComparison
+            | PluginLoadingTask::PathSynchronization
+            | PluginLoadingTask::DatasetContentComparison => self.comparison.cancel_task(task),
+            PluginLoadingTask::ValueComparison => self.value_comparison.cancel_task(task),
+            PluginLoadingTask::DatasetWrite => {}
+            PluginLoadingTask::ProductInspection
+            | PluginLoadingTask::CoveragePreview
+            | PluginLoadingTask::SubsetExport => self.spatiotemporal_subset.cancel_task(task),
+            PluginLoadingTask::DataPatternExport
+            | PluginLoadingTask::DataPatternComparison
+            | PluginLoadingTask::DataPatternPreview => self.dipl_data_pattern.cancel_task(task),
+        }
     }
 
     pub fn draw(
         &mut self,
         ui: &Ui,
         plot_ui: &PlotUi<'_>,
-        files: &mut [File],
+        plot_context: &PlotContext,
+        files: &[File],
         file_paths: &[PathBuf],
         settings: &Settings,
         selection: Option<&Selection>,
@@ -210,63 +329,62 @@ impl PluginLab {
             .filter(|(_, plugin)| (plugin.enabled)(settings))
             .collect();
         if available.is_empty() {
-            ui.text_wrapped("No plugins are enabled. Set viewer.plugins.<plugin>_enabled in settings/user/overrides.dip.");
+            empty_state(ui, &settings.palette, "No plugins are enabled. Set viewer.plugins.<plugin>_enabled in settings/user/overrides.dip.");
             return None;
         }
         self.selected = self.selected.min(available.len() - 1);
         let palette = &settings.palette;
-        {
-            let _rail_background = ui.push_style_color(StyleColor::ChildBg, palette.panel);
-            ui.child_window("plugin_icon_tabs")
-                .size([compiled_settings::PLUGIN_LAYOUT.rail_width, 0.0])
-                .build(ui, || {
-                    for (position, (_, plugin)) in available.iter().enumerate() {
-                        let clicked = ui.invisible_button(
-                            format!("##plugin_{}", plugin.key),
-                            [
-                                ui.content_region_avail()[0],
-                                compiled_settings::PLUGIN_LAYOUT.button_height,
-                            ],
-                        );
-                        let hovered = ui.is_item_hovered();
-                        if clicked {
-                            self.selected = position;
-                        }
-                        let min = ui.item_rect_min();
-                        let max = ui.item_rect_max();
-                        let active = self.selected == position;
-                        let background = if active {
-                            palette.view_selected
-                        } else if hovered {
-                            palette.view_hover
-                        } else {
-                            palette.view_idle
-                        };
-                        let border = if active {
-                            palette.view_border_selected
-                        } else {
-                            palette.view_border_idle
-                        };
-                        let draw = ui.get_window_draw_list();
-                        draw_control_surface(
-                            &draw,
-                            min,
-                            max,
-                            background,
-                            border,
-                            ui.clone_style().frame_rounding(),
-                        );
-                        (plugin.icon)(&draw, min, max, palette.view_stroke);
-                        item_tip(
-                            ui,
-                            settings.tutorial_tips,
-                            &format!("{} - {}", plugin.title, plugin.description),
-                            "Click to open this tool.",
-                        );
+        ui.child_window("plugin_icon_tabs")
+            .size([compiled_settings::PLUGIN_LAYOUT.rail_width, 0.0])
+            .build(ui, || {
+                for (position, (_, plugin)) in available.iter().enumerate() {
+                    let clicked = ui.invisible_button(
+                        format!("##plugin_{}", plugin.key),
+                        [
+                            ui.content_region_avail()[0],
+                            compiled_settings::PLUGIN_LAYOUT.button_height,
+                        ],
+                    );
+                    let hovered = ui.is_item_hovered();
+                    if clicked {
+                        self.selected = position;
                     }
-                });
-        }
-        ui.same_line_with_spacing(0.0, PANEL_GAP);
+                    let min = ui.item_rect_min();
+                    let max = ui.item_rect_max();
+                    let active = self.selected == position;
+                    let background = if active {
+                        palette.view_selected
+                    } else if hovered {
+                        palette.view_hover
+                    } else {
+                        palette.view_idle
+                    };
+                    let border = if active {
+                        palette.view_border_selected
+                    } else {
+                        palette.view_border_idle
+                    };
+                    let draw = ui.get_window_draw_list();
+                    draw_control_surface(
+                        &draw,
+                        min,
+                        max,
+                        background,
+                        border,
+                        ui.clone_style().frame_rounding(),
+                    );
+                    (plugin.icon)(&draw, min, max, palette.view_stroke);
+                    item_tip(
+                        ui,
+                        settings.tutorial_tips,
+                        &format!("{} - {}", plugin.title, plugin.description),
+                        "Click to open this tool.",
+                    );
+                }
+            });
+        let rail_max = ui.item_rect_max();
+        let separator_padding = PANEL_GAP;
+        ui.same_line_with_spacing(0.0, separator_padding * 2.0);
         let plugin = available[self.selected].1;
         let mut result = None;
         ui.child_window("plugin_tab_content")
@@ -278,6 +396,7 @@ impl PluginLab {
                     self,
                     ui,
                     plot_ui,
+                    plot_context,
                     PluginContext {
                         files,
                         file_paths,
@@ -290,6 +409,97 @@ impl PluginLab {
                     },
                 );
             });
+        let separator_x = rail_max[0] + separator_padding;
+        let window_top = ui.window_pos()[1];
+        let window_bottom = window_top + ui.window_size()[1];
+        draw_vertical_divider(
+            &ui.get_window_draw_list(),
+            separator_x,
+            window_top,
+            window_bottom,
+            palette.splitter_idle,
+        );
         result
+    }
+}
+
+fn example_pair(settings: &Settings, label: &str) -> Option<(PathBuf, PathBuf)> {
+    settings
+        .example_pairs
+        .iter()
+        .find(|pair| pair.label == label)
+        .map(|pair| (pair.paths[0].clone(), pair.paths[1].clone()))
+}
+
+fn needs_example_pair_button(file_paths: &[PathBuf]) -> bool {
+    file_paths.first().is_none() || file_paths.get(1).is_none()
+}
+
+pub(super) fn draw_example_pair_button(
+    ui: &Ui,
+    lab: &mut PluginLab,
+    settings: &Settings,
+    file_paths: &[PathBuf],
+    label: &str,
+) -> bool {
+    if !needs_example_pair_button(file_paths) {
+        return false;
+    }
+    let Some((a, b)) = example_pair(settings, label) else {
+        return false;
+    };
+    let clicked = ui.button(format!("Load example files A and B##example_pair_{label}"));
+    item_tip(
+        ui,
+        settings.tutorial_tips,
+        &format!("A: {}\nB: {}", display_path(&a), display_path(&b)),
+        "Load both bundled example files into file slots A and B.",
+    );
+    if clicked {
+        lab.request_file_pair(a, b);
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn help_topic_follows_the_selected_plugin() {
+        let settings = Settings::load().unwrap();
+        let mut lab = PluginLab::default();
+        assert_eq!(lab.help_topic(&settings).0, "A/B path comparison");
+        assert_eq!(lab.help_plugin_key(&settings), Some("path_comparison"));
+
+        lab.selected = 1;
+        assert_eq!(lab.help_topic(&settings).0, "Dataset value comparison");
+        assert_eq!(lab.help_plugin_key(&settings), Some("value_comparison"));
+    }
+
+    #[test]
+    fn comparison_example_pairs_resolve_and_queue() {
+        let settings = Settings::load().unwrap();
+        for label in ["Path comparison A + B", "Value comparison A + B"] {
+            let pair = example_pair(&settings, label).unwrap();
+            assert!(pair.0.is_file());
+            assert!(pair.1.is_file());
+        }
+
+        let pair = example_pair(&settings, "Path comparison A + B").unwrap();
+        let mut lab = PluginLab::default();
+        lab.request_file_pair(pair.0.clone(), pair.1.clone());
+        assert_eq!(lab.take_file_pair(), Some(pair));
+        assert!(lab.take_file_pair().is_none());
+    }
+
+    #[test]
+    fn example_pair_button_only_appears_until_both_slots_are_selected() {
+        assert!(needs_example_pair_button(&[]));
+        assert!(needs_example_pair_button(&[PathBuf::from("a.h5")]));
+        assert!(!needs_example_pair_button(&[
+            PathBuf::from("a.h5"),
+            PathBuf::from("b.h5"),
+        ]));
     }
 }

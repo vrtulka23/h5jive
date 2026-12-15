@@ -1,4 +1,8 @@
 ?descr "Flat geospatial map rendering and navigation."
+default_log_scale bool = false
+  ?descr "Start the map color scale in logarithmic mode using positive finite values."
+  !setup
+
 max_zoom float = 1024.0
   ?descr "Maximum flat map magnification relative to the world view."
   !condition ({.} >= 2 && {.} <= 4096)
@@ -13,6 +17,10 @@ zoom_factor float = 1.25
 
 show_pics bool = true
   ?descr "Show PICS region markers when the flat map opens."
+  !setup
+
+grid_labels bool = true
+  ?descr "Label latitude and longitude grid lines on the flat map and globe."
   !setup
 
 max_points int = 30000
@@ -31,5 +39,4 @@ point_radius float = 2.0
 pinned_default str = "middle"
   ?descr "Initial index for the fourth dimension of a geolocated 4D dataset."
   !options ["start", "middle", "end"]
-  !condition ({.} == "start" || {.} == "middle" || {.} == "end")
   !setup

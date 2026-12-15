@@ -1,0 +1,76 @@
+?descr "Compiled shared GUI spacing in logical pixels; rebuild to apply changes"
+table_cell_padding_x float = 8.0
+  ?descr "Horizontal inset in property and data table cells"
+  !condition ({.} >= 0 && {.} <= 64)
+
+table_cell_padding_y float = 5.0
+  ?descr "Vertical inset in property and data table cells"
+  !condition ({.} >= 0 && {.} <= 64)
+
+panel_padding_x float = 8.0
+  ?descr "Horizontal inset in ordinary panels"
+  !condition ({.} >= 0 && {.} <= 64)
+
+panel_padding_y float = 8.0
+  ?descr "Vertical inset in ordinary panels"
+  !condition ({.} >= 0 && {.} <= 64)
+
+browser_panel_padding_x float = 16.0
+  ?descr "Horizontal inset in Dataset Browser panels"
+  !condition ({.} >= 0 && {.} <= 64)
+
+browser_panel_padding_y float = 12.0
+  ?descr "Vertical inset in Dataset Browser panels"
+  !condition ({.} >= 0 && {.} <= 64)
+
+panel_gap float = 8.0
+  ?descr "Panel and ordinary item gap; control-table insets use half this value"
+  !condition ({.} >= 0 && {.} <= 64)
+
+control_inline_gap float = 4.0
+  ?descr "Small horizontal gap within a control row"
+  !condition ({.} >= 0 && {.} <= 64)
+
+control_frame_padding_x float = 6.0
+  ?descr "Horizontal padding inside buttons and inputs"
+  !condition ({.} >= 0 && {.} <= 64)
+
+control_frame_padding_y float = 3.0
+  ?descr "Vertical padding inside buttons and inputs"
+  !condition ({.} >= 0 && {.} <= 64)
+
+compact_item_spacing_x float = 6.0
+  ?descr "Horizontal gap for compact forms, pickers, and inner control spacing"
+  !condition ({.} >= 0 && {.} <= 64)
+
+compact_item_spacing_y float = 4.0
+  ?descr "Vertical gap for compact forms, pickers, and inner control spacing"
+  !condition ({.} >= 0 && {.} <= 64)
+
+content_padding_x float = 12.0
+  ?descr "Horizontal inset shared by dialog content and tooltips"
+  !condition ({.} >= 0 && {.} <= 64)
+
+content_padding_y float = 10.0
+  ?descr "Vertical inset shared by dialog content and tooltips"
+  !condition ({.} >= 0 && {.} <= 64)
+
+code_block_padding_x float = 10.0
+  ?descr "Horizontal inset in framed help examples"
+  !condition ({.} >= 0 && {.} <= 64)
+
+code_block_padding_y float = 8.0
+  ?descr "Vertical inset in framed help examples"
+  !condition ({.} >= 0 && {.} <= 64)
+
+tip_section_gap float = 10.0
+  ?descr "Vertical gap between sections of a tutorial tooltip"
+  !condition ({.} >= 0 && {.} <= 64)
+
+plot_button_height float = 26.0
+  ?descr "Shared height of plot value filters, zoom actions, and Linear/Log selectors"
+  !condition ({.} >= 20 && {.} <= 48)
+
+plot_value_panel_width float = 107.0
+  ?descr "Minimum value/control/legend panel width shared by 1D, 2D, 3D, world map, and globe views; enlarged only when needed to fit both full labels of the segmented Physical/Stored control"
+  !condition ({.} >= 96 && {.} <= 400)

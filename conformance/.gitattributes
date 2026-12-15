@@ -1,0 +1,2 @@
+# Pinned upstream documents retain their original bytes for hash verification.
+standards/*/source/*.html -whitespace

@@ -1,0 +1,170 @@
+# CF coverage for H5Jive's supported workflows
+
+H5Jive targets **CF 1.13 interpretation for the workflows it provides**. It is
+not a universal CF implementation or a general CF file validator. CF conformance
+is a property of a dataset; an application can implement particular CF features
+without supporting every construct permitted by the standard.
+
+The enforceable [product requirements](requirements.json) link supported
+behavior to code and exact tests. The [full reference inventory](reference-inventory.json)
+retains 216 imported requirement/recommendation records, including the delegated
+UGRID dependency. It is unreviewed reference material, not the product backlog
+or a requirement to add unsupported scientific workflows.
+
+## Coverage
+
+| Feature / workflow | Status | Boundary of the claim |
+| --- | --- | --- |
+| Numeric packing and explicit missing markers / validity limits | Tested in backend reads, statistics, and subset exports | Missingness is evaluated before unpacking; all vector markers are considered |
+| NetCDF default fills and implicit validity | Tested for backend interpretation | Type-specific NUG rules, floating-point spacing, signed-byte exception; plain HDF5 remains unaffected |
+| Exact 64-bit missing markers / validity | Tested in CF region API and statistics | Masking occurs before f64 conversion; returned numeric values remain f64 and may be rounded |
+| Wide integer subset exports | Restricted and tested | Masks are compared as integers. Valid 64-bit values not exactly representable as doubles are rejected before publication |
+| GUI missing-value classification | Tested | Tables/scalars, profiles, heatmaps, volumes, and shared world/globe data use explicit validity. Sampling, aggregation, and map caches preserve it |
+| Regular 1D geographic axes and static geolocated swaths | Supported, with focused tests | Generic NetCDF/CF dimension coordinates, geographic aliases and explicit / ancestor references take precedence; DIPL fills nonstandard metadata. No projected-coordinate transformation or dimension-aware lateral lookup |
+| Footprints and bounds | Partial | Rendering uses explicit quadrilaterals or configured regular-grid deduction. Bounds editing validates dimension identities and interval/polygon vertex counts; arbitrary polygons are not rendered |
+| Time filtering and combined-series time conversion | Supported for six calendar families | Standard/Gregorian, proleptic Gregorian, Julian, 365-day, 366-day, 360-day; series retain the calendar and require strictly increasing per-product time |
+| Native / series / mosaic numeric export encoding | Tested | Physical doubles; packing applied once, validity limits transformed, stale actual_range omitted; products can have different packing |
+| Retained export metadata dependencies | Tested within existing export layouts | Native/series exports include ancillary and cell-measure fields on the same grid, preserve scalar CRS containers and unit-length dimensioned CRS/grid-mapping variables as scalar outputs, and rewrite references. Retained links and real dimension identities are checked before publication. Incompatible, missing, or unsupported dependencies stop the export |
+| H5Jive-generated export metadata | Tested | Native, series, and mosaic exports declare CF-1.13, add CF geographic/time/channel metadata for generated variables, drop placeholder `standard_name` values (`unknown` or empty), and keep grouped references local. Other source variable metadata is copied without controlled-vocabulary validation |
+| Independent CF-1.13 certification | Not available | No CF 1.13 checker suite exists. The pinned IOOS compliance-checker provides its latest suite, `cf:1.12`, and is run independently across 14 export layouts with documented version, dimension-order, and grouped-check limitations |
+| Legacy `_Unsigned` reinterpretation | Not implemented | Native unsigned NetCDF types are supported; reinterpreting a signed variable through the legacy attribute is not |
+| General unit conversion and controlled-vocabulary validation | Not provided | Unit labels and geographic aliases are supported; there is no complete UDUNITS converter or standard-name-table validator |
+| UTC / TAI / leap-second / custom calendars / calendar=none | Not interpreted | Time interpretation reports unsupported calendars; unknown calendars never silently fall back to Gregorian |
+| Projected and rotated grids, parametric vertical coordinates | Not interpreted as those coordinate systems | Raw arrays remain inspectable where the storage type is supported. Geographic views require usable latitude/longitude coordinates |
+| Meshes / UGRID, ragged discrete sampling, general geometries, CF aggregation and gathering | No semantic decoder | Opening underlying NetCDF objects does not establish interpretation of their scientific topology or compression conventions |
+| SGRID, ACDD and other conventions | Outside this CF interpretation contract | Add separately versioned catalogs when corresponding functionality is provided |
+
+**The supported-workflow contract has executable evidence for all 14 registered requirements.**
+Run the verifier to establish PASS/FAIL for a checkout. This does not certify
+arbitrary files or imply support for the excluded features below.
+
+## Run and inspect the evidence
+
+```sh
+python3 conformance/verify.py cf-1.13
+```
+
+The independent checker environment is pinned in
+[requirements.txt](../../independent/ioos/requirements.txt). Create it once with
+Python 3.9 or newer:
+
+```sh
+python3 -m venv conformance/independent/ioos/.venv
+conformance/independent/ioos/.venv/bin/python -m pip install \
+  -r conformance/independent/ioos/requirements.txt
+```
+
+The verifier then executes 24 named Rust checks (20 in
+[cf_conformance.rs](../../../crates/data-source/tests/cf_conformance.rs) and
+four GUI/cache tests) plus the independent `ioos-json` adapter over 14 generated
+exports: 25 checks in total. The JSON catalog contains every exact command and
+implementation link. Tests create deterministic local fixtures and include
+classic NetCDF, NetCDF-4 and CDF-5 where relevant. A passing test is evidence
+for its assertions, not proof of every clause in the referenced CF chapter.
+
+| Check | Implementation | Exact test name |
+| --- | --- | --- |
+| Explicit validity | [numeric.rs](../../../crates/data-source/src/numeric.rs) | `cf_numeric_masks_before_unpacking_and_excludes_all_markers` |
+| Malformed metadata | [numeric.rs](../../../crates/data-source/src/numeric.rs) | `cf_numeric_rejects_conflicting_or_malformed_validity_attributes` |
+| Physical fill collision | [lib.rs](../../../crates/data-source/src/lib.rs), [statistics.rs](../../../crates/data-source/src/statistics.rs) | `scientific_validity_mask_survives_decoded_fill_collision` |
+| Default fills | [numeric.rs](../../../crates/data-source/src/numeric.rs) | `cf_netcdf_default_fill_and_implicit_limits_respect_storage_precision` |
+| Implicit limits | [numeric.rs](../../../crates/data-source/src/numeric.rs) | `cf_explicit_integer_fill_defines_implicit_range_unless_limits_are_declared` |
+| Exact integer masks | [integer.rs](../../../crates/data-source/src/numeric/integer.rs) | `scientific_integer_masks_keep_adjacent_64_bit_values_distinct` |
+| Calendar arithmetic | [cf/time.rs](../../../crates/data-source/src/cf/time.rs) | `cf_calendar_dates_keep_their_calendar_and_reform_rules` |
+| Calendar policy | [cf/time.rs](../../../crates/data-source/src/cf/time.rs) | `cf_calendar_date_filters_support_model_dates_and_reject_unknown_calendars` |
+| Group scope | [cf/mod.rs](../../../crates/data-source/src/cf/mod.rs) | `cf_references_obey_group_scope_and_explicit_paths` |
+| Geographic units | [geolocation.rs](../../../crates/data-source/src/geolocation.rs) | `cf_geographic_unit_aliases_do_not_turn_rotated_axes_into_geographic_axes` |
+| Model-calendar export | [subset/](../../../crates/data-source/src/subset/) | `cf_native_and_series_exports_exclude_vector_missing_values_and_keep_model_calendar` |
+| Physical export representation | [subset/](../../../crates/data-source/src/subset/) | `cf_all_subset_exports_write_physical_values_and_compatible_metadata` |
+| CF-1.13 declaration and generated metadata | [subset/](../../../crates/data-source/src/subset/) | `cf_exports_declare_cf_1_13_and_required_coordinate_metadata` |
+| Group-local references | [subset/dependencies.rs](../../../crates/data-source/src/subset/dependencies.rs) | `cf_exports_keep_group_references_local` |
+| Unit-length CRS containers | [subset/dependencies.rs](../../../crates/data-source/src/subset/dependencies.rs) | `cf_exports_preserve_unit_length_grid_mapping_containers` |
+| Lossy export rejection | [subset/](../../../crates/data-source/src/subset/) | `cf_subset_exports_reject_lossy_wide_integers_before_publication` |
+| Bounds editing | [metadata.rs](../../../crates/data-source/src/metadata.rs), [dimensions.rs](../../../crates/data-source/src/cf/dimensions.rs) | `cf_bounds_editor_validates_vertices_and_dimension_identity` |
+| Placeholder standard names | [subset/](../../../crates/data-source/src/subset/) | `cf_exports_drop_placeholder_standard_names` |
+
+### Independent IOOS checker
+
+The independent check runs
+`ioos/compliance-checker@d07d07732538f11d5def03931edfc956b88ecb09`
+(`6.1.1.dev169+gd07d07732`) with `-t cf:1.12 -c strict`. This is the latest
+available suite: at pinning time, PyPI release `6.1.0` did not include
+`cf:1.12`, and no `cf:1.13` suite existed in the upstream repository. It is
+therefore independent `cf:1.12` evidence for files declaring `CF-1.13`, not
+official CF 1.13 certification.
+
+The adapter rejects unexpected failures, zero-check runs, and malformed JSON;
+exit codes alone are never treated as proof. It accepts only these documented
+limitations:
+
+- `§2.6.1` reports that `Conventions` does not contain `"CF-1.12"` because the
+  exports correctly declare `CF-1.13`.
+- `§2.4` flags `row`/`column` auxiliary dimensions as `(A)` in root-level series
+  and flags trailing spectral channels in 4-D exports. CF 1.13 makes this
+  ordering a recommendation, while H5Jive preserves its established 4-D
+  channel-trailing layout.
+- For multi-group files, the checker's
+  `check_invalid_same_named_dimension_across_groups` check is skipped because
+  its `cf:1.12` implementation assumes every group has a local `time` dimension
+  and compares Python `Dimension` object identity across sibling groups. It
+  does not test the section 2.7.1 rule for out-of-group references. The
+  `cf_exports_keep_group_references_local` test covers local references and
+  root-only `Conventions`/`external_variables` directly.
+
+See [the independent checker guide](../../independent/ioos/README.md) for exact
+invocation and raw-report locations.
+
+## Export and discovery boundaries
+
+Common-grid dependencies are automatically included in native and series
+exports. Scalar CRS definitions are retained, and a unit-length dimensioned
+CRS or grid-mapping container is written as a scalar output so its references
+remain valid; series reject differing relationship
+metadata or CRS definitions. Ancillary or cell-measure arrays with different
+layouts, integer bit-mask exports, and unsupported retained bounds/climatology
+layouts produce explicit errors before publication. Uncopied regular-axis bounds
+references are omitted. These are export capability limits, not silently dangling
+references. Mosaics replace source ancillary links with their generated count
+field and omit source CRS/cell-measure/formula/bounds relationships that no longer
+describe the new grid. This does not add a CRS transformation or quality-flag
+aggregation method.
+
+New exact tests supplement the table above:
+
+- `cf_exports_reconcile_crs_ancillary_and_cell_measure_dependencies`
+- `cf_exports_preserve_unit_length_grid_mapping_containers`
+- `cf_exports_declare_cf_1_13_and_required_coordinate_metadata`
+- `cf_exports_keep_group_references_local`
+- `cf_exports_drop_placeholder_standard_names`
+- `cf_generic_dimension_coordinates_take_precedence_over_dipl_fallback`
+- `core::cf_conformance::tests::cf_gui_consumers_preserve_valid_decoded_fill_collisions`
+- `core::cf_conformance::tests::cf_gui_consumers_preserve_adjacent_64_bit_integer_masks`
+- `core::cf_conformance::tests::cf_geographic_aggregation_keeps_averages_equal_to_stored_fill`
+- `core::map_plane_cache::tests::plane_cache_preserves_explicit_validity_for_fill_collisions`
+
+GUI consumer tests are in
+[core/cf_conformance.rs](../../../crates/h5jive/src/core/cf_conformance.rs),
+cache tests in [map_plane_cache.rs](../../../crates/h5jive/src/core/map_plane_cache.rs),
+and dependency handling in [subset/dependencies.rs](../../../crates/data-source/src/subset/dependencies.rs).
+
+## Pinned references
+
+The [CF 1.13 specification](https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html)
+is the versioned scientific reference. Its
+[official conformance summary](source/conformance.html) is pinned locally
+with the original URL and SHA-256 in the catalog, retrieved 2026-12-14. CF
+publishes its documents under CC0. Local requirement IDs are H5Jive IDs.
+
+The [NetCDF attribute-convention snapshot](source/netcdf-attribute-conventions.html)
+is from Unidata's NetCDF-C 4.10.1 documentation, retrieved 2026-12-14. It supplies
+the NUG default-fill and implicit-validity rules; its original URL and hash are
+also pinned in the catalog. It is a separate Unidata document, not a CF-authored
+CC0 document. Source snapshots retain their original notices.
+
+The independent checker revision is pinned in
+[requirements.txt](../../independent/ioos/requirements.txt), and the adapter is
+[run.py](../../independent/ioos/run.py). Both files are hashed as evidence in
+the conformance report.
+
+Useful future GUI changes require separate discussion. This evidence work adds
+no GUI controls or appearance changes.

@@ -5,6 +5,37 @@ pub(crate) fn geo_action_width(ui: &Ui, settings: &Settings) -> f32 {
     settings.update_button_width.min(width * 0.23)
 }
 
+/// Above this many samples, filled circles cost too many vertices for a
+/// single ImGui frame. Draw one four-vertex cell per sample instead.
+pub(crate) const DENSE_GEO_POINT_THRESHOLD: usize = 100_000;
+
+/// Stride that keeps a point cloud within the current sample budget. Drawing
+/// stale higher-detail data while a lower-detail request loads then remains
+/// bounded during zoom-out transitions.
+pub(crate) fn geo_point_stride(point_count: usize, budget: usize) -> usize {
+    point_count.div_ceil(budget.max(1)).max(1)
+}
+
+pub(crate) fn draw_geo_point(
+    draw: &DrawListMut<'_>,
+    center: [f32; 2],
+    radius: f32,
+    color: [f32; 4],
+    dense: bool,
+) {
+    if dense {
+        draw.add_rect(
+            [center[0] - radius, center[1] - radius],
+            [center[0] + radius, center[1] + radius],
+            color,
+        )
+        .filled(true)
+        .build();
+    } else {
+        draw.add_circle(center, radius, color).filled(true).build();
+    }
+}
+
 const GEO_SPECIAL_BUTTON_HEIGHT: f32 = 24.0;
 const GEO_SPECIAL_BUTTON_WIDTH: f32 = 40.0;
 
@@ -208,41 +239,62 @@ fn pixel_style_button(
 pub(crate) fn draw_layer_controls(
     ui: &Ui,
     id: &str,
+    show_dummy_color: bool,
     dummy_color: &mut bool,
     dummy_rgb: &mut [f32; 3],
     data_opacity: &mut f32,
     palette: &Palette,
     tutorial_tips: bool,
 ) {
-    let _dummy_button_color = (*dummy_color).then(|| {
-        ui.push_style_color(
-            StyleColor::Button,
-            mix_color(palette.panel, palette.accent, 0.32),
-        )
-    });
-    if ui.button(format!("Dummy color##{id}")) {
-        *dummy_color = !*dummy_color;
+    if show_dummy_color {
+        let _dummy_button_color = (*dummy_color).then(|| {
+            ui.push_style_color(
+                StyleColor::Button,
+                mix_color(palette.panel, palette.accent, 0.32),
+            )
+        });
+        if ui.button(format!("Dummy color##{id}")) {
+            *dummy_color = !*dummy_color;
+        }
+        item_tip(
+            ui,
+            tutorial_tips,
+            "",
+            "Use one color for ordinary satellite pixels.",
+        );
+        drop(_dummy_button_color);
+        let remaining = ui.content_region_avail()[0];
+        let color_width = (ui.frame_height() * 2.0).max(24.0);
+        let inline_color = remaining >= CONTROL_INLINE_GAP + color_width;
+        if inline_color {
+            ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
+        }
+        ui.set_next_item_width(if inline_color {
+            color_width
+        } else {
+            ui.content_region_avail()[0].max(1.0)
+        });
+        ui.color_edit3_config(format!("##dummy_picker_{id}"), dummy_rgb)
+            .flags(ColorEditFlags::NO_INPUTS | ColorEditFlags::NO_LABEL)
+            .build();
+        item_tip(
+            ui,
+            tutorial_tips,
+            "Choose the color used for ordinary satellite pixels when Dummy color is on.",
+            "Pick a color that stands out against the map background.",
+        );
     }
-    item_tip(
-        ui,
-        tutorial_tips,
-        "",
-        "Use one color for ordinary satellite pixels.",
-    );
-    drop(_dummy_button_color);
-    ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
-    ui.color_edit3_config(format!("##dummy_picker_{id}"), dummy_rgb)
-        .flags(ColorEditFlags::NO_INPUTS | ColorEditFlags::NO_LABEL)
-        .build();
-    item_tip(
-        ui,
-        tutorial_tips,
-        "Choose the color used for ordinary satellite pixels when Dummy color is on.",
-        "Pick a color that stands out against the map background.",
-    );
-    ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
-    ui.text("Data opacity");
-    ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
+    let opacity_label = "Data opacity";
+    let opacity_label_width = ui.calc_text_size(opacity_label)[0];
+    let inline_opacity =
+        ui.content_region_avail()[0] >= opacity_label_width + CONTROL_INLINE_GAP + 40.0;
+    if inline_opacity {
+        ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
+    }
+    ui.text(opacity_label);
+    if inline_opacity {
+        ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
+    }
     ui.set_next_item_width(ui.content_region_avail()[0].max(1.0));
     let mut opacity_percent = (*data_opacity * 100.0).round() as i32;
     if ui.slider(format!("##data_opacity_{id}"), 0, 100, &mut opacity_percent) {
@@ -335,10 +387,12 @@ pub(crate) fn draw_geo_view_controls(
     pinned_axis_name: &str,
     palette: &Palette,
     tutorial_tips: bool,
+    show_dummy_color: bool,
 ) {
     draw_layer_controls(
         ui,
         id,
+        show_dummy_color,
         &mut options.dummy_color,
         &mut options.dummy_rgb,
         &mut options.opacity,
@@ -404,12 +458,14 @@ pub(crate) fn draw_geo_controls(
     };
     let action_width = geo_action_width(ui, settings);
     let special_width = geo_special_width(has_scan);
-    if let Some(_table) = begin_control_columns_with_special(
+    if let Some(columns) = begin_control_columns_with_special(
         ui,
         &format!("{id}_controls"),
         special_width,
         action_width,
+        280.0,
     ) {
+        let show_dummy_color = controls.show_dummy_color;
         draw_geo_view_controls(
             ui,
             &format!("##{id}_pixel_style"),
@@ -418,6 +474,7 @@ pub(crate) fn draw_geo_controls(
             pinned_axis_name,
             &settings.palette,
             settings.tutorial_tips,
+            show_dummy_color,
         );
         changes.site_changed = draw_pics_controls(
             ui,
@@ -428,6 +485,9 @@ pub(crate) fn draw_geo_controls(
             &settings.pics_sites,
             settings.tutorial_tips,
         );
+        if columns.stacked {
+            ui.table_next_row();
+        }
         ui.table_next_column();
         let available = ui.content_region_avail()[0].max(1.0);
         if has_scan {
@@ -475,6 +535,9 @@ pub(crate) fn draw_geo_controls(
         if has_scan {
             controls.applied.scan_filter = controls.draft.scan_filter;
         }
+        if columns.stacked {
+            ui.table_next_row();
+        }
         ui.table_next_column();
         let pending = DraftPair::new(&controls.draft, &mut controls.applied).pending();
         if draw_update_button_with_height(ui, settings, pending, geo_update_height(ui, settings)) {
@@ -515,7 +578,7 @@ pub(crate) fn draw_pics_controls(
         .and_then(|selected| groups.iter().position(|group| *group == selected))
         .map_or(0, |index| index + 1);
     if available >= 480.0 {
-        ui.same_line();
+        ui.same_line_with_spacing(0.0, PANEL_GAP);
     }
     ui.set_next_item_width(150.0_f32.min(available));
     if ui.combo_simple_string(
@@ -546,7 +609,7 @@ pub(crate) fn draw_pics_controls(
         .and_then(|selected| site_indices.iter().position(|&index| index == selected))
         .map_or(0, |index| index + 1);
     if available >= 350.0 {
-        ui.same_line();
+        ui.same_line_with_spacing(0.0, PANEL_GAP);
     }
     ui.set_next_item_width(160.0_f32.min(available));
     let changed =
@@ -571,28 +634,17 @@ pub(crate) fn observation_color(
     range: Option<(f64, f64)>,
     dummy_color: bool,
     dummy_rgb: [f32; 3],
-    plot_ctx: &PlotContext,
     settings: &Settings,
     palette: &Palette,
+    logarithmic: bool,
 ) -> [f32; 4] {
     point.special.map_or_else(
         || {
             if dummy_color {
                 return [dummy_rgb[0], dummy_rgb[1], dummy_rgb[2], 1.0];
             }
-            let fraction = range.map_or(0.5, |(lo, hi)| {
-                if hi > lo {
-                    ((point.value - lo) / (hi - lo)) as f32
-                } else {
-                    0.5
-                }
-            });
-            continuous_color(
-                plot_ctx,
-                fraction,
-                settings.heatmap_colormap_preset,
-                palette,
-            )
+            let fraction = color_fraction(point.value, range, logarithmic);
+            continuous_color(fraction, settings.data_colormap(), palette)
         },
         |special| special.color(palette),
     )
@@ -627,8 +679,8 @@ mod tests {
             .unwrap()
             .build();
         let settings = Settings::load().unwrap();
-        let mut map = GeoViewControls::new(true);
-        let mut globe = GeoViewControls::new(true);
+        let mut map = GeoViewControls::new(true, false);
+        let mut globe = GeoViewControls::new(true, true);
         let mut selected_pics = 0;
         let mut selected_group = None;
         let ui = context.frame();
@@ -676,5 +728,66 @@ mod tests {
                     &settings,
                 );
             });
+    }
+
+    #[test]
+    fn dummy_color_control_is_optional_per_geospatial_view() {
+        use dear_app::imgui::{Condition, Context, MouseButton};
+
+        let settings = Settings::load().unwrap();
+        for show_dummy_color in [false, true] {
+            let mut context = Context::create();
+            context.set_ini_filename(None::<String>).unwrap();
+            context.io_mut().set_display_size([700.0, 200.0]);
+            context.io_mut().set_delta_time(1.0 / 60.0);
+            context
+                .font_atlas()
+                .try_claim_legacy_renderer()
+                .unwrap()
+                .build();
+            let mut dummy_color = false;
+            let mut dummy_rgb = [
+                settings.palette.accent[0],
+                settings.palette.accent[1],
+                settings.palette.accent[2],
+            ];
+            let mut opacity = 0.5;
+            let draw = |context: &mut Context,
+                        dummy_color: &mut bool,
+                        dummy_rgb: &mut [f32; 3],
+                        opacity: &mut f32| {
+                let ui = context.frame();
+                ui.window("Dummy color control")
+                    .position([0.0, 0.0], Condition::Always)
+                    .size([700.0, 100.0], Condition::Always)
+                    .build(|| {
+                        ui.set_cursor_screen_pos([20.0, 20.0]);
+                        draw_layer_controls(
+                            ui,
+                            "test",
+                            show_dummy_color,
+                            dummy_color,
+                            dummy_rgb,
+                            opacity,
+                            &settings.palette,
+                            false,
+                        );
+                    });
+                context.end_frame();
+            };
+
+            draw(&mut context, &mut dummy_color, &mut dummy_rgb, &mut opacity);
+            context.io_mut().add_mouse_pos_event([24.0, 30.0]);
+            draw(&mut context, &mut dummy_color, &mut dummy_rgb, &mut opacity);
+            context
+                .io_mut()
+                .add_mouse_button_event(MouseButton::Left, true);
+            draw(&mut context, &mut dummy_color, &mut dummy_rgb, &mut opacity);
+            context
+                .io_mut()
+                .add_mouse_button_event(MouseButton::Left, false);
+            draw(&mut context, &mut dummy_color, &mut dummy_rgb, &mut opacity);
+            assert_eq!(dummy_color, show_dummy_color);
+        }
     }
 }

@@ -26,8 +26,7 @@ pub(super) struct State {
     ranges: Vec<[String; 3]>,
     output_path: String,
     pub(super) new_file: String,
-    job: BackgroundJob<Destination, String>,
-    reload: bool,
+    request: Option<DatasetOperationRequest>,
 }
 
 impl Default for State {
@@ -45,8 +44,7 @@ impl Default for State {
             ranges: Vec::new(),
             output_path: "/result".into(),
             new_file: String::new(),
-            job: BackgroundJob::default(),
-            reload: false,
+            request: None,
         }
     }
 }
@@ -64,33 +62,20 @@ impl State {
                 .map(|choice| (choice.file, choice.path.clone()));
         }
         self.choices.clear();
+        self.request = None;
     }
-    pub fn poll(&mut self, notices: &mut NoticeCenter) -> bool {
-        let mut updated = false;
-        if let Some((destination, result)) = self.job.poll("Dataset operation worker stopped") {
-            self.reload = destination != Destination::NewFile;
-            match result {
-                Ok(message) => notices.success(message),
-                Err(error) => notices.error(format!("Could not save dataset: {error}")),
-            }
-            updated = true;
-        }
-        self.job.is_busy() || updated
-    }
-
-    pub fn is_busy(&self) -> bool {
-        self.job.is_busy()
-    }
-
-    pub fn active_task_labels(&self) -> Vec<&'static str> {
-        if self.job.is_busy() {
-            vec!["dataset write"]
-        } else {
-            Vec::new()
-        }
-    }
-    pub fn take_reload(&mut self) -> bool {
-        std::mem::take(&mut self.reload)
+    pub(super) fn take_mutation_request(&mut self) -> Option<PluginMutationRequest> {
+        let request = self.request.take()?;
+        let target = match self.destination {
+            Destination::A => Some(0),
+            Destination::B => Some(1),
+            Destination::NewFile => None,
+        };
+        Some(PluginMutationRequest {
+            target,
+            task: PluginLoadingTask::DatasetWrite,
+            work: Box::new(move || execute_dataset_operation(&request)),
+        })
     }
 }
 
@@ -138,6 +123,21 @@ pub(super) fn draw_icon(draw: &DrawListMut<'_>, min: [f32; 2], max: [f32; 2], co
     draw.add_line([x, y - 5.0], [x, y + 5.0], color)
         .thickness(1.6)
         .build();
+}
+
+pub(super) fn draw_help_details(ui: &Ui, palette: &Palette) {
+    help_heading(ui, palette, "Inputs and operations");
+    help_paragraph(
+        ui,
+        palette,
+        "Choose a numeric dataset and a destination, then slice it or combine it with a same-shaped dataset using Add, Subtract, Multiply, or Divide. Slice ranges use an inclusive start, exclusive stop, and step. A slice preserves the source datatype; integer results use i64 when they fit, integer division writes floating-point values, two f32 inputs produce f32, and f64 inputs produce f64.",
+    );
+    help_heading(ui, palette, "Output and limitations");
+    help_paragraph(
+        ui,
+        palette,
+        "The new dataset is written under the requested path in file A, file B, or a new HDF5 file. Existing datasets and files are never overwritten. Source metadata attributes are not copied. Inputs can be HDF5 or NetCDF-4; classic NetCDF inputs need conversion to HDF5 first.",
+    );
 }
 
 #[derive(Clone, Copy)]
@@ -271,7 +271,7 @@ pub(super) fn segmented_control<T: Copy + PartialEq>(
     let mut group_min = [0.0; 2];
     let mut group_max = [0.0; 2];
     let _rounding = ui.push_style_var(StyleVar::FrameRounding(0.0));
-    let _spacing = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+    let _spacing = ui.push_style_var(StyleVar::ItemSpacing(FLUSH_ITEM_SPACING));
     let vertical_width = ui.content_region_avail()[0]
         .min(max_width.unwrap_or(f32::INFINITY))
         .max(1.0);
@@ -316,7 +316,7 @@ pub(super) fn segmented_control<T: Copy + PartialEq>(
         }
         group_max = max;
         draw_segment_icon(ui, icon, ui.style_color(StyleColor::Text));
-        item_tip(ui, tutorial_tips, tip, tip);
+        item_tip(ui, tutorial_tips, tip, "");
     }
     ui.get_window_draw_list()
         .add_rect(group_min, group_max, border)
@@ -350,7 +350,11 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
         }
     }
     if state.choices.is_empty() {
-        ui.text_wrapped("Load an HDF5 or NetCDF-4 file with a numeric dataset.");
+        empty_state(
+            ui,
+            &context.settings.palette,
+            "Load an HDF5 or NetCDF-4 file with a numeric dataset.",
+        );
         return None;
     }
     state.left = state.left.min(state.choices.len() - 1);
@@ -539,7 +543,12 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
         ui.text_disabled("Source attributes are not copied to the result.");
         ui.spacing();
         let create_clicked = {
-            let _disabled = ui.begin_disabled_with_cond(state.job.is_busy());
+            let allowed = match state.destination {
+                Destination::A => context.write_allowed[0],
+                Destination::B => context.write_allowed[1],
+                Destination::NewFile => true,
+            };
+            let _disabled = ui.begin_disabled_with_cond(!allowed);
             let palette = &context.settings.palette;
             let _button = ui.push_style_color(StyleColor::Button, palette.accent);
             let _hover = ui.push_style_color(
@@ -612,28 +621,7 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
             });
             match spec {
                 Ok(spec) => {
-                    let destination = state.destination;
-                    let release = match destination {
-                        Destination::A | Destination::B => {
-                            let slot = if destination == Destination::A { 0 } else { 1 };
-                            if !context.write_allowed[slot] {
-                                Err("Finish file loading or synchronization and apply or discard pending inspector edits before writing to A/B".into())
-                            } else {
-                                context.files[slot]
-                                    .release_for_edit()
-                                    .map_err(|error| error.to_string())
-                            }
-                        }
-                        Destination::NewFile => Ok(()),
-                    };
-                    match release {
-                        Ok(()) => {
-                            state
-                                .job
-                                .start(destination, move |_| execute_dataset_operation(&spec));
-                        }
-                        Err(error) => context.notices.error(error),
-                    }
+                    state.request = Some(spec);
                 }
                 Err(error) => context.notices.error(error),
             }

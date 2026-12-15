@@ -6,3 +6,5 @@ value_comparison_enabled bool = true
 dataset_manipulation_enabled bool = true
 
 spatiotemporal_subset_enabled bool = true
+
+dipl_data_pattern_enabled bool = true

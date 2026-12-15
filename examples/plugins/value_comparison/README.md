@@ -7,6 +7,9 @@ cargo run -p h5jive --example generate_value_comparison_demo
 cargo run -p h5jive -- examples/plugins/value_comparison/value_demo_a.hdf5 examples/plugins/value_comparison/value_demo_b.hdf5
 ```
 
+When fewer than two files are loaded, the panel's **Load example files A and
+B** button loads both demo files into the A and B slots in one step.
+
 In Plugin Lab, choose the **Dataset value comparison** icon. Select
 `A · /field/plane` on the left and `B · /field/plane` on the right. Both planes
 contain a broad Gaussian peak and a smaller peak. Their positions and strengths

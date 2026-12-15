@@ -1,8 +1,7 @@
-?descr "GUI and data palette for one appearance profile"
+?descr "GUI palette for one appearance profile; active data colors come from data color profiles"
 base str
   !options ["dark", "light", "classic"]
   !labels ["Dark", "Light", "Classic"]
-  !condition ({.} == "dark" || {.} == "light" || {.} == "classic")
   !setup
 
 rounding float
@@ -29,6 +28,14 @@ muted str
   !format "#[0-9A-Fa-f]{6}"
 
 accent str
+  !format "#[0-9A-Fa-f]{6}"
+
+status_same str = "#52C97A"
+  ?descr "Matching comparison results and verified check marks; green by default"
+  !format "#[0-9A-Fa-f]{6}"
+
+status_different str = "#F05D5D"
+  ?descr "Different comparison results; red by default"
   !format "#[0-9A-Fa-f]{6}"
 
 notice_info str

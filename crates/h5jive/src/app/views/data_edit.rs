@@ -1,6 +1,37 @@
 use super::super::*;
 
+fn centered_input_padding(text_width: f32, cell_width: f32, frame_padding: [f32; 2]) -> [f32; 2] {
+    [
+        ((cell_width - text_width) * 0.5).max(frame_padding[0]),
+        frame_padding[1],
+    ]
+}
+
 impl App {
+    pub(super) fn cell_edit_footer_height(&self, ui: &Ui) -> f32 {
+        if self.dataset.pending_cell_edits.is_empty() {
+            0.0
+        } else {
+            ui.frame_height_with_spacing() + 2.0 * ui.clone_style().item_spacing()[1] + 4.0
+        }
+    }
+
+    pub(super) fn draw_cell_edit_footer(
+        &mut self,
+        ui: &Ui,
+        selection: &Selection,
+        followed_by_controls: bool,
+    ) {
+        if self.dataset.pending_cell_edits.is_empty() {
+            return;
+        }
+        ui.separator();
+        self.draw_cell_edit_bar(ui, selection);
+        if followed_by_controls {
+            ui.separator();
+        }
+    }
+
     pub(super) fn draw_cell_edit_bar(&mut self, ui: &Ui, selection: &Selection) {
         let count = self
             .dataset
@@ -68,13 +99,14 @@ impl App {
         &mut self,
         ui: &Ui,
         key: CellKey,
-        value: f64,
-        fill_value: Option<f64>,
+        displayed: EditableCellValue<'_>,
         decimals: usize,
         palette: &Palette,
         width: f32,
     ) {
         let staged = self.dataset.pending_cell_edits.get(&key).cloned();
+        let physical_values = self.dataset.numeric_packing.is_some()
+            && self.workspace.value_visibility.encoding == h5jive_data::ValueEncoding::Physical;
         let cell_width = (width - 2.0 * TABLE_CELL_PADDING[0]).max(40.0);
         let cell_height = ui.frame_height();
         let editing = self
@@ -88,15 +120,23 @@ impl App {
                 ui.set_keyboard_focus_here();
                 editor.focus = false;
             }
+            let frame_padding = ui.clone_style().frame_padding();
+            let input_padding = centered_input_padding(
+                ui.calc_text_size(&editor.text)[0],
+                cell_width,
+                frame_padding,
+            );
             ui.set_next_item_width(cell_width);
-            let submitted = ui
-                .input_text(
+            let submitted = {
+                let _padding = ui.push_style_var(StyleVar::FramePadding(input_padding));
+                ui.input_text(
                     format!("##edit_{:?}_{}_{}", key.coordinates, key.file, key.path),
                     &mut editor.text,
                 )
                 .auto_select_all(true)
                 .enter_returns_true(true)
-                .build();
+                .build()
+            };
             item_tip(
                 ui,
                 self.settings.tutorial_tips,
@@ -106,7 +146,7 @@ impl App {
             let cancelled = ui.is_item_deactivated() && !submitted;
             if submitted {
                 let editor = self.dataset.cell_editor.take().unwrap();
-                match self.session.files[key.file].validate_numeric_edit(&key.path, &editor.text) {
+                match self.session.files[key.file].validate_cell_edit(&key.path, &editor.text) {
                     Ok(replacement) => {
                         if replacement == editor.original {
                             self.dataset.pending_cell_edits.remove(&key);
@@ -133,19 +173,34 @@ impl App {
             }
             return;
         }
-        let special = staged
-            .as_ref()
-            .and_then(|edit| edit.replacement.parse::<f64>().ok())
-            .map_or_else(
-                || SpecialValue::from_value(value, fill_value),
-                |replacement| SpecialValue::from_value(replacement, fill_value),
-            );
-        let label = if let Some(special) = special {
-            special.label().to_owned()
-        } else if let Some(edit) = &staged {
-            edit.replacement.clone()
-        } else {
-            format_value(value, decimals)
+        let (special, label) = match displayed {
+            EditableCellValue::Numeric {
+                value,
+                fill_value,
+                special,
+            } => {
+                let special = staged
+                    .as_ref()
+                    .and_then(|edit| edit.replacement.parse::<f64>().ok())
+                    .map_or_else(
+                        || special,
+                        |replacement| SpecialValue::from_value(replacement, fill_value),
+                    );
+                let label = if let Some(special) = special {
+                    special.label().to_owned()
+                } else if let Some(edit) = &staged {
+                    edit.replacement.clone()
+                } else {
+                    format_value(value, decimals)
+                };
+                (special, label)
+            }
+            EditableCellValue::Text(value) => (
+                None,
+                staged
+                    .as_ref()
+                    .map_or_else(|| value.to_owned(), |edit| edit.replacement.clone()),
+            ),
         };
         let _color =
             special.map(|special| ui.push_style_color(StyleColor::Text, special.color(palette)));
@@ -162,7 +217,7 @@ impl App {
         }
         let _button_color = ui.push_style_color(StyleColor::Button, [0.0, 0.0, 0.0, 0.0]);
         let _button_border = ui.push_style_var(StyleVar::FrameBorderSize(0.0));
-        let _left_align = ui.push_style_var(StyleVar::ButtonTextAlign([0.0, 0.5]));
+        let _center_align = ui.push_style_var(StyleVar::ButtonTextAlign([0.5, 0.5]));
         let clicked = ui.button_with_size(
             format!(
                 "{label}##cell_{:?}_{}_{}",
@@ -172,16 +227,31 @@ impl App {
         );
         let hovered = ui.is_item_hovered();
         if hovered {
-            ui.set_mouse_cursor(Some(MouseCursor::TextInput));
+            ui.set_mouse_cursor(Some(if physical_values {
+                MouseCursor::NotAllowed
+            } else {
+                MouseCursor::TextInput
+            }));
         }
         item_tip(
             ui,
             self.settings.tutorial_tips,
             "",
-            "Click to edit this cell. Press Enter to stage the change.",
+            if physical_values {
+                "Switch to Stored values to edit exact stored samples."
+            } else {
+                "Click to edit this cell. Press Enter to stage the change."
+            },
         );
         if clicked {
-            match self.session.files[key.file].numeric_cell(&key.path, &key.coordinates) {
+            if physical_values {
+                self.show_notice(
+                    NoticeKind::Info,
+                    "Switch to Stored values to edit exact stored samples.",
+                );
+                return;
+            }
+            match self.session.files[key.file].cell_text(&key.path, &key.coordinates) {
                 Ok(original) => {
                     let text = if let Some(special) = special {
                         special.label().to_owned()
@@ -221,24 +291,14 @@ impl App {
             ui.text_wrapped("This dataset has staged cell changes. Apply or discard them before switching datasets.");
             let button_width = ui.calc_text_size("Apply changes")[0] + 24.0;
             let button_size = [button_width, ui.frame_height()];
-            if draw_accent_button(
-                ui,
-                &self.settings.palette,
-                "Apply changes##switch_dataset",
-                button_size,
-            ) {
+            if draw_dialog_button(ui, "Apply changes##switch_dataset", button_size) {
                 self.start_cell_edit_job(&current);
                 if self.dataset.cell_edit_job.is_some() {
                     ui.close_current_popup();
                 }
             }
             ui.same_line_with_spacing(0.0, PANEL_GAP);
-            if draw_accent_button(
-                ui,
-                &self.settings.palette,
-                "Discard##switch_dataset",
-                button_size,
-            ) {
+            if draw_dialog_button(ui, "Discard##switch_dataset", button_size) {
                 self.dataset
                     .pending_cell_edits
                     .retain(|key, _| key.file != current.file || key.path != current.path);
@@ -248,12 +308,7 @@ impl App {
                 ui.close_current_popup();
             }
             ui.same_line_with_spacing(0.0, PANEL_GAP);
-            if draw_accent_button(
-                ui,
-                &self.settings.palette,
-                "Cancel##switch_dataset",
-                button_size,
-            ) {
+            if draw_dialog_button(ui, "Cancel##switch_dataset", button_size) {
                 self.session.queued_selection = None;
                 ui.close_current_popup();
             }
@@ -261,39 +316,7 @@ impl App {
     }
 
     pub(crate) fn start_cell_edit_job(&mut self, selection: &Selection) {
-        if self.dataset.cell_edit_job.is_some()
-            || self.dataset.bulk_replace_job.is_some()
-            || self.workspace.plugins.is_busy()
-            || self
-                .session
-                .file_open_jobs
-                .iter()
-                .any(BackgroundJob::is_busy)
-        {
-            self.show_notice(
-                NoticeKind::Error,
-                "Wait for file operations to finish before applying edits.",
-            );
-            return;
-        }
         let slot = selection.file;
-        let file_path = self.session.file_paths[slot].clone();
-        if self
-            .session
-            .file_paths
-            .iter()
-            .enumerate()
-            .any(|(other, path)| {
-                other != slot
-                    && std::fs::canonicalize(path).ok() == std::fs::canonicalize(&file_path).ok()
-            })
-        {
-            self.show_notice(
-                NoticeKind::Error,
-                "The same file is open in both slots. Replace the other slot before applying edits.",
-            );
-            return;
-        }
         let mut entries = self
             .dataset
             .pending_cell_edits
@@ -308,38 +331,27 @@ impl App {
         let keys = entries.iter().map(|(key, _)| key.clone()).collect();
         let edits = entries
             .into_iter()
-            .map(|(key, edit)| NumericEdit {
+            .map(|(key, edit)| CellEdit {
                 coordinates: key.coordinates,
                 original: edit.original,
                 replacement: edit.replacement,
             })
             .collect::<Vec<_>>();
-        if let Err(err) = self.session.files[slot].release_for_edit() {
-            self.show_notice(NoticeKind::Error, err.to_string());
-            return;
-        }
+        let mutation = match self.prepare_file_mutation(slot, false, true) {
+            Ok(mutation) => mutation,
+            Err(error) => {
+                self.show_notice(NoticeKind::Error, error);
+                return;
+            }
+        };
         let path = selection.path.clone();
         let worker_path = path.clone();
-        let options = OpenOptions {
-            max_depth: self.settings.tree_max_depth,
-            max_objects: self.settings.tree_max_objects,
-        };
         let mut job = BackgroundJob::default();
         job.start((), move |_| {
-            let outcome = File::apply_numeric_edits(&file_path, &worker_path, &edits);
-            let reopened =
-                File::open_with_options(&file_path, options).map_err(|err| err.to_string());
-            Ok((outcome, reopened))
+            Ok(mutation.run(|file_path| File::apply_cell_edits(file_path, &worker_path, &edits)))
         });
         self.dataset.cell_editor = None;
-        self.dataset.cell_edit_job = Some(CellEditJob {
-            file: slot,
-            path,
-            restore_selection: self.session.selection.clone(),
-            keys,
-            job,
-        });
-        self.reset_file_selection();
+        self.dataset.cell_edit_job = Some(CellEditJob { path, keys, job });
     }
 
     pub(crate) fn poll_cell_edit_job(&mut self) {
@@ -353,31 +365,8 @@ impl App {
                 for key in job.keys.iter().take(outcome.applied) {
                     self.dataset.pending_cell_edits.remove(key);
                 }
-                match reopened {
-                    Ok(file) => {
-                        self.session.files[job.file] = file;
-                        self.reset_file_selection();
-                        if let Some(selection) = job.restore_selection.filter(|selection| {
-                            selection.file < self.session.files.len()
-                                && find_entry(
-                                    &self.session.files[selection.file].tree,
-                                    &selection.path,
-                                )
-                                .is_some()
-                        }) {
-                            self.session.selection = Some(selection);
-                            self.refresh_selection();
-                        }
-                        self.workspace.plugins.invalidate();
-                    }
-                    Err(err) => {
-                        self.show_notice(
-                            NoticeKind::Error,
-                            format!("Could not reopen file after editing: {err}"),
-                        );
-                    }
-                }
-                let succeeded = outcome.error.is_none();
+                let reopened = self.finish_file_mutation(reopened);
+                let succeeded = outcome.error.is_none() && reopened;
                 match outcome.error {
                     Some(err) => self.show_notice(
                         NoticeKind::Error,
@@ -408,5 +397,29 @@ impl App {
             }
             None => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::centered_input_padding;
+
+    #[test]
+    fn centered_input_padding_matches_the_button_text_center() {
+        let text_width = 42.0;
+        let cell_width = 160.0;
+        let frame_padding = [4.0, 3.0];
+        let padding = centered_input_padding(text_width, cell_width, frame_padding);
+
+        assert_eq!(padding[1], frame_padding[1]);
+        assert!((padding[0] + text_width * 0.5 - cell_width * 0.5).abs() < 0.01);
+    }
+
+    #[test]
+    fn centered_input_padding_keeps_overflowing_text_inside_the_frame() {
+        let frame_padding = [4.0, 3.0];
+        let padding = centered_input_padding(200.0, 160.0, frame_padding);
+
+        assert_eq!(padding, frame_padding);
     }
 }

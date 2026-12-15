@@ -1,3 +1,4 @@
+use super::super::view_state::UpdateStatus;
 use super::super::*;
 
 impl App {
@@ -6,7 +7,15 @@ impl App {
             if self.dataset.cell_edit_job.is_some() || self.dataset.bulk_replace_job.is_some() {
                 return;
             }
-            ui.text("Select a dataset from the tree.");
+            if self.session.files.is_empty() {
+                self.draw_inspector_welcome(ui);
+            } else {
+                empty_state(
+                    ui,
+                    &self.settings.palette,
+                    "Select a dataset from the tree.",
+                );
+            }
             if !self.dataset.pending_cell_edits.is_empty() {
                 ui.text(format!(
                     "{} staged changes remain in memory.",
@@ -23,15 +32,8 @@ impl App {
         let Some(entry) = find_entry(&file.tree, &selection.path) else {
             return;
         };
-        let shape = match &entry.kind {
-            Kind::Dataset {
-                shape,
-                numeric: true,
-            } => shape.clone(),
-            Kind::Dataset { .. } => {
-                ui.text("Non-numeric dataset");
-                return;
-            }
+        let (shape, numeric) = match &entry.kind {
+            Kind::Dataset { shape, numeric } => (shape.clone(), *numeric),
             Kind::Group => {
                 ui.text(format!("Group: {} children", entry.children.len()));
                 return;
@@ -41,14 +43,43 @@ impl App {
                 return;
             }
         };
+        if shape.is_empty() {
+            if self.workspace.view == ViewMode::Data {
+                self.draw_scalar_value(ui, &selection, numeric);
+                self.draw_cell_edit_footer(ui, &selection, false);
+            } else {
+                empty_state(
+                    ui,
+                    &self.settings.palette,
+                    "Select the Data view to inspect a scalar dataset.",
+                );
+            }
+            return;
+        }
+        if !numeric {
+            if self.workspace.view == ViewMode::Data {
+                self.draw_text_table_with_footer(ui, &selection, &shape);
+            } else {
+                empty_state(
+                    ui,
+                    &self.settings.palette,
+                    "Select the Data view to inspect a textual dataset.",
+                );
+            }
+            return;
+        }
         if !(1..=4).contains(&shape.len())
             || self.workspace.view == ViewMode::Slice2d && shape.len() < 2
         {
-            ui.text(if self.workspace.view == ViewMode::Slice2d {
-                "Select a 2D, 3D, or 4D numeric dataset for the heatmap."
-            } else {
-                "The data table supports 1D to 4D datasets."
-            });
+            empty_state(
+                ui,
+                &self.settings.palette,
+                if self.workspace.view == ViewMode::Slice2d {
+                    "Select a 2D, 3D, or 4D numeric dataset for the heatmap."
+                } else {
+                    "The data table supports 1D to 4D datasets."
+                },
+            );
             return;
         }
         let footer_height = if self.workspace.view == ViewMode::Slice2d {
@@ -60,6 +91,9 @@ impl App {
             (ui.content_region_avail()[1] - footer_height).max(self.settings.panel_min_height);
         let origin = ui.cursor_screen_pos();
         self.session.view_rect = [origin[0], origin[1], ui.content_region_avail()[0], height];
+        if self.workspace.view == ViewMode::Data {
+            self.session.figure_rect = self.session.view_rect;
+        }
         let panel_id = if self.workspace.view == ViewMode::Slice2d {
             "heatmap_panel"
         } else {
@@ -81,12 +115,8 @@ impl App {
                 }
             });
         let footer_start = ui.cursor_pos_y();
-        ui.separator();
         if self.workspace.view == ViewMode::Data {
-            self.draw_cell_edit_bar(ui, &selection);
-            if !self.dataset.pending_cell_edits.is_empty() {
-                ui.separator();
-            }
+            self.draw_cell_edit_footer(ui, &selection, true);
         }
         self.draw_region_controls(ui, &selection, &shape);
         if self.workspace.view == ViewMode::Data {
@@ -100,11 +130,357 @@ impl App {
         }
     }
 
+    fn draw_inspector_welcome(&mut self, ui: &Ui) {
+        self.draw_home_update_banner(ui);
+        section_title(ui, &self.settings.palette, "Welcome to H5Jive");
+        ui.spacing();
+        ui.text_wrapped("H5Jive inspects HDF5 and NetCDF files. Start in three steps:");
+        ui.text_wrapped("1. Load file A from the Files menu, or drag a file onto the window.");
+        ui.text_wrapped("2. Add file B for Plugin Lab or side-by-side comparisons.");
+        ui.text_wrapped("3. Select a dataset in the file tree to inspect it.");
+        ui.separator();
+        section_title(ui, &self.settings.palette, "Bundled examples");
+        ui.text_wrapped(
+            "Single-file examples load into A and clear B. Comparison examples load both A and B.",
+        );
+        ui.spacing();
+
+        let mut load_example = None;
+        let mut load_pair = None;
+        if let Some(_table) = ui.begin_table("inspector_examples", 3) {
+            ui.table_setup_column_stretch_weight("Example", TableColumnFlags::NONE, 1.0);
+            ui.table_setup_column_stretch_weight("Contents", TableColumnFlags::NONE, 2.0);
+            ui.table_setup_column_fixed_width("Load", TableColumnFlags::NONE, 82.0);
+            ui.table_headers_row();
+
+            for (index, example) in self.settings.example_files.iter().enumerate() {
+                ui.table_next_row();
+                ui.table_next_column();
+                ui.text_wrapped(example.label);
+                ui.table_next_column();
+                ui.text_wrapped(example.description);
+                ui.table_next_column();
+                if ui.button(format!("Load A##inspector_example_{index}")) {
+                    load_example = Some(example.path.clone());
+                }
+                item_tip(
+                    ui,
+                    self.settings.tutorial_tips,
+                    &display_path(&example.path),
+                    "Load this example into file A.",
+                );
+            }
+
+            for (index, pair) in self.settings.example_pairs.iter().enumerate() {
+                ui.table_next_row();
+                ui.table_next_column();
+                ui.text_wrapped(pair.label);
+                ui.table_next_column();
+                ui.text_wrapped(pair.description);
+                ui.table_next_column();
+                if ui.button(format!("Load A+B##inspector_example_pair_{index}")) {
+                    load_pair = Some(pair.paths.clone());
+                }
+                item_tip(
+                    ui,
+                    self.settings.tutorial_tips,
+                    &format!(
+                        "A: {}\nB: {}",
+                        display_path(&pair.paths[0]),
+                        display_path(&pair.paths[1])
+                    ),
+                    "Load both example files into files A and B.",
+                );
+            }
+        }
+
+        if let Some(path) = load_example {
+            self.load_example_a_only(path);
+        } else if let Some(pair) = load_pair {
+            self.load_file_pair(pair[0].clone(), pair[1].clone());
+            self.session.tree_tab_request = Some(0);
+        }
+    }
+
+    fn draw_home_update_banner(&mut self, ui: &Ui) {
+        let (title, detail, action) = match self.workspace.updater.status.clone() {
+            UpdateStatus::Available { tag, version } => (
+                format!("H5Jive v{version} is available."),
+                "A newer release was found in the configured repository. Install it and restart H5Jive to use it.".to_owned(),
+                Some((tag, version)),
+            ),
+            UpdateStatus::Installing { version } => (
+                format!("Installing H5Jive v{version}..."),
+                "The updater is downloading and installing the release.".to_owned(),
+                None,
+            ),
+            UpdateStatus::Installed { version } => (
+                format!("H5Jive v{version} is installed."),
+                "Restart H5Jive to use the new version.".to_owned(),
+                None,
+            ),
+            UpdateStatus::Deferred { version } => (
+                format!("H5Jive v{version} is ready to install."),
+                "Close H5Jive to let the updater finish, then reopen H5Jive.".to_owned(),
+                None,
+            ),
+            _ => return,
+        };
+
+        let palette = self.settings.palette.clone();
+        let background = mix_color(palette.panel, palette.accent, 0.12);
+        let _background = ui.push_style_color(StyleColor::ChildBg, background);
+        let _border = ui.push_style_color(StyleColor::Border, palette.accent);
+        let _padding = dialog_padding(ui);
+        let _rounding = ui.push_style_var(StyleVar::ChildRounding(4.0));
+        let _border_size = ui.push_style_var(StyleVar::ChildBorderSize(1.0));
+        let height = ui.text_line_height() * 4.0 + DIALOG_PADDING[1] * 2.0 + 2.0;
+        let mut install = None;
+        ui.child_window("home_update_banner")
+            .size([0.0, height])
+            .child_flags(ChildFlags::BORDERS | ChildFlags::ALWAYS_USE_WINDOW_PADDING)
+            .build(ui, || {
+                section_title(ui, &palette, &title);
+                ui.text_wrapped(&detail);
+                if let Some((tag, version)) = action {
+                    if ui.button("Update now##home_update") {
+                        install = Some((tag, version));
+                    }
+                }
+            });
+        if let Some((tag, version)) = install {
+            self.start_update_install(tag, version);
+        }
+        ui.spacing();
+        ui.separator();
+    }
+
+    fn draw_text_table_with_footer(&mut self, ui: &Ui, selection: &Selection, shape: &[usize]) {
+        let footer_height = self.cell_edit_footer_height(ui);
+        if footer_height > 0.0 {
+            let height =
+                (ui.content_region_avail()[1] - footer_height).max(self.settings.panel_min_height);
+            ui.child_window("text_table_panel")
+                .size([0.0, height])
+                .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
+                .build(ui, || self.draw_text_table(ui, selection, shape));
+        } else {
+            self.draw_text_table(ui, selection, shape);
+        }
+        self.draw_cell_edit_footer(ui, selection, false);
+    }
+
+    fn draw_scalar_value(&mut self, ui: &Ui, selection: &Selection, numeric: bool) {
+        let width = (ui.content_region_avail()[0] - 2.0 * TABLE_CELL_PADDING[0])
+            .max(self.settings.table_value_column_width);
+        let decimals = self.settings.display_decimals;
+        let key = CellKey {
+            file: selection.file,
+            path: selection.path.clone(),
+            coordinates: Vec::new(),
+        };
+        let _padding = ui.push_style_var(StyleVar::CellPadding(TABLE_CELL_PADDING));
+        if let Some(_table) = ui.begin_table(
+            format!("scalar_value##{}:{}", selection.file, selection.path),
+            1,
+        ) {
+            ui.table_setup_column_fixed_width("Value", TableColumnFlags::NONE, width);
+            ui.table_headers_row();
+            ui.table_next_row();
+            ui.table_next_column();
+            if numeric {
+                let values = match self.session.files[selection.file].masked_region_with_encoding(
+                    &selection.path,
+                    &[],
+                    &[],
+                    self.workspace.value_visibility.encoding,
+                ) {
+                    Ok(values) => values,
+                    Err(error) => {
+                        inline_error(
+                            ui,
+                            &self.settings.palette,
+                            format!("Could not read scalar value: {error}"),
+                        );
+                        return;
+                    }
+                };
+                let Some(value) = values.data.first().copied() else {
+                    ui.text("Scalar dataset has no value");
+                    return;
+                };
+                let palette = self.settings.palette.clone();
+                self.draw_editable_cell(
+                    ui,
+                    key,
+                    EditableCellValue::Numeric {
+                        value,
+                        fill_value: values.fill_at(0),
+                        special: SpecialValue::from_region(&values, 0),
+                    },
+                    decimals,
+                    &palette,
+                    width,
+                );
+            } else {
+                let value = match self.session.files[selection.file].scalar_text(&selection.path) {
+                    Ok(value) => value,
+                    Err(error) => {
+                        inline_error(
+                            ui,
+                            &self.settings.palette,
+                            format!("Could not read scalar value: {error}"),
+                        );
+                        return;
+                    }
+                };
+                let palette = self.settings.palette.clone();
+                self.draw_editable_cell(
+                    ui,
+                    key,
+                    EditableCellValue::Text(&value),
+                    decimals,
+                    &palette,
+                    width,
+                );
+            }
+        }
+    }
+
+    fn draw_text_table(&mut self, ui: &Ui, selection: &Selection, shape: &[usize]) {
+        if shape.iter().any(|&size| size == 0) {
+            ui.text("Empty text dataset");
+            return;
+        }
+        let values = match self.session.files[selection.file].text_values(&selection.path, 100_000)
+        {
+            Ok(values) => values,
+            Err(error) => {
+                inline_error(
+                    ui,
+                    &self.settings.palette,
+                    format!("Could not read text values: {error}"),
+                );
+                return;
+            }
+        };
+        if values.is_empty() {
+            ui.text("Empty text dataset");
+            return;
+        }
+        let row_height = ui.frame_height() + 2.0 * TABLE_CELL_PADDING[1];
+        let index_width = ui.calc_text_size(&(values.len() - 1).to_string())[0] + 24.0;
+        let value_width = values
+            .iter()
+            .take(512)
+            .map(|value| ui.calc_text_size(value)[0] + 24.0)
+            .fold(self.settings.table_value_column_width, f32::max)
+            .min(1600.0);
+        let (outer_size, scroll) = table_extent_with_row_height(
+            ui,
+            index_width + value_width + 4.0 * TABLE_CELL_PADDING[0],
+            values.len(),
+            self.settings.table_scrollbar_padding,
+            row_height,
+        );
+        let mut flags = TableFlags::BORDERS | TableFlags::ROW_BG;
+        if scroll {
+            flags |= TableFlags::SCROLL_X | TableFlags::SCROLL_Y;
+        } else {
+            flags |= TableFlags::NO_HOST_EXTEND_X;
+        }
+        if let Some(_table) = ui.begin_table_with_sizing(
+            format!(
+                "text_values##{}:{}:{shape:?}",
+                selection.file, selection.path
+            ),
+            2,
+            TableOptions::new()
+                .flags(flags)
+                .sizing_policy(TableSizingPolicy::FixedFit),
+            outer_size,
+            0.0,
+        ) {
+            ui.table_setup_column_fixed_width("Index", TableColumnFlags::NONE, index_width);
+            ui.table_setup_column_fixed_width("Value", TableColumnFlags::NONE, value_width);
+            if scroll {
+                ui.table_setup_scroll_freeze(1, 1);
+            }
+            ui.table_headers_row();
+            let palette = self.settings.palette.clone();
+            let decimals = self.settings.display_decimals;
+            let mut clipper = ListClipper::new(values.len()).begin(ui);
+            while clipper.step() {
+                for index in clipper.display_range() {
+                    ui.table_next_row_with_flags(TableRowFlags::NONE, row_height);
+                    ui.table_next_column();
+                    ui.text(index.to_string());
+                    ui.table_next_column();
+                    self.draw_editable_cell(
+                        ui,
+                        CellKey {
+                            file: selection.file,
+                            path: selection.path.clone(),
+                            coordinates: Self::flat_cell_coordinates(shape, index),
+                        },
+                        EditableCellValue::Text(&values[index]),
+                        decimals,
+                        &palette,
+                        value_width,
+                    );
+                }
+            }
+        }
+    }
+
+    fn flat_cell_coordinates(shape: &[usize], mut index: usize) -> Vec<usize> {
+        let mut coordinates = vec![0; shape.len()];
+        for axis in (0..shape.len()).rev() {
+            coordinates[axis] = index % shape[axis];
+            index /= shape[axis];
+        }
+        coordinates
+    }
+
     fn draw_region_controls(&mut self, ui: &Ui, selection: &Selection, shape: &[usize]) {
         let button_width = control_action_width(ui, &self.settings);
-        if let Some(_table) = begin_control_columns(ui, "view_controls", button_width) {
+        let encoding_supported =
+            self.workspace.view == ViewMode::Data && self.dataset.numeric_packing.is_some();
+        let encoding_width = segmented_toggle_min_width(ui, VALUE_ENCODING_LABELS);
+        const MIN_CONTROLS_WIDTH: f32 = 230.0;
+        let controls = if encoding_supported {
+            begin_control_columns_with_special(
+                ui,
+                "view_controls",
+                encoding_width,
+                button_width,
+                MIN_CONTROLS_WIDTH,
+            )
+        } else {
+            begin_control_columns(ui, "view_controls", button_width, MIN_CONTROLS_WIDTH)
+        };
+        if let Some(columns) = controls {
             self.draw_dimension_controls(ui, shape);
+            if columns.stacked {
+                ui.table_next_row();
+            }
             ui.table_next_column();
+            if encoding_supported {
+                let encoding_changed = draw_value_encoding_toggle(
+                    ui,
+                    &mut self.workspace.value_visibility.encoding,
+                    encoding_width,
+                    self.settings.tutorial_tips,
+                    "value_encoding_table",
+                );
+                if encoding_changed {
+                    self.invalidate_value_encoding_caches();
+                }
+                if columns.stacked {
+                    ui.table_next_row();
+                }
+                ui.table_next_column();
+            }
             {
                 let pending = if self.workspace.view == ViewMode::Slice2d {
                     DraftPair::new(&self.heatmap.draft_slice, &mut self.heatmap.applied_slice)
@@ -155,21 +531,28 @@ impl App {
             return;
         };
         let labels = axis_option_labels(&self.dataset.axis_names, shape);
-        let available_width = ui.content_region_avail()[0];
-        let combo_width = if slice.row_axis.is_some() {
-            ((available_width
-                - ui.calc_text_size("Rows")[0]
-                - ui.calc_text_size("Columns")[0]
-                - 32.0)
-                / 2.0)
-                .max(60.0)
+        let available_width = ui.content_region_avail()[0].max(1.0);
+        let column_label = if slice.row_axis.is_none() {
+            "Column"
         } else {
-            (available_width - ui.calc_text_size("Column")[0] - 12.0).max(60.0)
+            "Columns"
         };
+        let column_label_width = ui.calc_text_size(column_label)[0];
+        let pair_combo_width = ((available_width
+            - ui.calc_text_size("Rows")[0]
+            - column_label_width
+            - 3.0 * PANEL_GAP)
+            * 0.5)
+            .max(1.0);
+        let columns_side_by_side = slice.row_axis.is_some() && pair_combo_width >= 60.0;
         if let Some(mut row) = slice.row_axis {
             ui.text("Rows");
-            ui.same_line();
-            ui.set_next_item_width(combo_width);
+            ui.same_line_with_spacing(0.0, PANEL_GAP);
+            ui.set_next_item_width(if columns_side_by_side {
+                pair_combo_width
+            } else {
+                (available_width - ui.calc_text_size("Rows")[0] - PANEL_GAP).max(1.0)
+            });
             let changed = ui.combo_simple_string("##row_axis", &mut row, &labels);
             item_tip(
                 ui,
@@ -183,16 +566,17 @@ impl App {
                     slice.column_axis = (0..shape.len()).find(|&axis| axis != row).unwrap();
                 }
             }
-            ui.same_line();
+            if columns_side_by_side {
+                ui.same_line_with_spacing(0.0, PANEL_GAP);
+            }
         }
-        let column_label = if slice.row_axis.is_none() {
-            "Column"
-        } else {
-            "Columns"
-        };
         ui.text(column_label);
-        ui.same_line();
-        ui.set_next_item_width(combo_width);
+        ui.same_line_with_spacing(0.0, PANEL_GAP);
+        ui.set_next_item_width(if columns_side_by_side {
+            pair_combo_width
+        } else {
+            (available_width - column_label_width - PANEL_GAP).max(1.0)
+        });
         let changed = ui.combo_simple_string("##column_axis", &mut slice.column_axis, &labels);
         item_tip(
             ui,
@@ -208,7 +592,11 @@ impl App {
                 continue;
             }
             let mut index = slice.pinned[axis] as i32;
-            ui.set_next_item_width((ui.content_region_avail()[0] * 0.65).max(60.0));
+            ui.set_next_item_width(
+                (available_width * 0.65)
+                    .max(60.0)
+                    .min(available_width.max(1.0)),
+            );
             let name = axis_name(&self.dataset.axis_names, axis);
             ui.slider(
                 format!(
@@ -238,7 +626,12 @@ impl App {
             .any(|(cached, _)| cached == key)
         {
             let result = self.session.files[key.file]
-                .masked_region(&key.path, &key.start, &key.count)
+                .masked_region_with_encoding(
+                    &key.path,
+                    &key.start,
+                    &key.count,
+                    key.version.encoding,
+                )
                 .map_err(|err| err.to_string());
             if let Err(error) = &result {
                 self.show_notice(
@@ -273,7 +666,11 @@ impl App {
         }
         let rows = slice.rows(shape);
         if rows >= i32::MAX as usize {
-            ui.text("This dimension is too long for the table scrollbar.");
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "This dimension is too long for the table scrollbar.",
+            );
             return;
         }
         let columns = slice.columns(shape);
@@ -414,6 +811,7 @@ impl App {
                     visible_rows.end - visible_rows.start,
                 );
                 let key = RegionKey {
+                    version: self.dataset_version(selection.file),
                     file: selection.file,
                     path: selection.path.clone(),
                     start,
@@ -448,8 +846,11 @@ impl App {
                                                 path: selection.path.clone(),
                                                 coordinates,
                                             },
-                                            *value,
-                                            region.fill_value,
+                                            EditableCellValue::Numeric {
+                                                value: *value,
+                                                fill_value: region.fill_at(index),
+                                                special: SpecialValue::from_region(region, index),
+                                            },
                                             decimals,
                                             &palette,
                                             column_widths[column],

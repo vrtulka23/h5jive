@@ -1,8 +1,16 @@
 //! Data shapes, slices, cache keys, and loaded values shared by the views.
 use super::*;
 
+/// The contents and numeric interpretation of a loaded file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct DatasetVersion {
+    pub(crate) revision: u64,
+    pub(crate) encoding: h5jive_data::ValueEncoding,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MapKey {
+    pub(crate) version: DatasetVersion,
     pub(crate) file: usize,
     pub(crate) path: String,
     pub(crate) time: Option<usize>,
@@ -12,6 +20,7 @@ pub(crate) struct MapKey {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MapPlaneKey {
+    pub(crate) version: DatasetVersion,
     pub(crate) file: usize,
     pub(crate) path: String,
     pub(crate) time: usize,
@@ -28,7 +37,7 @@ pub(crate) struct MapPoint {
 }
 pub(crate) struct MapData {
     pub(crate) points: Vec<MapPoint>,
-    pub(crate) range: Option<(f64, f64)>,
+    pub(crate) ranges: ColorRanges,
     pub(crate) aggregated: bool,
     pub(crate) sampled: bool,
     pub(crate) preview: bool,
@@ -171,6 +180,7 @@ pub(crate) struct ProfileData {
     pub(crate) sample_positions: Option<Vec<usize>>,
     pub(crate) min: f64,
     pub(crate) max: f64,
+    pub(crate) log_range: Option<(f64, f64)>,
     pub(crate) lines: Vec<ProfileLine>,
 }
 
@@ -187,6 +197,7 @@ fn record_profile_value(
     visibility: &ValueVisibility,
     minimum: &mut f64,
     maximum: &mut f64,
+    log_range: &mut Option<(f64, f64)>,
 ) {
     if finite_value(value, fill_value).is_none() || !visibility.allows(value, fill_value) {
         return;
@@ -200,6 +211,12 @@ fn record_profile_value(
     bin.count += 1;
     *minimum = minimum.min(value);
     *maximum = maximum.max(value);
+    if value > 0.0 {
+        *log_range = Some(match *log_range {
+            Some((low, high)) => (low.min(value), high.max(value)),
+            None => (value, value),
+        });
+    }
 }
 
 pub(crate) fn load_profile_preview_with_cancel(
@@ -226,6 +243,7 @@ pub(crate) fn load_profile_preview_with_cancel(
     let mut lines = Vec::with_capacity(indexes.len());
     let mut minimum = f64::INFINITY;
     let mut maximum = f64::NEG_INFINITY;
+    let mut log_range = None;
     for index in indexes {
         let mut bins = vec![ProfileBin::default(); sample_positions.len()];
         for (bin_index, &x) in sample_positions.iter().enumerate() {
@@ -238,15 +256,16 @@ pub(crate) fn load_profile_preview_with_cancel(
             }
             let (start, count) = region_from_pins(&slice.pinned, &varying);
             let region = file
-                .masked_region(path, &start, &count)
+                .masked_region_with_encoding(path, &start, &count, visibility.encoding)
                 .map_err(|err| err.to_string())?;
             record_profile_value(
                 &mut bins[bin_index],
                 region.data[0],
-                region.fill_value,
+                region.fill_at(0),
                 visibility,
                 &mut minimum,
                 &mut maximum,
+                &mut log_range,
             );
         }
         lines.push(ProfileLine { index, bins });
@@ -256,6 +275,7 @@ pub(crate) fn load_profile_preview_with_cancel(
         sample_positions: Some(sample_positions),
         min: minimum,
         max: maximum,
+        log_range,
         lines,
     })
 }
@@ -295,6 +315,7 @@ pub(crate) fn load_profile_with_cancel(
     let mut lines = Vec::new();
     let mut minimum = f64::INFINITY;
     let mut maximum = f64::NEG_INFINITY;
+    let mut log_range = None;
     for index in indexes {
         let mut bins = vec![ProfileBin::default(); bin_count];
         for first_x in (0..x_len).step_by(256) {
@@ -308,7 +329,7 @@ pub(crate) fn load_profile_with_cancel(
             }
             let (start, count) = region_from_pins(&slice.pinned, &varying);
             let region = file
-                .masked_region(path, &start, &count)
+                .masked_region_with_encoding(path, &start, &count, visibility.encoding)
                 .map_err(|err| err.to_string())?;
             for (offset, &value) in region.data.iter().enumerate() {
                 let x = first_x + offset;
@@ -316,10 +337,11 @@ pub(crate) fn load_profile_with_cancel(
                 record_profile_value(
                     &mut bins[bin_index],
                     value,
-                    region.fill_value,
+                    region.fill_at(offset),
                     visibility,
                     &mut minimum,
                     &mut maximum,
+                    &mut log_range,
                 );
             }
         }
@@ -330,6 +352,7 @@ pub(crate) fn load_profile_with_cancel(
         sample_positions: None,
         min: minimum,
         max: maximum,
+        log_range,
         lines,
     })
 }
@@ -426,6 +449,7 @@ impl TableSlice {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RegionKey {
+    pub(crate) version: DatasetVersion,
     pub(crate) file: usize,
     pub(crate) path: String,
     pub(crate) start: Vec<usize>,
@@ -433,6 +457,7 @@ pub(crate) struct RegionKey {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct HeatmapKey {
+    pub(crate) version: DatasetVersion,
     pub(crate) file: usize,
     pub(crate) path: String,
     pub(crate) slice: TableSlice,
@@ -440,6 +465,7 @@ pub(crate) struct HeatmapKey {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct HeatmapRangeKey {
+    pub(crate) version: DatasetVersion,
     pub(crate) file: usize,
     pub(crate) path: String,
     pub(crate) slice: TableSlice,
@@ -449,11 +475,21 @@ pub(crate) struct HeatmapImage {
     pub(crate) grid: [usize; 2],
     pub(crate) values: Vec<f64>,
     pub(crate) plotted: Vec<f64>,
+    pub(crate) specials: Vec<Option<SpecialValue>>,
     pub(crate) fill_value: Option<f64>,
-    pub(crate) range: Option<(f64, f64)>,
+    pub(crate) ranges: ColorRanges,
+}
+impl HeatmapImage {
+    pub(crate) fn special_at(&self, index: usize) -> Option<SpecialValue> {
+        self.specials
+            .get(index)
+            .copied()
+            .unwrap_or_else(|| SpecialValue::from_value(self.values[index], self.fill_value))
+    }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct HeatmapOverviewKey {
+    pub(crate) version: DatasetVersion,
     pub(crate) file: usize,
     pub(crate) path: String,
     pub(crate) slice: TableSlice,
@@ -503,6 +539,7 @@ impl VolumeSlice {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct VolumeKey {
+    pub(crate) version: DatasetVersion,
     pub(crate) file: usize,
     pub(crate) path: String,
     pub(crate) slice: VolumeSlice,
@@ -514,5 +551,6 @@ pub(crate) struct ExactVolumeData {
     pub(crate) strides: [usize; 3],
     pub(crate) bounds: [[f32; 2]; 3],
     pub(crate) color_range: Option<(f64, f64)>,
+    pub(crate) log_color_range: Option<(f64, f64)>,
     pub(crate) sampled: bool,
 }

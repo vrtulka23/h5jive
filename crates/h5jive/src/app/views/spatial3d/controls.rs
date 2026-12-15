@@ -20,14 +20,13 @@ impl VolumeProjection {
 }
 
 impl App {
-    pub(crate) fn draw_volume_view(
-        &mut self,
-        ui: &Ui,
-        plot_ui: &PlotUi<'_>,
-        plot_ctx: &PlotContext,
-    ) {
+    pub(crate) fn draw_volume_view(&mut self, ui: &Ui, plot_ui: &PlotUi<'_>) {
         let Some(selection) = self.session.selection.clone() else {
-            ui.text("Select a numeric dataset from the tree.");
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "Select a numeric dataset from the tree.",
+            );
             return;
         };
         let Some(entry) = find_entry(&self.session.files[selection.file].tree, &selection.path)
@@ -40,7 +39,11 @@ impl App {
                 numeric: true,
             } if (1..=4).contains(&shape.len()) => shape.clone(),
             _ => {
-                ui.text("Select a 1D to 4D numeric dataset for the 3D preview.");
+                empty_state(
+                    ui,
+                    &self.settings.palette,
+                    "Select a 1D to 4D numeric dataset for the 3D preview.",
+                );
                 return;
             }
         };
@@ -56,28 +59,36 @@ impl App {
             .size([0.0, height])
             .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
             .build(ui, || {
-                self.draw_volume_canvas(ui, plot_ui, plot_ctx, &selection, &shape);
+                self.draw_volume_canvas(ui, plot_ui, &selection, &shape);
             });
         let footer_start = ui.cursor_pos_y();
-        ui.separator();
         let width = ui.content_region_avail()[0];
         let button_width = self.settings.update_button_width.min(width * 0.23);
         let special_width = (width * 0.15).clamp(110.0, 150.0);
-        if let Some(_table) =
-            begin_control_columns_with_special(ui, "volume_controls", special_width, button_width)
-        {
+        if let Some(columns) = begin_control_columns_with_special(
+            ui,
+            "volume_controls",
+            special_width,
+            button_width,
+            260.0,
+        ) {
             self.draw_volume_controls(ui, &shape);
+            if columns.stacked {
+                ui.table_next_row();
+            }
             ui.table_next_column();
             let extra_width = ui.content_region_avail()[0].max(1.0);
             self.draw_volume_projection_buttons(ui, extra_width);
             if ui.button_with_size("Center object", [extra_width, 24.0]) {
                 self.volume.pan = [0.0, 0.0];
             }
+            if columns.stacked {
+                ui.table_next_row();
+            }
             ui.table_next_column();
             let pending = DraftPair::new(&self.volume.draft_slice, &mut self.volume.applied_slice)
                 .pending()
-                || self.volume.draft_opacity != self.volume.opacity
-                || self.volume.draft_log_scale != self.volume.log_scale;
+                || self.volume.draft_opacity != self.volume.opacity;
             let special_height = 2.0 * 26.0 + 24.0 + 2.0 * ui.clone_style().item_spacing()[1];
             let update_height = self.settings.update_button_height.max(special_height + 4.0);
             if draw_update_button_with_height(ui, &self.settings, pending, update_height) {
@@ -85,7 +96,6 @@ impl App {
                     DraftPair::new(&self.volume.draft_slice, &mut self.volume.applied_slice)
                         .apply();
                 self.volume.opacity = self.volume.draft_opacity;
-                self.volume.log_scale = self.volume.draft_log_scale;
                 if slice_changed {
                     self.volume.cache = None;
                     self.volume.overview_cache = None;
@@ -121,14 +131,16 @@ impl App {
         }
         let visible_count = slice.visible_count();
         let labels = axis_option_labels(&self.dataset.axis_names, shape);
-        let controls_width = ui.content_region_avail()[0];
-        let select_width = (controls_width * 0.38).clamp(110.0, 180.0);
+        let controls_width = ui.content_region_avail()[0].max(1.0);
+        let select_width = (controls_width * 0.38)
+            .clamp(110.0, 180.0)
+            .min((controls_width - PANEL_GAP - 60.0).max(1.0));
         if let Some(_table) = ui.begin_table("volume_axis_controls", 2) {
             ui.table_setup_column_fixed_width("Axis", TableColumnFlags::NONE, select_width);
             ui.table_setup_column_fixed_width(
                 "Indexes",
                 TableColumnFlags::NONE,
-                (controls_width - select_width - PANEL_GAP).max(80.0),
+                (controls_width - select_width - PANEL_GAP).max(1.0),
             );
             for slot in 0..visible_count + usize::from(slice.hidden.is_some()) {
                 let hidden_slot = slot == visible_count;
@@ -144,8 +156,8 @@ impl App {
                 } else {
                     ["X", "Y", "Z"][slot]
                 });
-                ui.same_line();
-                ui.set_next_item_width(ui.content_region_avail()[0].max(80.0));
+                ui.same_line_with_spacing(0.0, PANEL_GAP);
+                ui.set_next_item_width(ui.content_region_avail()[0].max(1.0));
                 if ui.combo_simple_string(format!("##volume_axis_{slot}"), &mut selected, &labels) {
                     assign_volume_axis(&mut slice, slot, selected);
                 }
@@ -160,7 +172,7 @@ impl App {
                     let hidden = slice.hidden.unwrap();
                     let max = shape[hidden].saturating_sub(1).min(i32::MAX as usize) as i32;
                     let mut index = slice.pinned.min(max as usize) as i32;
-                    ui.set_next_item_width(ui.content_region_avail()[0].max(80.0));
+                    ui.set_next_item_width(ui.content_region_avail()[0].max(1.0));
                     ui.slider("##volume_pin", 0, max, &mut index);
                     item_tip(
                         ui,
@@ -176,7 +188,7 @@ impl App {
                     let mut start = start.min(max as usize) as i32;
                     let mut end = end.min(max as usize) as i32;
                     ui.text(format!("{start}..{end}"));
-                    ui.same_line();
+                    ui.same_line_with_spacing(0.0, PANEL_GAP);
                     self.draw_volume_range(ui, axis, max, &mut start, &mut end);
                     slice.ranges[axis] = [start as usize, end as usize];
                 }
@@ -184,10 +196,14 @@ impl App {
         }
         self.volume.draft_slice = Some(slice);
         let mut opacity_position = self.volume.draft_opacity.sqrt();
-        let available = ui.content_region_avail()[0];
+        let available = ui.content_region_avail()[0].max(1.0);
         let label_width = ui.calc_text_size("Normal opacity 0.000")[0];
-        let log_width = ui.calc_text_size("Log scale")[0] + 24.0;
-        ui.set_next_item_width((available - label_width - log_width - 24.0).max(80.0));
+        let inline_label = available >= label_width + PANEL_GAP + 80.0;
+        ui.set_next_item_width(if inline_label {
+            (available - label_width - PANEL_GAP).max(1.0)
+        } else {
+            available
+        });
         ui.slider_config("##volume_opacity", 0.0, 1.0)
             .try_display_format(" ")
             .expect("valid opacity format")
@@ -199,16 +215,10 @@ impl App {
             "Fade ordinary voxels; fill and other special values stay visible.",
         );
         self.volume.draft_opacity = opacity_from_slider(opacity_position);
-        ui.same_line();
+        if inline_label {
+            ui.same_line_with_spacing(0.0, PANEL_GAP);
+        }
         ui.text(format!("Normal opacity {:.3}", self.volume.draft_opacity));
-        ui.same_line();
-        ui.checkbox("Log scale", &mut self.volume.draft_log_scale);
-        item_tip(
-            ui,
-            self.settings.tutorial_tips,
-            "Signed logarithmic scaling keeps zero and negative values visible.",
-            "Use this when small values are hard to see beside large ones.",
-        );
     }
 
     fn draw_volume_projection_buttons(&mut self, ui: &Ui, width: f32) {
@@ -265,12 +275,13 @@ impl App {
         if !ui.is_mouse_down(MouseButton::Left) {
             self.volume.range_drag = None;
         }
-        let width = ui.content_region_avail()[0].max(80.0);
+        let width = ui.content_region_avail()[0].max(1.0);
         ui.invisible_button(format!("##volume_range_{axis}"), [width, 22.0]);
         let min = ui.item_rect_min();
         let max_pos = ui.item_rect_max();
-        let left = min[0] + 10.0;
-        let right = max_pos[0] - 10.0;
+        let inset = (width * 0.25).min(10.0);
+        let left = min[0] + inset;
+        let right = max_pos[0] - inset;
         let y = (min[1] + max_pos[1]) * 0.5;
         let position = |index: i32| {
             if max == 0 {

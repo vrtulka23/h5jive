@@ -1,4 +1,6 @@
 # Profile and distribution plot layout settings.
+default_log_scale bool = false
+
 min_width int = 150
 
 min_height int = 200

@@ -8,6 +8,8 @@ pub struct Geolocation {
     pub latitude_bounds: Option<String>,
     pub longitude_bounds: Option<String>,
     pub scan_direction: Option<ScanDirection>,
+    pub deduce_bounds: bool,
+    pub default_time: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,17 +40,23 @@ pub fn geographic_coordinate_role(
 ) -> Option<CoordinateRole> {
     let basename = name.rsplit('/').next().unwrap_or(name).to_ascii_lowercase();
     let standard_name = standard_name.to_ascii_lowercase();
-    let units = units.to_ascii_lowercase();
+    if matches!(
+        standard_name.as_str(),
+        "grid_latitude" | "grid_longitude" | "projection_x_coordinate" | "projection_y_coordinate"
+    ) {
+        return None;
+    }
+    if let Some(role) = crate::cf::geographic_units(units) {
+        return Some(role);
+    }
     if matches!(basename.as_str(), "lat" | "latitude" | "nav_lat")
         || basename.contains("latitude")
         || standard_name == "latitude"
-        || units.contains("degrees_north")
     {
         Some(CoordinateRole::Latitude)
     } else if matches!(basename.as_str(), "lon" | "longitude" | "nav_lon")
         || basename.contains("longitude")
         || standard_name == "longitude"
-        || units.contains("degrees_east")
     {
         Some(CoordinateRole::Longitude)
     } else {
@@ -208,7 +216,7 @@ pub struct ScanDirectionRule {
     pub default_filter: ScanFilter,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct GeolocationRule {
     pub file_glob: String,
     pub platform: String,
@@ -222,6 +230,8 @@ pub struct GeolocationRule {
     pub longitude_bounds: String,
     pub time_coordinate: String,
     pub scan_direction: Option<ScanDirectionRule>,
+    pub deduce_bounds: bool,
+    pub default_time: usize,
 }
 
 impl File {
@@ -232,13 +242,23 @@ impl File {
     ) -> Result<Option<Geolocation>> {
         let standard = self.geolocation(path)?;
         let shape = self.dataset_info(path)?.shape;
+        let root_attributes = self.attributes("/").unwrap_or_default();
+        let matching_options = rules
+            .iter()
+            .find(|rule| rule.matches(&self.name, &root_attributes));
+        let standard = standard.map(|mut geolocation| {
+            if let Some(rule) = matching_options {
+                geolocation.deduce_bounds = rule.deduce_bounds;
+                geolocation.default_time = rule.default_time;
+            }
+            geolocation
+        });
         let Some(parent) = path.rsplit_once('/').map(|(parent, _)| parent) else {
             return Ok(standard);
         };
         let Some((base, group)) = parent.rsplit_once('/') else {
             return Ok(standard);
         };
-        let root_attributes = self.attributes("/").unwrap_or_default();
         for rule in rules {
             if group != rule.observation_group || !rule.matches(&self.name, &root_attributes) {
                 continue;
@@ -285,6 +305,8 @@ impl File {
             });
             if let Some(mut geolocation) = standard.clone() {
                 geolocation.scan_direction = scan_direction;
+                geolocation.deduce_bounds = rule.deduce_bounds;
+                geolocation.default_time = rule.default_time;
                 return Ok(Some(geolocation));
             }
             let coordinate_path = |name: &str| format!("{base}/{}/{name}", rule.coordinate_group);
@@ -314,6 +336,8 @@ impl File {
                 latitude,
                 longitude,
                 scan_direction,
+                deduce_bounds: rule.deduce_bounds,
+                default_time: rule.default_time,
             }));
         }
         Ok(standard)
@@ -325,7 +349,7 @@ impl File {
             return Ok(None);
         }
         let attributes = self.attributes(path)?;
-        let names: Vec<String> = attributes
+        let mut names: Vec<String> = attributes
             .iter()
             .find(|attribute| attribute.name == "coordinates")
             .map(|attribute| {
@@ -340,6 +364,13 @@ impl File {
                     .map(str::to_owned)
                     .into()
             });
+        // NUG dimension coordinates need no coordinates attribute. Their names
+        // are arbitrary; identify scientific roles from their own CF metadata.
+        names.extend(
+            self.coordinate_axes(path)?
+                .into_iter()
+                .filter_map(|axis| axis.variable),
+        );
         let mut latitude = None;
         let mut longitude = None;
         for name in names {
@@ -425,6 +456,8 @@ impl File {
                     latitude_bounds,
                     longitude_bounds,
                     scan_direction,
+                    deduce_bounds: false,
+                    default_time: 0,
                 })
             }
         }))
@@ -454,38 +487,15 @@ impl GeolocationRule {
 }
 
 fn resolve_variable(file: &File, source: &str, name: &str) -> Option<String> {
-    let name = name.trim();
-    let parent = source.rsplit_once('/').map_or("", |(parent, _)| parent);
-    let mut candidates = Vec::new();
-    if name.starts_with('/') {
-        candidates.push(name.to_owned());
-    } else if name.contains('/') {
-        let mut parts: Vec<&str> = parent.split('/').filter(|part| !part.is_empty()).collect();
-        for part in name.split('/') {
-            match part {
-                ".." => {
-                    parts.pop();
-                }
-                "." | "" => {}
-                _ => parts.push(part),
-            }
-        }
-        candidates.push(format!("/{}", parts.join("/")));
-    } else {
-        candidates.push(format!("{parent}/{name}"));
-        let mut ancestor = parent;
-        while let Some((next, _)) = ancestor.rsplit_once('/') {
-            candidates.push(format!("{next}/{name}"));
-            ancestor = next;
-            if ancestor.is_empty() {
-                break;
-            }
-        }
-        candidates.push(format!("/coordinates/{name}"));
-    }
-    candidates
-        .into_iter()
-        .find(|candidate| file.dataset_info(candidate).is_ok())
+    crate::cf::resolve_reference(source, name, |candidate| {
+        file.dataset_info(candidate).is_ok()
+    })
+    .ok()
+    .or_else(|| {
+        // Legacy, non-CF layout fallback kept distinct from scoped CF lookup.
+        let candidate = format!("/coordinates/{name}");
+        (!name.contains('/') && file.dataset_info(&candidate).is_ok()).then_some(candidate)
+    })
 }
 
 fn glob_matches(pattern: &str, value: &str) -> bool {
@@ -630,6 +640,7 @@ mod tests {
             longitude_bounds: "longitude_bounds".into(),
             time_coordinate: String::new(),
             scan_direction: None,
+            ..Default::default()
         };
         let geo = file.geolocation_with_rules(path, &[rule]).unwrap().unwrap();
         assert_eq!(geo.latitude, "/MODE_NADIR/BAND_3/GEODATA/latitude");
@@ -677,6 +688,7 @@ mod tests {
             longitude_bounds: "longitude_bounds".into(),
             time_coordinate: String::new(),
             scan_direction: None,
+            ..Default::default()
         };
         let attrs = |platform: &str, product_type: &str| {
             vec![

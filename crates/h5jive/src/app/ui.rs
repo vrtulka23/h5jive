@@ -36,19 +36,17 @@ pub(super) fn tutorial_hint(ui: &Ui, palette: &Palette, tutorial_tips: bool, tex
 
 /// Draw a help-popup topic title in the palette accent color.
 pub(super) fn help_title(ui: &Ui, palette: &Palette, text: &str) {
-    ui.text_colored(palette.accent, text);
+    section_title(ui, palette, text);
 }
 
 /// Draw a help-popup section heading in the palette accent color.
 pub(super) fn help_heading(ui: &Ui, palette: &Palette, text: &str) {
-    ui.spacing();
-    ui.text_colored(palette.accent, text);
+    section_heading(ui, palette, text);
 }
 
 /// Draw wrapped explanatory help text with secondary emphasis.
 pub(super) fn help_paragraph(ui: &Ui, palette: &Palette, text: &str) {
-    let _text = ui.push_style_color(StyleColor::Text, palette.muted);
-    ui.text_wrapped(text);
+    muted_paragraph(ui, palette, text);
 }
 
 /// Draw a framed, copy-ready code example for help popups.
@@ -57,10 +55,12 @@ pub(super) fn help_code_block(ui: &Ui, palette: &Palette, id: &str, code: &str) 
     let background = mix_color(palette.panel, palette.background, 0.4);
     let _background = ui.push_style_color(StyleColor::ChildBg, background);
     let _border = ui.push_style_color(StyleColor::Border, palette.border);
-    let _padding = ui.push_style_var(StyleVar::WindowPadding([10.0, 8.0]));
+    let _padding = ui.push_style_var(StyleVar::WindowPadding(CODE_BLOCK_PADDING));
     let _rounding = ui.push_style_var(StyleVar::ChildRounding(4.0));
     let _border_size = ui.push_style_var(StyleVar::ChildBorderSize(1.0));
-    let height = code.lines().count() as f32 * ui.text_line_height() + 20.0;
+    let height = code.lines().count() as f32 * ui.text_line_height()
+        + CODE_BLOCK_PADDING[1] * 2.0
+        + CONTROL_INLINE_GAP;
     ui.child_window(id)
         .size([0.0, height])
         .child_flags(ChildFlags::BORDERS | ChildFlags::ALWAYS_USE_WINDOW_PADDING)
@@ -76,6 +76,57 @@ pub(super) fn help_link(ui: &Ui, palette: &Palette, label: &str, url: &str) {
     ui.text_link_open_url(label, url);
 }
 
+fn file_browser_program() -> Option<&'static str> {
+    #[cfg(target_os = "macos")]
+    {
+        Some("open")
+    }
+    #[cfg(target_os = "windows")]
+    {
+        Some("explorer")
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        Some("xdg-open")
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", unix)))]
+    {
+        None
+    }
+}
+
+fn file_browser_command(directory: &std::path::Path) -> std::io::Result<std::process::Command> {
+    let program = file_browser_program().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "no system file browser is available for this platform",
+        )
+    })?;
+    let mut command = std::process::Command::new(program);
+    command.arg(directory);
+    Ok(command)
+}
+
+pub(super) fn open_directory_in_file_browser(directory: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(target_os = "windows")]
+    {
+        file_browser_command(directory)?.spawn()?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let status = file_browser_command(directory)?.status()?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(std::io::Error::other(format!(
+                "{} exited with {status}",
+                file_browser_program().unwrap_or("file browser")
+            )))
+        }
+    }
+}
+
 /// Draw a sampled or native heatmap with the same ImPlot settings in core views and plugins.
 pub(super) fn plot_heatmap_grid(
     plot_ui: &PlotScope<'_>,
@@ -84,10 +135,34 @@ pub(super) fn plot_heatmap_grid(
     grid: [usize; 2],
     range: (f64, f64),
     bounds: [f64; 4],
+    logarithmic: bool,
 ) {
-    HeatmapPlot::new(label, values, grid[0], grid[1])
+    let scale = sanitize_color_range(Some(range), logarithmic).unwrap_or(if logarithmic {
+        (1.0, 10.0)
+    } else {
+        (0.0, 1.0)
+    });
+    let scale = if logarithmic {
+        (scale.0.ln(), scale.1.ln())
+    } else {
+        scale
+    };
+    let transformed = logarithmic.then(|| {
+        values
+            .iter()
+            .map(|&value| {
+                if value.is_finite() && value > 0.0 {
+                    value.ln()
+                } else {
+                    scale.0
+                }
+            })
+            .collect::<Vec<_>>()
+    });
+    let plotted = transformed.as_deref().unwrap_or(values);
+    HeatmapPlot::new(label, plotted, grid[0], grid[1])
         .with_item_flags(ItemFlags::NO_LEGEND)
-        .with_scale(range.0, range.1)
+        .with_scale(scale.0, scale.1)
         .with_bounds(bounds[0], bounds[1], bounds[2], bounds[3])
         .without_value_labels()
         .plot(plot_ui);
@@ -95,19 +170,21 @@ pub(super) fn plot_heatmap_grid(
 
 /// Cover a filtered heatmap cell through its outer pixels so the underlying
 /// ImPlot rectangle cannot leave a colored seam at fractional pixel edges.
+fn heatmap_cell_rect(first: [f32; 2], last: [f32; 2]) -> ([f32; 2], [f32; 2]) {
+    (
+        [first[0].min(last[0]).floor(), first[1].min(last[1]).floor()],
+        [first[0].max(last[0]).ceil(), first[1].max(last[1]).ceil()],
+    )
+}
+
 pub(super) fn cover_heatmap_cell(
     draw: &DrawListMut<'_>,
     first: [f32; 2],
     last: [f32; 2],
     color: [f32; 4],
 ) {
-    draw.add_rect(
-        [first[0].floor(), first[1].floor()],
-        [last[0].ceil(), last[1].ceil()],
-        color,
-    )
-    .filled(true)
-    .build();
+    let (min, max) = heatmap_cell_rect(first, last);
+    draw.add_rect(min, max, color).filled(true).build();
 }
 
 pub(super) fn control_action_width(ui: &Ui, settings: &Settings) -> f32 {
@@ -116,22 +193,58 @@ pub(super) fn control_action_width(ui: &Ui, settings: &Settings) -> f32 {
         .min(ui.content_region_avail()[0] * 0.3)
 }
 
+pub(super) struct ControlColumns<'ui> {
+    _table: dear_app::imgui::TableToken<'ui>,
+    _cell_padding: dear_app::imgui::StyleStackToken<'ui>,
+    pub(super) stacked: bool,
+}
+
+fn begin_stacked_controls<'ui>(
+    ui: &'ui Ui,
+    id: &str,
+) -> Option<(
+    dear_app::imgui::TableToken<'ui>,
+    dear_app::imgui::StyleStackToken<'ui>,
+)> {
+    let cell_padding = ui.push_style_var(StyleVar::CellPadding(CONTROL_TABLE_PADDING));
+    let table = ui.begin_table(id, 1)?;
+    ui.table_setup_column_stretch_weight("Controls", TableColumnFlags::NONE, 1.0);
+    ui.table_next_row();
+    ui.table_next_column();
+    Some((table, cell_padding))
+}
+
 pub(super) fn begin_control_columns<'ui>(
     ui: &'ui Ui,
     id: &str,
     action_width: f32,
-) -> Option<dear_app::imgui::TableToken<'ui>> {
-    let width = ui.content_region_avail()[0];
+    min_controls_width: f32,
+) -> Option<ControlColumns<'ui>> {
+    let width = ui.content_region_avail()[0].max(1.0);
+    let action_width = action_width.max(1.0);
+    let stacked = width < min_controls_width + action_width + PANEL_GAP;
+    if stacked {
+        return begin_stacked_controls(ui, id).map(|(table, cell_padding)| ControlColumns {
+            _table: table,
+            _cell_padding: cell_padding,
+            stacked: true,
+        });
+    }
+    let cell_padding = ui.push_style_var(StyleVar::CellPadding(CONTROL_TABLE_PADDING));
     let table = ui.begin_table(id, 2)?;
     ui.table_setup_column_fixed_width(
         "Controls",
         TableColumnFlags::NONE,
         (width - action_width - PANEL_GAP).max(1.0),
     );
-    ui.table_setup_column_fixed_width("Actions", TableColumnFlags::NONE, action_width.max(1.0));
+    ui.table_setup_column_fixed_width("Actions", TableColumnFlags::NONE, action_width);
     ui.table_next_row();
     ui.table_next_column();
-    Some(table)
+    Some(ControlColumns {
+        _table: table,
+        _cell_padding: cell_padding,
+        stacked: false,
+    })
 }
 
 pub(super) fn begin_control_columns_with_special<'ui>(
@@ -139,19 +252,35 @@ pub(super) fn begin_control_columns_with_special<'ui>(
     id: &str,
     special_width: f32,
     action_width: f32,
-) -> Option<dear_app::imgui::TableToken<'ui>> {
-    let width = ui.content_region_avail()[0];
+    min_controls_width: f32,
+) -> Option<ControlColumns<'ui>> {
+    let width = ui.content_region_avail()[0].max(1.0);
+    let action_width = action_width.max(1.0);
+    let special_width = special_width.max(1.0);
+    let stacked = width < min_controls_width + special_width + action_width + 2.0 * PANEL_GAP;
+    if stacked {
+        return begin_stacked_controls(ui, id).map(|(table, cell_padding)| ControlColumns {
+            _table: table,
+            _cell_padding: cell_padding,
+            stacked: true,
+        });
+    }
+    let cell_padding = ui.push_style_var(StyleVar::CellPadding(CONTROL_TABLE_PADDING));
     let table = ui.begin_table(id, 3)?;
     ui.table_setup_column_fixed_width(
         "Controls",
         TableColumnFlags::NONE,
         (width - special_width - action_width - 2.0 * PANEL_GAP).max(1.0),
     );
-    ui.table_setup_column_fixed_width("Special", TableColumnFlags::NONE, special_width.max(1.0));
-    ui.table_setup_column_fixed_width("Update", TableColumnFlags::NONE, action_width.max(1.0));
+    ui.table_setup_column_fixed_width("Special", TableColumnFlags::NONE, special_width);
+    ui.table_setup_column_fixed_width("Update", TableColumnFlags::NONE, action_width);
     ui.table_next_row();
     ui.table_next_column();
-    Some(table)
+    Some(ControlColumns {
+        _table: table,
+        _cell_padding: cell_padding,
+        stacked: false,
+    })
 }
 
 pub(super) fn draw_control_surface(
@@ -237,7 +366,10 @@ pub(super) fn draw_plot_navigation(
     } else {
         width.max(1.0)
     };
-    let reset = ui.button_with_size(format!("Reset##plot_nav_{id}"), [reset_width, 22.0]);
+    let reset = ui.button_with_size(
+        format!("Reset##plot_nav_{id}"),
+        [reset_width, PLOT_BUTTON_HEIGHT],
+    );
     item_tip(
         ui,
         tutorial_tips,
@@ -247,8 +379,10 @@ pub(super) fn draw_plot_navigation(
     let center = if let Some(available) = center_available {
         ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
         let _disabled = ui.begin_disabled_with_cond(!available);
-        let clicked =
-            ui.button_with_size(format!("Center##plot_nav_center_{id}"), [reset_width, 22.0]);
+        let clicked = ui.button_with_size(
+            format!("Center##plot_nav_center_{id}"),
+            [reset_width, PLOT_BUTTON_HEIGHT],
+        );
         item_tip(
             ui,
             tutorial_tips,
@@ -259,11 +393,17 @@ pub(super) fn draw_plot_navigation(
     } else {
         false
     };
-    ui.set_cursor_screen_pos([origin[0], origin[1] + 22.0 + CONTROL_INLINE_GAP]);
+    ui.set_cursor_screen_pos([
+        origin[0],
+        origin[1] + PLOT_BUTTON_HEIGHT + CONTROL_INLINE_GAP,
+    ]);
     let label = format!("{zoom:.1}×");
     let button_width =
         ((width - ui.calc_text_size(&label)[0] - 2.0 * CONTROL_INLINE_GAP) * 0.5).max(1.0);
-    let out = ui.button_with_size(format!("<##plot_nav_out_{id}"), [button_width, 0.0]);
+    let out = ui.button_with_size(
+        format!("<##plot_nav_out_{id}"),
+        [button_width, PLOT_BUTTON_HEIGHT],
+    );
     item_tip(
         ui,
         tutorial_tips,
@@ -271,9 +411,22 @@ pub(super) fn draw_plot_navigation(
         "Zoom out to see more of the dataset.",
     );
     ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
-    ui.text(label);
+    let label_size = ui.calc_text_size(&label);
+    ui.dummy([label_size[0], PLOT_BUTTON_HEIGHT]);
+    let label_min = ui.item_rect_min();
+    ui.get_window_draw_list().add_text(
+        [
+            label_min[0],
+            label_min[1] + (PLOT_BUTTON_HEIGHT - label_size[1]) * 0.5,
+        ],
+        ui.style_color(StyleColor::Text),
+        &label,
+    );
     ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
-    let inside = ui.button_with_size(format!(">##plot_nav_in_{id}"), [button_width, 0.0]);
+    let inside = ui.button_with_size(
+        format!(">##plot_nav_in_{id}"),
+        [button_width, PLOT_BUTTON_HEIGHT],
+    );
     item_tip(ui, tutorial_tips, "", "Zoom in for more detail.");
     if reset {
         PlotNavAction::Reset
@@ -298,25 +451,285 @@ pub(super) fn draw_visibility_navigation(
     palette: &Palette,
     tutorial_tips: bool,
     center_available: Option<bool>,
-) -> (PlotNavAction, bool) {
+    encoding_supported: bool,
+) -> (PlotNavAction, ValueVisibilityChange) {
     ui.set_cursor_screen_pos(origin);
-    let changed = visibility.draw_panel(ui, palette, width, tutorial_tips);
+    let mut changed = visibility.draw_panel(ui, palette, width, tutorial_tips);
     let nav = draw_plot_navigation(
         ui,
         id,
-        [origin[0], origin[1] + VALUE_GRID_HEIGHT + PANEL_GAP],
+        [origin[0], origin[1] + value_grid_height() + PANEL_GAP],
         width,
         zoom,
         tutorial_tips,
         center_available,
     );
+    if encoding_supported {
+        ui.set_cursor_screen_pos([origin[0], origin[1] + plot_nav_height(false)]);
+        changed.encoding_changed = draw_value_encoding_toggle(
+            ui,
+            &mut visibility.encoding,
+            width,
+            tutorial_tips,
+            &format!("value_encoding_{id}"),
+        );
+        changed.changed |= changed.encoding_changed;
+    }
     (nav, changed)
+}
+
+pub(super) const COLOR_SCALE_LABELS: [&str; 2] = ["Linear", "Log"];
+pub(super) const COLOR_SCALE_TOGGLE_GAP: f32 = COMPACT_ITEM_SPACING[0];
+
+pub(super) const COLOR_SCALE_TOGGLE_HEIGHT: f32 = PLOT_BUTTON_HEIGHT;
+
+/// Two native segments select linear or logarithmic scaling.
+pub(super) fn draw_color_scale_toggle(
+    ui: &Ui,
+    id: &str,
+    origin: [f32; 2],
+    width: f32,
+    logarithmic: &mut bool,
+    tutorial_tips: bool,
+) -> bool {
+    draw_segmented_toggle(
+        ui,
+        id,
+        origin,
+        width,
+        logarithmic,
+        COLOR_SCALE_LABELS,
+        [
+            "Use equal value spacing.",
+            "Use logarithmic spacing over positive finite values.",
+        ],
+        tutorial_tips,
+    )
 }
 
 #[cfg(test)]
 mod navigation_tests {
     use super::*;
     use dear_app::imgui::{Condition, Context, MouseButton};
+
+    fn plot_controls_context() -> Context {
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([800.0, 700.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        context
+    }
+
+    #[test]
+    fn value_filter_grid_places_all_zero_above_positive_negative() {
+        let mut context = plot_controls_context();
+        let settings = Settings::load().unwrap();
+        let mut visibility = ValueVisibility::default();
+        let draw = |context: &mut Context, visibility: &mut ValueVisibility| {
+            let ui = context.frame();
+            let _style = apply_gui_style(ui, &settings);
+            ui.window("Value filter order")
+                .position([0.0, 0.0], Condition::Always)
+                .size([300.0, 400.0], Condition::Always)
+                .build(|| {
+                    ui.set_cursor_screen_pos([20.0, 40.0]);
+                    visibility.draw_panel(ui, &settings.palette, 126.0, false);
+                });
+            drop(_style);
+            context.end_frame();
+        };
+        let click = |context: &mut Context, visibility: &mut ValueVisibility, point: [f32; 2]| {
+            context.io_mut().add_mouse_pos_event(point);
+            draw(context, visibility);
+            context
+                .io_mut()
+                .add_mouse_button_event(MouseButton::Left, true);
+            draw(context, visibility);
+            context
+                .io_mut()
+                .add_mouse_button_event(MouseButton::Left, false);
+            draw(context, visibility);
+        };
+        draw(&mut context, &mut visibility);
+        let top = 40.0 + PLOT_BUTTON_HEIGHT * 0.5;
+        let second = top + PLOT_BUTTON_HEIGHT + PANEL_GAP;
+        click(&mut context, &mut visibility, [45.0, top]);
+        assert!(!visibility.any_enabled(), "top-left None hides all classes");
+        click(&mut context, &mut visibility, [120.0, top]);
+        assert!(visibility.zero && !visibility.positive && !visibility.negative);
+        click(&mut context, &mut visibility, [45.0, second]);
+        assert!(visibility.zero && visibility.positive && !visibility.negative);
+        click(&mut context, &mut visibility, [120.0, second]);
+        assert!(visibility.zero && visibility.positive && visibility.negative);
+        assert!(!visibility.nan && !visibility.fill);
+        click(&mut context, &mut visibility, [45.0, top]);
+        assert!(
+            visibility.all_enabled(),
+            "top-left All restores all classes"
+        );
+    }
+
+    #[test]
+    fn encoding_and_scale_choices_are_adjacent_and_keep_independent_state() {
+        let settings = Settings::load().unwrap();
+        let panel_width = {
+            let mut measurement_context = plot_controls_context();
+            let ui = measurement_context.frame();
+            let width = {
+                let _style = apply_gui_style(&ui, &settings);
+                plot_value_panel_width(&ui)
+            };
+            measurement_context.end_frame();
+            width
+        };
+        for width in [panel_width, panel_width + 32.0] {
+            let mut context = plot_controls_context();
+            let mut visibility = ValueVisibility::default();
+            let mut logarithmic = false;
+            let draw = |context: &mut Context,
+                        visibility: &mut ValueVisibility,
+                        logarithmic: &mut bool| {
+                let mut result = (ValueVisibilityChange::default(), false, [[0.0; 2]; 4]);
+                {
+                    let ui = context.frame();
+                    let _style = apply_gui_style(ui, &settings);
+                    ui.window("Plot modes")
+                        .position([0.0, 0.0], Condition::Always)
+                        .size([300.0, 600.0], Condition::Always)
+                        .build(|| {
+                            let normal = ui.style_color(StyleColor::Button);
+                            let origin = [20.0, 40.0];
+                            let encoding_top = origin[1] + plot_nav_height(false);
+                            let scale_top = origin[1] + plot_nav_height(true);
+                            let (_, changed) = draw_visibility_navigation(
+                                ui,
+                                "modes",
+                                origin,
+                                width,
+                                1.0,
+                                visibility,
+                                &settings.palette,
+                                false,
+                                None,
+                                true,
+                            );
+                            let encoding_min = ui.item_rect_min();
+                            let encoding_max = ui.item_rect_max();
+                            assert!(
+                                (encoding_min[1] - encoding_top).abs() < 0.5,
+                                "Physical/Stored must stay on one row at the shared figure-panel width"
+                            );
+                            assert!(
+                                (encoding_max[1] - encoding_min[1] - PLOT_BUTTON_HEIGHT).abs()
+                                    < 0.5
+                            );
+                            assert!((scale_top - encoding_max[1] - PANEL_GAP).abs() < 0.5);
+                            let scale_changed = draw_color_scale_toggle(
+                                ui,
+                                "scale",
+                                [origin[0], scale_top],
+                                width,
+                                logarithmic,
+                                false,
+                            );
+                            let scale_min = ui.item_rect_min();
+                            let scale_max = ui.item_rect_max();
+                            assert!((scale_max[1] - scale_min[1] - PLOT_BUTTON_HEIGHT).abs() < 0.5);
+                            assert!(
+                                (scale_max[1] - scale_top - COLOR_SCALE_TOGGLE_HEIGHT)
+                                    .abs()
+                                    < 0.5
+                            );
+                            assert_eq!(ui.style_color(StyleColor::Button), normal);
+                            let encoding_layout =
+                                segmented_toggle_segment_widths(ui, width, VALUE_ENCODING_LABELS);
+                            let scale_layout =
+                                segmented_toggle_segment_widths(ui, width, COLOR_SCALE_LABELS);
+                            let center = |left: f32, segment_width: f32, top: f32| {
+                                [
+                                    origin[0] + left + segment_width * 0.5,
+                                    top + PLOT_BUTTON_HEIGHT * 0.5,
+                                ]
+                            };
+                            result = (
+                                changed,
+                                scale_changed,
+                                [
+                                    center(0.0, encoding_layout[0], encoding_top),
+                                    center(
+                                        encoding_layout[0] + SEGMENTED_TOGGLE_GAP,
+                                        encoding_layout[1],
+                                        encoding_top,
+                                    ),
+                                    center(0.0, scale_layout[0], scale_top),
+                                    center(
+                                        scale_layout[0] + SEGMENTED_TOGGLE_GAP,
+                                        scale_layout[1],
+                                        scale_top,
+                                    ),
+                                ],
+                            );
+                        });
+                }
+                context.end_frame();
+                result
+            };
+            let (_, _, points) = draw(&mut context, &mut visibility, &mut logarithmic);
+            let [physical, stored, linear, log] = points;
+            let click = |context: &mut Context,
+                         visibility: &mut ValueVisibility,
+                         logarithmic: &mut bool,
+                         point: [f32; 2]| {
+                context.io_mut().add_mouse_pos_event(point);
+                draw(context, visibility, logarithmic);
+                context
+                    .io_mut()
+                    .add_mouse_button_event(MouseButton::Left, true);
+                draw(context, visibility, logarithmic);
+                context
+                    .io_mut()
+                    .add_mouse_button_event(MouseButton::Left, false);
+                draw(context, visibility, logarithmic)
+            };
+            let (changed, scale_changed, _) =
+                click(&mut context, &mut visibility, &mut logarithmic, stored);
+            assert!(changed.encoding_changed && changed.changed);
+            assert!(!scale_changed && !logarithmic);
+            assert_eq!(visibility.encoding, h5jive_data::ValueEncoding::Stored);
+            let (changed, scale_changed, _) =
+                click(&mut context, &mut visibility, &mut logarithmic, stored);
+            assert!(!changed.encoding_changed && !changed.changed);
+            assert!(!scale_changed && !logarithmic);
+            assert_eq!(visibility.encoding, h5jive_data::ValueEncoding::Stored);
+            let (changed, scale_changed, _) =
+                click(&mut context, &mut visibility, &mut logarithmic, physical);
+            assert!(changed.encoding_changed && changed.changed);
+            assert!(!scale_changed && !logarithmic);
+            assert_eq!(visibility.encoding, h5jive_data::ValueEncoding::Physical);
+            let (changed, scale_changed, _) =
+                click(&mut context, &mut visibility, &mut logarithmic, physical);
+            assert!(!changed.encoding_changed && !changed.changed);
+            assert!(!scale_changed && !logarithmic);
+            let (changed, scale_changed, _) =
+                click(&mut context, &mut visibility, &mut logarithmic, log);
+            assert!(scale_changed && logarithmic);
+            assert!(!changed.encoding_changed);
+            assert_eq!(visibility.encoding, h5jive_data::ValueEncoding::Physical);
+            let (changed, scale_changed, _) =
+                click(&mut context, &mut visibility, &mut logarithmic, log);
+            assert!(!scale_changed && logarithmic);
+            assert!(!changed.encoding_changed);
+            let (changed, scale_changed, _) =
+                click(&mut context, &mut visibility, &mut logarithmic, linear);
+            assert!(scale_changed && !logarithmic);
+            assert!(!changed.encoding_changed);
+        }
+    }
 
     #[test]
     fn file_name_opens_picker_while_file_icon_selects_root() {
@@ -468,7 +881,7 @@ mod navigation_tests {
                             ui.set_next_item_width(120.0);
                             ui.input_text("##cell", &mut value).build();
                         } else {
-                            let _align = ui.push_style_var(StyleVar::ButtonTextAlign([0.0, 0.5]));
+                            let _align = ui.push_style_var(StyleVar::ButtonTextAlign([0.5, 0.5]));
                             ui.button_with_size("42##cell", [120.0, ui.frame_height()]);
                         }
                         cell_bounds.push((ui.item_rect_min(), ui.item_rect_max()));
@@ -707,6 +1120,23 @@ mod navigation_tests {
     }
 
     #[test]
+    fn dimension_scale_entries_use_the_dimension_icon() {
+        let mut entry = Entry {
+            name: "ground_pixel".into(),
+            path: "/ground_pixel".into(),
+            kind: Kind::Dataset {
+                shape: vec![32],
+                numeric: true,
+            },
+            is_dimension_scale: false,
+            children: Vec::new(),
+        };
+        assert_eq!(leaf_tree_icon(&entry), TreeEntryIcon::Dataset);
+        entry.is_dimension_scale = true;
+        assert_eq!(leaf_tree_icon(&entry), TreeEntryIcon::Dimension);
+    }
+
+    #[test]
     fn overlay_navigation_does_not_scroll_a_child_panel() {
         let mut context = Context::create();
         let settings = Settings::load().unwrap();
@@ -743,6 +1173,7 @@ mod navigation_tests {
                                 &settings.palette,
                                 settings.tutorial_tips,
                                 None,
+                                false,
                             );
                             if frame == 1 {
                                 assert_eq!(ui.scroll_max_y(), 0.0);
@@ -793,6 +1224,7 @@ mod notice_tests {
                         40.0,
                         &message,
                         NoticeKind::Error,
+                        true,
                         &palette,
                         520.0,
                     );
@@ -843,6 +1275,7 @@ mod notice_tests {
                 40.0,
                 &message,
                 NoticeKind::Error,
+                true,
                 &palette,
                 520.0,
             );
@@ -865,6 +1298,64 @@ mod notice_tests {
             .add_mouse_button_event(MouseButton::Left, false);
         let (_, dismissed) = draw(&mut context);
         assert!(dismissed, "error notice should dismiss without a popup");
+    }
+
+    #[test]
+    fn loading_notice_cancels_over_a_modal_popup() {
+        let palette = Settings::load().unwrap().palette;
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([800.0, 600.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let message = "Loading a large dataset from a remote HDF5 file. ".repeat(8);
+        let draw = |context: &mut Context| {
+            let ui = context.frame();
+            let mut result = (0.0, false);
+            ui.window("Notice host")
+                .position([0.0, 0.0], Condition::Always)
+                .size([800.0, 600.0], Condition::Always)
+                .build(|| {
+                    ui.open_popup("Loading modal dialog");
+                    if let Some(_popup) =
+                        ui.begin_modal_popup_config("Loading modal dialog").begin()
+                    {
+                        ui.text("Dialog content");
+                    }
+                    result = draw_notice_bubble(
+                        &ui,
+                        "loading",
+                        400.0,
+                        40.0,
+                        &message,
+                        NoticeKind::Loading,
+                        true,
+                        &palette,
+                        520.0,
+                    );
+                });
+            context.end_frame();
+            result
+        };
+
+        let (height, _) = draw(&mut context);
+        assert!(height > 0.0);
+        let close = [400.0 + 260.0 - 21.0, 40.0 + height * 0.5];
+        context.io_mut().add_mouse_pos_event(close);
+        draw(&mut context);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, true);
+        draw(&mut context);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, false);
+        let (_, cancelled) = draw(&mut context);
+        assert!(cancelled, "loading notice should cancel over a modal popup");
     }
 }
 
@@ -906,16 +1397,7 @@ pub(super) fn draw_update_button_with_height(
     clicked
 }
 
-pub(super) fn draw_accent_button(ui: &Ui, palette: &Palette, label: &str, size: [f32; 2]) -> bool {
-    let _button = ui.push_style_color(StyleColor::Button, palette.accent);
-    let _hover = ui.push_style_color(
-        StyleColor::ButtonHovered,
-        mix_color(palette.accent, palette.text, 0.18),
-    );
-    let _active = ui.push_style_color(
-        StyleColor::ButtonActive,
-        mix_color(palette.accent, palette.panel, 0.2),
-    );
+pub(super) fn draw_dialog_button(ui: &Ui, label: &str, size: [f32; 2]) -> bool {
     if size == [0.0, 0.0] {
         ui.button(label)
     } else {
@@ -1078,6 +1560,7 @@ pub(super) fn draw_notice_bubble(
     top: f32,
     label: &str,
     kind: NoticeKind,
+    closable: bool,
     palette: &Palette,
     max_width: f32,
 ) -> (f32, bool) {
@@ -1101,7 +1584,7 @@ pub(super) fn draw_notice_bubble(
         NoticeKind::Info => "i",
         NoticeKind::Warning | NoticeKind::Error => "!",
     };
-    let close_width = if kind == NoticeKind::Error {
+    let close_width = if closable {
         close_size + close_gap
     } else {
         0.0
@@ -1132,7 +1615,7 @@ pub(super) fn draw_notice_bubble(
         | WindowFlags::NO_FOCUS_ON_APPEARING
         | WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS
         | WindowFlags::NO_NAV;
-    if kind != NoticeKind::Error {
+    if !closable {
         flags |= WindowFlags::NO_INPUTS;
     }
 
@@ -1169,7 +1652,7 @@ pub(super) fn draw_notice_bubble(
                 draw.add_text([min[0] + padding_x + icon_width, y], palette.text, line);
                 y += line_height + line_gap;
             }
-            if kind == NoticeKind::Error {
+            if closable {
                 let close_min = [
                     max[0] - padding_x - close_size,
                     min[1] + (height - close_size) * 0.5,
@@ -1353,7 +1836,7 @@ pub(super) fn draw_file_root(
     if is_selected {
         draw_selected_tree_row(ui, palette);
     }
-    draw_tree_entry_icons(ui, row_x, false, false, false, palette);
+    draw_tree_entry_icons(ui, row_x, TreeEntryIcon::Group, false, false, palette);
     if name_hovered {
         ui.set_mouse_cursor(Some(MouseCursor::Hand));
         let y = ui.item_rect_max()[1] - 2.0;
@@ -1438,7 +1921,7 @@ pub(crate) fn draw_entry(
         if is_selected {
             draw_selected_tree_row(ui, palette);
         }
-        draw_tree_entry_icons(ui, row_x, true, false, has_parent, palette);
+        draw_tree_entry_icons(ui, row_x, TreeEntryIcon::Group, false, has_parent, palette);
         item_tip(
             ui,
             tutorial_tips,
@@ -1477,10 +1960,13 @@ pub(crate) fn draw_entry(
             .is_some_and(|s| s.file == file && s.path == entry.path);
         let clicked = ui.selectable_config(&label).selected(is_selected).build();
         let is_dataset = matches!(entry.kind, Kind::Dataset { .. });
+        let is_dimension = is_dataset && entry.is_dimension_scale;
         let reload_requested = is_dataset
             && ui.is_item_hovered()
             && ui.is_mouse_double_clicked(dear_app::imgui::MouseButton::Left);
-        let normal_tip = if is_dataset {
+        let normal_tip = if is_dimension {
+            "Dimension scale\nDouble-click to reload.".into()
+        } else if is_dataset {
             geolocation
                 .as_ref()
                 .map(|geo| {
@@ -1502,12 +1988,21 @@ pub(crate) fn draw_entry(
         if is_selected {
             draw_selected_tree_row(ui, palette);
         }
-        draw_tree_entry_icons(ui, row_x, false, geolocation.is_some(), has_parent, palette);
+        draw_tree_entry_icons(
+            ui,
+            row_x,
+            leaf_tree_icon(entry),
+            geolocation.is_some(),
+            has_parent,
+            palette,
+        );
         item_tip(
             ui,
             tutorial_tips,
             &normal_tip,
-            if is_dataset {
+            if is_dimension {
+                "Select this dimension to inspect its metadata."
+            } else if is_dataset {
                 "Click to select this dataset; double-click to reload it."
             } else {
                 "Select this entry to inspect it."
@@ -1540,36 +2035,73 @@ fn draw_selected_tree_row(ui: &Ui, palette: &Palette) {
         .build();
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TreeEntryIcon {
+    Group,
+    Dataset,
+    Dimension,
+}
+
+fn leaf_tree_icon(entry: &Entry) -> TreeEntryIcon {
+    match entry.kind {
+        Kind::Dataset { .. } if entry.is_dimension_scale => TreeEntryIcon::Dimension,
+        _ => TreeEntryIcon::Dataset,
+    }
+}
+
 fn draw_tree_entry_icons(
     ui: &Ui,
     row_x: f32,
-    group: bool,
+    icon: TreeEntryIcon,
     geolocated: bool,
     has_parent: bool,
     palette: &Palette,
 ) {
     let min = ui.item_rect_min();
     let max = ui.item_rect_max();
-    let x = tree_icon_x(ui, row_x, group, has_parent);
+    let x = tree_icon_x(ui, row_x, icon == TreeEntryIcon::Group, has_parent);
     let y = (min[1] + max[1]) * 0.5;
-    let color = if group { palette.accent } else { palette.muted };
-    let draw = ui.get_window_draw_list();
-    if group {
-        // A tab and body make the folder readable even at small font sizes.
-        draw.add_rect([x, y - 6.0], [x + 6.0, y - 3.0], color)
-            .filled(true)
-            .build();
-        draw.add_rect([x, y - 3.0], [x + 13.0, y + 6.0], color)
-            .rounding(1.0)
-            .filled(true)
-            .build();
+    let color = if icon == TreeEntryIcon::Group {
+        palette.accent
     } else {
-        draw.add_rect([x, y - 6.0], [x + 12.0, y + 6.0], color)
-            .rounding(1.0)
-            .build();
-        for offset in [-2.0, 2.0] {
-            draw.add_line([x + 3.0, y + offset], [x + 9.0, y + offset], color)
+        palette.muted
+    };
+    let draw = ui.get_window_draw_list();
+    match icon {
+        TreeEntryIcon::Group => {
+            // A tab and body make the folder readable even at small font sizes.
+            draw.add_rect([x, y - 6.0], [x + 6.0, y - 3.0], color)
+                .filled(true)
                 .build();
+            draw.add_rect([x, y - 3.0], [x + 13.0, y + 6.0], color)
+                .rounding(1.0)
+                .filled(true)
+                .build();
+        }
+        TreeEntryIcon::Dataset => {
+            draw.add_rect([x, y - 6.0], [x + 12.0, y + 6.0], color)
+                .rounding(1.0)
+                .build();
+            for offset in [-2.0, 2.0] {
+                draw.add_line([x + 3.0, y + offset], [x + 9.0, y + offset], color)
+                    .build();
+            }
+        }
+        TreeEntryIcon::Dimension => {
+            // Extension lines and arrows read as a measurement/dimension icon.
+            draw.add_line([x + 1.0, y - 5.5], [x + 1.0, y + 5.0], color)
+                .build();
+            draw.add_line([x + 11.0, y - 5.5], [x + 11.0, y + 5.0], color)
+                .build();
+            draw.add_line([x + 1.0, y], [x + 11.0, y], color).build();
+            for (from, to) in [
+                ([x + 1.0, y], [x + 4.0, y - 2.0]),
+                ([x + 1.0, y], [x + 4.0, y + 2.0]),
+                ([x + 11.0, y], [x + 8.0, y - 2.0]),
+                ([x + 11.0, y], [x + 8.0, y + 2.0]),
+            ] {
+                draw.add_line(from, to, color).build();
+            }
         }
     }
     if geolocated {
@@ -1664,9 +2196,7 @@ pub(super) fn draw_splitter(
     let draw = ui.get_window_draw_list();
     if vertical {
         let x = (min[0] + max[0]) * 0.5;
-        draw.add_line([x, min[1]], [x, max[1]], color)
-            .thickness(2.0)
-            .build();
+        draw_vertical_divider(&draw, x, min[1], max[1], color);
     } else {
         let y = (min[1] + max[1]) * 0.5;
         draw.add_line([min[0], y], [max[0], y], color)
@@ -1679,20 +2209,17 @@ pub(super) fn draw_splitter(
         0.0
     }
 }
-pub(super) fn table_extent(
-    ui: &Ui,
-    content_width: f32,
-    rows: usize,
-    padding: f32,
-) -> ([f32; 2], bool) {
-    let vertical_padding = ui.clone_style().cell_padding()[1];
-    table_extent_with_row_height(
-        ui,
-        content_width,
-        rows,
-        padding,
-        ui.text_line_height() + 2.0 * vertical_padding,
-    )
+
+pub(super) fn draw_vertical_divider(
+    draw: &DrawListMut<'_>,
+    x: f32,
+    min_y: f32,
+    max_y: f32,
+    color: [f32; 4],
+) {
+    draw.add_line([x, min_y], [x, max_y], color)
+        .thickness(2.0)
+        .build();
 }
 
 pub(super) fn table_extent_with_row_height(
@@ -1719,5 +2246,134 @@ pub(super) fn table_extent_with_row_height(
         )
     } else {
         ([0.0, 0.0], false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        begin_control_columns, begin_control_columns_with_special, file_browser_command,
+        heatmap_cell_rect, PANEL_GAP,
+    };
+    use dear_app::imgui::{Condition, Context, Ui};
+    use std::ffi::OsStr;
+    use std::path::Path;
+
+    fn footer_control_rects(
+        ui: &Ui,
+        name: &str,
+        window_width: f32,
+        special: bool,
+    ) -> (bool, Vec<([f32; 2], [f32; 2])>) {
+        let mut stacked = false;
+        let mut rects = Vec::new();
+        let table_id = format!("{name}_footer");
+        ui.window(name)
+            .size([window_width, 200.0], Condition::Always)
+            .build(|| {
+                let columns = if special {
+                    begin_control_columns_with_special(ui, &table_id, 80.0, 80.0, 230.0)
+                } else {
+                    begin_control_columns(ui, &table_id, 80.0, 230.0)
+                };
+                if let Some(columns) = columns {
+                    stacked = columns.stacked;
+                    let groups = if special { 3 } else { 2 };
+                    for group in 0..groups {
+                        let width = ui.content_region_avail()[0].max(1.0);
+                        ui.button_with_size(format!("group {group}"), [width, 24.0]);
+                        rects.push((ui.item_rect_min(), ui.item_rect_max()));
+                        if group + 1 < groups {
+                            if columns.stacked {
+                                ui.table_next_row();
+                            }
+                            ui.table_next_column();
+                        }
+                    }
+                }
+            });
+        (stacked, rects)
+    }
+
+    #[test]
+    fn footer_controls_stack_with_fixed_gaps() {
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([900.0, 600.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let ui = context.frame();
+
+        let (stacked, rects) = footer_control_rects(&ui, "Narrow", 260.0, false);
+        assert!(stacked);
+        assert_eq!(rects.len(), 2);
+        let gap = rects[1].0[1] - rects[0].1[1];
+        assert!(
+            (gap - PANEL_GAP).abs() < 0.5,
+            "expected {PANEL_GAP}px vertical gap, got {gap}px: {rects:?}"
+        );
+
+        let (stacked, rects) = footer_control_rects(&ui, "Wide", 600.0, false);
+        assert!(!stacked);
+        assert_eq!(rects.len(), 2);
+        assert!((rects[0].0[1] - rects[1].0[1]).abs() < 0.5);
+        let gap = rects[1].0[0] - rects[0].1[0];
+        assert!(
+            (gap - PANEL_GAP).abs() < 0.5,
+            "expected {PANEL_GAP}px horizontal gap, got {gap}px: {rects:?}"
+        );
+
+        let (stacked, rects) = footer_control_rects(&ui, "Narrow special", 300.0, true);
+        assert!(stacked);
+        assert_eq!(rects.len(), 3);
+        for pair in rects.windows(2) {
+            let gap = pair[1].0[1] - pair[0].1[1];
+            assert!(
+                (gap - PANEL_GAP).abs() < 0.5,
+                "expected {PANEL_GAP}px vertical gap, got {gap}px: {rects:?}"
+            );
+        }
+
+        let (stacked, rects) = footer_control_rects(&ui, "Wide special", 700.0, true);
+        assert!(!stacked);
+        assert_eq!(rects.len(), 3);
+        for pair in rects.windows(2) {
+            assert!((pair[0].0[1] - pair[1].0[1]).abs() < 0.5);
+            let gap = pair[1].0[0] - pair[0].1[0];
+            assert!(
+                (gap - PANEL_GAP).abs() < 0.5,
+                "expected {PANEL_GAP}px horizontal gap, got {gap}px: {rects:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn file_browser_command_uses_the_platform_launcher_and_directory() {
+        let directory = Path::new("/tmp/settings/user");
+        let command = file_browser_command(directory).unwrap();
+        let expected = if cfg!(target_os = "macos") {
+            "open"
+        } else if cfg!(target_os = "windows") {
+            "explorer"
+        } else {
+            "xdg-open"
+        };
+        assert_eq!(command.get_program(), OsStr::new(expected));
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            [OsStr::new("/tmp/settings/user")]
+        );
+    }
+
+    #[test]
+    fn heatmap_cell_rect_normalizes_inverted_corners() {
+        assert_eq!(
+            heatmap_cell_rect([2.4, 5.2], [1.1, 3.6]),
+            ([1.0, 3.0], [3.0, 6.0])
+        );
     }
 }

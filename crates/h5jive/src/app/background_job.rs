@@ -8,6 +8,7 @@ use std::sync::{
 pub(super) struct BackgroundJob<K, T> {
     active: Option<(K, Receiver<Result<T, String>>)>,
     generation: Arc<AtomicU64>,
+    cancelled_key: Option<K>,
 }
 
 pub(super) enum JobEvent<T, P> {
@@ -19,6 +20,7 @@ pub(super) enum JobEvent<T, P> {
 pub(super) struct ProgressJob<K, T, P> {
     active: Option<(K, Receiver<JobEvent<T, P>>)>,
     generation: Arc<AtomicU64>,
+    cancelled_key: Option<K>,
 }
 
 impl<K, T, P> Default for ProgressJob<K, T, P> {
@@ -26,6 +28,7 @@ impl<K, T, P> Default for ProgressJob<K, T, P> {
         Self {
             active: None,
             generation: Arc::new(AtomicU64::new(0)),
+            cancelled_key: None,
         }
     }
 }
@@ -39,6 +42,7 @@ impl<K: Send + Clone + 'static, T: Send + 'static, P: Send + 'static> ProgressJo
             + 'static,
     ) {
         self.cancel();
+        self.cancelled_key = None;
         let generation = Arc::clone(&self.generation);
         let expected = generation.load(Ordering::Relaxed);
         let (sender, receiver) = mpsc::channel();
@@ -59,9 +63,27 @@ impl<K: Send + Clone + 'static, T: Send + 'static, P: Send + 'static> ProgressJo
 
     pub(super) fn cancel(&mut self) -> bool {
         let was_active = self.active.is_some();
+        if let Some((key, _)) = &self.active {
+            self.cancelled_key = Some(key.clone());
+        }
         self.generation.fetch_add(1, Ordering::Relaxed);
         self.active = None;
         was_active
+    }
+
+    /// Cancel active work without suppressing a later retry with the same key.
+    pub(super) fn reset(&mut self) -> bool {
+        let was_active = self.cancel();
+        self.cancelled_key = None;
+        was_active
+    }
+
+    /// True when the user cancelled work for this key and it should not auto-restart.
+    pub(super) fn is_cancelled_for(&self, key: &K) -> bool
+    where
+        K: PartialEq,
+    {
+        self.cancelled_key.as_ref() == Some(key)
     }
 
     pub(super) fn is_busy(&self) -> bool {
@@ -90,17 +112,19 @@ impl<K, T> Default for BackgroundJob<K, T> {
         Self {
             active: None,
             generation: Arc::new(AtomicU64::new(0)),
+            cancelled_key: None,
         }
     }
 }
 
-impl<K: Send + 'static, T: Send + 'static> BackgroundJob<K, T> {
+impl<K: Send + Clone + 'static, T: Send + 'static> BackgroundJob<K, T> {
     pub(super) fn start(
         &mut self,
         key: K,
         worker: impl FnOnce(&(dyn Fn() -> bool + Sync)) -> Result<T, String> + Send + 'static,
     ) {
         self.cancel();
+        self.cancelled_key = None;
         let generation = Arc::clone(&self.generation);
         let expected = generation.load(Ordering::Relaxed);
         let (sender, receiver) = mpsc::channel();
@@ -116,9 +140,27 @@ impl<K: Send + 'static, T: Send + 'static> BackgroundJob<K, T> {
 
     pub(super) fn cancel(&mut self) -> bool {
         let was_active = self.active.is_some();
+        if let Some((key, _)) = &self.active {
+            self.cancelled_key = Some(key.clone());
+        }
         self.generation.fetch_add(1, Ordering::Relaxed);
         self.active = None;
         was_active
+    }
+
+    /// Cancel active work without suppressing a later retry with the same key.
+    pub(super) fn reset(&mut self) -> bool {
+        let was_active = self.cancel();
+        self.cancelled_key = None;
+        was_active
+    }
+
+    /// True when the user cancelled work for this key and it should not auto-restart.
+    pub(super) fn is_cancelled_for(&self, key: &K) -> bool
+    where
+        K: PartialEq,
+    {
+        self.cancelled_key.as_ref() == Some(key)
     }
 
     pub(super) fn is_busy(&self) -> bool {
@@ -201,5 +243,20 @@ mod tests {
             }
         }
         panic!("worker did not finish");
+    }
+
+    #[test]
+    fn cancellation_suppresses_auto_restart_for_the_same_key() {
+        let mut jobs = BackgroundJob::<usize, usize>::default();
+        jobs.start(1, |_| Ok(1));
+        assert!(jobs.cancel());
+        assert!(jobs.is_cancelled_for(&1));
+        assert!(!jobs.is_cancelled_for(&2));
+        jobs.start(1, |_| Ok(2));
+        assert!(!jobs.is_cancelled_for(&1));
+        jobs.cancel();
+        assert!(jobs.is_cancelled_for(&1));
+        jobs.reset();
+        assert!(!jobs.is_cancelled_for(&1));
     }
 }

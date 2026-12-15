@@ -8,3 +8,5 @@ resource_limits : resource_limits_settings
   slice_max_cells = 1000000
 
   volume_preview_max_voxels = 2000000
+
+  map_render_max_points = 1000000

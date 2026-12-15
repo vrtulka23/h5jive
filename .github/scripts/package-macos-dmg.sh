@@ -1,7 +1,10 @@
 #!/bin/sh
 set -eu
 
-arch=$1
+if [ "$#" -ne 0 ]; then
+    echo 'Usage: package-macos-dmg.sh' >&2
+    exit 2
+fi
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 app="$stage/H5Jive.app"
@@ -11,10 +14,12 @@ mkdir -p "$macos" "$resources" dist
 ditto bundle/h5jive "$macos/h5jive"
 ditto bundle/lib "$macos/lib"
 ditto bundle/settings "$resources/settings"
+ditto examples "$resources/examples"
 ditto README.md "$resources/README.md"
 ditto LICENSE "$resources/LICENSE"
 
 ditto assets/h5jive.icns "$resources/H5Jive.icns"
+test -f "$resources/examples/arrays/space_demo.hdf5"
 
 version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
 cat > "$app/Contents/Info.plist" <<EOF
@@ -40,7 +45,7 @@ image="$stage/image"
 mkdir "$image"
 ditto "$app" "$image/H5Jive.app"
 ln -s /Applications "$image/Applications"
-output="dist/h5jive-macos-$arch.dmg"
+output="dist/h5jive-macos-aarch64.dmg"
 hdiutil create -volname H5Jive -srcfolder "$image" -ov -format UDZO "$output"
 hdiutil verify "$output"
 

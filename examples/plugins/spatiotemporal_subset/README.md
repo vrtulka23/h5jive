@@ -35,9 +35,24 @@ Swaths keep coordinates, bounds, and scan direction per sample. Unequal scan
 lengths are padded with missing values; `row_count` and `column_count` give the
 valid size of each sample. The export rejects different regular grids, units,
 calendars, and overlapping timestamps.
+When the product format defines a per-pixel scan flag, the **Scan direction**
+selector filters **Both**, **Forward**, or **Backward** pixels in the coverage
+preview and in every export mode. The initial value follows the format default,
+usually **Forward**. Products without a scan flag are unchanged. Avoid mixing
+directions for statistics and aggregated quantities, because backward pixels can
+bias means and counts.
+**Pixel mapping** defaults to **Footprint overlap**, using per-pixel corner
+bounds when available and deduced half-cell edges for 1D regular grids. Each
+sample is distributed over every target cell it overlaps and weighted by area,
+which avoids gaps when the target grid is finer than the source pixels. Choose
+**Pixel centers** for the faster one-cell-per-sample behavior. If no footprint
+is usable, the exporter falls back to pixel centers automatically.
 The mosaic method selector also offers Newest, Oldest, Minimum, and Maximum.
 Newest and Oldest use the indexed product order and CF time within a product;
 `_count` always reports all valid samples considered for each cell.
+For four-dimensional radiance fields, enter a 1-based channel or inclusive
+channel range in **Channels** to export only that part of the spectral axis.
+Leave it empty to keep every channel.
 The output is a new NetCDF-4 `.nc` file. Existing files are protected.
 
 This first version supports numeric 2D swaths and regular latitude/longitude

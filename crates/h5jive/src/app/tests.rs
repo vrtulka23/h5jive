@@ -3,13 +3,16 @@ use super::{
     format_attribute_value, format_value, heatmap_axis_ticks, heatmap_tile_bounds,
     heatmap_visible_bounds, heatmap_zoom_limits, human_bytes, load_heatmap_overview,
     load_heatmap_overview_with_cancel, load_heatmap_tile, load_map_data, load_profile,
-    load_profile_preview_with_cancel, overview_sample_index, parse_input_spec,
-    parse_profile_indexes, parse_startup_args, profile_needs_preview, resolve_startup_selection,
-    scan_heatmap_range, settings_help, AppNotice, AttributeValue, ColormapPreset, File,
-    GeoViewControls, MapViewport, NoticeCenter, NoticeKind, PinnedDefault, ProfileBin, ProfileData,
-    ProfileLine, ProfileSlice, ScanFilter, Selection, Settings, SpecialValue, TableSlice,
-    ThemeColors, ValueVisibility, ViewMode, WorkspaceMode, NOTICE_DISPLAY,
+    load_profile_preview_with_cancel, load_volume_data, overview_sample_index, parse_input_spec,
+    parse_profile_indexes, parse_startup_args, present_mode_for_display, profile_needs_preview,
+    redraw_interval_for_display, redraw_mode_for_display, resolve_startup_selection,
+    scan_heatmap_range, scan_heatmap_ranges, settings_help, uses_parent_console,
+    validate_data_color_profile, AppNotice, AttributeValue, ColormapPreset, File, GeoViewControls,
+    MapViewport, NoticeCenter, NoticeKind, PinnedDefault, ProfileBin, ProfileData, ProfileLine,
+    ProfileSlice, ScanFilter, Selection, Settings, SpecialValue, TableSlice, ThemeColors,
+    ValueVisibility, ViewMode, VolumeSlice, WorkspaceMode, NOTICE_DISPLAY,
 };
+use dear_app::{wgpu, RedrawMode};
 use h5jive_data::ScanDirectionClass;
 use scinumtools3::Project;
 use std::{
@@ -40,6 +43,52 @@ fn test_settings() -> &'static Settings {
     SETTINGS.get_or_init(|| Settings::load().unwrap())
 }
 
+fn lin_log_example_path() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/scaling/lin_log_scaling.nc")
+}
+
+fn assert_decade_range(range: Option<(f64, f64)>, label: &str) {
+    let (min, max) = range.unwrap_or_else(|| panic!("{label} has no range"));
+    assert!(min.is_finite() && max.is_finite(), "{label}: {min}..{max}");
+    assert!(min > 0.0, "{label}: {min}..{max}");
+    assert!(min <= 1.01e-3, "{label}: {min}..{max}");
+    assert!(max >= 9.9e5, "{label}: {min}..{max}");
+}
+
+#[test]
+fn forwarded_x11_uses_event_driven_paced_redraws_without_vsync() {
+    assert!(matches!(redraw_mode_for_display(true), RedrawMode::Wait));
+    assert!(matches!(redraw_mode_for_display(false), RedrawMode::Poll));
+    let forwarded_interval = Duration::from_millis(100);
+    for interval in [16, 33, 80] {
+        let interval = Duration::from_millis(interval);
+        assert_eq!(
+            redraw_interval_for_display(true, interval, forwarded_interval),
+            Duration::from_millis(100)
+        );
+        assert_eq!(
+            redraw_interval_for_display(false, interval, forwarded_interval),
+            interval
+        );
+    }
+    assert_eq!(
+        present_mode_for_display(true),
+        wgpu::PresentMode::AutoNoVsync
+    );
+    assert_eq!(present_mode_for_display(false), wgpu::PresentMode::Fifo);
+}
+
+#[test]
+fn non_array_datasets_enable_only_data_and_metadata_views() {
+    for mode in ViewMode::ALL {
+        assert_eq!(
+            mode.available_for(true, true, false, false),
+            matches!(mode, ViewMode::Data | ViewMode::Metadata),
+            "{mode:?}"
+        );
+    }
+}
+
 #[cfg(test)]
 #[test]
 fn numeric_views_classify_all_missing_markers_like_statistics() {
@@ -68,7 +117,7 @@ fn numeric_views_classify_all_missing_markers_like_statistics() {
     let file = File::open(&path).unwrap();
     let slice = TableSlice::new(&[2, 2], PinnedDefault::Start);
     let image = load_heatmap_tile(&file, "/values", &[2, 2], &slice, [0, 2, 0, 2], 0.0).unwrap();
-    assert_eq!(image.range, Some((1.0, 3.0)));
+    assert_eq!(image.ranges.linear, Some((1.0, 3.0)));
     assert_eq!(
         image
             .values
@@ -260,10 +309,35 @@ fn startup_dataset_suffix_keeps_windows_drive_and_plain_paths() {
 }
 
 #[test]
+fn parent_console_is_used_only_for_cli_invocations() {
+    let console = |args: &[&str]| {
+        let args = args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
+        uses_parent_console(&args)
+    };
+    assert!(console(&["update"]));
+    assert!(console(&["update", "--version", "v0.3.0"]));
+    assert!(console(&["--version"]));
+    assert!(console(&["-v"]));
+    assert!(console(&["--help"]));
+    assert!(console(&["--settings-help", "DIPfile"]));
+    assert!(console(&["--inspect", "file.h5"]));
+    assert!(!console(&[]));
+    assert!(!console(&["file.h5"]));
+    assert!(!console(&["--", "--inspect"]));
+    assert!(!console(&["--view-data", "file.h5:/data"]));
+}
+
+#[test]
 fn dataset_formats_load_from_dipl() {
     let rules = &test_settings().dataset_rules;
-    assert_eq!(rules.len(), 11);
+    assert_eq!(rules.len(), 12);
     assert!(rules.iter().any(|rule| rule.file_glob == "ERA5_*.nc"));
+    assert!(rules.iter().any(|rule| {
+        rule.file_glob == "lin_log_scaling.nc"
+            && rule.latitude == "lat"
+            && rule.longitude == "lon"
+            && rule.deduce_bounds
+    }));
     assert!(rules.iter().any(|rule| {
         rule.file_glob == "ER2_RPRO_GOM_L1B*.nc"
             && rule.platform == "ERS-2"
@@ -302,9 +376,12 @@ fn dataset_formats_load_from_dipl() {
     assert!(group_scan
         .backward_groups
         .contains(&"MODE_NARROW_SWATH_BACKSCAN".to_owned()));
-    assert!(rules
-        .iter()
-        .any(|rule| rule.file_glob == "*_????.nc" && rule.time_coordinate == "day"));
+    assert!(rules.iter().any(|rule| {
+        rule.file_glob == "*_????.nc"
+            && rule.time_coordinate == "day"
+            && rule.deduce_bounds
+            && rule.default_time == 1
+    }));
     assert!(rules
         .iter()
         .any(|rule| rule.file_glob == "*.L3m.*.nc" && rule.latitude == "lat"));
@@ -376,6 +453,60 @@ fn dataset_formats_load_from_dipl() {
             .as_deref(),
         Some("MetOp-A/B/C GOME-2 Level 1B share the same geolocation layout.")
     );
+}
+
+#[test]
+fn gridmet_sample_defaults_to_physical_values_when_available() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../mock_datasets/issue6_scale_offset/tmmn_2025.nc");
+    if !path.is_file() {
+        return;
+    }
+    assert_eq!(
+        test_settings().value_encoding,
+        h5jive_data::ValueEncoding::Physical
+    );
+    let file = File::open(&path).unwrap();
+    let packing = file.numeric_packing("/air_temperature").unwrap().unwrap();
+    assert!((packing.scale_factor - 0.1).abs() < 1e-6);
+    assert!((packing.add_offset - 210.0).abs() < 1e-6);
+    let start = [0, 0, 0];
+    let count = [1, 585, 1386];
+    let stored = file
+        .masked_region("/air_temperature", &start, &count)
+        .unwrap();
+    assert_eq!(stored.fill_value, Some(32767.0));
+    let physical = file
+        .masked_region_with_encoding(
+            "/air_temperature",
+            &start,
+            &count,
+            h5jive_data::ValueEncoding::Physical,
+        )
+        .unwrap();
+    let index = stored
+        .data
+        .iter()
+        .position(|&value| value.is_finite() && value != 32767.0)
+        .expect("GridMET example has a valid sample");
+    let expected = packing.decode(stored.data[index]);
+    assert!(
+        (physical.data[index] - expected).abs() < 1e-5,
+        "{} != {expected}",
+        physical.data[index]
+    );
+}
+
+#[test]
+fn bundled_gridmet_example_deduces_grid_bounds() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/climate/tmmn_2025.nc");
+    let file = File::open(&path).unwrap();
+    let geolocation = file
+        .geolocation_with_rules("/air_temperature", &test_settings().dataset_rules)
+        .unwrap()
+        .expect("GridMET example should provide geolocation");
+    assert!(geolocation.deduce_bounds);
+    assert_eq!(geolocation.default_time, 1);
 }
 
 #[test]
@@ -616,8 +747,8 @@ fn geospatial_views_start_at_the_middle_of_the_fourth_axis() {
         path: "/radiance".into(),
     };
     let shape = [1, 219, 3, 1024];
-    let mut map = GeoViewControls::new(true);
-    let mut globe = GeoViewControls::new(true);
+    let mut map = GeoViewControls::new(true, false);
+    let mut globe = GeoViewControls::new(true, true);
     for controls in [&map, &globe] {
         assert_eq!(controls.applied.opacity, 0.5);
         assert_eq!(controls.applied.pixel_style, 2);
@@ -628,18 +759,43 @@ fn geospatial_views_start_at_the_middle_of_the_fourth_axis() {
         Some((&selection, &shape)),
         test_settings().map_pinned_default,
         ScanFilter::Forward,
+        1,
     );
     globe.sync_source(
         Some((&selection, &shape)),
         test_settings().globe_pinned_default,
         ScanFilter::Forward,
+        1,
     );
     assert_eq!(map.applied.pinned, 512);
     assert_eq!(globe.applied.pinned, 512);
+    assert_eq!(map.applied.time, Some(0));
+    assert_eq!(globe.applied.time, Some(0));
     assert_eq!(map.applied.scan_filter, ScanFilter::Forward);
     assert_eq!(globe.applied.scan_filter, ScanFilter::Forward);
     map.draft.pinned = 300;
     assert_eq!(map.applied.pinned, 512);
+}
+
+#[test]
+fn regular_grid_format_options_apply_to_root_level_datasets() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/plugins/spatiotemporal_subset/era5/ERA5_2026_04.nc");
+    let file = File::open(&path).unwrap();
+    let rule = h5jive_data::GeolocationRule {
+        file_glob: "ERA5_*.nc".into(),
+        latitude: "latitude".into(),
+        longitude: "longitude".into(),
+        deduce_bounds: true,
+        default_time: 7,
+        ..Default::default()
+    };
+    let geolocation = file
+        .geolocation_with_rules("u10", &[rule])
+        .unwrap()
+        .unwrap();
+    assert!(geolocation.deduce_bounds);
+    assert_eq!(geolocation.default_time, 7);
 }
 
 #[test]
@@ -761,6 +917,7 @@ fn theme_colors_pop_in_reverse_scope_order() {
         sample_positions: None,
         min: -1.0,
         max: 1.0,
+        log_range: Some((1.0, 1.0)),
         lines: vec![ProfileLine {
             index: 0,
             bins: vec![
@@ -783,6 +940,9 @@ fn theme_colors_pop_in_reverse_scope_order() {
     };
     let slice = ProfileSlice::new(&[2], false, PinnedDefault::Start);
     let mut visibility = ValueVisibility::default();
+    let mut log_scale = false;
+    let mut figure_rect = [0.0; 4];
+    let mut figure_legend_rect = None;
     ui.window("Profile smoke")
         .size([500.0, 350.0], dear_app::imgui::Condition::Always)
         .build(|| {
@@ -796,8 +956,15 @@ fn theme_colors_pop_in_reverse_scope_order() {
                 &["Value".into()],
                 test_settings().display_decimals,
                 1.0,
+                false,
+                true,
                 &mut visibility,
+                &mut log_scale,
                 test_settings().tutorial_tips,
+                false,
+                true,
+                &mut figure_rect,
+                &mut figure_legend_rect,
             )
         });
 }
@@ -1051,6 +1218,82 @@ fn one_dimensional_profile_plots_source_values_at_indexes() {
 }
 
 #[test]
+fn lin_log_example_preserves_ranges_in_profiles_and_slices() {
+    let file = File::open(&lin_log_example_path()).unwrap();
+
+    let shape = [256];
+    let profile = load_profile(
+        &file,
+        "/lin_log_1d",
+        &shape,
+        &ProfileSlice::new(&shape, false, PinnedDefault::Start),
+        &ValueVisibility::default(),
+    )
+    .unwrap();
+    assert_eq!(profile.x_len, 256);
+    assert_eq!(profile.lines.len(), 1);
+    assert!(profile.min.is_finite() && profile.max.is_finite());
+    assert!(profile.min <= 1.01e-3, "{}", profile.min);
+    assert!(profile.max >= 9.9e5, "{}", profile.max);
+    assert_decade_range(profile.log_range, "1D log range");
+
+    let shape = [73, 145];
+    let slice = TableSlice::new(&shape, PinnedDefault::Start);
+    let ranges = scan_heatmap_ranges(&file, "/lin_log_2d", &shape, &slice).unwrap();
+    assert_decade_range(ranges.linear, "2D linear range");
+    assert_decade_range(ranges.logarithmic, "2D log range");
+
+    let mixed = scan_heatmap_ranges(&file, "/mixed_specials_2d", &shape, &slice).unwrap();
+    let (linear_min, linear_max) = mixed.linear.unwrap();
+    assert!(linear_min.is_finite() && linear_max.is_finite());
+    assert!((linear_min + 1.0).abs() < 1.0e-12, "{linear_min}");
+    assert!(linear_max >= 9.9e5, "{linear_max}");
+    assert_decade_range(mixed.logarithmic, "specials log range");
+}
+
+#[test]
+fn lin_log_example_preserves_ranges_in_volumes_and_maps() {
+    let file = File::open(&lin_log_example_path()).unwrap();
+    let shape = [24, 73, 145];
+    let volume = load_volume_data(
+        &file,
+        "/lin_log_3d",
+        &shape,
+        &VolumeSlice::new(&shape, false, PinnedDefault::Start),
+        1_000_000,
+    )
+    .unwrap();
+    assert!(!volume.sampled);
+    assert_decade_range(volume.log_color_range, "3D log range");
+    let (linear_min, linear_max) = volume.color_range.unwrap();
+    assert!(linear_min.is_finite() && linear_max.is_finite());
+    assert!(linear_min > 0.0 && linear_max > linear_min);
+
+    for path in ["/lin_log_2d", "/lin_log_3d"] {
+        let shape = file.dataset_info(path).unwrap().shape;
+        let geolocation = file
+            .geolocation_with_rules(path, &test_settings().dataset_rules)
+            .unwrap()
+            .unwrap();
+        assert!(geolocation.deduce_bounds, "{path}");
+        assert_eq!(geolocation.latitude, "/lat");
+        assert_eq!(geolocation.longitude, "/lon");
+        let map = load_map_data(&file, path, &shape, &geolocation, None, 0, 30_000).unwrap();
+        assert!(!map.points.is_empty(), "{path}");
+        assert!(
+            map.points.iter().all(|point| point.special.is_none()),
+            "{path}"
+        );
+        assert!(
+            map.points.iter().any(|point| point.footprint.is_some()),
+            "{path} has no deduced cell bounds"
+        );
+        assert_decade_range(map.ranges.linear, &format!("{path} linear map range"));
+        assert_decade_range(map.ranges.logarithmic, &format!("{path} log map range"));
+    }
+}
+
+#[test]
 fn profile_overview_samples_real_positions_for_each_line() {
     let s5p_shape = [1, 3736, 450, 497];
     let mut s5p_slice = ProfileSlice::new(&s5p_shape, true, PinnedDefault::Middle);
@@ -1114,11 +1357,19 @@ fn dipl_theme_collection_provides_distinct_profiles() {
     assert_eq!(settings.volume_default_opacity, 1.0);
     assert_eq!(settings.volume_max_zoom, 32.0);
     assert_eq!(settings.volume_back_brightness, 0.45);
-    assert_eq!(settings.heatmap_colormap_preset, ColormapPreset::Viridis);
+    assert_eq!(
+        settings.value_encoding,
+        h5jive_data::ValueEncoding::Physical
+    );
+    assert_eq!(settings.data_colormap(), settings.data_colors().colormap);
     assert_eq!(settings.graphics_backend, None);
     assert_eq!(
         settings.forwarded_x11_backend,
         dear_app::wgpu::Backends::VULKAN | dear_app::wgpu::Backends::GL
+    );
+    assert_eq!(
+        settings.forwarded_x11_redraw_interval,
+        Duration::from_millis(100)
     );
     let profile = |name| {
         settings
@@ -1135,18 +1386,45 @@ fn dipl_theme_collection_provides_distinct_profiles() {
     assert!(dark.background[0] < light.background[0]);
     assert!(dark.text[0] > dark.background[0]);
     assert!(light.text[0] < light.background[0]);
-    assert_eq!(dark.heatmap_low, light.heatmap_low);
     let h5jive = &profile("h5jive").palette;
     assert!(h5jive.heatmap_low[2] > h5jive.heatmap_low[0]);
     assert!(h5jive.heatmap_high[0] > h5jive.heatmap_high[2]);
     assert!(profile("soft_slate").rounding > profile("dark").rounding);
-    let mut selected = dark.clone();
-    ColormapPreset::Grayscale.apply(&mut selected);
-    assert_ne!(selected.heatmap_low, dark.heatmap_low);
-    assert_eq!(selected.nan, dark.nan);
-    assert_eq!(selected.fill, dark.fill);
-    assert_eq!(selected.positive_inf, dark.positive_inf);
-    assert_eq!(selected.negative_inf, dark.negative_inf);
+    let data_profile = |name: &str| {
+        settings
+            .data_color_profiles
+            .iter()
+            .find(|profile| profile.name == name)
+            .unwrap()
+    };
+    for name in [
+        "viridis_high_contrast",
+        "plasma_high_contrast",
+        "cividis_accessible",
+        "rdbu_high_contrast",
+        "spectral_high_contrast",
+        "greys_high_contrast",
+    ] {
+        data_profile(name);
+    }
+    assert_eq!(
+        data_profile("cividis_accessible").colormap,
+        ColormapPreset::Cividis
+    );
+    assert_eq!(
+        data_profile("viridis_high_contrast").colormap,
+        ColormapPreset::Viridis
+    );
+    assert_eq!(settings.palette.nan, settings.data_colors().nan);
+    assert_eq!(
+        settings.palette.positive_inf,
+        settings.data_colors().positive_inf
+    );
+    assert_eq!(
+        settings.palette.negative_inf,
+        settings.data_colors().negative_inf
+    );
+    assert_eq!(settings.palette.fill, settings.data_colors().fill);
 }
 
 #[test]
@@ -1243,60 +1521,10 @@ fn heatmap_preserves_native_cells_and_special_values() {
 }
 
 #[test]
-fn special_colors_are_separate_from_each_other_and_viridis_stops() {
-    let distance = |a: [f32; 4], b: [f32; 4]| {
-        a[..3]
-            .iter()
-            .zip(&b[..3])
-            .map(|(x, y)| (x - y).powi(2))
-            .sum::<f32>()
-            .sqrt()
-    };
-    for profile in &test_settings().profiles {
-        let mut palette = profile.palette.clone();
-        ColormapPreset::Viridis.apply(&mut palette);
-        assert!(
-            palette.negative_inf[0] < palette.negative_inf[1].max(palette.negative_inf[2]),
-            "{}: -Inf is red",
-            profile.name
-        );
-        let fill_channels = &palette.fill[..3];
-        assert!(
-            fill_channels
-                .iter()
-                .copied()
-                .fold(f32::NEG_INFINITY, f32::max)
-                - fill_channels.iter().copied().fold(f32::INFINITY, f32::min)
-                > 0.25,
-            "{}: fill is grayish",
-            profile.name
-        );
-        let special = [
-            palette.nan,
-            palette.positive_inf,
-            palette.negative_inf,
-            palette.fill,
-        ];
-        for (index, color) in special.iter().enumerate() {
-            for other in &special[index + 1..] {
-                assert!(
-                    distance(*color, *other) > 0.3,
-                    "{}: special colors overlap",
-                    profile.name
-                );
-            }
-            for stop in [
-                palette.heatmap_low,
-                palette.heatmap_mid,
-                palette.heatmap_high,
-            ] {
-                assert!(
-                    distance(*color, stop) > 0.3,
-                    "{}: special color overlaps Viridis",
-                    profile.name
-                );
-            }
-        }
+fn bundled_data_colors_contrast_with_their_colormaps() {
+    for profile in &test_settings().data_color_profiles {
+        validate_data_color_profile(profile)
+            .unwrap_or_else(|error| panic!("{}: {error}", profile.name));
     }
 }
 
@@ -1344,6 +1572,7 @@ fn full_heatmap_overview_samples_source_cells_without_averaging() {
         &slice,
         bounds,
         [8, 12],
+        h5jive_data::ValueEncoding::Stored,
         &|| false,
     )
     .unwrap();

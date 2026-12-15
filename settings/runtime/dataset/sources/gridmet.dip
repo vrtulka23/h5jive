@@ -9,4 +9,19 @@ dataset_sources[gridmet] : dataset_source
 
   tags = "gridmet, climate, meteorology, cf, grid"
 
-  product_regex = "^(?:.*/)?[a-z0-9]+_(?P<year>[12][0-9]{3})[.]nc$"
+  path_fields = "auto"
+
+  product_regex = (
+    "^"
+
+    "(?:.*/)?"
+
+    "[a-z0-9]+_"
+
+    "(?P<year>[12][0-9]{3})"
+
+    "[.]nc"
+
+    "$"
+
+  )

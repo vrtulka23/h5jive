@@ -8,6 +8,10 @@ Use this guide to install and run the application, inspect datasets, configure
 the viewer, or work on the Rust codebase. For project overview and current
 capabilities, see the [root README](https://github.com/vrtulka23/h5jive#readme).
 For generated Rust API documentation, run `cargo doc --workspace --open`.
+Sampling, aggregation, interpolation policy, visualization methods, and figure
+export are collected in [Methodologies](methodologies.md).
+Requirement inventories, implementation links, and executable verification are
+collected in [Conformance and scientific assurance](conformance.md).
 
 ## At a glance
 

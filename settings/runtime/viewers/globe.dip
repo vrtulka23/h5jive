@@ -1,4 +1,6 @@
 # Rotatable Earth view settings.
+default_log_scale bool = false
+
 zoom_min float = 0.55
 
 zoom_max float = 64.0

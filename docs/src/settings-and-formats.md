@@ -13,15 +13,62 @@ upgrades. Bundled dataset sources and formats remain in the runtime project:
 they receive fixes in new releases while local roots and other overrides remain
 in `settings/user/overrides.dip`.
 
+Fresh installs populate `overrides.dip` with one `enabled = true` switch per
+bundled dataset source and a commented root-path example:
+
+```dipl
+# Change this switch to false to hide the source.
+dataset_sources[gome].enabled = true
+
+# Uncomment and edit to use your own dataset directory.
+# dataset_sources[gome].root = "/data/GOME"
+```
+
+Edit the existing switch rather than adding a duplicate. Existing override
+files are preserved when upgrading or restarting the app.
+
 **Tutorial tips** are on by default for new installations. They add short
 instructions to tooltips on interactive controls. Use **Help → Tutorial tips**
 to turn them off or on; the choice is saved in `settings/user/overrides.dip`.
 Normal tooltips remain when tutorial tips are off. You can also set
 `viewer.application.tutorial_tips = false` in that override file.
 
+The **Appearance** menu also writes its selection to
+`settings/user/overrides.dip`, so the chosen profile is restored on the next
+launch.
+
 File pickers hide files and folders whose names start with a dot by default.
 Set `viewer.application.show_hidden_files = true` in the override file to show
 them.
+
+**Update checks** run once at startup in the background when
+`viewer.application.update_check_on_startup` is true. Use **H5Jive → Check
+automatically at startup** to change the saved choice, or set it directly in
+`settings/user/overrides.dip`. The **H5Jive** menu and the welcome page expose
+available releases. The repository defaults to `vrtulka23/h5jive` and accepts a
+GitHub owner/repository or URL:
+
+```dipl
+viewer.application.update_check_on_startup = false
+viewer.application.update_repository = "owner/repository"
+```
+
+The **Files** menu keeps an automatic **Recent files** list. This list is
+application state stored in `settings/user/.cache/recent_files.json`; it is not
+written into the DIPL project. Successful opens move a file to the top of a
+bounded internal history.
+**Files → File shortcuts** is user-defined: add map items in
+`settings/user/overrides.dip`, for example:
+
+```dipl
+viewer.application.file_shortcuts[example_product]
+  label = "Example product"
+  path = "/data/example_product.h5"
+```
+
+Shortcut paths may be absolute or relative to `settings/runtime/`. Selecting a
+recent file or shortcut opens it in the active pane; in a single-pane layout it
+replaces file A. Missing files remain visible but are disabled in the menus.
 
 The bundled project is `settings/runtime/DIPfile`; local changes belong in
 `settings/user/`. The runtime project loads the viewer configuration, appearance
@@ -75,9 +122,24 @@ provides DIPL `?example` metadata for product regexes and scan flag lists.
 
 The `h5jive` appearance profile matches the project's static page: deep
 charcoal backgrounds, sage text, and orange/copper accents. It is the
-startup default; other profiles remain available from the Appearance menu.
-The default data colormap is Viridis. Theme colors and grayscale remain
-available in the 2D slice settings.
+startup default; other profiles remain available from **Appearance > GUI
+colors**. GUI appearance profiles own interface colors only, so changing one
+never changes how data values are rendered.
+
+**Appearance > Data colors** selects an independent data color profile. Each
+profile bundles one continuous colormap with the four special-value colors for
+NaN, positive infinity, negative infinity, and fill values. Bundled profiles
+use Viridis, Plasma, RdBu, Spectral, Greys, and colorblind-safe Cividis.
+The selected profile is stored as `viewer.data_colors.profile` in
+`settings/user/overrides.dip`.
+
+Data color profiles are validated at startup. Every special-value color is
+compared against 256 samples of its colormap in CIELAB space and against the
+other three special colors. A bundled or user-provided profile whose colors
+are too close to the colormap or to each other fails to load with a clear
+error instead of silently producing low-contrast cells.
+Use **Help > Appearances...** for copy-ready examples of overriding bundled
+profiles and registering new GUI or data color profiles in `settings/user/`.
 
 ## Dataset browser
 
@@ -85,16 +147,111 @@ A `dataset_sources[...]` entry registers one local repository in its own DIP
 file. Its `root` is the directory to scan, `format` links to a
 `dataset_formats[...]` entry, and `product_regex` matches paths relative to
 the root. Several sources may use the same format or point to the same
-directory with different product rules. Named regex captures `year`, `month`,
-`day`, and `orbit` fill the product table. Captures can come from folder names,
-file names, or both. For example, a repository organized by date can use
+directory with different product rules. Named regex captures fill the product
+table. Captures can come from folder names, file names, or both. For example,
+a repository organized by date can use
 `^(?P<year>[0-9]{4})/(?P<month>[0-9]{2})/(?P<day>[0-9]{2})/` at the start of
 its regex. Product metadata can be read on demand when a field is missing.
 The `tags` setting is a comma-separated list used by the dataset tag picker
-and tag search. The product table has separate searches for name/path, date,
-and orbit. Date accepts compact or separated dates and partial prefixes;
-orbit accepts a full number or prefix. Set `version` on the source when its
+and tag search. Name/path search is always available. The metadata search
+fields and table columns follow each source's `path_fields` setting. Set
+`version` on the source when its
 products share a release version that should appear in the source summary.
+
+### Available path metadata
+
+`path_fields = "auto"` is the default and is used by the bundled sources.
+It infers available metadata from the named captures in `product_regex`:
+
+| Field | Named captures | Example display |
+| --- | --- | --- |
+| `date` | `year`, optionally `month` and `day` | `2026`, `2026/11`, `2026/11/30` |
+| `time` | `hour`, optionally `minute` and `second` | `08`, `08:30`, `08:30:15` |
+| `orbit` | `orbit` | `0042` |
+| `index` | `index` | `0009` |
+
+Any combination is supported, including time-only or index-only collections.
+To select fields explicitly, list them in `date,time,orbit,index` order, keeping
+only those you want: for example, `"date,time"`, `"orbit,index"`, or `"index"`.
+Use `"none"` for name/path and size alone. An explicitly requested field must
+have its corresponding capture (`year` for date, `hour` for time).
+
+The form shows only the enabled searches and columns, even before a scan.
+Hidden filters are ignored when switching sources. Partial dates and times
+display only the captured components. Search dates as `YYYY/MM/DD` and times
+as `HH:MM:SS`, replacing each unrestricted digit with `*`:
+
+| Field | Search | Meaning |
+| --- | --- | --- |
+| Date | `2026/07/15` | One date |
+| Date | `2026/**/**` | All of 2026 |
+| Date | `2026/07/**` | All of July 2026 |
+| Date | `****/07/**` | July in every year |
+| Date | `****/07/** - ****/08/**` | July and August in every year |
+| Date | `2026/07/15 - 2026/08/05` | July 15 through August 5, inclusive |
+| Time | `08:**:**` | The whole 08 hour |
+| Time | `**:30:**` | Minute 30 in every hour |
+| Time | `08:30:** - 10:15:**` | 08:30:00 through 10:15:59 |
+| Time | `**:30:** - **:40:**` | Minutes 30 through 40 in every hour |
+| Orbit / index | `100-200` | Inclusive numeric range |
+| Orbit / index | `100-100` | Exact numeric match |
+
+Wildcards at the same digit positions in both endpoints stay unrestricted,
+so recurring ranges do not turn into a single interval across years or hours.
+Wildcards at only one endpoint expand that boundary to its earliest (start)
+or latest (stop) value. Ranges also accept `..` instead of `-`.
+Use `..stop` or `start..` for open ranges, for example `..2026/07/**` or
+`100..`. Invalid patterns and reversed ranges show a validation message;
+time ranges do not wrap across midnight.
+
+Empty filters include all values. Date and time filters combine independently:
+July plus `08:**:**` selects that hour on every matching day. Products with
+partial metadata match when their known components permit a match; absent
+components are not interpreted as zeros. Times retain the path's clock/time
+zone; no conversion is applied. Existing compact and partial search inputs
+remain accepted for compatibility. The same examples are available in
+**Help → Help for current section** and the search tooltips.
+
+Single orbit/index numbers remain prefix searches, with leading zeros optional.
+Both columns sort numerically, preserving the original text; an index-only
+collection initially sorts by its index.
+
+Long regexes can use DIPL's parenthesized string concatenation: put each logical
+path component in a separate quoted fragment inside `(...)`. DIPL joins them
+without inserting spaces or line breaks. No `(?x)` flag is needed; literal
+spaces and `#` inside a fragment retain their normal regex meaning.
+
+For example, `settings/user/dataset/sources/my_data.dip` can describe products
+with a date, time, and sequence number:
+
+```dipl
+dataset_sources[my_data] : dataset_source
+  name = "My data"
+  root = "/data/my_data"
+  format link = {?dataset_formats[era5_single_levels]}
+  tags = "local, example"
+  path_fields = "date,time,index"
+  product_regex = (
+    "^"
+    "(?P<year>[0-9]{4})(?P<month>[0-9]{2})(?P<day>[0-9]{2})"
+    "T(?P<hour>[0-9]{2})(?P<minute>[0-9]{2})(?P<second>[0-9]{2})"
+    "_(?P<index>[0-9]+)"
+    "[.]nc$"
+  )
+```
+
+This matches `20261130T083015_0009.nc`. For an index-only collection, use
+`path_fields = "index"` and a pattern such as `"^frame_(?P<index>[0-9]+)[.]nc$"`.
+For date and orbit without time, keep the existing `year/month/day` and `orbit`
+captures and use `"auto"` or `"date,orbit"`. Existing dataset-format definitions
+remain unchanged.
+
+Refresh indexes after changing the regex or enabling new time/index captures.
+Existing date/orbit caches are reusable when the regex is unchanged and no
+new fields are needed. Scanning extracts metadata from paths without opening
+product files. **Read product metadata** can fill missing enabled date, time,
+or orbit values from file attributes; a partial date is not treated as missing
+simply because the path does not include a month or day.
 
 Each source declares its own format link, for example
 `format link = {?dataset_formats[gome_l1b]}`. The source schema requires the
@@ -244,7 +401,11 @@ The flag must share the observation's spatial dimensions. GOME-2 uses
 `OBSERVATIONS/backscan_flag` (0 forward, 1 backward). The world map and globe
 then offer icon buttons for both, forward, and backward scans. They filter the
 loaded pixels immediately; the both-directions setting also includes pixels
-with unknown flag codes.
+with unknown flag codes. The Spatiotemporal subset plugin uses the same format
+metadata for its **Scan direction** selector and applies the selected filter to
+its coverage preview and to Native products, Combined time series, and Gridded
+mosaic exports. Use one direction for statistics and aggregated quantities;
+mixing forward and backward pixels can bias means and counts.
 
 When direction is encoded by the surrounding group instead of a pixel flag,
 list its ancestor names in `forward_groups` and `backward_groups`. GOME-1 uses

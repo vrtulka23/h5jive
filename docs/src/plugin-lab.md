@@ -2,12 +2,22 @@
 
 Plugin Lab is H5Jive's collection of optional, source-level extensions. The
 path comparison plugin compares paths in the loaded files A and B. It labels a
-path **Same** when object kind, dataset shape and datatype, and displayed
-attribute values match, **Different** when they do not, and **Only A/B** when
-the path is absent from one file. Dataset values are not compared. Attribute comparison uses
-the values exposed by H5Jive's metadata reader; large or unsupported attribute
-values may be summarized. Double-click a dataset in either column to open it in
-the Data inspector; compatible datasets can then use the other core views.
+path **Same metadata** when object kind, dataset shape and datatype, and
+displayed attribute values match, **Different metadata** when they do not, and
+**Only A/B** when the path is absent from one file. The path status never reads
+dataset payloads. Attribute comparison uses the values exposed by H5Jive's
+metadata reader; large or unsupported attribute values may be summarized.
+A metadata-identical dataset path shows a grey tick until its values are checked.
+Click that tick to compare values in bounded chunks. The check reads bounded
+chunks from both files, compares a 128-bit hash per chunk, and stops at the first
+differing chunk, so it does not load either dataset in full. The tick turns green
+when the values match and red when they differ. Double-click a dataset in either
+column to open it in the Data inspector; compatible datasets can then use the
+other core views. Expanding a dataset shows one **Dataset** row with separate
+inline **Shape**, **Datatype**, and **Values** status icons. The center icon
+shows the combined state: use it to compare unchecked values or to resolve a
+difference by replacing the whole object. An equal value check adds a compact
+content hash beside Values; hover it for the full hash.
 
 ## Try the demo
 
@@ -18,16 +28,28 @@ cargo run -p h5jive --example generate_plugin_demo
 cargo run -p h5jive -- examples/plugins/path_comparison/plugin_demo_a.hdf5 examples/plugins/path_comparison/plugin_demo_b.hdf5
 ```
 
+When fewer than two files are loaded, the path comparison panel's **Load
+example files A and B** button loads both demo files into the A and B slots.
+
 Open **Plugin Lab** in the top mode bar. Both files are loaded through H5Jive's
 normal file slots, so plugins use the same file trees and dataset access as the
 inspector. Choose a plugin using its icon in the vertical tab rail on the left.
 Use **Help → Help for current section** for the active plugin's instructions.
+The help is grouped into a few broad task-focused sections, and the path
+comparison help includes an icon and color legend for every path kind and
+comparison status.
 The A and B panels share one scrollable row grid, keeping matching paths aligned
 as you scroll. Status icons indicate a match, a metadata difference, a path
 present on only one side, or metadata that could not be read. Hover an icon for
 the fields that differ. Use the count buttons to filter paths by status. Path
 details start collapsed; click a path or chevron on either side to reveal
-metadata on both sides. The metadata scan runs in the background.
+compact property rows on both sides. Path icons distinguish groups from
+datasets. Path filters remain metadata-only: a grey tick means matching metadata
+with values still unchecked; green means the values were checked and match, while
+red means they differ. The combined Dataset row gives Shape, Datatype, and Values
+their own inline status icons, while each attribute keeps its own aligned row.
+Attribute rows show compact values inline and their fuller values in tooltips.
+The metadata scan runs in the background.
 
 The path comparison plugin can copy missing groups and datasets in either
 direction. Choose **Copy missing A → B** or **Copy missing B → A**, then review
@@ -36,19 +58,37 @@ one path instead. The copy runs in the background and reloads the destination
 file afterward. Existing paths, including paths with different metadata, are
 left untouched. A copied group includes its children and attributes. HDF5
 object copying preserves links as links and includes referenced objects needed
-by the copy. Check external links before relying on a synchronized file as a
-standalone copy. When copying one nested dataset, any missing parent groups
+by the copy. Copying is refused before the destination is changed when a source
+object's attributes contain HDF5 object references (for example NetCDF-4
+dimension scales), because those references cannot be remapped safely. Check
+external links before relying on a synchronized file as a standalone copy. When
+copying one nested dataset, any missing parent groups
 are created without their source attributes; copy the parent group to preserve
 those attributes.
 
-Click a **Different** status icon to resolve that path by replacing the whole
-object in either direction. The prompt shows the path and differing metadata.
+Click an individual attribute status icon to review that attribute and copy it
+in either direction. Attribute copying preserves the source type and shape. It
+leaves dataset values, dataset shape and datatype, unrelated attributes, and
+sibling/group contents unchanged. Missing destination attributes are created.
+The confirmation step checks both snapshots so a change made after the scan is
+rejected instead of silently overwritten. Attribute copies require two
+different writable files. Unsupported fixed-width/reference types,
+NetCDF-managed or convention-protected attributes, and `_FillValue` or
+`missing_value` are not copied individually; the prompt explains why. Use the
+metadata editor for convention-specific edits, or whole-object replacement when
+the broader change is intended.
+
+Click a path-level **Different** status icon to resolve that path by replacing
+the whole object in either direction. The prompt shows the path and differing
+metadata.
 For datasets, replacement also changes values, even though this plugin does
-not compare values. Replacing a group removes destination-only children. The
+not compare values during the metadata scan. Click the path tick when a content
+check is needed. Replacing a group removes destination-only children. The
 new object is staged before the destination link is changed; the app attempts
 to restore the old link if the swap fails. This replaces the whole object
-rather than merging individual attributes. References elsewhere in the
-destination file to the old object may need review.
+rather than merging individual attributes. Use the per-attribute status icons
+for attribute-only resolution. References elsewhere in the destination file to
+the old object may need review.
 
 ## Compare dataset values
 
@@ -63,6 +103,10 @@ excluded. For large planes, the preview samples matching positions from both
 datasets, up to `plugins.value_comparison.preview_max_cells` in DIPL.
 The buttons beside the heatmap filter positive, zero, and negative finite
 results, as well as NaN, fill, and infinite values.
+Comparison heatmaps follow the active **Data colors** profile. Difference
+ranges remain centered on zero; choose an RdBu profile for a diverging color
+presentation. See [Visualizations and color](methodologies.md#visualizations-and-color)
+for the shared mapping and special-value validation rules.
 
 The [value comparison demo](../../examples/plugins/value_comparison/README.md)
 contains smooth peaks that shift between files, visible special-value patches,
@@ -71,6 +115,67 @@ a 3D array for pinning, and an incompatible shape. Generate it with:
 ```sh
 cargo run -p h5jive --example generate_value_comparison_demo
 cargo run -p h5jive -- examples/plugins/value_comparison/value_demo_a.hdf5 examples/plugins/value_comparison/value_demo_b.hdf5
+```
+
+When fewer than two files are loaded, the value comparison panel's **Load
+example files A and B** button loads both demo files into the A and B slots.
+
+## Export a DIPL data pattern
+
+The DIPL data pattern plugin exports a strict Level 1 view of an HDF5 or NetCDF
+file: groups, primitive datatypes, exact shapes, attributes, NetCDF dimensions,
+and optional dataset and attribute values. Groups and datasets use their full
+dotted object path at the top level, while their `__attrs`, `__dims`, and
+`__flags` children remain nested. For example:
+
+```dipl
+entry
+entry.temperature float32[2,2] = [[1, 2], [3, 4]]
+  __dims
+    0 link = {?__dims.time}
+  __attrs
+    units str = "K"
+```
+
+Native DIPL source metadata records the title, authors, H5Jive version, creation
+and modification times, and canonical source path through `?url`. A typed
+`__data_pattern` header group stores the data pattern schema version, format,
+and enabled export switches. Comparison ignores provenance and rejects extra
+paths unless the data pattern opts in with matching flags.
+
+The plugin uses a two-panel split layout. The left panel is a scrollable,
+path-style content table for the selected file. Groups and datasets appear with
+normal HDF5 object paths such as `/group/dataset`. Expand an object row to show
+its attributes, NetCDF dimensions, dataset dimension links, and group flags.
+The right panel selects the source file and contains all export and comparison
+controls. After a comparison, matching object and detail rows are marked
+`Same`, changed rows are marked `Different`, and comparison paths absent from
+the preview are appended as `Difference` rows in the same table. There is no
+separate bottom result panel.
+
+Arrays with exported values use their exact extents, for example
+`temperature float32[2,2] = [[1, 2], [3, 4]]`. Arrays whose payload is omitted
+also keep their exact extents and use `= none`, for example
+`temperature float32[2,2] = none`.
+
+Zero-length datasets and attributes keep their exact shape in the declaration,
+for example `empty float32[0,3] = none`.
+
+NetCDF unlimited flags are optional and off by default. Enable **Unlimited
+dimension flags** when a data pattern must compare which dimensions are
+growable; only growable dimensions then emit `unlimited bool = true`.
+
+Use `!tags` on a dataset or attribute to make one node optional or to ignore
+its value or attributes. Use a `__flags` group for group-scoped controls such
+as allowing extra child groups and datasets. The parser rejects flags on the
+wrong node type and conflicting `optional`/`required` pairs.
+
+The [data pattern demo](../../examples/plugins/dipl_data_pattern/README.md)
+generates two HDF5 files with changed values and an extra dataset:
+
+```sh
+cargo run -p h5jive --example generate_dipl_data_pattern_demo
+cargo run -p h5jive -- examples/plugins/dipl_data_pattern/data_pattern_demo_a.hdf5 examples/plugins/dipl_data_pattern/data_pattern_demo_b.hdf5
 ```
 
 ## Create a dataset
@@ -113,12 +218,48 @@ combines valid samples on one regular grid using Mean, Newest, Oldest, Minimum,
 or Maximum. Mean gives every valid
 sample equal weight. Newest and Oldest follow Dataset Browser date/orbit order
 and CF time within each product. The companion count records all valid samples,
-and the output includes grid cell bounds. All three modes read spatial rows in
-bounded chunks and create a new file without overwriting an existing one.
+and the output includes grid cell bounds. For 4D variables such as radiance,
+the **Channels** field accepts one 1-based channel (`12`) or an inclusive range
+(`480-543`); leaving it empty exports every channel. Only selected channels are
+read, mosaicked, counted, and written. Where the product format defines a
+per-pixel scan flag, the **Scan direction** selector applies to the coverage
+preview and all three export modes. **Both** includes forward and backward
+pixels; **Forward** or **Backward** masks pixels whose flag does not match.
+The initial value follows the format default, usually **Forward**. Products
+without a scan flag are unchanged. Prefer one scan direction for statistics and
+aggregated quantities; mixing forward and backward pixels can bias means and
+counts. All three modes read spatial rows in bounded chunks and create a new
+file without overwriting an existing one.
+
+**Pixel mapping** controls how source samples reach target cells. The default,
+**Footprint overlap**, uses per-pixel corner bounds when the format provides
+them and otherwise deduces half-cell edges from 1D regular latitude and
+longitude axes. Each overlapping target cell receives the sample weighted by
+overlap area, with a cosine latitude factor, so finer grids are not left empty
+between coarse pixel centers. **Pixel centers** assigns each sample to exactly
+one cell and is faster but can produce NaNs in fine target grids. If no usable
+footprint is available, or a footprint would span an excessive number of cells,
+the exporter falls back to pixel-center mapping for that sample.
+
+See [Methodologies](methodologies.md#sampling-and-aggregation) for the shared
+sampling, aggregation, and interpolation policy behind these choices.
 
 The mosaic methods do not apply quality flags or uncertainty weights. For
 satellite radiance, use scientifically comparable channels and observation
 conditions; a quality-based pixel choice is a separate method.
+
+Gridded mosaics have two memory safety ceilings under
+`plugins.spatiotemporal_subset`: `mosaic_max_cells` limits latitude × longitude
+cells (default 8,000,000), and `mosaic_max_values` limits cells × spectral
+channels for each selected variable (default 32,000,000). The defaults can be
+lowered or raised in `settings/user/overrides.dip` when a machine has less or
+more memory. GOME-2 radiance with 64 channels therefore needs a coarser grid or
+narrower bounds than a single-channel variable. While Gridded mosaic is
+selected, the plugin shows a live width × height, cell, and per-variable value
+budget using the current bounds, resolution, variables, channels, and limits. It
+shows the gridded mosaic shape, the per-variable final-array shape, and the
+used/available value count. A count at or above its limit is highlighted before
+export.
 
 The first version supports NetCDF products with 2D swath coordinates or 1D
 regular latitude and longitude axes, numeric 2D fields, and 3D fields with a
@@ -128,8 +269,9 @@ output is published. Native export keeps every channel of 4D
 geolocated fields such as GOME-2 radiance, while mosaic export averages each
 channel separately. Native and mosaic outputs can be reopened in World map and
 Globe view.
-Mosaic cells have new footprints and do not carry source scan direction. The
-plugin does not reproject curvilinear grids, preserve source numeric
+Mosaic cells have new footprints and do not carry source scan direction; the
+scan selector only masks source pixels before they are accumulated. The plugin
+does not reproject curvilinear grids, preserve source numeric
 storage types, or write into existing A/B files. See the
 [subset demo](../../examples/plugins/spatiotemporal_subset/README.md) for a
 reproducible source and export.

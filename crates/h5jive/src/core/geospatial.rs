@@ -88,6 +88,115 @@ fn sample_cell_edges(indexes: &[usize], length: usize) -> Vec<(usize, usize)> {
         .collect()
 }
 
+#[derive(Debug, Clone)]
+struct RegularGridBounds {
+    latitude_edges: Vec<f64>,
+    longitude_edges: Vec<f64>,
+}
+
+impl RegularGridBounds {
+    fn from_axes(latitudes: &[f64], longitudes: &[f64]) -> Option<Self> {
+        Some(Self {
+            latitude_edges: axis_edges(latitudes, true)?,
+            longitude_edges: axis_edges(longitudes, false)?,
+        })
+    }
+
+    fn footprint(&self, rows: (usize, usize), columns: (usize, usize)) -> Option<[[f32; 2]; 4]> {
+        let latitude_a = *self.latitude_edges.get(rows.0)?;
+        let latitude_b = *self.latitude_edges.get(rows.1 + 1)?;
+        let longitude_a = *self.longitude_edges.get(columns.0)?;
+        let longitude_b = *self.longitude_edges.get(columns.1 + 1)?;
+        if ![latitude_a, latitude_b, longitude_a, longitude_b]
+            .into_iter()
+            .all(f64::is_finite)
+        {
+            return None;
+        }
+        let normalize = |longitude: f64| ((longitude + 180.0).rem_euclid(360.0) - 180.0) as f32;
+        Some([
+            [normalize(longitude_a), latitude_a as f32],
+            [normalize(longitude_b), latitude_a as f32],
+            [normalize(longitude_b), latitude_b as f32],
+            [normalize(longitude_a), latitude_b as f32],
+        ])
+    }
+}
+
+fn axis_edges(values: &[f64], latitude: bool) -> Option<Vec<f64>> {
+    if values.len() < 2 || values.iter().any(|value| !value.is_finite()) {
+        return None;
+    }
+    let mut values = values.to_vec();
+    if !latitude {
+        for index in 1..values.len() {
+            while values[index] - values[index - 1] > 180.0 {
+                values[index] -= 360.0;
+            }
+            while values[index] - values[index - 1] < -180.0 {
+                values[index] += 360.0;
+            }
+        }
+    }
+    let mut direction = 0.0_f64;
+    for pair in values.windows(2) {
+        let delta = pair[1] - pair[0];
+        if delta == 0.0 {
+            return None;
+        }
+        if direction == 0.0 {
+            direction = delta.signum();
+        } else if delta.signum() != direction {
+            return None;
+        }
+    }
+    let mut edges = Vec::with_capacity(values.len() + 1);
+    for index in 0..=values.len() {
+        let edge = if index == 0 {
+            values[0] - (values[1] - values[0]) * 0.5
+        } else if index == values.len() {
+            values[values.len() - 1] + (values[values.len() - 1] - values[values.len() - 2]) * 0.5
+        } else {
+            (values[index - 1] + values[index]) * 0.5
+        };
+        edges.push(edge);
+    }
+    if latitude && edges.iter().any(|value| !(-90.0..=90.0).contains(value)) {
+        return None;
+    }
+    Some(edges)
+}
+
+fn regular_grid_bounds(
+    file: &File,
+    geolocation: &Geolocation,
+    latitude_shape: &[usize],
+    longitude_shape: &[usize],
+    rows: usize,
+    columns: usize,
+    encoding: h5jive_data::ValueEncoding,
+) -> Option<RegularGridBounds> {
+    if geolocation.latitude_bounds.is_some()
+        || geolocation.longitude_bounds.is_some()
+        || latitude_shape != [rows]
+        || longitude_shape != [columns]
+    {
+        return None;
+    }
+    let latitude = file
+        .masked_region_with_encoding(&geolocation.latitude, &[0], &[rows], encoding)
+        .ok()?;
+    let longitude = file
+        .masked_region_with_encoding(&geolocation.longitude, &[0], &[columns], encoding)
+        .ok()?;
+    let values = |region: Region| -> Option<Vec<f64>> {
+        (0..region.data.len())
+            .map(|index| region.finite_at(index))
+            .collect()
+    };
+    RegularGridBounds::from_axes(&values(latitude)?, &values(longitude)?)
+}
+
 #[cfg(test)]
 mod cell_tests {
     use super::*;
@@ -119,6 +228,7 @@ mod cell_tests {
     #[test]
     fn cell_average_excludes_fill_and_nonfinite_values() {
         let values = Region {
+            missing: None,
             data: vec![1.0, 2.0, f64::NAN, 3.0, -999.0, 5.0],
             shape: vec![2, 3],
             fill_value: Some(-999.0),
@@ -130,11 +240,13 @@ mod cell_tests {
     #[test]
     fn padded_scanline_uses_only_valid_columns_for_tile_edges() {
         let latitudes = Region {
+            missing: None,
             data: vec![-999.0, 4.0, 4.0, 4.0, -999.0],
             shape: vec![1, 5],
             fill_value: Some(-999.0),
         };
         let longitudes = Region {
+            missing: None,
             data: vec![-999.0, 10.0, 11.0, 12.0, -999.0],
             shape: vec![1, 5],
             fill_value: Some(-999.0),
@@ -156,11 +268,13 @@ mod cell_tests {
     #[test]
     fn padded_edge_row_uses_the_next_valid_scanline() {
         let latitudes = Region {
+            missing: None,
             data: vec![-999.0, -999.0, 3.0, 3.0],
             shape: vec![2, 2],
             fill_value: Some(-999.0),
         };
         let longitudes = Region {
+            missing: None,
             data: vec![-999.0, -999.0, 10.0, 11.0],
             shape: vec![2, 2],
             fill_value: Some(-999.0),
@@ -180,24 +294,55 @@ mod cell_tests {
     }
 
     #[test]
+    fn regular_grid_bounds_follow_axis_midpoints_and_sampled_cells() {
+        let grid = RegularGridBounds::from_axes(
+            &[49.4, 49.3583333333333, 49.3166666666667],
+            &[-124.766666633333, -124.724999966667, -124.6833333],
+        )
+        .unwrap();
+        let one = grid.footprint((0, 0), (0, 0)).unwrap();
+        let close = |actual: f32, expected: f64| (f64::from(actual) - expected).abs() < 1e-4;
+        assert!(close(one[0][0], -124.7875));
+        assert!(close(one[0][1], 49.4208333333333));
+        assert!(close(one[2][0], -124.7458333));
+        assert!(close(one[2][1], 49.3791666666667));
+
+        let sampled = grid.footprint((0, 1), (0, 1)).unwrap();
+        assert!(close(sampled[0][0], -124.7875));
+        assert!(close(sampled[2][0], -124.704166666667));
+        assert!(close(sampled[0][1], 49.4208333333333));
+        assert!(close(sampled[2][1], 49.3375));
+    }
+
+    #[test]
+    fn regular_grid_bounds_reject_nonmonotonic_axes() {
+        assert!(RegularGridBounds::from_axes(&[0.0, 1.0, 0.5], &[10.0, 11.0]).is_none());
+        assert!(RegularGridBounds::from_axes(&[0.0], &[10.0, 11.0]).is_none());
+    }
+
+    #[test]
     fn outer_corner_uses_coordinate_direction_instead_of_corner_order() {
         let latitudes = Region {
+            missing: None,
             data: vec![0.5, 0.5, 1.5, 1.5],
             shape: vec![2, 2],
             fill_value: None,
         };
         let longitudes = Region {
+            missing: None,
             data: vec![0.5, 1.5, 0.5, 1.5],
             shape: vec![2, 2],
             fill_value: None,
         };
         // Corners are ordered northeast, southwest, northwest, southeast.
         let latitude_bounds = Region {
+            missing: None,
             data: vec![1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0],
             shape: vec![2, 4],
             fill_value: None,
         };
         let longitude_bounds = Region {
+            missing: None,
             data: vec![1.0, 0.0, 0.0, 1.0, 2.0, 1.0, 1.0, 2.0],
             shape: vec![2, 4],
             fill_value: None,
@@ -242,6 +387,7 @@ mod cell_tests {
             default_filter: h5jive_data::ScanFilter::Forward,
         };
         let values = Region {
+            missing: None,
             data: vec![1.0, 1.0, 1.0, 2.0],
             shape: vec![2, 2],
             fill_value: None,
@@ -264,13 +410,14 @@ fn sample_bounds_line(
     time: usize,
     row: usize,
     width: usize,
+    encoding: h5jive_data::ValueEncoding,
 ) -> Result<Region, String> {
     let (start, count) = if shape.len() == 4 {
         (vec![time, row, 0, 0], vec![1, 1, width, 4])
     } else {
         (vec![row, 0, 0], vec![1, width, 4])
     };
-    file.masked_region(path, &start, &count)
+    file.masked_region_with_encoding(path, &start, &count, encoding)
         .map_err(|error| error.to_string())
 }
 
@@ -284,8 +431,7 @@ fn cell_average(
     let mut count = 0usize;
     for row in rows.0..=rows.1 {
         for column in columns.0..=columns.1 {
-            if let Some(value) = finite_value(values.data[row * width + column], values.fill_value)
-            {
+            if let Some(value) = values.finite_at(row * width + column) {
                 sum += value;
                 count += 1;
             }
@@ -304,7 +450,10 @@ fn cell_scan_class(
     let mut class = None;
     for row in rows.0..=rows.1 {
         for column in columns.0..=columns.1 {
-            let next = scan.classify(values.data[row * width + column], values.fill_value);
+            let next = scan.classify(
+                values.data[row * width + column],
+                values.fill_at(row * width + column),
+            );
             if class.is_some_and(|previous| previous != next) {
                 return ScanDirectionClass::Other;
             }
@@ -319,8 +468,8 @@ fn longitude_delta(value: f64, reference: f64) -> f64 {
 }
 
 fn valid_geo(latitudes: &Region, longitudes: &Region, index: usize) -> Option<(f64, f64)> {
-    let latitude = finite_value(*latitudes.data.get(index)?, latitudes.fill_value)?;
-    let longitude = finite_value(*longitudes.data.get(index)?, longitudes.fill_value)?;
+    let latitude = latitudes.finite_at(index)?;
+    let longitude = longitudes.finite_at(index)?;
     (-90.0..=90.0)
         .contains(&latitude)
         .then_some((latitude, longitude))
@@ -401,11 +550,28 @@ fn cached_outer_corner(
     column: usize,
     x_sign: f64,
     y_sign: f64,
+    encoding: h5jive_data::ValueEncoding,
 ) -> Result<Option<[f32; 2]>, String> {
     if let std::collections::hash_map::Entry::Vacant(entry) = cache.entry(row) {
         entry.insert((
-            sample_bounds_line(file, latitude_path, latitude_shape, time, row, width)?,
-            sample_bounds_line(file, longitude_path, longitude_shape, time, row, width)?,
+            sample_bounds_line(
+                file,
+                latitude_path,
+                latitude_shape,
+                time,
+                row,
+                width,
+                encoding,
+            )?,
+            sample_bounds_line(
+                file,
+                longitude_path,
+                longitude_shape,
+                time,
+                row,
+                width,
+                encoding,
+            )?,
         ));
     }
     let (latitude_bounds, longitude_bounds) = &cache[&row];
@@ -473,8 +639,8 @@ fn outer_pixel_corner(
         * (x_sign * (x_latitude - latitude) / x_step + y_sign * (y_latitude - latitude) / y_step);
     (0..4)
         .filter_map(|corner| {
-            let bound_latitude = *latitude_bounds.data.get(column * 4 + corner)?;
-            let bound_longitude = *longitude_bounds.data.get(column * 4 + corner)?;
+            let bound_latitude = latitude_bounds.finite_at(column * 4 + corner)?;
+            let bound_longitude = longitude_bounds.finite_at(column * 4 + corner)?;
             if !(-90.0..=90.0).contains(&bound_latitude) || !bound_longitude.is_finite() {
                 return None;
             }
@@ -499,6 +665,7 @@ fn sample_line(
     row: usize,
     width: usize,
     spectral: usize,
+    encoding: h5jive_data::ValueEncoding,
 ) -> Result<Region, String> {
     let (start, count) = if shape.len() == 4 {
         (vec![time, row, 0, spectral], vec![1, 1, width, 1])
@@ -507,7 +674,7 @@ fn sample_line(
     } else {
         (vec![row, 0], vec![1, width])
     };
-    file.masked_region(path, &start, &count)
+    file.masked_region_with_encoding(path, &start, &count, encoding)
         .map_err(|error| error.to_string())
 }
 
@@ -519,9 +686,10 @@ fn sample_coordinate_line(
     row: usize,
     width: usize,
     latitude: bool,
+    encoding: h5jive_data::ValueEncoding,
 ) -> Result<Region, String> {
     if shape.len() != 1 {
-        return sample_line(file, path, shape, time, row, width, 0);
+        return sample_line(file, path, shape, time, row, width, 0, encoding);
     }
     let (start, count) = if latitude {
         (vec![row], vec![1])
@@ -529,9 +697,16 @@ fn sample_coordinate_line(
         (vec![0], vec![width])
     };
     let region = file
-        .masked_region(path, &start, &count)
+        .masked_region_with_encoding(path, &start, &count, encoding)
         .map_err(|error| error.to_string())?;
     Ok(Region {
+        missing: Some(if latitude {
+            vec![region.is_missing(0); width]
+        } else {
+            (0..region.data.len())
+                .map(|i| region.is_missing(i))
+                .collect()
+        }),
         data: if latitude {
             vec![region.data[0]; width]
         } else {
@@ -550,27 +725,28 @@ fn sample_coordinate_rows(
     rows: usize,
     width: usize,
     latitude: bool,
+    encoding: h5jive_data::ValueEncoding,
 ) -> Result<Region, String> {
     if shape.len() != 1 {
-        return sample_all_rows(file, path, shape, time, rows, width, 0);
+        return sample_all_rows(file, path, shape, time, rows, width, 0, encoding);
     }
     let region = file
-        .masked_region(path, &[0], &[shape[0]])
+        .masked_region_with_encoding(path, &[0], &[shape[0]], encoding)
         .map_err(|error| error.to_string())?;
     let mut data = Vec::with_capacity(rows * width);
-    if latitude {
-        for value in region.data {
-            data.extend(std::iter::repeat_n(value, width));
-        }
-    } else {
-        for _ in 0..rows {
-            data.extend_from_slice(&region.data);
+    let mut missing = Vec::with_capacity(rows * width);
+    for row in 0..rows {
+        for column in 0..width {
+            let index = if latitude { row } else { column };
+            data.push(region.data[index]);
+            missing.push(region.is_missing(index));
         }
     }
     Ok(Region {
         data,
         shape: vec![rows, width],
         fill_value: region.fill_value,
+        missing: Some(missing),
     })
 }
 
@@ -582,11 +758,12 @@ fn sample_coordinate_plane(
     rows: usize,
     width: usize,
     latitude: bool,
+    encoding: h5jive_data::ValueEncoding,
 ) -> Result<Region, String> {
     if shape.len() == 1 {
-        sample_coordinate_rows(file, path, shape, time, rows, width, latitude)
+        sample_coordinate_rows(file, path, shape, time, rows, width, latitude, encoding)
     } else {
-        sample_spatial_plane(file, path, shape, time, rows, width, 0)
+        sample_spatial_plane(file, path, shape, time, rows, width, 0, encoding)
     }
 }
 
@@ -598,6 +775,7 @@ fn sample_all_rows(
     rows: usize,
     width: usize,
     spectral: usize,
+    encoding: h5jive_data::ValueEncoding,
 ) -> Result<Region, String> {
     let (start, count) = if shape.len() == 4 {
         (vec![time, 0, 0, spectral], vec![1, rows, width, 1])
@@ -606,7 +784,7 @@ fn sample_all_rows(
     } else {
         (vec![0, 0], vec![rows, width])
     };
-    file.masked_region(path, &start, &count)
+    file.masked_region_with_encoding(path, &start, &count, encoding)
         .map_err(|error| error.to_string())
 }
 
@@ -618,8 +796,19 @@ fn sample_spatial_plane(
     rows: usize,
     width: usize,
     spectral: usize,
+    encoding: h5jive_data::ValueEncoding,
 ) -> Result<Region, String> {
-    sample_spatial_plane_with_cancel(file, path, shape, time, rows, width, spectral, &|| false)
+    sample_spatial_plane_with_cancel(
+        file,
+        path,
+        shape,
+        time,
+        rows,
+        width,
+        spectral,
+        encoding,
+        &|| false,
+    )
 }
 
 fn sample_spatial_plane_with_cancel(
@@ -630,11 +819,13 @@ fn sample_spatial_plane_with_cancel(
     rows: usize,
     width: usize,
     spectral: usize,
+    encoding: h5jive_data::ValueEncoding,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Region, String> {
     let rows_per_read = (1_000_000 / width).clamp(1, 512);
     let mut data = Vec::with_capacity(rows * width);
     let mut fill_value = None;
+    let mut missing = Vec::with_capacity(rows * width);
     for first in (0..rows).step_by(rows_per_read) {
         if cancelled() {
             return Err("Map loading cancelled".into());
@@ -651,21 +842,28 @@ fn sample_spatial_plane_with_cancel(
             (vec![first, 0], vec![count_rows, width])
         };
         let region = file
-            .masked_region(path, &start, &count)
+            .masked_region_with_encoding(path, &start, &count, encoding)
             .map_err(|error| error.to_string())?;
         fill_value = region.fill_value;
+        missing.extend((0..region.data.len()).map(|index| region.is_missing(index)));
         data.extend(region.data);
     }
     Ok(Region {
         data,
         shape: vec![rows, width],
         fill_value,
+        missing: Some(missing),
     })
 }
 
 fn batch_row(batch: &Region, row: usize, width: usize) -> Region {
     let start = row * width;
     Region {
+        missing: Some(
+            (start..start + width)
+                .map(|index| batch.is_missing(index))
+                .collect(),
+        ),
         data: batch.data[start..start + width].to_vec(),
         shape: vec![width],
         fill_value: batch.fill_value,
@@ -673,6 +871,7 @@ fn batch_row(batch: &Region, row: usize, width: usize) -> Region {
 }
 
 /// Read the selected spectral plane with a point budget shared across times.
+#[cfg(test)]
 pub(crate) fn load_map_data(
     file: &File,
     path: &str,
@@ -682,7 +881,29 @@ pub(crate) fn load_map_data(
     spectral: usize,
     max_points: usize,
 ) -> Result<MapData, String> {
-    load_map_data_with_batch_limit(
+    load_map_data_with_encoding(
+        file,
+        path,
+        shape,
+        geolocation,
+        time,
+        spectral,
+        max_points,
+        h5jive_data::ValueEncoding::Stored,
+    )
+}
+
+pub(crate) fn load_map_data_with_encoding(
+    file: &File,
+    path: &str,
+    shape: &[usize],
+    geolocation: &Geolocation,
+    time: Option<usize>,
+    spectral: usize,
+    max_points: usize,
+    encoding: h5jive_data::ValueEncoding,
+) -> Result<MapData, String> {
+    load_map_data_with_batch_limit_with_encoding(
         file,
         path,
         shape,
@@ -691,9 +912,11 @@ pub(crate) fn load_map_data(
         spectral,
         max_points,
         250_000,
+        encoding,
     )
 }
 
+#[cfg(test)]
 pub(crate) fn load_map_data_with_batch_limit(
     file: &File,
     path: &str,
@@ -703,6 +926,31 @@ pub(crate) fn load_map_data_with_batch_limit(
     spectral: usize,
     max_points: usize,
     batch_limit: usize,
+) -> Result<MapData, String> {
+    load_map_data_with_batch_limit_with_encoding(
+        file,
+        path,
+        shape,
+        geolocation,
+        time,
+        spectral,
+        max_points,
+        batch_limit,
+        h5jive_data::ValueEncoding::Stored,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn load_map_data_with_batch_limit_with_encoding(
+    file: &File,
+    path: &str,
+    shape: &[usize],
+    geolocation: &Geolocation,
+    time: Option<usize>,
+    spectral: usize,
+    max_points: usize,
+    batch_limit: usize,
+    encoding: h5jive_data::ValueEncoding,
 ) -> Result<MapData, String> {
     load_map_data_inner(
         file,
@@ -715,9 +963,11 @@ pub(crate) fn load_map_data_with_batch_limit(
         batch_limit,
         None,
         false,
+        encoding,
     )
 }
 
+#[cfg(test)]
 pub(crate) fn load_map_preview(
     file: &File,
     path: &str,
@@ -726,6 +976,29 @@ pub(crate) fn load_map_preview(
     time: Option<usize>,
     spectral: usize,
     max_points: usize,
+) -> Result<MapData, String> {
+    load_map_preview_with_encoding(
+        file,
+        path,
+        shape,
+        geolocation,
+        time,
+        spectral,
+        max_points,
+        h5jive_data::ValueEncoding::Stored,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn load_map_preview_with_encoding(
+    file: &File,
+    path: &str,
+    shape: &[usize],
+    geolocation: &Geolocation,
+    time: Option<usize>,
+    spectral: usize,
+    max_points: usize,
+    encoding: h5jive_data::ValueEncoding,
 ) -> Result<MapData, String> {
     load_map_data_inner(
         file,
@@ -738,9 +1011,11 @@ pub(crate) fn load_map_preview(
         250_000,
         None,
         true,
+        encoding,
     )
 }
 
+#[cfg(test)]
 pub(crate) fn load_map_data_with_radiance(
     file: &File,
     path: &str,
@@ -750,6 +1025,31 @@ pub(crate) fn load_map_data_with_radiance(
     spectral: usize,
     max_points: usize,
     radiance: &Region,
+) -> Result<MapData, String> {
+    load_map_data_with_radiance_and_encoding(
+        file,
+        path,
+        shape,
+        geolocation,
+        time,
+        spectral,
+        max_points,
+        radiance,
+        h5jive_data::ValueEncoding::Stored,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn load_map_data_with_radiance_and_encoding(
+    file: &File,
+    path: &str,
+    shape: &[usize],
+    geolocation: &Geolocation,
+    time: Option<usize>,
+    spectral: usize,
+    max_points: usize,
+    radiance: &Region,
+    encoding: h5jive_data::ValueEncoding,
 ) -> Result<MapData, String> {
     load_map_data_inner(
         file,
@@ -762,6 +1062,7 @@ pub(crate) fn load_map_data_with_radiance(
         250_000,
         Some(radiance),
         false,
+        encoding,
     )
 }
 
@@ -773,7 +1074,15 @@ pub(crate) fn read_map_radiance_plane(
     time: Option<usize>,
     spectral: usize,
 ) -> Result<Region, String> {
-    read_map_radiance_plane_with_cancel(file, path, shape, time, spectral, &|| false)
+    read_map_radiance_plane_with_cancel(
+        file,
+        path,
+        shape,
+        time,
+        spectral,
+        h5jive_data::ValueEncoding::Stored,
+        &|| false,
+    )
 }
 
 pub(crate) fn read_map_radiance_plane_with_cancel(
@@ -782,6 +1091,7 @@ pub(crate) fn read_map_radiance_plane_with_cancel(
     shape: &[usize],
     time: Option<usize>,
     spectral: usize,
+    encoding: h5jive_data::ValueEncoding,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Region, String> {
     let (rows, width) = if shape.len() >= 3 {
@@ -797,6 +1107,7 @@ pub(crate) fn read_map_radiance_plane_with_cancel(
         rows,
         width,
         spectral,
+        encoding,
         cancelled,
     )
 }
@@ -812,6 +1123,7 @@ fn load_map_data_inner(
     batch_limit: usize,
     radiance: Option<&Region>,
     preview: bool,
+    encoding: h5jive_data::ValueEncoding,
 ) -> Result<MapData, String> {
     if shape.iter().any(|&size| size == 0) {
         return Err("Empty dataset".into());
@@ -848,6 +1160,10 @@ fn load_map_data_inner(
     } else {
         (1, shape[0], shape[1])
     };
+    let regular_bounds = geolocation
+        .deduce_bounds
+        .then(|| regular_grid_bounds(file, geolocation, &geo_lat, &geo_lon, ny, nx, encoding))
+        .flatten();
     let times: Vec<usize> = time.map_or_else(|| (0..nt).collect(), |index| vec![index]);
     let budget_per_time = (max_points / times.len()).max(1);
     let full_swath_width = geo_lat.len() > 1 && geo_lon.len() > 1;
@@ -864,11 +1180,11 @@ fn load_map_data_inner(
     // Dense, modest swaths are much faster as a few hyperslabs than thousands of tiny reads.
     let batch_rows = rows.len() == ny && ny.saturating_mul(nx) <= batch_limit;
     let mut points = Vec::with_capacity(times.len() * rows.len() * columns.len());
-    let mut range: Option<(f64, f64)> = None;
+    let mut ranges = ColorRanges::default();
     for t in times {
         let spectral = spectral.min(shape[shape.len() - 1] - 1);
         let all_values_owned = (aggregate_values && radiance.is_none())
-            .then(|| sample_spatial_plane(file, path, shape, t, ny, nx, spectral))
+            .then(|| sample_spatial_plane(file, path, shape, t, ny, nx, spectral, encoding))
             .transpose()?;
         let all_values = radiance.or(all_values_owned.as_ref());
         let all_latitudes = aggregate_footprints
@@ -881,6 +1197,7 @@ fn load_map_data_inner(
                     ny,
                     nx,
                     true,
+                    encoding,
                 )
             })
             .transpose()?;
@@ -894,6 +1211,7 @@ fn load_map_data_inner(
                     ny,
                     nx,
                     false,
+                    encoding,
                 )
             })
             .transpose()?;
@@ -911,6 +1229,7 @@ fn load_map_data_inner(
                         ny,
                         nx,
                         0,
+                        encoding,
                     )
                 })
                 .transpose()?
@@ -918,7 +1237,7 @@ fn load_map_data_inner(
             None
         };
         let values_batch = (batch_rows && all_values.is_none())
-            .then(|| sample_all_rows(file, path, shape, t, ny, nx, spectral))
+            .then(|| sample_all_rows(file, path, shape, t, ny, nx, spectral, encoding))
             .transpose()?;
         let latitudes_batch = batch_rows
             .then(|| {
@@ -930,6 +1249,7 @@ fn load_map_data_inner(
                     ny,
                     nx,
                     true,
+                    encoding,
                 )
             })
             .transpose()?;
@@ -943,6 +1263,7 @@ fn load_map_data_inner(
                     ny,
                     nx,
                     false,
+                    encoding,
                 )
             })
             .transpose()?;
@@ -960,6 +1281,7 @@ fn load_map_data_inner(
                         ny,
                         nx,
                         0,
+                        encoding,
                     )
                 })
                 .transpose()?
@@ -979,7 +1301,7 @@ fn load_map_data_inner(
                     } else {
                         (vec![0, 0, 0], vec![ny, nx, 4])
                     };
-                    file.masked_region(path, &start, &count)
+                    file.masked_region_with_encoding(path, &start, &count, encoding)
                         .map_err(|error| error.to_string())
                 };
                 Some((read(lat_path, lat_shape)?, read(lon_path, lon_shape)?))
@@ -996,7 +1318,7 @@ fn load_map_data_inner(
             let values = if let Some(batch) = all_values.or(values_batch.as_ref()) {
                 batch_row(batch, y, nx)
             } else {
-                sample_line(file, path, shape, t, y, nx, spectral)?
+                sample_line(file, path, shape, t, y, nx, spectral, encoding)?
             };
             let latitudes = if let Some(batch) = all_latitudes.as_ref().or(latitudes_batch.as_ref())
             {
@@ -1010,6 +1332,7 @@ fn load_map_data_inner(
                     y,
                     nx,
                     true,
+                    encoding,
                 )?
             };
             let longitudes =
@@ -1024,6 +1347,7 @@ fn load_map_data_inner(
                         y,
                         nx,
                         false,
+                        encoding,
                     )?
                 };
             let scan_values = if let Some(batch) = all_scan_values.as_ref().or(scan_batch.as_ref())
@@ -1043,6 +1367,7 @@ fn load_map_data_inner(
                             y,
                             nx,
                             0,
+                            encoding,
                         )
                     })
                     .transpose()?
@@ -1057,8 +1382,8 @@ fn load_map_data_inner(
                 &bounds_lat,
                 &bounds_lon,
             ) {
-                let lat = sample_bounds_line(file, lat_path, lat_shape, t, y, nx)?;
-                let lon = sample_bounds_line(file, lon_path, lon_shape, t, y, nx)?;
+                let lat = sample_bounds_line(file, lat_path, lat_shape, t, y, nx, encoding)?;
+                let lon = sample_bounds_line(file, lon_path, lon_shape, t, y, nx, encoding)?;
                 Some((lat, lon))
             } else {
                 None
@@ -1083,20 +1408,22 @@ fn load_map_data_inner(
                     (y, sampled_x)
                 };
                 let latitude = if center_row == y {
-                    latitudes.data[x]
+                    latitudes.finite_at(x).unwrap_or(f64::NAN)
                 } else {
                     all_latitudes
                         .as_ref()
                         .expect("aggregated latitude plane")
-                        .data[center_row * nx + x]
+                        .finite_at(center_row * nx + x)
+                        .unwrap_or(f64::NAN)
                 };
                 let longitude = if center_row == y {
-                    longitudes.data[x]
+                    longitudes.finite_at(x).unwrap_or(f64::NAN)
                 } else {
                     all_longitudes
                         .as_ref()
                         .expect("aggregated longitude plane")
-                        .data[center_row * nx + x]
+                        .finite_at(center_row * nx + x)
+                        .unwrap_or(f64::NAN)
                 };
                 if !latitude.is_finite()
                     || !longitude.is_finite()
@@ -1104,33 +1431,39 @@ fn load_map_data_inner(
                 {
                     continue;
                 }
-                let sampled_value = if center_row == y {
-                    values.data[x]
+                let (sampled_region, sample_index) = if center_row == y {
+                    (&values, x)
                 } else if let Some(all) = all_values {
-                    all.data[center_row * nx + x]
+                    (all, center_row * nx + x)
                 } else {
                     if let std::collections::hash_map::Entry::Vacant(entry) =
                         value_row_cache.entry(center_row)
                     {
-                        entry.insert(sample_line(file, path, shape, t, center_row, nx, spectral)?);
+                        entry.insert(sample_line(
+                            file, path, shape, t, center_row, nx, spectral, encoding,
+                        )?);
                     }
-                    value_row_cache[&center_row].data[x]
+                    (&value_row_cache[&center_row], x)
                 };
-                let value = aggregate_values
+                let averaged = aggregate_values
                     .then(|| {
                         all_values.and_then(|all| {
                             cell_average(all, nx, row_cells[row_index], column_cells[column_index])
                         })
                     })
-                    .flatten()
-                    .unwrap_or(sampled_value);
-                let special = SpecialValue::from_value(value, values.fill_value);
-                if let Some(finite) = finite_value(value, values.fill_value) {
-                    range = Some(range.map_or((finite, finite), |(lo, hi)| {
-                        (lo.min(finite), hi.max(finite))
-                    }));
+                    .flatten();
+                let (value, special) = averaged.map(|value| (value, None)).unwrap_or_else(|| {
+                    (
+                        sampled_region.data[sample_index],
+                        SpecialValue::from_region(sampled_region, sample_index),
+                    )
+                });
+                if special.is_none() {
+                    ranges.add_finite(value);
                 }
-                let footprint = if aggregate_footprints {
+                let footprint = if let Some(grid) = &regular_bounds {
+                    grid.footprint(row_cells[row_index], column_cells[column_index])
+                } else if aggregate_footprints {
                     let latitudes = all_latitudes.as_ref().expect("aggregated latitude plane");
                     let longitudes = all_longitudes.as_ref().expect("aggregated longitude plane");
                     let (Some(lat_path), Some(lon_path), Some(lat_shape), Some(lon_shape)) = (
@@ -1174,6 +1507,7 @@ fn load_map_data_inner(
                                 column,
                                 x_sign,
                                 y_sign,
+                                encoding,
                             )? {
                                 polygon[index] = corner;
                             } else {
@@ -1190,8 +1524,8 @@ fn load_map_data_inner(
                         let mut polygon = [[0.0; 2]; 4];
                         for corner in 0..4 {
                             let index = x * 4 + corner;
-                            let latitude = *lat.data.get(index)? as f32;
-                            let longitude = *lon.data.get(index)? as f32;
+                            let latitude = lat.finite_at(index)? as f32;
+                            let longitude = lon.finite_at(index)? as f32;
                             if !(-90.0..=90.0).contains(&latitude) || !longitude.is_finite() {
                                 return None;
                             }
@@ -1220,7 +1554,7 @@ fn load_map_data_inner(
                         } else {
                             scan_values
                                 .as_ref()
-                                .map(|values| scan.classify(values.data[x], values.fill_value))
+                                .map(|values| scan.classify(values.data[x], values.fill_at(x)))
                         }
                     }),
                     footprint,
@@ -1230,7 +1564,7 @@ fn load_map_data_inner(
     }
     Ok(MapData {
         points,
-        range,
+        ranges,
         aggregated: aggregate_footprints,
         sampled: rows.len() < ny || columns.len() < nx,
         preview,

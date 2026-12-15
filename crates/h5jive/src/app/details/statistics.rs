@@ -3,7 +3,11 @@ use super::super::*;
 impl App {
     pub(crate) fn draw_statistics_tab(&mut self, ui: &Ui) {
         let Some(selection) = self.session.selection.clone() else {
-            ui.text_wrapped("Select a dataset to see its statistics.");
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "Select a dataset to see its statistics.",
+            );
             return;
         };
         let Some(entry) = find_entry(&self.session.files[selection.file].tree, &selection.path)
@@ -16,7 +20,11 @@ impl App {
                 return;
             }
             Kind::Other => {
-                ui.text("No numeric statistics for this object.");
+                empty_state(
+                    ui,
+                    &self.settings.palette,
+                    "No numeric statistics for this object.",
+                );
                 return;
             }
             Kind::Dataset { .. } => {}
@@ -29,27 +37,20 @@ impl App {
         let statistics = match result {
             Ok(statistics) => statistics,
             Err(err) => {
-                ui.text_wrapped(format!("Statistics unavailable: {err}"));
+                inline_error(
+                    ui,
+                    &self.settings.palette,
+                    format!("Statistics unavailable: {err}"),
+                );
                 return;
             }
         };
-        if let Some(_table) = ui.begin_table_with_flags(
+        if let Some(_table) = begin_property_table(
+            ui,
             "statistics_rows",
-            2,
-            TableOptions::new()
-                .flags(
-                    TableFlags::ROW_BG | TableFlags::BORDERS_INNER_H | TableFlags::NO_HOST_EXTEND_X,
-                )
-                .sizing_policy(TableSizingPolicy::FixedFit),
+            "Statistic",
+            self.settings.details_max_width,
         ) {
-            let width = ui.content_region_avail()[0].min(self.settings.details_max_width);
-            let key_width = (width * 0.36).clamp(50.0, 108.0);
-            ui.table_setup_column_fixed_width("Statistic", TableColumnFlags::NONE, key_width);
-            ui.table_setup_column_fixed_width(
-                "Value",
-                TableColumnFlags::NONE,
-                (width - key_width - 2.0 * PANEL_GAP).max(24.0),
-            );
             detail_row(ui, "Shape", format!("{:?}", statistics.info.shape));
             detail_row(
                 ui,
@@ -60,6 +61,30 @@ impl App {
                     human_bytes(statistics.info.byte_size, self.settings.display_decimals)
                 ),
             );
+            detail_row(ui, "Storage layout", &statistics.info.storage_layout);
+            if let Some(chunk_shape) = &statistics.info.chunk_shape {
+                detail_row(ui, "Chunk shape", format!("{chunk_shape:?}"));
+            }
+            detail_row(ui, "Compression / filters", &statistics.info.compression);
+            if let Some(stored) = statistics.info.stored_byte_size {
+                let ratio = if statistics.info.byte_size == 0 {
+                    String::new()
+                } else {
+                    format!(
+                        " · {:.1}% of logical",
+                        100.0 * stored as f64 / statistics.info.byte_size as f64
+                    )
+                };
+                detail_row(
+                    ui,
+                    "Stored size",
+                    format!(
+                        "{} B ({}){ratio}",
+                        stored,
+                        human_bytes(stored, self.settings.display_decimals)
+                    ),
+                );
+            }
             detail_row(ui, "Datatype", &statistics.info.datatype);
             if let Some(attribute) = self
                 .dataset
@@ -131,7 +156,16 @@ impl App {
                 let count =
                     |value| format_count_percentage(value, total, self.settings.display_decimals);
                 detail_row(ui, "# Values", count(total));
-                detail_row(ui, "# Outliers", count(statistics.outliers));
+                let outlier_qualifier = if statistics.approximate_outliers {
+                    " (approx.)"
+                } else {
+                    ""
+                };
+                detail_row(
+                    ui,
+                    &format!("# Outliers{outlier_qualifier}"),
+                    count(statistics.outliers),
+                );
                 detail_row(ui, "# Positives", count(statistics.positive));
                 detail_row(ui, "# Zeros", count(statistics.zero));
                 detail_row(ui, "# Negatives", count(statistics.negative));

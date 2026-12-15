@@ -176,11 +176,18 @@ pub(crate) struct CellEditor {
 }
 
 pub(crate) struct CellEditJob {
-    pub(crate) file: usize,
     pub(crate) path: String,
-    pub(crate) restore_selection: Option<Selection>,
     pub(crate) keys: Vec<CellKey>,
-    pub(crate) job: BackgroundJob<(), (h5jive_data::NumericApplyOutcome, Result<File, String>)>,
+    pub(crate) job: BackgroundJob<(), (h5jive_data::CellApplyOutcome, CompletedFileMutation)>,
+}
+
+pub(crate) enum EditableCellValue<'a> {
+    Numeric {
+        value: f64,
+        fill_value: Option<f64>,
+        special: Option<SpecialValue>,
+    },
+    Text(&'a str),
 }
 
 pub(crate) struct FindReplaceDialog {
@@ -201,9 +208,8 @@ pub(crate) struct FindReplaceDialog {
 }
 
 pub(crate) struct BulkReplaceJob {
-    pub(crate) selection: Selection,
     pub(crate) progress: Arc<AtomicU64>,
-    pub(crate) job: BackgroundJob<(), (h5jive_data::NumericReplaceOutcome, Result<File, String>)>,
+    pub(crate) job: BackgroundJob<(), (h5jive_data::NumericReplaceOutcome, CompletedFileMutation)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -236,15 +242,17 @@ impl GeoViewOptions {
 pub(crate) struct GeoViewControls {
     pub(crate) draft: GeoViewOptions,
     pub(crate) applied: GeoViewOptions,
+    pub(crate) show_dummy_color: bool,
     source: Option<(usize, String)>,
 }
 
 impl GeoViewControls {
-    pub(crate) fn new(show_pics: bool) -> Self {
+    pub(crate) fn new(show_pics: bool, show_dummy_color: bool) -> Self {
         let options = GeoViewOptions::new(show_pics);
         Self {
             draft: options,
             applied: options,
+            show_dummy_color,
             source: None,
         }
     }
@@ -261,6 +269,7 @@ impl GeoViewControls {
         source: Option<(&Selection, &[usize])>,
         default: PinnedDefault,
         scan_default: ScanFilter,
+        default_time: usize,
     ) {
         let key = source.map(|(selection, _)| (selection.file, selection.path.clone()));
         if self.source != key {
@@ -268,8 +277,11 @@ impl GeoViewControls {
             let pinned = source
                 .filter(|(_, shape)| shape.len() == 4)
                 .map_or(0, |(_, shape)| default.index(shape[3]));
-            self.draft.time = None;
-            self.applied.time = None;
+            let time = source
+                .filter(|(_, shape)| shape.len() >= 3 && default_time > 0)
+                .map(|(_, shape)| (default_time - 1).min(shape[0] - 1));
+            self.draft.time = time;
+            self.applied.time = time;
             self.draft.pinned = pinned;
             self.applied.pinned = pinned;
             self.draft.scan_filter = scan_default;

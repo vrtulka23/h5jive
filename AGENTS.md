@@ -25,6 +25,10 @@ directions. Preserve them when adding code.
    `crates/h5jive/src/plugins/AGENTS.md` for notice semantics. Help popups use
    the help-popup creation contract and shared heading, explanatory text, and
    framed code-example hierarchy defined in `crates/h5jive/src/app/AGENTS.md`.
+   All buttons, including modal popup and dialog buttons, use the shared global
+   button theme. Do not add popup-specific button color overrides or reintroduce
+   accent-orange dialog buttons; use `draw_dialog_button` for sized dialog
+   actions.
 6. Run `./scripts/check-layering.sh` after structural changes. The full
    validation sequence is `cargo fmt --all`, `cargo check --workspace
    --all-targets`, `cargo test -p h5jive-data -- --test-threads=1`, and
@@ -37,7 +41,97 @@ directions. Preserve them when adding code.
    object paths such as `/observations/swath_2d` are not filesystem paths and
    remain unchanged. Keep path formatting platform-native: preserve Windows
    drive and UNC syntax and separators, and use `dunce` through these helpers
-   so verbatim `\\?\` prefixes never reach the UI.
+   so verbatim `\\?\` prefixes never reach the UI. All file pickers must
+   default to the user's home directory when the current path is empty,
+   relative, invalid, or the filesystem root; never default to the process
+   working directory or the system root.
+8. Whenever a new feature is implemented, expose its genuinely useful user
+   tuning choices through the runtime DIP settings and schemas. Do not
+   hard-code behavior, limits, or presentation choices that users may
+   reasonably need to adjust. Keep only internal invariants and deliberate
+   compiled safety ceilings out of user settings.
+9. Data colors are a separate appearance category from GUI colors. GUI
+   appearance profiles own interface chrome and non-data status colors. Data
+   color profiles own every data-semantic color: continuous colormaps,
+   colorbars, heatmap/volume/geospatial data rendering, data-value table and
+   statistics tinting, and the NaN, positive-infinity, negative-infinity, and
+   fill colors used by data views and their visibility controls. Do not use
+   GUI palette colors for data semantics, and do not use data special colors
+   for chrome or plugin status. Add dedicated `Palette` fields for non-data
+   statuses. Special-value colors must be validated in CIELAB space against
+   the sampled active colormap and against each other before a data color
+   profile is accepted.
+10. H5Jive must launch as a normal desktop executable. Double-clicking the
+    binary and using Start-menu or desktop shortcuts must open the GUI with no
+    attached or visible terminal, and the app must keep running after the
+    launching terminal closes. Attach to a parent console only for explicit
+    CLI modes (`update`, `--version`/`-v`, `--help`/`-h`, `--settings-help`,
+    `--inspect`); never make a GUI launch depend on, block on, or stay attached
+    to a terminal. This launch behavior is a product requirement and takes
+    precedence over convenience in CLI output or diagnostics.
+11. In DIP schemas, `!options` already rejects values outside its list. Do not
+    duplicate enum membership with an `!condition` made only of `==`
+    comparisons against the same options. Reserve `!condition` for ranges,
+    cross-field invariants, and other constraints that `!options` cannot
+    express.
+12. User-visible scientific and presentation methods are collected in
+    `docs/src/methodologies.md`. Any change to coordinate or footprint
+    handling, sampling, aggregation, interpolation (or its deliberate absence),
+    map/globe/3D previews, color mapping, or figure export must update that
+    page in the same change. Record the actual default, selectable
+    alternatives, relevant DIP settings, effect on derived statistics,
+    limitations, and main implementation location. Do not leave methodology
+    only in plugin-specific documentation or help text; link those pages to
+    the central reference. If a method is not implemented, state that
+    explicitly instead of implying that it exists.
+13. All relevant code changes must comply with the applicable pinned standard
+    versions and scientific requirements registered in `conformance/registry.json`.
+    Read the affected catalogs, their pinned sources, and their implementation
+    and test links before changing covered behavior. Update requirement
+    traceability and add or update meaningful named regression tests in the same
+    change; update `docs/src/methodologies.md` when scientific methods change.
+    Run `python3 -m unittest discover -s conformance/tests -v` and the affected
+    `python3 conformance/verify.py <catalog-id>` checks. Preserve all implemented
+    guarantees. Incomplete coverage must remain explicitly INCOMPLETE; passing
+    existing tests does not establish full standards compliance. Do not weaken
+    requirements, delete evidence, change pinned versions, or add applicability
+    exemptions merely to make a change pass. Standards upgrades require an
+    explicit versioned catalog update and reviewed evidence. Use
+    `--check-implemented` only for regression checking of a catalog already
+    documented as incomplete, never as proof of full compliance.
+    CF coverage is scoped to scientific workflows H5Jive actually provides;
+    do not add unrelated workflows merely to implement the entire CF standard.
+    Keep supported, partially supported, and unsupported behavior explicit in
+    `conformance/standards/cf-1.13/README.md`. Before adding a workflow, extend
+    its applicable requirements and tests. Do not equate opening a file with
+    interpreting all its CF constructs or certifying that the file conforms.
+
+Windows/MSYS2 builds have several recurring traps:
+
+- The Windows GNU jobs use MSYS2 UCRT64 packages whose dependencies can change
+  independently of `Cargo.lock`. After a package update, read past the first
+  linker error and check both the imported libraries and HDF5 runtime behavior.
+  HDF5 2.x uses transitive zlib-ng, SZ, and AEC dependencies; when a sys crate
+  links only `-lhdf5`, pass the required static archives explicitly with
+  `RUSTFLAGS` and `-C link-arg=-l:lib*.a`.
+- Keep Windows builds on `--target-dir target/${matrix.target}` without
+  `--target`. Cargo omits host `RUSTFLAGS` from build-script links when
+  `--target` is set, which can reintroduce missing native symbols.
+- Follow HDF5 API contracts strictly rather than relying on older libraries'
+  leniency. Call `H5Dvlen_reclaim` only for variable-length datatypes or
+  variable-length strings; fixed-size attributes need no reclamation. Create
+  legacy object references from an object location such as a group, not from a
+  file identifier.
+- HDF5 2.3 requires `hdf5-metno` 0.15.4 or newer and `hdf5-metno-sys` 0.12.8
+  or newer. Its legacy `ObjectReference1` creation path is unreliable; use
+  `ObjectReference2` for new references when the bindings expose it. Copy
+  variable-length ASCII and Unicode attributes through the typed
+  `VarLenAscii`/`VarLenUnicode` readers and writers instead of manual
+  `H5Aread` plus `H5Dvlen_reclaim`; the latter can fail during reclamation even
+  after a successful write.
+- Diagnose Windows failures with `gh run view <run-id> --log-failed`. Fix the
+  underlying portability issue; do not silently skip the test or disable the
+  platform job merely because the failure is Windows-specific.
 
 `dear-app` and `dear-implot` temporarily use upstream Git `main` for the WGPU
 native-display-handle fix. Keep both on the same Git source and preserve the

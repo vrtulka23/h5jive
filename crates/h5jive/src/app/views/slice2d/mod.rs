@@ -6,15 +6,32 @@ mod legend;
 pub(crate) use layout::*;
 pub(crate) use legend::*;
 
+fn with_plot_axis_style<R>(
+    plot_ui: &PlotUi<'_>,
+    idle_plot_bg: [f32; 4],
+    axis_hover: [f32; 4],
+    draw: impl FnOnce() -> R,
+) -> R {
+    plot_ui.with_style_color(PlotColorElement::FrameBg, idle_plot_bg, || {
+        plot_ui.with_style_color(PlotColorElement::AxisBg, [0.0; 4], || {
+            plot_ui.with_style_color(PlotColorElement::AxisBgHovered, axis_hover, || {
+                plot_ui.with_style_color(PlotColorElement::AxisBgActive, axis_hover, draw)
+            })
+        })
+    })
+}
+
 fn overview_for_visible<'a>(
     view: &'a Option<(HeatmapOverviewKey, Result<HeatmapImage, String>)>,
     full: &'a Option<(HeatmapOverviewKey, Result<HeatmapImage, String>)>,
     selection: &Selection,
+    version: DatasetVersion,
     slice: &TableSlice,
     visible: [usize; 4],
 ) -> Option<&'a HeatmapImage> {
     let matches = |key: &HeatmapOverviewKey| {
-        key.file == selection.file
+        key.version == version
+            && key.file == selection.file
             && key.path == selection.path
             && key.slice == *slice
             && key.bounds[0] <= visible[0]
@@ -37,6 +54,30 @@ fn overview_plot_bounds(image: &HeatmapImage) -> [f64; 4] {
     [c0 as f64, r0 as f64, c1 as f64, r1 as f64]
 }
 
+/// Pixel bounds of the visible plot area, independent of axis inversion.
+fn plot_rect_corners(plot_ui: &PlotScope<'_>, limits: [f64; 4]) -> ([f32; 2], [f32; 2]) {
+    let first = plot_ui.plot_to_pixels_axes(
+        ImPlotPoint {
+            x: limits[0],
+            y: limits[3],
+        },
+        XAxis::X1,
+        YAxis::Y1,
+    );
+    let second = plot_ui.plot_to_pixels_axes(
+        ImPlotPoint {
+            x: limits[1],
+            y: limits[2],
+        },
+        XAxis::X1,
+        YAxis::Y1,
+    );
+    (
+        [first[0].min(second[0]), first[1].min(second[1])],
+        [first[0].max(second[0]), first[1].max(second[1])],
+    )
+}
+
 fn draw_native_heatmap_tile(
     ui: &Ui,
     plot_ui: &PlotScope<'_>,
@@ -44,6 +85,7 @@ fn draw_native_heatmap_tile(
     visible: [usize; 4],
     limits: [f64; 4],
     range: (f64, f64),
+    logarithmic: bool,
     visibility: ValueVisibility,
     palette: &Palette,
 ) {
@@ -65,29 +107,15 @@ fn draw_native_heatmap_tile(
         [r1 - r0, c1 - c0],
         (min, scale_max),
         [c0 as f64, r0 as f64, c1 as f64, r1 as f64],
+        logarithmic,
     );
     let draw = ui.get_window_draw_list();
-    let upper_left = plot_ui.plot_to_pixels_axes(
-        ImPlotPoint {
-            x: limits[0],
-            y: limits[3],
-        },
-        XAxis::X1,
-        YAxis::Y1,
-    );
-    let lower_right = plot_ui.plot_to_pixels_axes(
-        ImPlotPoint {
-            x: limits[1],
-            y: limits[2],
-        },
-        XAxis::X1,
-        YAxis::Y1,
-    );
-    let _clip = draw.push_clip_rect(upper_left, lower_right, true);
+    let (clip_min, clip_max) = plot_rect_corners(plot_ui, limits);
+    let _clip = draw.push_clip_rect(clip_min, clip_max, true);
     for row in r0.max(visible[0])..r1.min(visible[1]) {
         for column in c0.max(visible[2])..c1.min(visible[3]) {
             let value = image.values[(row - r0) * (c1 - c0) + column - c0];
-            let special = SpecialValue::from_value(value, image.fill_value);
+            let special = image.special_at((row - r0) * (c1 - c0) + column - c0);
             if visibility.allows_class(value, special) && special.is_none() {
                 continue;
             }
@@ -128,10 +156,12 @@ impl App {
         visible: [usize; 4],
         limits: [f64; 4],
         range: (f64, f64),
+        logarithmic: bool,
     ) {
         for (key, image) in &self.heatmap.tiles {
             let [r0, r1, c0, c1] = key.bounds;
-            if key.file == selection.file
+            if key.version == self.dataset_version(selection.file)
+                && key.file == selection.file
                 && key.path == selection.path
                 && &key.slice == slice
                 && r0 < visible[1]
@@ -146,6 +176,7 @@ impl App {
                     visible,
                     limits,
                     range,
+                    logarithmic,
                     self.workspace.value_visibility,
                     &self.settings.palette,
                 );
@@ -157,7 +188,8 @@ impl App {
                 let column = mouse.x.floor() as usize;
                 let row = mouse.y.floor() as usize;
                 if let Some((key, image)) = self.heatmap.tiles.iter().rev().find(|(key, _)| {
-                    key.file == selection.file
+                    key.version == self.dataset_version(selection.file)
+                        && key.file == selection.file
                         && key.path == selection.path
                         && &key.slice == slice
                         && row >= key.bounds[0]
@@ -167,7 +199,7 @@ impl App {
                 }) {
                     let [r0, _, c0, c1] = key.bounds;
                     let value = image.values[(row - r0) * (c1 - c0) + column - c0];
-                    let special = SpecialValue::from_value(value, image.fill_value);
+                    let special = image.special_at((row - r0) * (c1 - c0) + column - c0);
                     if self.workspace.value_visibility.allows_class(value, special) {
                         show_plain_tip(
                             ui,
@@ -197,90 +229,81 @@ impl App {
             return;
         };
         let Some(row_axis) = slice.row_axis else {
-            ui.text("Select two axes for the heatmap.");
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "Select two axes for the heatmap.",
+            );
             return;
         };
         if shape.iter().any(|&size| size == 0) {
-            ui.text("Empty dataset");
+            empty_state(ui, &self.settings.palette, "Empty dataset");
             return;
         }
         let rows = slice.rows(shape);
         let columns = slice.columns(shape);
         let max_cells = self.settings.heatmap_max_cells;
         let large_plane = rows.saturating_mul(columns) > max_cells;
-        if !large_plane {
-            self.poll_heatmap_range(selection, shape, &slice);
-        } else {
+        let automatic = self.heatmap.colorbar.is_auto(&self.settings);
+        if large_plane {
             self.heatmap.range_job.cancel();
-        }
-        let mut display_range = if self.settings.heatmap_auto_range {
-            if large_plane {
-                self.heatmap
-                    .overview_cache
-                    .as_ref()
-                    .and_then(|(key, result)| {
-                        if key.file != selection.file
-                            || key.path != selection.path
-                            || key.slice != slice
-                        {
-                            return None;
-                        }
-                        result.as_ref().ok().and_then(|image| image.range)
-                    })
-            } else {
-                self.heatmap
-                    .range_cache
-                    .as_ref()
-                    .and_then(|(_, result)| result.as_ref().ok().copied().flatten())
-            }
         } else {
-            Some((
-                self.settings.heatmap_value_min,
-                self.settings.heatmap_value_max,
-            ))
+            self.poll_heatmap_range(selection, shape, &slice, automatic);
+        }
+        let log_scale = self.heatmap.log_scale;
+        let range_key = HeatmapRangeKey {
+            version: self.dataset_version(selection.file),
+            file: selection.file,
+            path: selection.path.clone(),
+            slice: slice.clone(),
         };
-        let range_provisional = self.settings.heatmap_auto_range && display_range.is_none();
+        let auto_range = if large_plane {
+            self.heatmap
+                .overview_cache
+                .as_ref()
+                .and_then(|(key, result)| {
+                    if key.version != range_key.version
+                        || key.file != range_key.file
+                        || key.path != range_key.path
+                        || key.slice != range_key.slice
+                    {
+                        return None;
+                    }
+                    result
+                        .as_ref()
+                        .ok()
+                        .and_then(|image| image.ranges.select(log_scale))
+                })
+        } else {
+            self.heatmap
+                .range_cache
+                .as_ref()
+                .filter(|(key, _)| key == &range_key)
+                .and_then(|(_, result)| result.as_ref().ok())
+                .and_then(|ranges| ranges.select(log_scale))
+        };
+        let mut resolved = self
+            .heatmap
+            .colorbar
+            .resolve(&self.settings, auto_range, log_scale);
+        let mut display_range = resolved.range;
+        let idle_plot_bg = self.settings.palette.background;
+        let axis_hover = self.settings.palette.view_selected;
+        let range_provisional = !resolved.fixed && display_range.is_none();
         let available = ui.content_region_avail();
-        let legend_width = self
-            .settings
-            .heatmap_legend_width
-            .min(available[0] * self.settings.heatmap_legend_fraction);
+        let legend_width = plot_value_panel_width(ui);
         let plot_width = (available[0] - legend_width - PANEL_GAP).max(1.0);
         let panel_origin = ui.cursor_screen_pos();
+        let encoding_supported = self.dataset.numeric_packing.is_some();
         if plot_width < 180.0 || available[1] < 150.0 {
-            ui.text_wrapped("Enlarge the plot panel to show the heatmap.");
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "Enlarge the plot panel to show the heatmap.",
+            );
             return;
         }
-        let colormap = if self.settings.heatmap_colormap_preset == ColormapPreset::Viridis {
-            Colormap::Viridis.index()
-        } else {
-            let colors = [
-                self.settings.palette.heatmap_low,
-                self.settings.palette.heatmap_mid,
-                self.settings.palette.heatmap_high,
-            ];
-            if self
-                .heatmap
-                .colormap
-                .as_ref()
-                .is_none_or(|(old, _)| old != &colors)
-            {
-                let name = format!(
-                    "h5jive_map_{}",
-                    self.heatmap.colormap.as_ref().map_or(0, |(_, name)| name
-                        .rsplit('_')
-                        .next()
-                        .and_then(|n| n.parse::<usize>().ok())
-                        .unwrap_or(0)
-                        + 1)
-                );
-                plot_ctx.add_colormap(&name, &colors, false);
-                self.heatmap.colormap = Some((colors, name));
-            }
-            plot_ctx
-                .colormap_index_by_name(&self.heatmap.colormap.as_ref().unwrap().1)
-                .expect("heatmap colormap was registered above")
-        };
+        let colormap = registered_data_colormap(&self.settings, plot_ctx);
         if rows.saturating_mul(columns) > max_cells {
             let (_, grid) = heatmap_layout(
                 rows,
@@ -293,7 +316,23 @@ impl App {
         }
         let x_name = axis_name(&self.dataset.axis_names, slice.column_axis);
         let y_name = axis_name(&self.dataset.axis_names, row_axis);
+        let x_inverted = self
+            .coordinate_axes_for(selection)
+            .is_some_and(|axes| coordinate_is_descending(axes.get(slice.column_axis)));
+        let passive_axis_flags =
+            AxisFlags::NO_MENUS | AxisFlags::NO_HIGHLIGHT | AxisFlags::NO_SIDE_SWITCH;
+        let x_flags = if x_inverted {
+            AxisFlags::INVERT
+        } else {
+            AxisFlags::NONE
+        } | passive_axis_flags;
+        let y_flags = if self.settings.heatmap_invert_row_axis {
+            AxisFlags::INVERT
+        } else {
+            AxisFlags::NONE
+        } | passive_axis_flags;
         let tick_key = HeatmapRangeKey {
+            version: self.dataset_version(selection.file),
             file: selection.file,
             path: selection.path.clone(),
             slice: slice.clone(),
@@ -317,11 +356,17 @@ impl App {
             .collect::<Vec<_>>();
         let x_labels = x_indices
             .iter()
-            .map(|&index| self.coordinate_label(selection, slice.column_axis, index))
+            .map(|&index| {
+                let label = self.coordinate_label(selection, slice.column_axis, index);
+                AxisTickLabel::new(index, &label).centered(ui)
+            })
             .collect::<Vec<_>>();
         let y_labels = y_indices
             .iter()
-            .map(|&index| self.coordinate_label(selection, row_axis, index))
+            .map(|&index| {
+                let label = self.coordinate_label(selection, row_axis, index);
+                AxisTickLabel::new(index, &label).centered(ui)
+            })
             .collect::<Vec<_>>();
         let x_label_refs = x_labels.iter().map(String::as_str).collect::<Vec<_>>();
         let y_label_refs = y_labels.iter().map(String::as_str).collect::<Vec<_>>();
@@ -333,17 +378,17 @@ impl App {
             .as_ref()
             .filter(|(key, _)| key == &tick_key)
             .map(|(_, limits)| *limits);
-        let Some(limits) = plot_ui.with_colormap(colormap, || {
+        let mut plot_frame_bottom = None;
+        let draw_plot = || {
             plot_ui.with_plot_setup(
                 &title,
                 [plot_width, available[1] - 2.0],
                 |setup| {
-                    setup.setup_axes(
-                        Some(&x_name),
-                        Some(&y_name),
-                        AxisFlags::NONE,
-                        AxisFlags::NONE,
-                    );
+                    setup.setup_axes(Some(&x_name), Some(&y_name), x_flags, y_flags);
+                    setup.setup_axis_limits_constraints(Axis::X1, 0.0, columns as f64);
+                    setup.setup_axis_limits_constraints(Axis::Y1, 0.0, rows as f64);
+                    setup.setup_axis_zoom_constraints(Axis::X1, 1.0, columns as f64);
+                    setup.setup_axis_zoom_constraints(Axis::Y1, 1.0, rows as f64);
                     setup.setup_x_axis_ticks_positions(
                         XAxis::X1,
                         &x_positions,
@@ -426,20 +471,22 @@ impl App {
                         display_range =
                             self.heatmap.tiles.iter().rev().find_map(|(cached, image)| {
                                 let [r0, r1, c0, c1] = cached.bounds;
-                                (cached.file == selection.file
+                                (cached.version == self.dataset_version(selection.file)
+                                    && cached.file == selection.file
                                     && cached.path == selection.path
                                     && cached.slice == slice
                                     && r0 < visible[1]
                                     && visible[0] < r1
                                     && c0 < visible[3]
                                     && visible[2] < c1)
-                                    .then_some(image.range)
+                                    .then(|| image.ranges.select(log_scale))
                                     .flatten()
                             });
                     }
                     if visible_count > 0 && visible_count <= max_cells {
                         let bounds = heatmap_tile_bounds(rows, columns, visible, max_cells);
                         let key = HeatmapKey {
+                            version: self.dataset_version(selection.file),
                             file: selection.file,
                             path: selection.path.clone(),
                             slice: slice.clone(),
@@ -460,7 +507,7 @@ impl App {
                         if let Some(Ok(image)) = tile {
                             let [r0, r1, c0, c1] = image.bounds;
                             if display_range.is_none() && range_provisional {
-                                display_range = image.range;
+                                display_range = image.ranges.select(log_scale);
                             }
                             draw_native_heatmap_tile(
                                 ui,
@@ -469,6 +516,7 @@ impl App {
                                 visible,
                                 [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
                                 display_range.unwrap_or((0.0, 1.0)),
+                                log_scale,
                                 self.workspace.value_visibility,
                                 &self.settings.palette,
                             );
@@ -485,7 +533,7 @@ impl App {
                                         let value =
                                             image.values[(row - r0) * (c1 - c0) + column - c0];
                                         let special =
-                                            SpecialValue::from_value(value, image.fill_value);
+                                            image.special_at((row - r0) * (c1 - c0) + column - c0);
                                         if self
                                             .workspace
                                             .value_visibility
@@ -520,6 +568,7 @@ impl App {
                                 &self.heatmap.view_overview_cache,
                                 &self.heatmap.overview_cache,
                                 selection,
+                                self.dataset_version(selection.file),
                                 &slice,
                                 visible,
                             ) {
@@ -537,6 +586,7 @@ impl App {
                                         image.grid,
                                         (min, scale_max),
                                         overview_plot_bounds(image),
+                                        log_scale,
                                     );
                                 }
                             }
@@ -549,36 +599,26 @@ impl App {
                                 visible,
                                 [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
                                 display_range.unwrap_or((0.0, 1.0)),
-                            );
-                            let pos = plot_ui.plot_to_pixels_axes(
-                                ImPlotPoint {
-                                    x: limits.X.Min,
-                                    y: limits.Y.Max,
-                                },
-                                XAxis::X1,
-                                YAxis::Y1,
+                                log_scale,
                             );
                             if let Some(Err(error)) = tile {
+                                let (text_pos, _) = plot_rect_corners(
+                                    plot_ui,
+                                    [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
+                                );
                                 ui.get_window_draw_list().add_text(
-                                    [pos[0] + 10.0, pos[1] + 10.0],
+                                    [text_pos[0] + 10.0, text_pos[1] + 10.0],
                                     self.settings.palette.text,
                                     error,
                                 );
                             }
                         }
                     } else if visible_count > max_cells {
-                        let pos = plot_ui.plot_to_pixels_axes(
-                            ImPlotPoint {
-                                x: limits.X.Min,
-                                y: limits.Y.Max,
-                            },
-                            XAxis::X1,
-                            YAxis::Y1,
-                        );
                         match overview_for_visible(
                             &self.heatmap.view_overview_cache,
                             &self.heatmap.overview_cache,
                             selection,
+                            self.dataset_version(selection.file),
                             &slice,
                             visible,
                         )
@@ -591,7 +631,7 @@ impl App {
                         }) {
                             Some(Ok(image)) => {
                                 if display_range.is_none() && range_provisional {
-                                    display_range = image.range;
+                                    display_range = image.ranges.select(log_scale);
                                 }
                                 let (min, max) = display_range.unwrap_or((0.0, 1.0));
                                 if self.workspace.value_visibility.any_enabled() {
@@ -602,26 +642,23 @@ impl App {
                                         image.grid,
                                         (min, max),
                                         overview_plot_bounds(image),
+                                        log_scale,
                                     );
                                 }
                                 let [r0, r1, c0, c1] = image.bounds;
                                 if self.workspace.value_visibility.any_enabled() {
                                     let draw = ui.get_window_draw_list();
-                                    let lower_right = plot_ui.plot_to_pixels_axes(
-                                        ImPlotPoint {
-                                            x: limits.X.Max,
-                                            y: limits.Y.Min,
-                                        },
-                                        XAxis::X1,
-                                        YAxis::Y1,
+                                    let (clip_min, clip_max) = plot_rect_corners(
+                                        plot_ui,
+                                        [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
                                     );
-                                    let _clip = draw.push_clip_rect(pos, lower_right, true);
+                                    let _clip = draw.push_clip_rect(clip_min, clip_max, true);
                                     for row_bin in 0..image.grid[0] {
                                         for column_bin in 0..image.grid[1] {
                                             let value =
                                                 image.values[row_bin * image.grid[1] + column_bin];
-                                            let special =
-                                                SpecialValue::from_value(value, image.fill_value);
+                                            let special = image
+                                                .special_at(row_bin * image.grid[1] + column_bin);
                                             if self
                                                 .workspace
                                                 .value_visibility
@@ -698,7 +735,7 @@ impl App {
                                         let value =
                                             image.values[row_bin * image.grid[1] + column_bin];
                                         let special =
-                                            SpecialValue::from_value(value, image.fill_value);
+                                            image.special_at(row_bin * image.grid[1] + column_bin);
                                         if self
                                             .workspace
                                             .value_visibility
@@ -726,8 +763,12 @@ impl App {
                                 }
                             }
                             Some(Err(error)) => {
+                                let (text_pos, _) = plot_rect_corners(
+                                    plot_ui,
+                                    [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
+                                );
                                 ui.get_window_draw_list().add_text(
-                                    [pos[0] + 10.0, pos[1] + 10.0],
+                                    [text_pos[0] + 10.0, text_pos[1] + 10.0],
                                     self.settings.palette.text,
                                     error,
                                 );
@@ -743,13 +784,15 @@ impl App {
                             visible,
                             [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
                             display_range.unwrap_or((0.0, 1.0)),
+                            log_scale,
                         );
                     }
-                    if visible_count > 0 {
+                    if visible_count > 0 && self.session.pending_export.is_none() {
                         let overview = overview_for_visible(
                             &self.heatmap.view_overview_cache,
                             &self.heatmap.overview_cache,
                             selection,
+                            self.dataset_version(selection.file),
                             &slice,
                             visible,
                         );
@@ -764,7 +807,8 @@ impl App {
                             let bounds = heatmap_tile_bounds(rows, columns, visible, max_cells);
                             let native_ready =
                                 self.heatmap.cache.as_ref().is_some_and(|(cached, result)| {
-                                    cached.file == selection.file
+                                    cached.version == self.dataset_version(selection.file)
+                                        && cached.file == selection.file
                                         && cached.path == selection.path
                                         && cached.slice == slice
                                         && cached.bounds == bounds
@@ -788,21 +832,9 @@ impl App {
                                 ("Loading", "native detail".to_owned())
                             }
                         };
-                        let figure_min = plot_ui.plot_to_pixels_axes(
-                            ImPlotPoint {
-                                x: limits.X.Min,
-                                y: limits.Y.Max,
-                            },
-                            XAxis::X1,
-                            YAxis::Y1,
-                        );
-                        let figure_max = plot_ui.plot_to_pixels_axes(
-                            ImPlotPoint {
-                                x: limits.X.Max,
-                                y: limits.Y.Min,
-                            },
-                            XAxis::X1,
-                            YAxis::Y1,
+                        let (figure_min, figure_max) = plot_rect_corners(
+                            plot_ui,
+                            [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
                         );
                         draw_render_badge(
                             ui,
@@ -815,9 +847,19 @@ impl App {
                         );
                     }
 
+                    self.session.figure_rect = [
+                        panel_origin[0],
+                        panel_origin[1],
+                        plot_width,
+                        available[1] - 2.0,
+                    ];
+                    plot_frame_bottom = Some(plot_ui.plot_pos()[1] + plot_ui.plot_size()[1]);
                     limits
                 },
             )
+        };
+        let Some(limits) = plot_ui.with_colormap(colormap, || {
+            with_plot_axis_style(plot_ui, idle_plot_bg, axis_hover, draw_plot)
         }) else {
             return;
         };
@@ -826,33 +868,71 @@ impl App {
             panel_origin[1],
         ]);
         let origin = ui.cursor_screen_pos();
+        if !resolved.fixed && resolved.range.is_none() {
+            let provisional = sanitize_color_range(display_range, log_scale);
+            resolved.auto_range = provisional;
+            resolved.range = provisional;
+        }
+        let exporting = self.session.pending_export.is_some();
+        let legend_top = origin[1] + plot_nav_height(encoding_supported);
+        let legend_height =
+            (plot_frame_bottom.unwrap_or(panel_origin[1] + available[1]) - legend_top).max(1.0);
+        let legend_origin = if exporting {
+            origin
+        } else {
+            [origin[0], legend_top]
+        };
+        let legend_size = if exporting {
+            [legend_width, (available[1] - 2.0).max(1.0)]
+        } else {
+            [legend_width, legend_height]
+        };
+        self.session.figure_legend_rect = Some([
+            origin[0],
+            origin[1],
+            legend_width,
+            (available[1] - 2.0).max(1.0),
+        ]);
         draw_heatmap_legend(
             ui,
-            plot_ctx,
-            [origin[0], origin[1] + PLOT_NAV_HEIGHT],
-            [legend_width, (available[1] - PLOT_NAV_HEIGHT).max(1.0)],
-            display_range,
+            "heatmap",
+            legend_origin,
+            legend_size,
+            &mut self.heatmap.colorbar,
+            &mut resolved,
+            &mut self.heatmap.log_scale,
             range_provisional,
-            self.settings.heatmap_colormap_preset,
+            self.settings.data_colormap(),
             &self.settings.palette,
             self.settings.display_decimals,
+            self.settings.tutorial_tips,
+            !exporting,
+            self.settings.colorbar_range_drag,
         );
         ui.dummy([legend_width, available[1] - 2.0]);
         let x_span = (limits.X.Max - limits.X.Min).max(1.0);
         let y_span = (limits.Y.Max - limits.Y.Min).max(1.0);
         let zoom = ((columns as f64 / x_span) * (rows as f64 / y_span)).sqrt() as f32;
-        let (nav, visibility_changed) = draw_visibility_navigation(
-            ui,
-            "heatmap",
-            origin,
-            legend_width,
-            zoom,
-            &mut self.workspace.value_visibility,
-            &self.settings.palette,
-            self.settings.tutorial_tips,
-            None,
-        );
-        if visibility_changed {
+        let (nav, visibility_changed) = if exporting {
+            (PlotNavAction::None, ValueVisibilityChange::default())
+        } else {
+            draw_visibility_navigation(
+                ui,
+                "heatmap",
+                origin,
+                legend_width,
+                zoom,
+                &mut self.workspace.value_visibility,
+                &self.settings.palette,
+                self.settings.tutorial_tips,
+                None,
+                encoding_supported,
+            )
+        };
+        if visibility_changed.encoding_changed {
+            self.invalidate_value_encoding_caches();
+        }
+        if visibility_changed.changed {
             self.profile.cache = None;
         }
         let current = [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max];
@@ -872,6 +952,129 @@ impl App {
 mod tests {
     use super::*;
 
+    fn packed_rgba(color: [f32; 4]) -> u32 {
+        let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0) as u32;
+        channel(color[0])
+            | (channel(color[1]) << 8)
+            | (channel(color[2]) << 16)
+            | (channel(color[3]) << 24)
+    }
+
+    #[test]
+    fn native_tile_marks_fill_cells_with_an_inverted_y_axis() {
+        let settings = Settings::load().unwrap();
+        let palette = settings.palette;
+        let fill_color = packed_rgba(palette.fill);
+        let image = HeatmapImage {
+            specials: Vec::new(),
+            bounds: [0, 2, 0, 2],
+            grid: [2, 2],
+            values: vec![1.0, 2.0, 32767.0, 3.0],
+            plotted: vec![1.0, 2.0, 0.0, 3.0],
+            fill_value: Some(32767.0),
+            ranges: ColorRanges {
+                linear: Some((1.0, 3.0)),
+                logarithmic: Some((1.0, 3.0)),
+            },
+        };
+        let mut context = dear_app::imgui::Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([800.0, 600.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let plot_ctx = PlotContext::create(&context);
+        let frame = context.begin_frame();
+        let ui = frame.ui();
+        let plot_ui = plot_ctx.get_plot_ui(ui);
+        let mut expected_fill = None;
+        ui.window("native tile fill")
+            .size([600.0, 450.0], Condition::Always)
+            .build(|| {
+                plot_ui
+                    .with_plot_setup(
+                        "native tile",
+                        [500.0, 350.0],
+                        |setup| {
+                            setup.setup_y_axis(YAxis::Y1, None, AxisFlags::INVERT);
+                            setup.setup_axes_limits(0.0, 2.0, 0.0, 2.0, PlotCond::Always);
+                        },
+                        |plot| {
+                            draw_native_heatmap_tile(
+                                ui,
+                                plot,
+                                &image,
+                                [0, 2, 0, 2],
+                                [0.0, 2.0, 0.0, 2.0],
+                                (1.0, 3.0),
+                                false,
+                                ValueVisibility::default(),
+                                &palette,
+                            );
+                            let first = plot.plot_to_pixels_axes(
+                                ImPlotPoint { x: 0.0, y: 2.0 },
+                                XAxis::X1,
+                                YAxis::Y1,
+                            );
+                            let last = plot.plot_to_pixels_axes(
+                                ImPlotPoint { x: 1.0, y: 1.0 },
+                                XAxis::X1,
+                                YAxis::Y1,
+                            );
+                            expected_fill = Some((
+                                [first[0].min(last[0]), first[1].min(last[1])],
+                                [first[0].max(last[0]), first[1].max(last[1])],
+                            ));
+                        },
+                    )
+                    .unwrap();
+            });
+        let rendered = frame.render_legacy();
+        let fill_vertices = rendered
+            .draw_data()
+            .draw_lists()
+            .flat_map(|list| list.vtx_buffer())
+            .filter(|vertex| vertex.col == fill_color)
+            .map(|vertex| vertex.pos)
+            .collect::<Vec<_>>();
+        assert!(
+            !fill_vertices.is_empty(),
+            "fill overlay produced no draw vertices"
+        );
+        let (expected_min, expected_max) = expected_fill.unwrap();
+        let actual_min = [
+            fill_vertices
+                .iter()
+                .map(|position| position[0])
+                .fold(f32::INFINITY, f32::min),
+            fill_vertices
+                .iter()
+                .map(|position| position[1])
+                .fold(f32::INFINITY, f32::min),
+        ];
+        let actual_max = [
+            fill_vertices
+                .iter()
+                .map(|position| position[0])
+                .fold(f32::NEG_INFINITY, f32::max),
+            fill_vertices
+                .iter()
+                .map(|position| position[1])
+                .fold(f32::NEG_INFINITY, f32::max),
+        ];
+        for (actual, expected) in [
+            (actual_min[0], expected_min[0]),
+            (actual_min[1], expected_min[1]),
+            (actual_max[0], expected_max[0]),
+            (actual_max[1], expected_max[1]),
+        ] {
+            assert!((actual - expected).abs() <= 1.5);
+        }
+    }
+
     #[test]
     fn heatmap_plot_scopes_preserve_navigation_and_colormaps() {
         let path =
@@ -890,6 +1093,10 @@ mod tests {
         };
         let slice = TableSlice::new(&[2, 3], PinnedDefault::Start);
         let range_key = HeatmapRangeKey {
+            version: DatasetVersion {
+                revision: 0,
+                encoding: settings.value_encoding,
+            },
             file: 0,
             path: selection.path.clone(),
             slice: slice.clone(),
@@ -903,31 +1110,37 @@ mod tests {
             workspace: WorkspaceState::new(&settings, None),
             dataset: DatasetState::new(),
             metadata: MetadataState::default(),
-            heatmap: HeatmapState::new(),
-            profile: ProfileState::new(),
+            heatmap: HeatmapState::new(&settings),
+            profile: ProfileState::new(&settings),
             volume: VolumeState::new(&settings),
             geo: GeoState::new(&settings),
             resource_monitor: ResourceMonitor::new(),
             gpu_initialized: Arc::new(AtomicBool::new(false)),
             wayland_session: false,
+            forwarded_x11: false,
             display_backend: None,
             settings,
         };
         app.heatmap.applied_slice = Some(slice.clone());
         app.heatmap.cache = Some((
             HeatmapKey {
+                version: app.dataset_version(0),
                 file: 0,
                 path: selection.path.clone(),
                 slice,
                 bounds: [0, 2, 0, 3],
             },
             Ok(Arc::new(HeatmapImage {
+                specials: Vec::new(),
                 bounds: [0, 2, 0, 3],
                 grid: [2, 3],
                 values: vec![-1.0, 0.0, 1.0, 2.0, f64::NAN, -999.0],
                 plotted: vec![-1.0, 0.0, 1.0, 2.0, 0.0, 0.0],
                 fill_value: Some(-999.0),
-                range: Some((-1.0, 2.0)),
+                ranges: ColorRanges {
+                    linear: Some((-1.0, 2.0)),
+                    logarithmic: Some((1.0, 2.0)),
+                },
             })),
         ));
         let mut context = dear_app::imgui::Context::create();
@@ -943,10 +1156,13 @@ mod tests {
         let requested = [0.2, 2.8, 0.1, 1.9];
         for preset in [
             ColormapPreset::Viridis,
-            ColormapPreset::Theme,
-            ColormapPreset::Grayscale,
+            ColormapPreset::Plasma,
+            ColormapPreset::Cividis,
+            ColormapPreset::RdBu,
+            ColormapPreset::Spectral,
+            ColormapPreset::Greys,
         ] {
-            app.settings.heatmap_colormap_preset = preset;
+            app.settings.data_color_profiles[app.settings.active_data_colors].colormap = preset;
             app.heatmap.nav_override = Some((range_key.clone(), requested));
             let ui = context.frame();
             let plot_ui = plot_ctx.get_plot_ui(ui);

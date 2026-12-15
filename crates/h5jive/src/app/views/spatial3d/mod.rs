@@ -9,7 +9,8 @@ mod tests;
 pub(crate) use rendering::*;
 
 fn volume_keys_compatible(cached: &VolumeKey, selected: &VolumeKey) -> bool {
-    cached.file == selected.file
+    cached.version == selected.version
+        && cached.file == selected.file
         && cached.path == selected.path
         && cached.slice.axes == selected.slice.axes
         && cached.slice.hidden == selected.slice.hidden
@@ -28,6 +29,7 @@ fn volume_cell_size(data: &ExactVolumeData) -> f64 {
 impl App {
     fn poll_volume(&mut self, key: &VolumeKey, shape: &[usize], allow_refine: bool) {
         let overview_key = VolumeKey {
+            version: key.version,
             file: key.file,
             path: key.path.clone(),
             slice: self.volume.applied_slice.as_ref().unwrap().clone(),
@@ -117,6 +119,9 @@ impl App {
             } else {
                 key
             };
+            if self.volume.job.is_cancelled_for(load_key) {
+                return;
+            }
             if load_key != &overview_key && !allow_refine {
                 return;
             }
@@ -125,6 +130,7 @@ impl App {
             let shape = shape.to_vec();
             let slice = load_key.slice.clone();
             let preview_limit = self.settings.volume_preview_max_voxels;
+            let encoding = load_key.version.encoding;
             let generation = Arc::clone(&self.workspace.view_load_generation);
             let expected = generation.load(Ordering::Relaxed);
             let refinement = Arc::clone(&self.volume.refine_generation);
@@ -149,6 +155,7 @@ impl App {
                             &shape,
                             &slice,
                             preview_limit,
+                            encoding,
                             &cancelled,
                         )
                         .map(Arc::new)
@@ -161,7 +168,6 @@ impl App {
         &mut self,
         ui: &Ui,
         _plot_ui: &PlotUi<'_>,
-        plot_ctx: &PlotContext,
         selection: &Selection,
         shape: &[usize],
     ) {
@@ -170,13 +176,20 @@ impl App {
         };
         let previous_camera = (self.volume.zoom, self.volume.pan, self.volume.rotation.0);
         let available = ui.content_region_avail();
-        if available[0] < 180.0 || available[1] < 150.0 {
-            ui.text_wrapped("Enlarge the preview panel to show the volume.");
+        let legend_width = plot_value_panel_width(ui);
+        if available[0] < legend_width + PANEL_GAP + 180.0 || available[1] < 150.0 {
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "Enlarge the preview panel to show the volume.",
+            );
             return;
         }
-        let legend_width = 126.0_f32.min(available[0] * 0.26);
         let size = [available[0] - legend_width - PANEL_GAP, available[1] - 2.0];
         let origin = ui.cursor_screen_pos();
+        self.session.figure_rect = [origin[0], origin[1], size[0], size[1]];
+        let encoding_supported = self.dataset.numeric_packing.is_some();
+        self.volume.visibility.encoding = self.workspace.value_visibility.encoding;
         ui.invisible_button_options(
             "##volume_orbit",
             size,
@@ -226,12 +239,6 @@ impl App {
             self.volume.navigation_at = Some(Instant::now());
         }
         let draw = ui.get_window_draw_list();
-        draw.add_rect(
-            origin,
-            [origin[0] + size[0], origin[1] + size[1]],
-            self.settings.palette.border,
-        )
-        .build();
         let clip = draw.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
         let base_scale = size[0].min(size[1]) * 0.53 * self.volume.zoom;
         let ratios = volume_axis_ratios(&slice, shape);
@@ -263,6 +270,7 @@ impl App {
             )
         };
         let key = VolumeKey {
+            version: self.dataset_version(selection.file),
             file: selection.file,
             path: selection.path.clone(),
             slice: request_slice,
@@ -281,7 +289,10 @@ impl App {
             &self.settings.palette,
             self.settings.volume_back_brightness,
         );
-        let mut displayed_range = None;
+        let mut resolved =
+            self.volume
+                .colorbar
+                .resolve(&self.settings, None, self.volume.log_scale);
         let mut render_status = None;
         let mut layers = self
             .volume
@@ -306,20 +317,30 @@ impl App {
         layers.sort_by(|a, b| volume_cell_size(&a.1).total_cmp(&volume_cell_size(&b.1)));
         match layers.first().map(|(_, data)| Arc::clone(data)) {
             Some(data) => {
-                let range = if self.settings.heatmap_auto_range {
-                    self.volume
-                        .overview_cache
-                        .as_ref()
-                        .and_then(|(_, result)| result.as_ref().ok())
-                        .and_then(|overview| overview.color_range)
-                        .or(data.color_range)
+                let log_scale = self.volume.log_scale;
+                let overview = self
+                    .volume
+                    .overview_cache
+                    .as_ref()
+                    .and_then(|(_, result)| result.as_ref().ok())
+                    .map(|overview| {
+                        if log_scale {
+                            overview.log_color_range
+                        } else {
+                            overview.color_range
+                        }
+                    })
+                    .flatten();
+                let auto_range = overview.or(if log_scale {
+                    data.log_color_range
                 } else {
-                    Some((
-                        self.settings.heatmap_value_min,
-                        self.settings.heatmap_value_max,
-                    ))
-                };
-                displayed_range = range;
+                    data.color_range
+                });
+                resolved = self
+                    .volume
+                    .colorbar
+                    .resolve(&self.settings, auto_range, log_scale);
+                let range = resolved.range;
                 let palette = &self.settings.palette;
                 let canvas_size = [
                     size[0].ceil().max(1.0) as u32,
@@ -339,9 +360,9 @@ impl App {
                     opacity: self.volume.opacity,
                     back_brightness: self.settings.volume_back_brightness,
                     range,
-                    logarithmic: self.volume.log_scale,
+                    logarithmic: log_scale,
                     visibility: self.volume.visibility,
-                    preset: self.settings.heatmap_colormap_preset,
+                    preset: self.settings.data_colormap(),
                     color_stops: [
                         palette.heatmap_low,
                         palette.heatmap_mid,
@@ -363,9 +384,8 @@ impl App {
                 if !raster_is_current {
                     let colors = std::array::from_fn(|index| {
                         continuous_color(
-                            plot_ctx,
                             index as f32 / 255.0,
-                            self.settings.heatmap_colormap_preset,
+                            self.settings.data_colormap(),
                             palette,
                         )
                     });
@@ -415,7 +435,9 @@ impl App {
             }
             None => {}
         }
-        let axis_marks = self.volume_axis_marks(selection, &slice, shape, bounds, center, scale);
+        let axis_marks =
+            self.volume_axis_marks(ui, selection, &slice, shape, bounds, center, scale);
+        let hull = projected_volume_hull(bounds, center, scale, self.volume.rotation);
         for mark in &axis_marks {
             draw_axis_mark(
                 ui,
@@ -424,79 +446,115 @@ impl App {
                 center,
                 scale,
                 self.volume.rotation,
+                &hull,
                 self.settings.palette.text,
             );
         }
-        if let Some((status, render_size, source_sampled)) = render_status {
-            let detail = format!("{} × {} px", render_size[0], render_size[1]);
-            let source = if source_sampled {
-                "Sampled voxel detail"
-            } else {
-                "Native voxel detail"
-            };
-            let status_size = ui.calc_text_size(status);
-            let detail_size = ui.calc_text_size(&detail);
-            let source_size = ui.calc_text_size(source);
-            let badge_width = (status_size[0] + detail_size[0] + 29.0).max(source_size[0] + 20.0);
-            let badge_height = status_size[1] + source_size[1] + 17.0;
-            if badge_width + 24.0 <= size[0] && badge_height + 24.0 <= size[1] {
-                let badge_min = [origin[0] + size[0] - badge_width - 12.0, origin[1] + 12.0];
-                let badge_max = [badge_min[0] + badge_width, badge_min[1] + badge_height];
-                let mut background = self.settings.palette.panel;
-                background[3] = 1.0;
-                draw_control_surface(
-                    &draw,
-                    badge_min,
-                    badge_max,
-                    background,
-                    self.settings.palette.border,
-                    4.0,
-                );
-                let text_y = badge_min[1] + 5.0;
-                draw.add_text(
-                    [badge_min[0] + 10.0, text_y],
-                    self.settings.palette.accent,
-                    status,
-                );
-                draw.add_text(
-                    [badge_min[0] + 19.0 + status_size[0], text_y],
-                    self.settings.palette.text,
-                    detail,
-                );
-                let mut source_color = self.settings.palette.text;
-                source_color[3] *= 0.7;
-                draw.add_text(
-                    [badge_min[0] + 10.0, text_y + status_size[1] + 3.0],
-                    source_color,
-                    source,
-                );
+        if self.session.pending_export.is_none() {
+            if let Some((status, render_size, source_sampled)) = render_status {
+                let detail = format!("{} × {} px", render_size[0], render_size[1]);
+                let source = if source_sampled {
+                    "Sampled voxel detail"
+                } else {
+                    "Native voxel detail"
+                };
+                let status_size = ui.calc_text_size(status);
+                let detail_size = ui.calc_text_size(&detail);
+                let source_size = ui.calc_text_size(source);
+                let badge_width =
+                    (status_size[0] + detail_size[0] + 29.0).max(source_size[0] + 20.0);
+                let badge_height = status_size[1] + source_size[1] + 17.0;
+                if badge_width + 24.0 <= size[0] && badge_height + 24.0 <= size[1] {
+                    let badge_min = [origin[0] + size[0] - badge_width - 12.0, origin[1] + 12.0];
+                    let badge_max = [badge_min[0] + badge_width, badge_min[1] + badge_height];
+                    let mut background = self.settings.palette.panel;
+                    background[3] = 1.0;
+                    draw_control_surface(
+                        &draw,
+                        badge_min,
+                        badge_max,
+                        background,
+                        self.settings.palette.border,
+                        4.0,
+                    );
+                    let text_y = badge_min[1] + 5.0;
+                    draw.add_text(
+                        [badge_min[0] + 10.0, text_y],
+                        self.settings.palette.accent,
+                        status,
+                    );
+                    draw.add_text(
+                        [badge_min[0] + 19.0 + status_size[0], text_y],
+                        self.settings.palette.text,
+                        detail,
+                    );
+                    let mut source_color = self.settings.palette.text;
+                    source_color[3] *= 0.7;
+                    draw.add_text(
+                        [badge_min[0] + 10.0, text_y + status_size[1] + 3.0],
+                        source_color,
+                        source,
+                    );
+                }
             }
         }
         drop(clip);
-        draw_volume_legend(
-            &draw,
-            [origin[0] + size[0] + PANEL_GAP, origin[1] + PLOT_NAV_HEIGHT],
-            [legend_width, (size[1] - PLOT_NAV_HEIGHT).max(1.0)],
-            displayed_range,
-            self.volume.log_scale,
-            &self.settings.palette,
-            self.settings.heatmap_colormap_preset,
-            plot_ctx,
-            self.settings.display_decimals,
-        );
+        // The legend toggle submits an ImGui widget that acquires its own draw list.
         drop(draw);
-        let (nav, visibility_changed) = draw_visibility_navigation(
+        let exporting = self.session.pending_export.is_some();
+        let legend_x = origin[0] + size[0] + PANEL_GAP;
+        let legend_origin = if exporting {
+            [legend_x, origin[1]]
+        } else {
+            [legend_x, origin[1] + plot_nav_height(encoding_supported)]
+        };
+        let legend_size = if exporting {
+            [legend_width, size[1]]
+        } else {
+            [
+                legend_width,
+                (size[1] - plot_nav_height(encoding_supported)).max(1.0),
+            ]
+        };
+        self.session.figure_legend_rect = Some([legend_x, origin[1], legend_width, size[1]]);
+        let range_changed = draw_volume_legend(
             ui,
-            "volume",
-            [origin[0] + available[0] - legend_width, origin[1]],
-            legend_width,
-            self.volume.zoom,
-            &mut self.volume.visibility,
+            legend_origin,
+            legend_size,
+            &mut self.volume.colorbar,
+            &mut resolved,
+            &mut self.volume.log_scale,
             &self.settings.palette,
+            self.settings.data_colormap(),
+            self.settings.display_decimals,
             self.settings.tutorial_tips,
-            None,
+            !exporting,
+            self.settings.colorbar_range_drag,
         );
-        if visibility_changed {
+        if range_changed || self.volume.colorbar.is_dragging() {
+            self.volume.navigation_at = Some(Instant::now());
+        }
+        let (nav, visibility_changed) = if exporting {
+            (PlotNavAction::None, ValueVisibilityChange::default())
+        } else {
+            draw_visibility_navigation(
+                ui,
+                "volume",
+                [origin[0] + available[0] - legend_width, origin[1]],
+                legend_width,
+                self.volume.zoom,
+                &mut self.volume.visibility,
+                &self.settings.palette,
+                self.settings.tutorial_tips,
+                None,
+                encoding_supported,
+            )
+        };
+        if visibility_changed.encoding_changed {
+            self.workspace.value_visibility.encoding = self.volume.visibility.encoding;
+            self.invalidate_value_encoding_caches();
+        }
+        if visibility_changed.changed {
             self.profile.cache = None;
         }
         match nav {
@@ -528,6 +586,7 @@ impl App {
 
     fn volume_axis_marks(
         &mut self,
+        ui: &Ui,
         selection: &Selection,
         slice: &VolumeSlice,
         shape: &[usize],
@@ -550,6 +609,7 @@ impl App {
             let from_screen = project_rotated(origin, center, scale, self.volume.rotation).0;
             let to_screen = project_rotated(end, center, scale, self.volume.rotation).0;
             let pixels = (to_screen[0] - from_screen[0]).hypot(to_screen[1] - from_screen[1]);
+            let label_outward = axis_label_direction(from_screen, to_screen, center);
             // Short segments let each part of an axis take its own place in depth order.
             for segment in 0..16 {
                 let mut from = origin;
@@ -573,6 +633,7 @@ impl App {
             far[outward] += outward_direction * offset(outward, 18.0);
             marks.push(AxisMark::AxisName {
                 point: far,
+                outward: label_outward,
                 label: format!(
                     "{}: {}",
                     ["X", "Y", "Z"][slot],
@@ -608,9 +669,11 @@ impl App {
                     thickness: 1.3,
                 });
                 tip[outward] += outward_direction * offset(outward, 11.0);
+                let label = self.coordinate_label(selection, axis, index);
                 marks.push(AxisMark::Text {
                     point: tip,
-                    label: self.coordinate_label(selection, axis, index),
+                    outward: label_outward,
+                    label: super::AxisTickLabel::new(index, &label).centered(ui),
                 });
             }
         }
@@ -626,10 +689,12 @@ enum AxisMark {
     },
     Text {
         point: [f32; 3],
+        outward: [f32; 2],
         label: String,
     },
     AxisName {
         point: [f32; 3],
+        outward: [f32; 2],
         label: String,
     },
 }

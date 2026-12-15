@@ -1,12 +1,59 @@
 //! State groups owned by the application shell.
+use super::update::{InstallOutcome, ReleaseInfo, UpdateCheckRequest, UpdateInstallRequest};
 use super::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SectionHelpDetails {
+    Browser,
+    Inspector(ViewMode),
+    Plugin(&'static str),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DualViewMode {
+    Split,
+    Mirror,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum DetailsTab {
+    #[default]
+    File,
+    Attributes,
+    Statistics,
+    Distribution,
+    Coordinates,
+}
+
+impl DetailsTab {
+    pub(super) const ALL: [Self; 5] = [
+        Self::File,
+        Self::Attributes,
+        Self::Statistics,
+        Self::Distribution,
+        Self::Coordinates,
+    ];
+
+    pub(super) fn title(self) -> &'static str {
+        match self {
+            Self::File => "File",
+            Self::Attributes => "Attributes",
+            Self::Statistics => "Statistics",
+            Self::Distribution => "Distribution",
+            Self::Coordinates => "Coordinates",
+        }
+    }
+}
 
 /// Loaded files, selection, file dialogs, and session-scoped notices.
 pub(super) struct SessionState {
     pub(super) files: Vec<File>,
     pub(super) file_paths: Vec<PathBuf>,
+    pub(super) file_revisions: [u64; 2],
     pub(super) file_path_inputs: [String; 2],
     pub(super) notices: NoticeCenter,
+    pub(super) plugin_write_job:
+        BackgroundJob<PluginLoadingTask, (Result<String, String>, Option<CompletedFileMutation>)>,
     pub(super) file_open_jobs: [BackgroundJob<PathBuf, File>; 2],
     pub(super) pending_browser_b: Option<PathBuf>,
     pub(super) file_picker: Option<FilePickerState>,
@@ -14,8 +61,9 @@ pub(super) struct SessionState {
     pub(super) export_dialog: Option<ExportDialog>,
     pub(super) pending_export: Option<PendingExport>,
     pub(super) view_rect: [f32; 4],
+    pub(super) figure_rect: [f32; 4],
+    pub(super) figure_legend_rect: Option<[f32; 4]>,
     pub(super) selection: Option<Selection>,
-    pub(super) sync_restore_selection: Option<Selection>,
     pub(super) tree_tab_request: Option<usize>,
     pub(super) queued_selection: Option<Selection>,
 }
@@ -42,8 +90,10 @@ impl SessionState {
         Self {
             files,
             file_paths,
+            file_revisions: [0; 2],
             file_path_inputs,
             notices: NoticeCenter::default(),
+            plugin_write_job: BackgroundJob::default(),
             file_open_jobs: std::array::from_fn(|_| BackgroundJob::default()),
             pending_browser_b: None,
             file_picker: None,
@@ -51,8 +101,9 @@ impl SessionState {
             export_dialog: None,
             pending_export: None,
             view_rect: [0.0; 4],
+            figure_rect: [0.0; 4],
+            figure_legend_rect: None,
             selection,
-            sync_restore_selection: None,
             tree_tab_request,
             queued_selection: None,
         }
@@ -65,10 +116,13 @@ pub(super) struct WorkspaceState {
     pub(super) workspace_mode: WorkspaceMode,
     pub(super) plugins: plugins::PluginLab,
     pub(super) dataset_browser: DatasetBrowser,
+    pub(super) loading_seen: HashMap<String, Instant>,
     pub(super) view: ViewMode,
     pub(super) dual_view: Option<DualViewState>,
     pub(super) dual_selections: [Option<Selection>; 2],
     pub(super) dual_views: [Option<ViewMode>; 2],
+    pub(super) mirror_selections: [[Option<Selection>; 2]; 2],
+    pub(super) mirror_file: usize,
     pub(super) dual_split_fraction: f32,
     pub(super) view_load_generation: Arc<AtomicU64>,
     pub(super) value_visibility: ValueVisibility,
@@ -76,8 +130,12 @@ pub(super) struct WorkspaceState {
     pub(super) details_panel_fraction: f32,
     pub(super) show_about: bool,
     pub(super) show_section_help: bool,
+    pub(super) section_help_topic: Option<(&'static str, &'static str)>,
+    pub(super) section_help_details: Option<SectionHelpDetails>,
     pub(super) show_dataset_registration_help: bool,
     pub(super) show_dip_override_help: bool,
+    pub(super) show_appearance_help: bool,
+    pub(super) updater: UpdaterState,
 }
 
 impl WorkspaceState {
@@ -91,21 +149,63 @@ impl WorkspaceState {
             workspace_mode: WorkspaceMode::DataInspector,
             plugins: plugins::PluginLab::default(),
             dataset_browser: DatasetBrowser::new(&settings.dataset_sources),
+            loading_seen: HashMap::new(),
             view,
             dual_view: None,
             dual_selections: [None, None],
             dual_views: [None, None],
+            mirror_selections: [[None, None], [None, None]],
+            mirror_file: 0,
             dual_split_fraction: settings.dual_split_fraction,
             view_load_generation: Arc::new(AtomicU64::new(0)),
-            value_visibility: ValueVisibility::default(),
+            value_visibility: ValueVisibility {
+                encoding: settings.value_encoding,
+                ..ValueVisibility::default()
+            },
             sidebar_width: settings.sidebar_width,
             details_panel_fraction: settings.details_panel_fraction,
             show_about: false,
             show_section_help: false,
+            section_help_topic: None,
+            section_help_details: None,
             show_dataset_registration_help: false,
             show_dip_override_help: false,
+            show_appearance_help: false,
+            updater: UpdaterState::default(),
         }
     }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) enum UpdateStatus {
+    #[default]
+    Idle,
+    Checking,
+    UpToDate {
+        version: String,
+    },
+    Available {
+        tag: String,
+        version: String,
+    },
+    Installing {
+        version: String,
+    },
+    Installed {
+        version: String,
+    },
+    Deferred {
+        version: String,
+    },
+    Failed,
+}
+
+#[derive(Default)]
+pub(super) struct UpdaterState {
+    pub(super) status: UpdateStatus,
+    pub(super) check_job: BackgroundJob<UpdateCheckRequest, ReleaseInfo>,
+    pub(super) install_job: BackgroundJob<UpdateInstallRequest, InstallOutcome>,
+    pub(super) startup_check_started: bool,
 }
 
 /// Selected dataset metadata, inspector caches, edits, and search state.
@@ -113,15 +213,16 @@ impl WorkspaceState {
 pub(super) struct DatasetState {
     pub(super) details_key: Option<Selection>,
     pub(super) details_default_pending: bool,
+    pub(super) details_tab: DetailsTab,
     pub(super) statistics_cache: Option<Result<DatasetStatistics, String>>,
-    pub(super) statistics_job: BackgroundJob<Selection, DatasetStatistics>,
+    pub(super) statistics_job: BackgroundJob<(Selection, DatasetVersion), DatasetAnalysis>,
     pub(super) distribution_cache: Option<Result<DatasetDistribution, String>>,
-    pub(super) distribution_job: BackgroundJob<Selection, DatasetDistribution>,
     pub(super) attributes_cache: Option<Result<Vec<AttributeValue>, String>>,
     pub(super) coordinates_cache: Option<Result<Vec<CoordinateAxis>, String>>,
     pub(super) coordinate_value_cache: HashMap<(usize, usize), Option<String>>,
     pub(super) tree_geolocation_cache: HashMap<(usize, String), Option<Geolocation>>,
     pub(super) selection_key: Option<Selection>,
+    pub(super) numeric_packing: Option<h5jive_data::NumericPacking>,
     pub(super) axis_names: Vec<String>,
     pub(super) region_cache: Vec<(RegionKey, Arc<Result<Region, String>>)>,
     pub(super) pending_cell_edits: HashMap<CellKey, PendingCellEdit>,
@@ -152,7 +253,7 @@ pub(super) struct MetadataState {
     pub(super) snapshot: Option<Result<MetadataSnapshot, String>>,
     pub(super) load_job: BackgroundJob<Selection, MetadataSnapshot>,
     pub(super) edit_job:
-        Option<BackgroundJob<Selection, (Result<(), String>, Result<File, String>)>>,
+        Option<BackgroundJob<Selection, (Result<(), String>, CompletedFileMutation)>>,
     pub(super) selected_attribute: Option<String>,
     pub(super) creating_attribute: bool,
     pub(super) new_name: String,
@@ -182,20 +283,22 @@ pub(super) struct HeatmapState {
     pub(super) overview_job: BackgroundJob<HeatmapOverviewKey, HeatmapImage>,
     pub(super) view_overview_cache: Option<(HeatmapOverviewKey, Result<HeatmapImage, String>)>,
     pub(super) view_overview_job: BackgroundJob<HeatmapOverviewKey, HeatmapImage>,
-    pub(super) range_cache: Option<(HeatmapRangeKey, Result<Option<(f64, f64)>, String>)>,
+    pub(super) range_cache: Option<(HeatmapRangeKey, Result<ColorRanges, String>)>,
     pub(super) tick_view: Option<(HeatmapRangeKey, [f64; 4])>,
-    pub(super) range_job: BackgroundJob<HeatmapRangeKey, Option<(f64, f64)>>,
-    pub(super) colormap: Option<([[f32; 4]; 3], String)>,
+    pub(super) range_job: BackgroundJob<HeatmapRangeKey, ColorRanges>,
     pub(super) nav_override: Option<(HeatmapRangeKey, [f64; 4])>,
     pub(super) draft_slice: Option<TableSlice>,
     pub(super) applied_slice: Option<TableSlice>,
     pub(super) slice_footer_height: f32,
+    pub(super) log_scale: bool,
+    pub(super) colorbar: ColorbarState,
 }
 
 impl HeatmapState {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(settings: &Settings) -> Self {
         Self {
             slice_footer_height: 150.0,
+            log_scale: settings.heatmap_default_log_scale,
             ..Self::default()
         }
     }
@@ -211,13 +314,15 @@ pub(super) struct ProfileState {
     pub(super) applied_slice: Option<ProfileSlice>,
     pub(super) footer_height: f32,
     pub(super) zoom: f32,
+    pub(super) log_scale: bool,
 }
 
 impl ProfileState {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(settings: &Settings) -> Self {
         Self {
             footer_height: 170.0,
             zoom: 1.0,
+            log_scale: settings.profile_default_log_scale,
             ..Self::default()
         }
     }
@@ -235,11 +340,11 @@ pub(super) struct VolumeState {
     pub(super) raster: Option<(VolumeRasterKey, RegisteredVolumeRaster)>,
     pub(super) overview_raster: Option<(VolumeRasterKey, RegisteredVolumeRaster)>,
     pub(super) raster_job: Option<VolumeRasterJob>,
+    pub(super) raster_cancelled: Option<VolumeRasterKey>,
     pub(super) draft_slice: Option<VolumeSlice>,
     pub(super) applied_slice: Option<VolumeSlice>,
     pub(super) draft_opacity: f32,
     pub(super) opacity: f32,
-    pub(super) draft_log_scale: bool,
     pub(super) log_scale: bool,
     pub(super) projection: Option<VolumeProjection>,
     pub(super) axis_corner: [f32; 3],
@@ -249,6 +354,7 @@ pub(super) struct VolumeState {
     pub(super) range_drag: Option<(usize, bool)>,
     pub(super) footer_height: f32,
     pub(super) visibility: ValueVisibility,
+    pub(super) colorbar: ColorbarState,
 }
 
 impl VolumeState {
@@ -264,11 +370,11 @@ impl VolumeState {
             raster: None,
             overview_raster: None,
             raster_job: None,
+            raster_cancelled: None,
             draft_slice: None,
             applied_slice: None,
             draft_opacity: settings.volume_default_opacity,
             opacity: settings.volume_default_opacity,
-            draft_log_scale: settings.volume_default_log_scale,
             log_scale: settings.volume_default_log_scale,
             projection: Some(VolumeProjection::Isometric),
             axis_corner: [0.5; 3],
@@ -278,9 +384,11 @@ impl VolumeState {
             range_drag: None,
             footer_height: 260.0,
             visibility: ValueVisibility {
+                encoding: settings.value_encoding,
                 fill: false,
                 ..ValueVisibility::default()
             },
+            colorbar: ColorbarState::default(),
         }
     }
 }
@@ -305,6 +413,10 @@ pub(super) struct GeoState {
     pub(super) globe_auto_center_source: Option<(usize, String)>,
     pub(super) globe_auto_center_pending: bool,
     pub(super) globe_rotation: Option<GlobeRotation>,
+    pub(super) map_log_scale: bool,
+    pub(super) globe_log_scale: bool,
+    pub(super) map_colorbar: ColorbarState,
+    pub(super) globe_colorbar: ColorbarState,
 }
 
 impl GeoState {
@@ -314,9 +426,8 @@ impl GeoState {
             map_job: ProgressJob::default(),
             map_plane: None,
             map_load_generation: Arc::new(AtomicU64::new(0)),
-            map_controls: GeoViewControls::new(settings.map_show_pics)
-                .with_dummy_rgb(settings.palette.accent),
-            globe_controls: GeoViewControls::new(settings.map_show_pics)
+            map_controls: GeoViewControls::new(settings.map_show_pics, false),
+            globe_controls: GeoViewControls::new(settings.map_show_pics, true)
                 .with_dummy_rgb(settings.palette.accent),
             selected_pics: 0,
             selected_site_group: None,
@@ -330,6 +441,10 @@ impl GeoState {
             globe_auto_center_source: None,
             globe_auto_center_pending: false,
             globe_rotation: None,
+            map_log_scale: settings.map_default_log_scale,
+            globe_log_scale: settings.globe_default_log_scale,
+            map_colorbar: ColorbarState::default(),
+            globe_colorbar: ColorbarState::default(),
         }
     }
 }
@@ -343,8 +458,11 @@ pub(super) struct PaneViewState {
     pub(super) selection: Option<Selection>,
     pub(super) view: ViewMode,
     view_rect: [f32; 4],
+    figure_rect: [f32; 4],
+    figure_legend_rect: Option<[f32; 4]>,
     view_load_generation: Arc<AtomicU64>,
     selection_key: Option<Selection>,
+    numeric_packing: Option<h5jive_data::NumericPacking>,
     axis_names: Vec<String>,
     draft_table: Option<TableSlice>,
     applied_table: Option<TableSlice>,
@@ -368,8 +486,11 @@ impl PaneViewState {
             selection: None,
             view,
             view_rect: [0.0; 4],
+            figure_rect: [0.0; 4],
+            figure_legend_rect: None,
             view_load_generation: Arc::new(AtomicU64::new(0)),
             selection_key: None,
+            numeric_packing: None,
             axis_names: Vec::new(),
             draft_table: None,
             applied_table: None,
@@ -380,9 +501,12 @@ impl PaneViewState {
             region_cache: Vec::new(),
             coordinates_cache: None,
             coordinate_value_cache: HashMap::new(),
-            value_visibility: ValueVisibility::default(),
-            heatmap: HeatmapState::new(),
-            profile: ProfileState::new(),
+            value_visibility: ValueVisibility {
+                encoding: settings.value_encoding,
+                ..ValueVisibility::default()
+            },
+            heatmap: HeatmapState::new(settings),
+            profile: ProfileState::new(settings),
             volume: VolumeState::new(settings),
             geo: GeoState::new(settings),
         }
@@ -395,7 +519,13 @@ impl PaneViewState {
             &mut app.workspace.view_load_generation,
         );
         std::mem::swap(&mut self.view_rect, &mut app.session.view_rect);
+        std::mem::swap(&mut self.figure_rect, &mut app.session.figure_rect);
+        std::mem::swap(
+            &mut self.figure_legend_rect,
+            &mut app.session.figure_legend_rect,
+        );
         std::mem::swap(&mut self.selection_key, &mut app.dataset.selection_key);
+        std::mem::swap(&mut self.numeric_packing, &mut app.dataset.numeric_packing);
         std::mem::swap(&mut self.axis_names, &mut app.dataset.axis_names);
         std::mem::swap(&mut self.draft_table, &mut app.dataset.draft_table);
         std::mem::swap(&mut self.applied_table, &mut app.dataset.applied_table);
@@ -467,4 +597,15 @@ pub(super) struct DualViewState {
     pub(super) active: usize,
     pub(super) inactive: Option<PaneViewState>,
     pub(super) selections: [Option<Selection>; 2],
+    pub(super) mode: DualViewMode,
+    pub(super) mirror_file: usize,
+}
+
+impl DualViewState {
+    pub(super) fn pane_file(&self, pane: usize) -> usize {
+        match self.mode {
+            DualViewMode::Split => pane,
+            DualViewMode::Mirror => self.mirror_file,
+        }
+    }
 }

@@ -29,7 +29,9 @@ fn display_attribute_value(attribute: &MetadataAttribute, decimals: usize) -> St
 }
 
 fn display_attribute_kind(attribute: &MetadataAttribute) -> String {
-    if attribute.shape.is_empty() {
+    if let Some(fixed) = attribute.fixed_string {
+        format!("{} (fixed {} B)", attribute.kind.label(), fixed.length)
+    } else if attribute.shape.is_empty() {
         attribute.kind.label().into()
     } else {
         format!(
@@ -117,27 +119,11 @@ impl App {
         let finished = self.metadata.edit_job.as_mut().and_then(|job| {
             job.poll("Metadata writer stopped unexpectedly. Reload the file before retrying.")
         });
-        if let Some((selection, result)) = finished {
+        if let Some((_, result)) = finished {
             self.metadata.edit_job = None;
-            let slot = selection.file;
             match result {
                 Ok((outcome, reopened)) => {
-                    match reopened {
-                        Ok(file) => {
-                            self.session.files[slot] = file;
-                            self.reset_file_selection();
-                            if find_entry(&self.session.files[slot].tree, &selection.path).is_some()
-                            {
-                                self.session.selection = Some(selection);
-                                self.refresh_selection();
-                            }
-                            self.workspace.plugins.invalidate();
-                        }
-                        Err(error) => self.show_notice(
-                            NoticeKind::Error,
-                            format!("Could not reopen file after editing metadata: {error}"),
-                        ),
-                    }
+                    self.finish_file_mutation(reopened);
                     match outcome {
                         Ok(()) => self.show_notice(NoticeKind::Success, "Metadata saved."),
                         Err(error) => self.show_notice(
@@ -178,75 +164,54 @@ impl App {
         V: FnOnce(&std::path::Path, &str) -> Result<(), String>,
         W: FnOnce(&std::path::Path, &str) -> Result<(), String> + Send + 'static,
     {
-        if self.metadata.edit_job.is_some()
-            || self.dataset.cell_edit_job.is_some()
-            || self.dataset.bulk_replace_job.is_some()
-            || !self.dataset.pending_cell_edits.is_empty()
-            || self.workspace.plugins.is_busy()
-            || self
-                .session
-                .file_open_jobs
-                .iter()
-                .any(BackgroundJob::is_busy)
-        {
-            self.metadata.validation =
-                Some("Finish other file operations and pending cell edits first.".into());
+        if let Err(error) = self.file_mutation_admission(Some(selection.file), false) {
+            self.metadata.validation = Some(error);
             return;
         }
         let file_path = self.session.file_paths[selection.file].clone();
-        if self
-            .session
-            .file_paths
-            .iter()
-            .enumerate()
-            .any(|(slot, path)| slot != selection.file && same_file(path, &file_path))
-        {
-            self.metadata.validation = Some("The same file is open in both slots. Replace the other slot before editing metadata.".into());
-            return;
-        }
         if let Err(error) = validate(&file_path, &selection.path) {
             self.metadata.validation = Some(error);
             return;
         }
-        if let Err(error) = self.session.files[selection.file].release_for_metadata_edit() {
-            self.metadata.validation = Some(error.to_string());
-            return;
-        }
+        let mutation = match self.prepare_file_mutation(selection.file, true, false) {
+            Ok(mutation) => mutation,
+            Err(error) => {
+                self.metadata.validation = Some(error);
+                return;
+            }
+        };
         let object_path = selection.path.clone();
         let selection = selection.clone();
-        let options = OpenOptions {
-            max_depth: self.settings.tree_max_depth,
-            max_objects: self.settings.tree_max_objects,
-        };
         let mut job = BackgroundJob::default();
         job.start(selection, move |_| {
-            let outcome = write(&file_path, &object_path);
-            let reopened =
-                File::open_with_options(&file_path, options).map_err(|error| error.to_string());
-            Ok((outcome, reopened))
+            Ok(mutation.run(|file_path| write(file_path, &object_path)))
         });
         self.metadata.edit_job = Some(job);
         self.metadata.validation = None;
-        self.reset_file_selection();
     }
 
     pub(crate) fn draw_metadata_view(&mut self, ui: &Ui) {
         let Some(selection) = self.session.selection.clone() else {
-            ui.text_wrapped(
+            empty_state(
+                ui,
+                &self.settings.palette,
                 "Select a file, group, or dataset in the tree to inspect its metadata.",
             );
             return;
         };
         if self.metadata.selection.as_ref() != Some(&selection) {
             self.metadata.selection = Some(selection.clone());
-            self.metadata.load_job.cancel();
+            self.metadata.load_job.reset();
             self.metadata.snapshot = None;
             self.metadata.selected_attribute = None;
             self.metadata.creating_attribute = false;
             self.metadata.editor_height = 0.0;
             self.metadata.validation = None;
         }
-        if self.metadata.snapshot.is_none() && !self.metadata.load_job.is_busy() {
+        if self.metadata.snapshot.is_none()
+            && !self.metadata.load_job.is_busy()
+            && !self.metadata.load_job.is_cancelled_for(&selection)
+        {
             let file_path = self.session.file_paths[selection.file].clone();
             let path = selection.path.clone();
             self.metadata.load_job.start(selection.clone(), move |_| {
@@ -259,7 +224,11 @@ impl App {
         let snapshot = match snapshot {
             Ok(snapshot) => snapshot,
             Err(error) => {
-                ui.text_wrapped(format!("Metadata unavailable: {error}"));
+                inline_error(
+                    ui,
+                    &self.settings.palette,
+                    format!("Metadata unavailable: {error}"),
+                );
                 return;
             }
         };
@@ -275,7 +244,12 @@ impl App {
         let table_height =
             (ui.content_region_avail()[1] - ui.frame_height_with_spacing() - editor_height)
                 .max(100.0);
-        let type_width = ui.calc_text_size("Other")[0] + 16.0;
+        let type_width = snapshot
+            .attributes
+            .iter()
+            .map(|attribute| ui.calc_text_size(display_attribute_kind(attribute))[0])
+            .fold(ui.calc_text_size("Other")[0], f32::max)
+            + 16.0;
         let name_width = snapshot
             .attributes
             .iter()
@@ -284,6 +258,13 @@ impl App {
             + 16.0;
         let name_width =
             name_width.min((ui.content_region_avail()[0] - 28.0 - type_width - 100.0).max(70.0));
+        let origin = ui.cursor_screen_pos();
+        self.session.figure_rect = [
+            origin[0],
+            origin[1],
+            ui.content_region_avail()[0],
+            table_height,
+        ];
         ui.child_window("##metadata_attribute_list")
             .size([0.0, table_height])
             .build(ui, || {
@@ -394,6 +375,7 @@ impl App {
         let protected = snapshot.format != MetadataFormat::Hdf5
             && netcdf_protected_attribute(&self.metadata.new_name);
         let editable = existing.is_none_or(|attr| attr.editable);
+        let fixed_string = existing.and_then(|attr| attr.fixed_string);
         if existing.is_none() {
             ui.input_text("Name", &mut self.metadata.new_name).build();
             item_tip(
@@ -405,7 +387,15 @@ impl App {
         }
         {
             let _disabled = ui.begin_disabled_with_cond(!editable || protected);
-            ui.input_text("Value", &mut self.metadata.new_value).build();
+            let multiline = self.metadata.new_value.contains('\n')
+                || fixed_string.is_some_and(|fixed| fixed.length > 128);
+            if multiline {
+                let width = ui.content_region_avail()[0];
+                ui.input_text_multiline("Value", &mut self.metadata.new_value, [width, 90.0])
+                    .build();
+            } else {
+                ui.input_text("Value", &mut self.metadata.new_value).build();
+            }
         }
         item_tip(
             ui,
@@ -413,6 +403,14 @@ impl App {
             "Enter the attribute value. It is validated against the selected type when applied.",
             "Enter the value to apply.",
         );
+        if let Some(fixed) = fixed_string {
+            ui.text_wrapped(format!(
+                "Stored as fixed-length {} text: {} of {} bytes used.",
+                fixed.encoding_label(),
+                self.metadata.new_value.len(),
+                fixed.length
+            ));
+        }
         let kinds = KINDS.iter().map(|kind| kind.label()).collect::<Vec<_>>();
         if existing.is_none() {
             ui.combo_simple_string("Type", &mut self.metadata.new_kind, &kinds);
@@ -457,6 +455,8 @@ impl App {
         if fill_array {
             ui.text_wrapped("_FillValue must remain a scalar numeric attribute.");
         }
+        let fixed_error =
+            fixed_string.and_then(|fixed| fixed.validate_value(&self.metadata.new_value).err());
         if existing.is_some_and(|attr| !attr.shape.is_empty()) {
             ui.text_wrapped(format!(
                 "Array values use [value, value, ...] for numbers or [\"text\", \"text\"] for text and must keep the original {} shape.",
@@ -468,7 +468,9 @@ impl App {
             );
         }
         let apply_clicked = {
-            let _disabled = ui.begin_disabled_with_cond(!editable || protected || fill_array);
+            let _disabled = ui.begin_disabled_with_cond(
+                !editable || protected || fill_array || fixed_error.is_some(),
+            );
             ui.button("Apply attribute")
         };
         if apply_clicked {
@@ -512,8 +514,11 @@ impl App {
                 });
             }
         }
+        if let Some(error) = &fixed_error {
+            inline_error(ui, &self.settings.palette, error);
+        }
         if let Some(error) = &self.metadata.validation {
-            ui.text_wrapped(error);
+            inline_error(ui, &self.settings.palette, error);
         }
         self.metadata.editor_height = (ui.cursor_pos_y() - editor_start + 4.0).max(1.0);
     }
@@ -540,23 +545,13 @@ impl App {
             ui.text_wrapped(
                 "This removes only the attribute. Dataset values are not changed, and the action cannot be undone.",
             );
-            if draw_accent_button(
-                ui,
-                &self.settings.palette,
-                "Delete attribute##metadata_confirm_delete",
-                [0.0, 0.0],
-            ) {
+            if draw_dialog_button(ui, "Delete attribute##metadata_confirm_delete", [0.0, 0.0]) {
                 self.metadata.pending_delete = None;
                 ui.close_current_popup();
                 self.start_metadata_delete(&pending.selection, pending.deletion);
             }
             ui.same_line_with_spacing(0.0, PANEL_GAP);
-            if draw_accent_button(
-                ui,
-                &self.settings.palette,
-                "Cancel##metadata_cancel_delete",
-                [0.0, 0.0],
-            ) {
+            if draw_dialog_button(ui, "Cancel##metadata_cancel_delete", [0.0, 0.0]) {
                 self.metadata.pending_delete = None;
                 ui.close_current_popup();
             }
@@ -578,6 +573,7 @@ mod tests {
             value: value.into(),
             kind,
             shape: vec![],
+            fixed_string: None,
             editable: true,
             read_only_reason: None,
         };
@@ -602,6 +598,7 @@ mod tests {
             value: "[1, 2, 3, 4, 5, 6]".into(),
             kind: MetadataKind::I32,
             shape: vec![2, 3],
+            fixed_string: None,
             editable: true,
             read_only_reason: None,
         };
@@ -637,14 +634,15 @@ mod tests {
                 snapshot: Some(Ok(snapshot)),
                 ..MetadataState::default()
             },
-            heatmap: HeatmapState::new(),
-            profile: ProfileState::new(),
+            heatmap: HeatmapState::new(&settings),
+            profile: ProfileState::new(&settings),
             volume: VolumeState::new(&settings),
             geo: GeoState::new(&settings),
             settings,
             resource_monitor: ResourceMonitor::new(),
             gpu_initialized: Arc::new(AtomicBool::new(false)),
             wayland_session: false,
+            forwarded_x11: false,
             display_backend: None,
         };
         let mut context = dear_app::imgui::Context::create();

@@ -80,6 +80,10 @@ impl EnmapLayer {
             byte_size,
             datatype: self.datatype.to_owned(),
             numeric: true,
+            storage_layout: "Contiguous".into(),
+            chunk_shape: None,
+            compression: "None".into(),
+            stored_byte_size: None,
         }
     }
 
@@ -105,6 +109,7 @@ impl EnmapLayer {
             data,
             shape: count.to_vec(),
             fill_value: None,
+            missing: None,
         })
     }
 
@@ -143,6 +148,10 @@ impl EnmapCube {
             byte_size,
             datatype: self.datatype.to_owned(),
             numeric: true,
+            storage_layout: "Contiguous".into(),
+            chunk_shape: None,
+            compression: "None".into(),
+            stored_byte_size: None,
         })
     }
 
@@ -245,6 +254,7 @@ impl EnmapCube {
             data,
             shape: count.to_vec(),
             fill_value: None,
+            missing: None,
         })
     }
 
@@ -474,6 +484,7 @@ impl EnmapArchive {
                         shape: cube.shape().to_vec(),
                         numeric: true,
                     },
+                    is_dimension_scale: false,
                     children: Vec::new(),
                 },
                 Entry {
@@ -483,6 +494,7 @@ impl EnmapArchive {
                         shape: vec![cube.lines, cube.samples],
                         numeric: true,
                     },
+                    is_dimension_scale: false,
                     children: Vec::new(),
                 },
                 Entry {
@@ -492,6 +504,7 @@ impl EnmapArchive {
                         shape: vec![cube.lines, cube.samples],
                         numeric: true,
                     },
+                    is_dimension_scale: false,
                     children: Vec::new(),
                 },
                 Entry {
@@ -501,6 +514,7 @@ impl EnmapArchive {
                         shape: vec![cube.lines, cube.samples, 4],
                         numeric: true,
                     },
+                    is_dimension_scale: false,
                     children: Vec::new(),
                 },
                 Entry {
@@ -510,6 +524,7 @@ impl EnmapArchive {
                         shape: vec![cube.lines, cube.samples, 4],
                         numeric: true,
                     },
+                    is_dimension_scale: false,
                     children: Vec::new(),
                 },
             ];
@@ -517,6 +532,7 @@ impl EnmapArchive {
                 name: cube.name.clone(),
                 path: cube.path.clone(),
                 kind: Kind::Group,
+                is_dimension_scale: false,
                 children: cube_children,
             });
         }
@@ -536,6 +552,10 @@ impl EnmapArchive {
                 byte_size: elements * 8,
                 datatype: "float64".into(),
                 numeric: true,
+                storage_layout: "Contiguous".into(),
+                chunk_shape: None,
+                compression: "None".into(),
+                stored_byte_size: None,
             });
         }
         if let Some((cube, _)) = self.coordinate(path) {
@@ -547,6 +567,10 @@ impl EnmapArchive {
                 byte_size: elements * 8,
                 datatype: "float64".into(),
                 numeric: true,
+                storage_layout: "Contiguous".into(),
+                chunk_shape: None,
+                compression: "None".into(),
+                stored_byte_size: None,
             });
         }
         if let Some(layer) = self.layer(path) {
@@ -709,6 +733,7 @@ fn insert_layer_entry(children: &mut Vec<Entry>, layer: &EnmapLayer) {
                     name: part.to_owned(),
                     path: path.clone(),
                     kind: Kind::Group,
+                    is_dimension_scale: false,
                     children: Vec::new(),
                 });
                 current.len() - 1
@@ -723,6 +748,7 @@ fn insert_layer_entry(children: &mut Vec<Entry>, layer: &EnmapLayer) {
             shape: vec![layer.height, layer.width],
             numeric: true,
         },
+        is_dimension_scale: false,
         children: Vec::new(),
     });
 }
@@ -794,6 +820,7 @@ fn read_coordinate_region(
         data,
         shape: count.to_vec(),
         fill_value: None,
+        missing: None,
     })
 }
 
@@ -845,6 +872,7 @@ fn read_coordinate_bounds_region(
         data,
         shape: count.to_vec(),
         fill_value: None,
+        missing: None,
     })
 }
 

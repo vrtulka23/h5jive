@@ -124,6 +124,8 @@ mod tests {
             month: month.into(),
             day: day.into(),
             orbit: orbit.into(),
+            index: String::new(),
+            time: String::new(),
             size: 0,
         };
         let bounds = ProductAvailability::from_products(&[
@@ -149,6 +151,8 @@ mod tests {
             month: "01".into(),
             day: "05".into(),
             orbit: "0042".into(),
+            index: String::new(),
+            time: String::new(),
             size: 1,
         };
         assert!(ProductRange {

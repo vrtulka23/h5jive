@@ -16,6 +16,9 @@ After trying to open the app once, go to **System Settings → Privacy & Securit
 and select **Open Anyway**. This allows this app without disabling Gatekeeper
 system-wide. See [Apple's instructions](https://support.apple.com/en-us/102445).
 
+macOS releases require Apple Silicon. `v0.2.5` is the final release with Intel
+macOS binaries; newer releases do not include Intel builds.
+
 On macOS or Linux:
 
 ```sh
@@ -35,8 +38,50 @@ its directory to the user `PATH`; open a new terminal to pick up the change.
 On macOS, the installer also creates `H5Jive.app` beside the bundled settings so
 the Dock and application switcher use the H5Jive icon.
 No administrator permission is needed for either installer. A specific release
-can be selected with `sh install.sh --version vX.Y.Z` or
-`install.ps1 -Version vX.Y.Z` after downloading the installer script.
+can be selected on macOS or Linux with:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/vrtulka23/h5jive/main/install.sh | sh -s -- --version vX.Y.Z
+```
+
+On Windows, download `install.ps1` and run it with `-Version vX.Y.Z`.
+
+## Update a native installation
+
+An installation created by either release installer can update itself:
+
+```sh
+h5jive update
+h5jive update --version vX.Y.Z
+```
+
+The command streams the official installer directly into the shell, without
+writing a temporary script, and lets it verify the release checksum before
+replacing the program files. The complete `settings/user/` directory is
+preserved. On Windows, the running executable starts a deferred update that
+completes after H5Jive exits.
+
+The **H5Jive** menu offers **Check for updates...** and installs an available
+release through the same installer. It also contains **About H5Jive**. H5Jive
+checks for updates once at startup by default and shows an available release at
+the top of the welcome page with an **Update now** button. Change the startup
+check or repository in `settings/user/overrides.dip`:
+
+```text
+viewer.application.update_check_on_startup = false
+viewer.application.update_repository = "owner/repository"
+```
+
+The repository may be a GitHub `owner/repository` or URL.
+
+The self-updater supports native installations only. To update an AppImage,
+download the latest AppImage from the
+[releases page](https://github.com/vrtulka23/h5jive/releases/latest). Source
+checkouts should be updated with Git and rebuilt with Cargo instead.
+
+Releases before the self-updater treat `update` as a data-file path and report
+an I/O error. If that happens, run the one-line installer once to replace the
+old launcher and executable; later updates then work normally.
 
 Uninstall on macOS or Linux with:
 
@@ -63,9 +108,10 @@ values such as local dataset roots. Add new sources and formats under
 ## Requirements
 
 Builds need Rust and Cargo, CMake, a C++ compiler, and the HDF5 C library. The
-SNT3 0.11.1 Rust binding builds its matching native source by default. On macOS,
-the launch script uses the system graphics backend; Linux also needs a working
-graphics backend to run the app. On Ubuntu 22.04, install build dependencies with:
+SNT3 0.12.1 Rust binding uses the matching release SDK and rebuilds its HDF5
+adapter against the local HDF5. On macOS, the launch script uses the system
+graphics backend; Linux also needs a working graphics backend to run the app. On
+Ubuntu 22.04, install build dependencies with:
 
 ```sh
 sudo apt-get update
@@ -150,6 +196,17 @@ support. You can also run
 `./h5jive.sh --run` from a source checkout after building it. Building alone
 does not require an X11 session.
 
+H5Jive also recognizes forwarded X11 from a loopback `DISPLAY` or an SSH
+session. In that mode it redraws on events instead of continuously, caps
+animation and job updates at 10 Hz by default, and avoids waiting for display
+synchronization when presenting frames. Set
+`viewer.graphics.forwarded_x11_redraw_hz` in `settings/user/overrides.dip` to
+tune that cap between 1 and 60 Hz; lower values reduce traffic further on slow
+links. This keeps an idle forwarded window from generating traffic and reduces
+latency during interaction. Raw X11 forwarding is still sensitive to network
+latency; over a VPN or other high-latency link, prefer `ssh -C -Y` and a
+compressed remote display such as Xpra, NX, or VNC.
+
 If the remote host provides Mesa software rendering, you can try:
 
 ```sh
@@ -174,11 +231,15 @@ From the repository root:
 ./h5jive.sh --run path/to/data.nc:/group/radiance
 ```
 
-Pass file paths to open them at launch. Append `:/dataset/path` to select a
-dataset immediately; with two files, the first specified dataset is selected.
+With no files, `./h5jive.sh --run` starts the viewer with file slots A and B
+unassigned. Pass file paths to open them at launch. Append `:/dataset/path` to
+select a dataset immediately; with two files, the first specified dataset is
+selected.
 `./h5jive.sh --help` lists the
 available options. `SNT3_PREFIX` and `SNT3_BUILD_DIR` can select an external
-native SNT3 build; otherwise the crate's bundled SNT3 source is used.
+native SNT3 build. On Windows, source `scripts/stage-snt3-sdk.sh` from an MSYS2
+shell before Cargo to build the HDF5 adapter against the same shared HDF5 used by
+the rest of the application.
 You can also set or replace input file A and B from the **Files** menu while
 the viewer is running. Enter a path or click the folder icon to open the file
 picker. Both file trees remain available in the sidebar, where clicking the
@@ -194,6 +255,10 @@ not transfer its contents.
 
 ## Try the examples
 
+Installed releases include the general, metadata, satellite, climate, and
+Plugin Lab fixtures. Open them from **Files → Example files**. Single-file
+examples load into A and clear B; comparison examples fill both A and B.
+
 The bundled `examples/arrays/space_demo.hdf5` contains 1D–4D datasets.
 The bundled `examples/satellite/gome2_band3_20130106_gome.nc` contains a
 sample extracted from a real GOME-2 Level 1B product. Select
@@ -201,3 +266,9 @@ sample extracted from a real GOME-2 Level 1B product. Select
 inspect its geolocated pixels. The sample retains all 625 scan lines, 32 ground
 pixels, four-corner bounds, scan direction, and 64 radiance channels. See its
 [data attribution and licence](../../examples/satellite/LICENSE.md).
+
+The bundled `examples/climate/tmmn_2025.nc` contains two consecutive full-CONUS
+days of GridMET daily minimum temperature. It preserves the packed `ushort`
+storage, scale factor, offset, fill values, and descending latitude, so it
+exercises both physical/stored value switching and fill handling. See its
+[data licence and citation](../../examples/climate/LICENSE.md).

@@ -2,7 +2,6 @@ use super::super::*;
 
 const PAGE: usize = 10;
 const MATCH_MODES: &[&str] = &["Exact", "Tolerance", "Round to decimals"];
-const DIALOG_PADDING: [f32; 2] = [12.0, 10.0];
 
 fn popup_id(selection: &Selection) -> String {
     format!(
@@ -47,8 +46,15 @@ impl App {
         _shape: &[usize],
     ) {
         let width = ui.content_region_avail()[0].max(1.0);
+        let physical_values = self.dataset.numeric_packing.is_some()
+            && self.workspace.value_visibility.encoding == h5jive_data::ValueEncoding::Physical;
         if ui.button_with_size("Find / Replace", [width, ui.frame_height()]) {
-            if self
+            if physical_values {
+                self.show_notice(
+                    NoticeKind::Info,
+                    "Switch to Stored values to search or replace exact stored samples.",
+                );
+            } else if self
                 .dataset
                 .find_replace_dialog
                 .as_ref()
@@ -80,12 +86,33 @@ impl App {
         item_tip(
             ui,
             self.settings.tutorial_tips,
-            "",
-            "Search every cell in the selected dataset, including pinned dimensions.",
+            if physical_values {
+                "Switch to Stored values to search exact stored samples."
+            } else {
+                ""
+            },
+            if physical_values {
+                "Find and replace operate on stored samples so replacements remain exact."
+            } else {
+                "Search every cell in the selected dataset, including pinned dimensions."
+            },
         );
     }
 
     fn start_numeric_search(&mut self) {
+        if self.dataset.numeric_packing.is_some()
+            && self.workspace.value_visibility.encoding == h5jive_data::ValueEncoding::Physical
+        {
+            self.show_notice(
+                NoticeKind::Info,
+                "Switch to Stored values to search exact stored samples.",
+            );
+            if let Some(dialog) = self.dataset.find_replace_dialog.as_mut() {
+                dialog.message =
+                    Some("Switch to Stored values to search exact stored samples.".into());
+            }
+            return;
+        }
         let Some(dialog) = self.dataset.find_replace_dialog.as_mut() else {
             return;
         };
@@ -159,14 +186,13 @@ impl App {
         let mut start_search = false;
         let mut start_replace = false;
         let mut navigate = None;
-        let _window_padding = ui.push_style_var(StyleVar::WindowPadding(DIALOG_PADDING));
+        let _window_padding = dialog_padding(ui);
         if let Some(_popup) = ui
             .begin_modal_popup_config(&popup)
             .opened(&mut open)
             .begin()
         {
             ui.set_window_size_with_cond([620.0, 400.0], Condition::FirstUseEver);
-            let palette = self.settings.palette.clone();
 
             let width = ui.content_region_avail()[0];
             let controls_width = 250.0_f32;
@@ -235,7 +261,7 @@ impl App {
                 let searching = dialog.search_job.is_busy();
                 {
                     let _disabled = ui.begin_disabled_with_cond(searching);
-                    if draw_accent_button(ui, &palette, "Find all", [0.0, 0.0]) {
+                    if draw_dialog_button(ui, "Find all", [0.0, 0.0]) {
                         start_search = true;
                     }
                 }
@@ -247,7 +273,7 @@ impl App {
                 );
                 if searching {
                     ui.same_line_with_spacing(0.0, PANEL_GAP);
-                    if draw_accent_button(ui, &palette, "Cancel search", [0.0, 0.0]) {
+                    if draw_dialog_button(ui, "Cancel search", [0.0, 0.0]) {
                         dialog.cancel.store(true, Ordering::Relaxed);
                     }
                     item_tip(
@@ -286,7 +312,7 @@ impl App {
                     && self.dataset.bulk_replace_job.is_none();
                 {
                     let _disabled = ui.begin_disabled_with_cond(!can_replace_all);
-                    if draw_accent_button(ui, &palette, "Replace all matches", [0.0, 0.0]) {
+                    if draw_dialog_button(ui, "Replace all matches", [0.0, 0.0]) {
                         start_replace = true;
                         ui.close_current_popup();
                     }
@@ -298,7 +324,7 @@ impl App {
                     "Write the replacement to every match and reload the file.",
                 );
                 if let Some(message) = &dialog.message {
-                    ui.text_wrapped(message);
+                    inline_error(ui, &self.settings.palette, message);
                 }
 
                 ui.table_next_column();
@@ -329,12 +355,7 @@ impl App {
                                     ]);
                                     {
                                         let _disabled = ui.begin_disabled_with_cond(!has_previous);
-                                        if draw_accent_button(
-                                            ui,
-                                            &palette,
-                                            "<",
-                                            [button_size, button_size],
-                                        ) {
+                                        if draw_dialog_button(ui, "<", [button_size, button_size]) {
                                             dialog.first_result =
                                                 dialog.first_result.saturating_sub(PAGE as u64);
                                             start_search = true;
@@ -352,12 +373,7 @@ impl App {
                                     ]);
                                     {
                                         let _disabled = ui.begin_disabled_with_cond(!has_next);
-                                        if draw_accent_button(
-                                            ui,
-                                            &palette,
-                                            ">",
-                                            [button_size, button_size],
-                                        ) {
+                                        if draw_dialog_button(ui, ">", [button_size, button_size]) {
                                             dialog.first_result += PAGE as u64;
                                             start_search = true;
                                         }
@@ -405,12 +421,18 @@ impl App {
                                         );
                                     }
                                 }
-                                Err(_) => ui.text_wrapped(
+                                Err(_) => inline_error(
+                                    ui,
+                                    &self.settings.palette,
                                     "Search failed. See the error notice for details.",
                                 ),
                             }
                         } else if !dialog.search_job.is_busy() {
-                            ui.text_wrapped("Run Find all to list matches here.");
+                            empty_state(
+                                ui,
+                                &self.settings.palette,
+                                "Run Find all to list matches here.",
+                            );
                         }
                     });
             }
@@ -463,6 +485,21 @@ impl App {
     }
 
     fn start_bulk_replace(&mut self, selection: &Selection) {
+        if self.dataset.numeric_packing.is_some()
+            && self.workspace.value_visibility.encoding == h5jive_data::ValueEncoding::Physical
+        {
+            self.show_notice(
+                NoticeKind::Info,
+                "Switch to Stored values to replace exact stored samples.",
+            );
+            if let Some(dialog) = self.dataset.find_replace_dialog.as_mut() {
+                dialog.message =
+                    Some("Switch to Stored values to replace exact stored samples.".into());
+                dialog.open_requested = true;
+            }
+            return;
+        }
+        let admission = self.file_mutation_admission(Some(selection.file), false);
         let Some(dialog) = self.dataset.find_replace_dialog.as_mut() else {
             return;
         };
@@ -477,41 +514,15 @@ impl App {
                 return;
             }
         };
-        if self.dataset.cell_edit_job.is_some()
-            || self.dataset.bulk_replace_job.is_some()
-            || self.workspace.plugins.is_busy()
-            || self
-                .session
-                .file_open_jobs
-                .iter()
-                .any(BackgroundJob::is_busy)
-        {
-            dialog.message = Some("Wait for file operations to finish.".into());
-            dialog.open_requested = true;
-            return;
-        }
         let slot = selection.file;
-        let path = self.session.file_paths[slot].clone();
-        if self
-            .session
-            .file_paths
-            .iter()
-            .enumerate()
-            .any(|(other, candidate)| other != slot && same_file(candidate, &path))
-        {
-            dialog.message =
-                Some("The same file is open in both slots. Close the other copy first.".into());
+        if let Err(error) = admission {
+            dialog.message = Some(error);
             dialog.open_requested = true;
             return;
         }
         if let Err(error) =
-            self.session.files[slot].validate_numeric_edit(&selection.path, &dialog.replacement)
+            self.session.files[slot].validate_cell_edit(&selection.path, &dialog.replacement)
         {
-            dialog.message = Some(error.to_string());
-            dialog.open_requested = true;
-            return;
-        }
-        if let Err(error) = self.session.files[slot].release_for_edit() {
             dialog.message = Some(error.to_string());
             dialog.open_requested = true;
             return;
@@ -520,34 +531,34 @@ impl App {
         let needle = dialog.needle.clone();
         let replacement = dialog.replacement.clone();
         let expected = summary.matches;
+        let mutation = match self.prepare_file_mutation(slot, false, false) {
+            Ok(mutation) => mutation,
+            Err(error) => {
+                if let Some(dialog) = self.dataset.find_replace_dialog.as_mut() {
+                    dialog.message = Some(error);
+                    dialog.open_requested = true;
+                }
+                return;
+            }
+        };
         let progress = Arc::new(AtomicU64::new(0));
         let worker_progress = Arc::clone(&progress);
-        let options = OpenOptions {
-            max_depth: self.settings.tree_max_depth,
-            max_objects: self.settings.tree_max_objects,
-        };
         let mut job = BackgroundJob::default();
         job.start((), move |_| {
-            let outcome = File::replace_numeric_matches(
-                &path,
-                &dataset,
-                &needle,
-                &replacement,
-                rule,
-                expected,
-                &worker_progress,
-            );
-            let reopened =
-                File::open_with_options(&path, options).map_err(|error| error.to_string());
-            Ok((outcome, reopened))
+            Ok(mutation.run(|path| {
+                File::replace_numeric_matches(
+                    path,
+                    &dataset,
+                    &needle,
+                    &replacement,
+                    rule,
+                    expected,
+                    &worker_progress,
+                )
+            }))
         });
-        self.dataset.bulk_replace_job = Some(BulkReplaceJob {
-            selection: selection.clone(),
-            progress,
-            job,
-        });
+        self.dataset.bulk_replace_job = Some(BulkReplaceJob { progress, job });
         self.dataset.find_replace_dialog = None;
-        self.reset_file_selection();
     }
 
     pub(crate) fn poll_bulk_replace_job(&mut self) {
@@ -558,24 +569,8 @@ impl App {
             .and_then(|job| job.job.poll("Replace worker stopped unexpectedly."));
         match result {
             Some((_, Ok((outcome, reopened)))) => {
-                let job = self.dataset.bulk_replace_job.take().unwrap();
-                let slot = job.selection.file;
-                match reopened {
-                    Ok(file) => {
-                        self.session.files[slot] = file;
-                        self.reset_file_selection();
-                        self.session.selection = Some(job.selection);
-                        self.refresh_selection();
-                        self.dataset.region_cache.clear();
-                        self.workspace.plugins.invalidate();
-                    }
-                    Err(error) => {
-                        self.show_notice(
-                            NoticeKind::Error,
-                            format!("Could not reopen file after replacing values: {error}"),
-                        );
-                    }
-                }
+                self.dataset.bulk_replace_job = None;
+                self.finish_file_mutation(reopened);
                 match outcome.error {
                     Some(error) => {
                         self.show_notice(NoticeKind::Error, format!("Replace stopped: {error}"))

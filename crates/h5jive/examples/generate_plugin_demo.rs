@@ -40,6 +40,16 @@ fn write(path: &Path, is_b: bool) -> Result<(), Box<dyn Error>> {
 
     let shared = numbers(&measurements, "shared", &[1.0, 2.0, 3.0], "K")?;
     dataset_text_attr(&shared, "instrument", "H5Jive demo")?;
+    dataset_text_attr(&shared, "empty_note", "")?;
+    dataset_text_attr(
+        &shared,
+        "source",
+        if is_b {
+            "/archive/observations/very_long_product_identifier_without_spaces/reprocessed/radiance"
+        } else {
+            "/archive/observations/very_long_product_identifier_without_spaces/baseline/radiance"
+        },
+    )?;
     numbers(
         &measurements,
         "changed_shape",
@@ -72,8 +82,32 @@ fn write(path: &Path, is_b: bool) -> Result<(), Box<dyn Error>> {
     let missing_attr = numbers(&measurements, "missing_attribute", &[5.0, 6.0], "K")?;
     if !is_b {
         dataset_text_attr(&missing_attr, "calibration", "version 1")?;
+    } else {
+        dataset_text_attr(&missing_attr, "calibration_b", "version 2")?;
     }
-    // Equal metadata with unequal values demonstrates that values are not compared.
+    let many = numbers(&measurements, "many_attributes", &[7.0, 8.0], "K")?;
+    for index in 0..12 {
+        let value = if index == 5 {
+            if is_b {
+                "changed"
+            } else {
+                "original"
+            }
+        } else {
+            "same"
+        };
+        dataset_text_attr(&many, &format!("field_{index:02}"), value)?;
+    }
+    let long_path = measurements
+        .new_dataset_builder()
+        .with_data(&[11.0, 12.0])
+        .create("long_path_without_spaces_that_must_wrap_inside_the_comparison_cell")?;
+    dataset_text_attr(
+        &long_path,
+        "provenance",
+        "/products/level_2/long_unbroken_path_segment_that_needs_character_wrapping/without_spaces",
+    )?;
+    // Equal metadata with unequal values demonstrates the on-demand value check.
     numbers(
         &measurements,
         "value_only",

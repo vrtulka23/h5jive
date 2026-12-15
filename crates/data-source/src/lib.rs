@@ -1,5 +1,7 @@
 //! HDF5/NetCDF access and bounded NetCDF export for H5Jive.
 use hdf5_metno::{
+    dataset::Layout as H5Layout,
+    filters::Filter as H5Filter,
     types::{
         FixedAscii, FixedUnicode, FloatSize, IntSize, TypeDescriptor, VarLenArray, VarLenAscii,
         VarLenUnicode,
@@ -8,14 +10,19 @@ use hdf5_metno::{
     ObjectReference1, ReferencedObject, SliceOrIndex,
 };
 use ndarray::{ArrayD, IxDyn};
-use netcdf_reader::{NcAttrValue, NcAttribute, NcFile, NcSliceInfo, NcSliceInfoElem, NcType};
+use netcdf_reader::{
+    NcAttrValue, NcAttribute, NcFile, NcFormat, NcSliceInfo, NcSliceInfoElem, NcType,
+};
 use std::{
     cell::RefCell,
     error::Error,
     fmt,
     path::{Component, Path, PathBuf},
 };
+pub mod cf;
+mod dataset_content;
 mod dataset_operations;
+mod dipl_data_pattern;
 mod enmap;
 mod file_operations;
 mod find_replace;
@@ -23,11 +30,19 @@ mod formats;
 mod geolocation;
 mod metadata;
 mod model;
+mod numeric;
+use numeric::NumericMetadata;
 mod statistics;
 mod subset;
+pub use dataset_content::{compare_dataset_contents, DatasetContentComparison};
 pub use dataset_operations::{
     execute_dataset_operation, AxisRange, DatasetOperation, DatasetOperationRequest,
     DatasetOutputTarget,
+};
+pub use dipl_data_pattern::{
+    extract_dipl_data_pattern, DataPatternAttribute, DataPatternDataset, DataPatternDimension,
+    DataPatternFlags, DataPatternFormat, DataPatternGroup, DataPatternGroupNode,
+    DataPatternOptions, DataPatternType, DataPatternValue, DiplDataPattern,
 };
 use enmap::EnmapArchive;
 pub use file_operations::{
@@ -44,16 +59,18 @@ pub use geolocation::{
     ScanDirectionRule, ScanFilter,
 };
 pub use metadata::{
-    apply_metadata_delete, apply_metadata_edit, inspect_metadata, validate_metadata_delete,
-    validate_metadata_edit, MetadataAttribute, MetadataDelete, MetadataEdit, MetadataFormat,
-    MetadataKind, MetadataSnapshot,
+    apply_metadata_delete, apply_metadata_edit, attribute_copy_restriction,
+    copy_metadata_attribute, inspect_metadata, inspect_metadata_batch, validate_metadata_delete,
+    validate_metadata_edit, FixedString, MetadataAttribute, MetadataDelete, MetadataEdit,
+    MetadataFormat, MetadataKind, MetadataSnapshot,
 };
 pub use model::*;
-pub use statistics::{DatasetDistribution, DatasetStatistics};
+pub use statistics::{DatasetAnalysis, DatasetDistribution, DatasetStatistics};
 pub use subset::{
-    export_subset, inspect_subset_product, inspect_subset_product_with_rules,
-    preview_subset_coverage, CoveragePreview, MosaicMethod, SubsetBounds, SubsetMode,
-    SubsetRequest, SubsetVariable,
+    export_subset, export_subset_with_limits, export_subset_with_options, inspect_subset_product,
+    inspect_subset_product_with_rules, preview_subset_coverage,
+    preview_subset_coverage_with_filter, CoveragePreview, MosaicChannelRange, MosaicLimits,
+    MosaicMethod, MosaicSampling, SubsetBounds, SubsetMode, SubsetRequest, SubsetVariable,
 };
 
 #[derive(Debug)]
@@ -120,10 +137,22 @@ enum Backend {
     Enmap(EnmapArchive),
     Unavailable,
 }
+
+fn file_format_from_netcdf(format: NcFormat) -> FileFormat {
+    match format {
+        NcFormat::Nc4 => FileFormat::Netcdf4,
+        NcFormat::Nc4Classic => FileFormat::Netcdf4Classic,
+        NcFormat::Classic => FileFormat::NetcdfClassic,
+        NcFormat::Offset64 => FileFormat::Netcdf64BitOffset,
+        NcFormat::Cdf5 => FileFormat::Cdf5,
+    }
+}
+
 pub struct File {
     inner: Backend,
     region_datasets: RefCell<Vec<(String, H5Dataset)>>,
     netcdf_metadata: Option<NcFile>,
+    pub format: FileFormat,
     pub name: String,
     pub tree: Entry,
 }
@@ -141,15 +170,17 @@ impl Default for OpenOptions {
     }
 }
 impl File {
-    pub fn numeric_cell(&self, path: &str, coordinates: &[usize]) -> Result<String> {
+    /// Read one editable cell as text, regardless of whether it is numeric or textual.
+    pub fn cell_text(&self, path: &str, coordinates: &[usize]) -> Result<String> {
         let Backend::Hdf5(file) = &self.inner else {
             return Err(error("Editing requires an HDF5 or NetCDF-4 file"));
         };
         let dataset = self.region_h5_dataset(file, path)?;
-        read_numeric_cell(&dataset, coordinates)
+        read_h5_cell_text(&dataset, coordinates)
     }
 
-    pub fn validate_numeric_edit(&self, path: &str, value: &str) -> Result<String> {
+    /// Validate and normalize a replacement cell value for the dataset's type.
+    pub fn validate_cell_edit(&self, path: &str, value: &str) -> Result<String> {
         let Backend::Hdf5(file) = &self.inner else {
             return Err(error("Editing requires an HDF5 or NetCDF-4 file"));
         };
@@ -159,7 +190,7 @@ impl File {
             .map_err(error)?
             .to_descriptor()
             .map_err(error)?;
-        normalize_dataset_numeric_value(&dataset, &descriptor, value)
+        normalize_h5_cell_value(&dataset, &descriptor, value)
     }
 
     pub fn release_for_edit(&mut self) -> Result<()> {
@@ -179,12 +210,12 @@ impl File {
         Ok(())
     }
 
-    pub fn apply_numeric_edits(
+    pub fn apply_cell_edits(
         path: &Path,
         dataset_path: &str,
-        edits: &[NumericEdit],
-    ) -> NumericApplyOutcome {
-        let fail = |message: String| NumericApplyOutcome {
+        edits: &[CellEdit],
+    ) -> CellApplyOutcome {
+        let fail = |message: String| CellApplyOutcome {
             applied: 0,
             error: Some(message),
         };
@@ -202,11 +233,11 @@ impl File {
         };
         let mut replacements = Vec::with_capacity(edits.len());
         for edit in edits {
-            match normalize_dataset_numeric_value(&dataset, &descriptor, &edit.replacement) {
+            match normalize_h5_cell_value(&dataset, &descriptor, &edit.replacement) {
                 Ok(replacement) => replacements.push(replacement),
                 Err(err) => return fail(err.to_string()),
             }
-            match read_numeric_cell(&dataset, &edit.coordinates) {
+            match read_h5_cell_text(&dataset, &edit.coordinates) {
                 Ok(current) if current == edit.original => {}
                 Ok(current) => {
                     return fail(format!(
@@ -220,9 +251,9 @@ impl File {
         let mut applied = 0;
         for (edit, replacement) in edits.iter().zip(&replacements) {
             if let Err(err) =
-                write_numeric_cell(&dataset, &edit.coordinates, &descriptor, replacement)
+                write_h5_cell_value(&dataset, &edit.coordinates, &descriptor, replacement)
             {
-                return NumericApplyOutcome {
+                return CellApplyOutcome {
                     applied,
                     error: Some(err.to_string()),
                 };
@@ -230,12 +261,12 @@ impl File {
             applied += 1;
         }
         if let Err(err) = file.flush() {
-            return NumericApplyOutcome {
+            return CellApplyOutcome {
                 applied,
                 error: Some(err.to_string()),
             };
         }
-        NumericApplyOutcome {
+        CellApplyOutcome {
             applied,
             error: None,
         }
@@ -257,7 +288,55 @@ impl File {
         Ok(dataset)
     }
     pub fn statistics(&self, path: &str, sample_limit: usize) -> Result<DatasetStatistics> {
-        statistics::calculate(self, path, sample_limit)
+        self.statistics_with_encoding(path, sample_limit, ValueEncoding::Stored)
+    }
+    pub fn statistics_with_encoding(
+        &self,
+        path: &str,
+        sample_limit: usize,
+        encoding: ValueEncoding,
+    ) -> Result<DatasetStatistics> {
+        statistics::calculate(self, path, sample_limit, encoding)
+    }
+    pub fn statistics_and_distribution(
+        &self,
+        path: &str,
+        sample_limit: usize,
+        bin_count: usize,
+    ) -> Result<DatasetAnalysis> {
+        self.statistics_and_distribution_with_encoding(
+            path,
+            sample_limit,
+            bin_count,
+            ValueEncoding::Stored,
+        )
+    }
+    pub fn statistics_and_distribution_with_encoding(
+        &self,
+        path: &str,
+        sample_limit: usize,
+        bin_count: usize,
+        encoding: ValueEncoding,
+    ) -> Result<DatasetAnalysis> {
+        self.statistics_and_distribution_with_cancel(
+            path,
+            sample_limit,
+            bin_count,
+            encoding,
+            &|| false,
+        )
+    }
+
+    /// Cancellation is checked between bounded reads so writers can release readers.
+    pub fn statistics_and_distribution_with_cancel(
+        &self,
+        path: &str,
+        sample_limit: usize,
+        bin_count: usize,
+        encoding: ValueEncoding,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<DatasetAnalysis> {
+        statistics::analyze(self, path, sample_limit, bin_count, encoding, cancelled)
     }
     pub fn distribution(
         &self,
@@ -265,18 +344,95 @@ impl File {
         statistics: &DatasetStatistics,
         bin_count: usize,
     ) -> Result<DatasetDistribution> {
-        statistics::distribution(self, path, statistics, bin_count)
+        self.distribution_with_encoding(path, statistics, bin_count, ValueEncoding::Stored)
+    }
+    pub fn distribution_with_encoding(
+        &self,
+        path: &str,
+        statistics: &DatasetStatistics,
+        bin_count: usize,
+        encoding: ValueEncoding,
+    ) -> Result<DatasetDistribution> {
+        statistics::distribution(self, path, statistics, bin_count, encoding)
+    }
+    /// Describe the CF packing applied by `physical_values`, if any.
+    ///
+    /// Standard `scale_factor` and `add_offset` attributes are discovered for
+    /// both HDF5/NetCDF-4 and classic NetCDF variables. Identity transforms are
+    /// omitted so callers only offer a value-mode switch when it changes data.
+    pub fn numeric_packing(&self, path: &str) -> Result<Option<NumericPacking>> {
+        Ok(self.numeric_metadata(path)?.packing)
+    }
+    fn numeric_metadata(&self, path: &str) -> Result<NumericMetadata> {
+        Ok(match &self.inner {
+            Backend::Hdf5(file) => {
+                let dataset = self.region_h5_dataset(file, path)?;
+                let metadata = NumericMetadata::read(|name| {
+                    dataset
+                        .attr(name)
+                        .and_then(|attribute| attribute.read_raw::<f64>())
+                        .unwrap_or_default()
+                })
+                .map_err(error)?;
+                if self.format != FileFormat::Hdf5 {
+                    numeric::NumericType::from_hdf5(
+                        &dataset
+                            .dtype()
+                            .map_err(error)?
+                            .to_descriptor()
+                            .map_err(error)?,
+                    )
+                    .map(|kind| metadata.with_netcdf_defaults(kind))
+                    .ok_or_else(|| {
+                        error("Numeric interpretation requires a primitive numeric type")
+                    })?
+                } else {
+                    metadata
+                }
+            }
+            Backend::ClassicNetcdf(file) => {
+                let variable = file.variable(path.trim_start_matches('/')).map_err(error)?;
+                let metadata = NumericMetadata::read(|name| {
+                    variable
+                        .attribute(name)
+                        .map(|attribute| netcdf_numeric_attribute(&attribute.value))
+                        .unwrap_or_default()
+                })
+                .map_err(error)?;
+                numeric::NumericType::from_reader(variable.dtype())
+                    .map(|kind| metadata.with_netcdf_defaults(kind))
+                    .ok_or_else(|| {
+                        error("Numeric interpretation requires a primitive numeric type")
+                    })?
+            }
+            Backend::Enmap(_) => NumericMetadata::read(|_| Vec::new()).map_err(error)?,
+            Backend::Unavailable => return Err(error("file is being updated")),
+        })
     }
     pub fn dataset_info(&self, path: &str) -> Result<DatasetInfo> {
-        let (shape, element_size, datatype, numeric) = match &self.inner {
+        let (
+            shape,
+            element_size,
+            datatype,
+            numeric,
+            storage_layout,
+            chunk_shape,
+            compression,
+            stored_byte_size,
+        ) = match &self.inner {
             Backend::Hdf5(file) => {
                 let dataset = file.dataset(path).map_err(error)?;
                 let datatype = dataset.dtype().map_err(error)?;
+                let stored = dataset.storage_size();
                 (
                     dataset.shape(),
                     datatype.size(),
                     datatype.to_descriptor().map_err(error)?.to_string(),
                     datatype.conv_to::<f64>().is_some(),
+                    hdf5_layout_label(dataset.layout()),
+                    dataset.chunk(),
+                    hdf5_filter_summary(&dataset.filters()),
+                    (stored > 0).then_some(stored as u128),
                 )
             }
             Backend::ClassicNetcdf(file) => {
@@ -291,6 +447,10 @@ impl File {
                     datatype.size().map_err(error)?,
                     format!("{datatype:?}"),
                     netcdf_type_is_numeric(datatype),
+                    "Contiguous".to_owned(),
+                    None,
+                    "None".to_owned(),
+                    None,
                 )
             }
             Backend::Enmap(archive) => {
@@ -311,6 +471,10 @@ impl File {
             byte_size,
             datatype,
             numeric,
+            storage_layout,
+            chunk_shape,
+            compression,
+            stored_byte_size,
         })
     }
 
@@ -517,44 +681,216 @@ impl File {
             })
             .collect())
     }
+    /// CF validity is retained separately from values, so a valid decoded
+    /// sample may equal a stored fill marker without becoming missing.
+    pub fn cf_region_with_encoding(
+        &self,
+        path: &str,
+        start: &[usize],
+        count: &[usize],
+        encoding: ValueEncoding,
+    ) -> Result<cf::CfRegion> {
+        let region =
+            if start.is_empty() && count.is_empty() && self.dataset_info(path)?.shape.is_empty() {
+                let values = self.values_with_encoding(path, 1, ValueEncoding::Stored)?;
+                Region {
+                    data: values.data,
+                    shape: Vec::new(),
+                    fill_value: values.fill_value,
+                    missing: None,
+                }
+            } else {
+                self.region(path, start, count)?
+            };
+        let metadata = self.numeric_metadata(path)?;
+        let missing: Vec<bool> =
+            if let Some(mask) = self.integer_missing_mask(path, start, count)? {
+                mask
+            } else {
+                region
+                    .data
+                    .iter()
+                    .map(|value| metadata.is_missing(*value))
+                    .collect()
+            };
+        let values = region
+            .data
+            .into_iter()
+            .zip(&missing)
+            .map(|(value, missing)| {
+                if *missing {
+                    value
+                } else {
+                    metadata.decode_valid(value, encoding)
+                }
+            })
+            .collect();
+        Ok(cf::CfRegion {
+            values,
+            shape: region.shape,
+            missing,
+        })
+    }
+
+    fn integer_missing_mask(
+        &self,
+        path: &str,
+        start: &[usize],
+        count: &[usize],
+    ) -> Result<Option<Vec<bool>>> {
+        use numeric::integer::IntegerValidity;
+        macro_rules! hdf_mask {
+            ($dataset:expr, $ty:ty) => {{
+                let dataset = $dataset;
+                let validity = IntegerValidity::<$ty>::read(
+                    |name| {
+                        dataset
+                            .attr(name)
+                            .and_then(|attribute| attribute.read_raw::<$ty>())
+                            .unwrap_or_default()
+                    },
+                    self.format != FileFormat::Hdf5,
+                )
+                .map_err(error)?;
+                let values = if count.is_empty() {
+                    dataset.read_raw::<$ty>().map_err(error)?
+                } else {
+                    let slices: Vec<SliceOrIndex> = start
+                        .iter()
+                        .zip(count)
+                        .map(|(&first, &length)| (first..first + length).into())
+                        .collect();
+                    dataset
+                        .read_slice::<$ty, _, IxDyn>(Hyperslab::from(slices))
+                        .map_err(error)?
+                        .into_raw_vec_and_offset()
+                        .0
+                };
+                Some(
+                    values
+                        .into_iter()
+                        .map(|value| validity.is_missing(value))
+                        .collect(),
+                )
+            }};
+        }
+        macro_rules! nc_mask {
+            ($file:expr, $variable:expr, $ty:ty) => {{
+                let variable = $variable;
+                let validity = IntegerValidity::<$ty>::read(
+                    |name| {
+                        variable
+                            .attribute(name)
+                            .map(|attr| match &attr.value {
+                                NcAttrValue::Int64s(values) => {
+                                    values.iter().map(|v| *v as $ty).collect()
+                                }
+                                NcAttrValue::UInt64s(values) => {
+                                    values.iter().map(|v| *v as $ty).collect()
+                                }
+                                _ => Vec::new(),
+                            })
+                            .unwrap_or_default()
+                    },
+                    true,
+                )
+                .map_err(error)?;
+                let selections = start
+                    .iter()
+                    .zip(count)
+                    .map(|(&first, &length)| NcSliceInfoElem::Slice {
+                        start: first as u64,
+                        end: (first + length) as u64,
+                        step: 1,
+                    })
+                    .collect();
+                let values = $file
+                    .read_variable_slice::<$ty>(
+                        path.trim_start_matches('/'),
+                        &NcSliceInfo { selections },
+                    )
+                    .map_err(error)?
+                    .into_raw_vec_and_offset()
+                    .0;
+                Some(
+                    values
+                        .into_iter()
+                        .map(|value| validity.is_missing(value))
+                        .collect(),
+                )
+            }};
+        }
+        Ok(match &self.inner {
+            Backend::Hdf5(file) => {
+                let dataset = self.region_h5_dataset(file, path)?;
+                match dataset
+                    .dtype()
+                    .map_err(error)?
+                    .to_descriptor()
+                    .map_err(error)?
+                {
+                    TypeDescriptor::Integer(IntSize::U8) => hdf_mask!(&dataset, i64),
+                    TypeDescriptor::Unsigned(IntSize::U8) => hdf_mask!(&dataset, u64),
+                    _ => None,
+                }
+            }
+            Backend::ClassicNetcdf(file) => {
+                let variable = file.variable(path.trim_start_matches('/')).map_err(error)?;
+                match variable.dtype() {
+                    NcType::Int64 => nc_mask!(file, variable, i64),
+                    NcType::UInt64 => nc_mask!(file, variable, u64),
+                    _ => None,
+                }
+            }
+            Backend::Enmap(_) => None,
+            Backend::Unavailable => return Err(error("file is being updated")),
+        })
+    }
+
     /// Read a region with all declared missing markers represented by one fill value.
     ///
     /// Analysis and visualization can use the returned `fill_value` consistently
     /// for both `_FillValue` and `missing_value` (including vector attributes).
     /// Use `region` when the original numeric samples must be preserved.
     pub fn masked_region(&self, path: &str, start: &[usize], count: &[usize]) -> Result<Region> {
-        let mut region = self.region(path, start, count)?;
-        let mut markers = Vec::new();
-        match &self.inner {
-            Backend::Hdf5(file) => {
-                let dataset = self.region_h5_dataset(file, path)?;
-                for name in ["_FillValue", "missing_value"] {
-                    if let Ok(values) = dataset.attr(name).and_then(|attr| attr.read_raw::<f64>()) {
-                        markers.extend(values);
-                    }
-                }
-            }
-            Backend::ClassicNetcdf(file) => {
-                let variable = file.variable(path.trim_start_matches('/')).map_err(error)?;
-                for name in ["_FillValue", "missing_value"] {
-                    if let Some(attribute) = variable.attribute(name) {
-                        markers.extend(netcdf_numeric_attribute(&attribute.value));
-                    }
-                }
-            }
-            Backend::Enmap(_) => {}
-            Backend::Unavailable => return Err(error("file is being updated")),
-        }
-        // Keep NaN and infinities in their own classes, as statistics does.
-        // A finite sentinel is needed to represent additional finite missing values.
-        region.fill_value = region
-            .fill_value
+        self.masked_region_with_encoding(path, start, count, ValueEncoding::Stored)
+    }
+
+    /// Read a region using the selected value encoding.
+    ///
+    /// Missing markers are matched in stored space. Physical mode converts only
+    /// finite, non-fill samples, so Fill, NaN, and infinities keep their normal
+    /// display classes.
+    pub fn masked_region_with_encoding(
+        &self,
+        path: &str,
+        start: &[usize],
+        count: &[usize],
+        encoding: ValueEncoding,
+    ) -> Result<Region> {
+        let cf = self.cf_region_with_encoding(path, start, count, encoding)?;
+        let metadata = self.numeric_metadata(path)?;
+        let fill_value = metadata
+            .fill_marker()
             .filter(|value| value.is_finite())
-            .or_else(|| markers.iter().copied().find(|value| value.is_finite()))
-            .or(region.fill_value);
+            .or_else(|| {
+                cf.values
+                    .iter()
+                    .zip(&cf.missing)
+                    .find_map(|(&value, &missing)| (missing && value.is_finite()).then_some(value))
+            })
+            .or_else(|| metadata.fill_marker());
+        let mut region = Region {
+            data: cf.values,
+            shape: cf.shape,
+            fill_value,
+            missing: Some(cf.missing),
+        };
+        // Keep the legacy representative for missing finite values, while
+        // consumers use the independent mask to distinguish valid collisions.
         if let Some(fill) = region.fill_value {
-            for value in &mut region.data {
-                if value.is_finite() && markers.contains(value) {
+            for (index, value) in region.data.iter_mut().enumerate() {
+                if region.missing.as_ref().unwrap()[index] && value.is_finite() {
                     *value = fill;
                 }
             }
@@ -564,6 +900,17 @@ impl File {
 
     /// Read only the requested rectangular region; all axes retain their rank.
     pub fn region(&self, path: &str, start: &[usize], count: &[usize]) -> Result<Region> {
+        self.region_with_encoding(path, start, count, ValueEncoding::Stored)
+    }
+
+    /// Read only the requested rectangular region using the selected encoding.
+    pub fn region_with_encoding(
+        &self,
+        path: &str,
+        start: &[usize],
+        count: &[usize],
+        encoding: ValueEncoding,
+    ) -> Result<Region> {
         if start.len() != count.len() || count.is_empty() || count.iter().any(|&n| n == 0) {
             return Err(error("invalid region dimensions"));
         }
@@ -642,11 +989,17 @@ impl File {
             }
             Backend::Unavailable => return Err(error("file is being updated")),
         };
-        Ok(Region {
+        let mut region = Region {
             data,
             shape: count.to_vec(),
             fill_value,
-        })
+            missing: None,
+        };
+        if encoding == ValueEncoding::Physical {
+            self.numeric_metadata(path)?
+                .apply(&mut region, encoding, false);
+        }
+        Ok(region)
     }
     pub fn open(path: &Path) -> Result<Self> {
         Self::open_with_options(path, OpenOptions::default())
@@ -663,14 +1016,14 @@ impl File {
         // Keep enough decoded chunks for repeated slices through multi-time products.
         let mut hdf5_builder = H5File::with_options();
         hdf5_builder.with_fapl(|fapl| fapl.chunk_cache(521, 16 * 1024 * 1024, 0.75));
-        let (inner, netcdf_metadata, children) = if path
+        let (inner, netcdf_metadata, format, children) = if path
             .extension()
             .and_then(|extension| extension.to_str())
             .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
         {
             let archive = EnmapArchive::open(path)?;
             let children = archive.tree_children();
-            (Backend::Enmap(archive), None, children)
+            (Backend::Enmap(archive), None, FileFormat::Enmap, children)
         } else if let Ok(hdf5) = hdf5_builder.open(path) {
             let root = hdf5.group("/").map_err(error)?;
             let netcdf_metadata = if root.attr("_NCProperties").is_ok() {
@@ -678,11 +1031,15 @@ impl File {
             } else {
                 None
             };
+            let format = netcdf_metadata.as_ref().map_or(FileFormat::Hdf5, |file| {
+                file_format_from_netcdf(file.format())
+            });
             let mut count = 0;
             let children = children(&root, "/", 0, &mut count, options)?;
-            (Backend::Hdf5(hdf5), netcdf_metadata, children)
+            (Backend::Hdf5(hdf5), netcdf_metadata, format, children)
         } else {
             let nc = NcFile::open(path).map_err(error)?;
+            let format = file_format_from_netcdf(nc.format());
             let mut entries: Vec<Entry> = nc
                 .variables()
                 .map_err(error)?
@@ -694,6 +1051,7 @@ impl File {
                         shape: variable.shape().iter().map(|n| *n as usize).collect(),
                         numeric: netcdf_type_is_numeric(variable.dtype()),
                     },
+                    is_dimension_scale: false,
                     children: vec![],
                 })
                 .collect();
@@ -709,23 +1067,35 @@ impl File {
                     .cmp(&group_rank(b))
                     .then_with(|| a.name.cmp(&b.name))
             });
-            (Backend::ClassicNetcdf(nc), None, entries)
+            (Backend::ClassicNetcdf(nc), None, format, entries)
         };
         Ok(Self {
             inner,
             region_datasets: RefCell::new(Vec::new()),
             netcdf_metadata,
+            format,
             name,
             tree: Entry {
                 name: "/".into(),
                 path: "/".into(),
                 kind: Kind::Group,
+                is_dimension_scale: false,
                 children,
             },
         })
     }
     pub fn values(&self, path: &str, limit: usize) -> Result<Values> {
-        match &self.inner {
+        self.values_with_encoding(path, limit, ValueEncoding::Stored)
+    }
+
+    /// Read a bounded numeric dataset using the selected value encoding.
+    pub fn values_with_encoding(
+        &self,
+        path: &str,
+        limit: usize,
+        encoding: ValueEncoding,
+    ) -> Result<Values> {
+        let mut values = match &self.inner {
             Backend::Hdf5(file) => {
                 let dataset = file.dataset(path).map_err(error)?;
                 if dataset.size() > limit {
@@ -772,7 +1142,73 @@ impl File {
                 })
             }
             Backend::Unavailable => Err(error("file is being updated")),
+        }?;
+        if encoding == ValueEncoding::Physical {
+            let metadata = self.numeric_metadata(path)?;
+            for value in &mut values.data {
+                *value = metadata.decode(*value, encoding);
+            }
         }
+        Ok(values)
+    }
+    /// Read one scalar dataset as display text, including string scalars.
+    pub fn scalar_text(&self, path: &str) -> Result<String> {
+        match &self.inner {
+            Backend::Hdf5(file) => {
+                let dataset = self.region_h5_dataset(file, path)?;
+                read_h5_scalar_text(&dataset)
+            }
+            Backend::ClassicNetcdf(file) => read_netcdf_scalar_text(file, path),
+            Backend::Enmap(_) => Err(error("EnMAP datasets do not contain text values")),
+            Backend::Unavailable => Err(error("file is being updated")),
+        }
+    }
+    /// Read textual dataset values for table display.
+    pub fn text_values(&self, path: &str, limit: usize) -> Result<Vec<String>> {
+        match &self.inner {
+            Backend::Hdf5(file) => {
+                let dataset = self.region_h5_dataset(file, path)?;
+                read_h5_text_values(&dataset, limit)
+            }
+            Backend::ClassicNetcdf(file) => read_netcdf_text_values(file, path, limit),
+            Backend::Enmap(_) => Err(error("EnMAP datasets do not contain text values")),
+            Backend::Unavailable => Err(error("file is being updated")),
+        }
+    }
+}
+
+fn hdf5_layout_label(layout: H5Layout) -> String {
+    if layout == H5Layout::Compact {
+        "Compact".to_owned()
+    } else if layout == H5Layout::Contiguous {
+        "Contiguous".to_owned()
+    } else if layout == H5Layout::Chunked {
+        "Chunked".to_owned()
+    } else {
+        format!("{layout:?}")
+    }
+}
+
+fn hdf5_filter_summary(filters: &[H5Filter]) -> String {
+    if filters.is_empty() {
+        return "None".to_owned();
+    }
+    filters
+        .iter()
+        .map(hdf5_filter_label)
+        .collect::<Vec<_>>()
+        .join(" + ")
+}
+
+fn hdf5_filter_label(filter: &H5Filter) -> String {
+    match filter {
+        H5Filter::Deflate(level) => format!("GZIP (level {level})"),
+        H5Filter::Shuffle => "Shuffle".to_owned(),
+        H5Filter::Fletcher32 => "Fletcher32 checksum".to_owned(),
+        H5Filter::SZip(coding, pixels) => format!("SZIP ({coding:?}, {pixels} px/block)"),
+        H5Filter::NBit => "N-bit".to_owned(),
+        H5Filter::ScaleOffset(mode) => format!("Scale-offset ({mode:?})"),
+        other => format!("{other:?}"),
     }
 }
 
@@ -838,5 +1274,157 @@ mod path_tests {
 
         std::fs::remove_file(file).unwrap();
         std::fs::remove_dir(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod file_format_tests {
+    use super::*;
+
+    #[test]
+    fn netcdf_container_formats_map_to_user_facing_labels() {
+        assert_eq!(file_format_from_netcdf(NcFormat::Nc4), FileFormat::Netcdf4);
+        assert_eq!(
+            file_format_from_netcdf(NcFormat::Nc4Classic),
+            FileFormat::Netcdf4Classic
+        );
+        assert_eq!(
+            file_format_from_netcdf(NcFormat::Classic),
+            FileFormat::NetcdfClassic
+        );
+        assert_eq!(
+            file_format_from_netcdf(NcFormat::Offset64),
+            FileFormat::Netcdf64BitOffset
+        );
+        assert_eq!(file_format_from_netcdf(NcFormat::Cdf5), FileFormat::Cdf5);
+        assert_eq!(FileFormat::Hdf5.label(), "HDF5");
+        assert_eq!(FileFormat::Netcdf4.label(), "NetCDF-4 (HDF5)");
+    }
+}
+
+#[cfg(test)]
+mod dataset_info_tests {
+    use super::*;
+
+    fn temporary_file() -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "h5jive-dataset-info-{}-{}.h5",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    #[test]
+    fn hdf5_dataset_info_reports_storage_and_filter_pipeline() {
+        let path = temporary_file();
+        let writer = H5File::create(&path).unwrap();
+        writer
+            .new_dataset_builder()
+            .with_data(&[7.5_f64; 4096])
+            .chunk([64])
+            .shuffle()
+            .deflate(6)
+            .create("compressed")
+            .unwrap();
+        writer
+            .new_dataset_builder()
+            .with_data(&[1.0_f64, 2.0, 3.0, 4.0])
+            .create("plain")
+            .unwrap();
+        drop(writer);
+
+        let file = File::open(&path).unwrap();
+        let compressed = file.dataset_info("/compressed").unwrap();
+        assert_eq!(compressed.storage_layout, "Chunked");
+        assert_eq!(compressed.chunk_shape.as_deref(), Some(&[64_usize][..]));
+        assert!(compressed.compression.contains("Shuffle"));
+        assert!(compressed.compression.contains("GZIP (level 6)"));
+        assert!(compressed.stored_byte_size.unwrap() < compressed.byte_size);
+
+        let plain = file.dataset_info("/plain").unwrap();
+        assert_eq!(plain.storage_layout, "Contiguous");
+        assert_eq!(plain.chunk_shape, None);
+        assert_eq!(plain.compression, "None");
+        assert_eq!(plain.stored_byte_size, Some(32));
+
+        drop(file);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn bundled_gridmet_example_preserves_packing_and_coordinate_order() {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/climate/tmmn_2025.nc");
+        let file = File::open(&path).unwrap();
+
+        let info = file.dataset_info("/air_temperature").unwrap();
+        assert_eq!(info.shape, vec![2, 585, 1386]);
+        assert_eq!(info.compression, "Shuffle + GZIP (level 9)");
+        assert_eq!(
+            file.numeric_packing("/air_temperature").unwrap(),
+            Some(NumericPacking {
+                scale_factor: 0.1,
+                add_offset: 210.0,
+            })
+        );
+
+        let start = [0, 300, 700];
+        let count = [1, 1, 1];
+        let stored = file.region("/air_temperature", &start, &count).unwrap();
+        let physical = file
+            .region_with_encoding("/air_temperature", &start, &count, ValueEncoding::Physical)
+            .unwrap();
+        assert_eq!(physical.data[0], stored.data[0] * 0.1 + 210.0);
+
+        let latitude = file.values("/lat", 1000).unwrap();
+        let longitude = file.values("/lon", 2000).unwrap();
+        assert!(latitude.data[0] > latitude.data[1]);
+        assert!(longitude.data[0] < longitude.data[1]);
+    }
+
+    #[test]
+    fn bundled_lin_log_example_covers_profiles_slices_volumes_and_maps() {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/scaling/lin_log_scaling.nc");
+        let file = File::open(&path).unwrap();
+
+        assert_eq!(file.dataset_info("/lin_log_1d").unwrap().shape, vec![256]);
+        assert_eq!(
+            file.dataset_info("/lin_log_2d").unwrap().shape,
+            vec![73, 145]
+        );
+        assert_eq!(
+            file.dataset_info("/lin_log_3d").unwrap().shape,
+            vec![24, 73, 145]
+        );
+
+        for path in ["/lin_log_1d", "/lin_log_2d", "/lin_log_3d"] {
+            let values = file.values(path, 1_000_000).unwrap();
+            let finite = values
+                .data
+                .iter()
+                .copied()
+                .filter(|value| value.is_finite())
+                .collect::<Vec<_>>();
+            assert!(finite.iter().copied().fold(f64::INFINITY, f64::min) <= 1.01e-3);
+            assert!(finite.iter().copied().fold(f64::NEG_INFINITY, f64::max) >= 9.9e5);
+        }
+
+        for path in ["/lin_log_2d", "/lin_log_3d"] {
+            let geolocation = file.geolocation(path).unwrap().unwrap();
+            assert_eq!(geolocation.latitude, "/lat");
+            assert_eq!(geolocation.longitude, "/lon");
+        }
+
+        let mixed = file.values("/mixed_specials_2d", 1_000_000).unwrap();
+        assert!(mixed.data.contains(&-9999.0));
+        assert!(mixed.data.contains(&0.0));
+        assert!(mixed.data.iter().any(|value| *value == -1.0));
+        assert!(mixed.data.iter().any(|value| value.is_nan()));
+        assert!(mixed.data.iter().any(|value| *value == f64::INFINITY));
+        assert!(mixed.data.iter().any(|value| *value == f64::NEG_INFINITY));
     }
 }

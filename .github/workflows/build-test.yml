@@ -23,8 +23,6 @@ jobs:
         include:
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-          - os: macos-15-intel
-            target: x86_64-apple-darwin
           - os: macos-15
             target: aarch64-apple-darwin
           - os: windows-2022
@@ -51,9 +49,20 @@ jobs:
           New-Item -ItemType Directory -Force -Path 'D:/c' | Out-Null
           'CARGO_HOME=D:/c' >> $env:GITHUB_ENV
 
+      - name: Cache Rust dependencies
+        if: runner.os != 'Windows'
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
       - name: Check crate boundaries
         if: runner.os == 'Linux'
         run: ./scripts/check-layering.sh
+
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Linux'
+        with:
+          python-version: '3.12'
 
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
@@ -62,11 +71,18 @@ jobs:
           sudo apt-get install -y build-essential clang cmake libclang-dev pkg-config \
             libhdf5-dev libnetcdf-dev libxcb1-dev libxrandr-dev libdbus-1-dev libx11-dev \
             libwayland-dev libegl-dev libxkbcommon-dev libxkbcommon-x11-dev \
-            libgl1-mesa-dev libvulkan-dev libgl1-mesa-dri xvfb xauth
+            libgl1-mesa-dev libvulkan-dev libgl1-mesa-dri xvfb xauth python3-venv \
+            hdf5-tools netcdf-bin
 
       - name: Install macOS build dependencies
         if: runner.os == 'macOS'
-        run: brew install hdf5 netcdf cmake pkg-config llvm
+        timeout-minutes: 12
+        run: |
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          export HOMEBREW_NO_INSTALL_CLEANUP=1
+          export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+          export HOMEBREW_NO_INSTALL_UPGRADE=1
+          brew install hdf5 netcdf cmake pkg-config llvm@18
 
       - uses: msys2/setup-msys2@v2
         if: runner.os == 'Windows'
@@ -97,11 +113,34 @@ jobs:
             env -u WAYLAND_DISPLAY LIBGL_ALWAYS_SOFTWARE=1 WGPU_BACKEND=gl \
             target/${{ matrix.target }}/debug/examples/graphics_smoke
 
+      - name: Install pinned independent CF checker
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m venv conformance/independent/ioos/.venv
+          conformance/independent/ioos/.venv/bin/python -m pip install \
+            -r conformance/independent/ioos/requirements.txt
+
+      - name: Verify conformance catalogs and implemented evidence
+        if: runner.os == 'Linux'
+        env:
+          CARGO_BUILD_TARGET: ${{ matrix.target }}
+        run: |
+          python3 -m unittest discover -s conformance/tests -v
+          python3 conformance/verify.py --all
+
+      - name: Retain conformance reports and check logs
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: conformance-${{ github.sha }}
+          path: conformance/results/
+          if-no-files-found: warn
+
       - name: Build and test on macOS
         if: runner.os == 'macOS'
         run: |
           source .github/scripts/build-hdf5-macos.sh
-          export LIBCLANG_PATH="$(brew --prefix llvm)/lib"
+          export LIBCLANG_PATH="$(brew --prefix llvm@18)/lib"
           cargo build --workspace --locked --target ${{ matrix.target }}
           cargo test --workspace --locked --target ${{ matrix.target }} -- --test-threads=1
 
@@ -122,6 +161,9 @@ jobs:
           export CC="$(cygpath -m /ucrt64/bin/gcc.exe)"
           export CXX="$(cygpath -m /ucrt64/bin/g++.exe)"
           export SNT3_HDF5_LIB_DIR="$(cygpath -m /ucrt64/lib)"
+          # Rebuild the SNT3 HDF5 adapter against UCRT64's shared HDF5. The
+          # crate's same-host SDK path records libhdf5.dll.a as a static archive.
+          source scripts/stage-snt3-sdk.sh "${{ matrix.target }}"
           test -f /ucrt64/include/netcdf_meta.h
           test -f /ucrt64/lib/libnetcdf.dll.a
           # hdf5-metno-sys checks a fixed list of DLL names; MSYS2 uses a versioned name.
@@ -133,3 +175,17 @@ jobs:
           cp "$hdf5_dll" /ucrt64/bin/hdf5.dll
           cargo build --workspace --locked --target-dir target/${{ matrix.target }}
           cargo test --workspace --locked --target-dir target/${{ matrix.target }} -- --test-threads=1
+          exe="target/${{ matrix.target }}/debug/h5jive.exe"
+          subsystem=$(objdump -p "$exe" | awk '$1 == "Subsystem" { print $2 }')
+          if [ "$subsystem" != "00000002" ]; then
+            echo "Expected the Windows GUI subsystem, got: ${subsystem:-missing}" >&2
+            exit 1
+          fi
+          version_output=$("$exe" --version)
+          case "$version_output" in
+            H5Jive\ v*) ;;
+            *)
+              echo "Windows CLI stdout is unavailable: ${version_output:-empty}" >&2
+              exit 1
+              ;;
+          esac

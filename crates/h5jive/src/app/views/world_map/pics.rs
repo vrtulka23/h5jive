@@ -33,7 +33,7 @@ pub(super) fn draw_pics_overlay(
             let color = if region_index == 0 {
                 palette.accent
             } else {
-                palette.fill
+                palette.pics_region
             };
             draw.add_rect(
                 view.project(origin, size, west, north),

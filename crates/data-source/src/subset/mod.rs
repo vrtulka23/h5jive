@@ -1,12 +1,14 @@
 //! Reusable bounded NetCDF geographic inspection, coverage, and export.
 use super::{
     display_path, geographic_coordinate_role, select_geographic_axes, CoordinateCandidate, File,
-    Geolocation, GeolocationRule, ScanDirectionClass, ScanFilter, StagedOutput,
+    Geolocation, GeolocationRule, ScanDirection, ScanDirectionClass, ScanFilter, StagedOutput,
 };
 use netcdf::{self, AttributeValue as Attr, Variable};
 use std::path::{Path, PathBuf};
+mod dependencies;
 mod mosaic;
 mod native;
+mod provenance;
 mod series;
 use mosaic::*;
 use native::*;
@@ -69,8 +71,12 @@ pub struct SubsetVariable {
     pub shape: Vec<usize>,
     pub latitude: String,
     pub longitude: String,
+    pub latitude_bounds: Option<String>,
+    pub longitude_bounds: Option<String>,
     pub regular_grid: bool,
+    pub deduce_bounds: bool,
     pub time: Option<String>,
+    pub scan: Option<ScanDirection>,
 }
 fn spatial_shape(choice: &SubsetVariable) -> (usize, usize) {
     let axes = if choice.shape.len() == 4 {
@@ -124,6 +130,34 @@ impl MosaicMethod {
         }
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MosaicSampling {
+    FootprintOverlap,
+    Center,
+}
+impl Default for MosaicSampling {
+    fn default() -> Self {
+        Self::FootprintOverlap
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MosaicLimits {
+    pub max_cells: usize,
+    pub max_values: usize,
+}
+impl Default for MosaicLimits {
+    fn default() -> Self {
+        Self {
+            max_cells: 8_000_000,
+            max_values: 32_000_000,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MosaicChannelRange {
+    pub start: usize,
+    pub count: usize,
+}
 #[derive(Clone, Debug)]
 pub struct SubsetRequest {
     pub products: Vec<PathBuf>,
@@ -137,6 +171,10 @@ pub struct SubsetRequest {
     /// Leading dimension name when the source has no CF time coordinate.
     pub series_dimension: String,
     pub mosaic_method: MosaicMethod,
+    /// How source pixels are mapped onto the target grid.
+    pub mosaic_sampling: MosaicSampling,
+    /// Pixel scan-direction filter applied to every export mode and preview.
+    pub scan_filter: ScanFilter,
     pub resolution: f64,
     pub output: PathBuf,
     pub geolocation_rules: Vec<GeolocationRule>,
@@ -164,21 +202,44 @@ fn attr_string(v: &Variable<'_>, name: &str) -> String {
         _ => String::new(),
     }
 }
-fn attr_number(v: &Variable<'_>, name: &str) -> Option<f64> {
-    use Attr::*;
-    match v.attribute_value(name).and_then(Result::ok)? {
-        Double(x) => Some(x),
-        Float(x) => Some(x as f64),
-        Int(x) => Some(x as f64),
-        Short(x) => Some(x as f64),
-        Schar(x) => Some(x as f64),
-        Uint(x) => Some(x as f64),
-        Ushort(x) => Some(x as f64),
-        Uchar(x) => Some(x as f64),
-        Longlong(x) => Some(x as f64),
-        Ulonglong(x) => Some(x as f64),
-        _ => None,
+fn numeric_attribute(v: &Variable<'_>, name: &str) -> Vec<f64> {
+    crate::numeric::netcdf_attribute(v, name)
+}
+
+/// Shared unpacking for all exported coordinates. Missingness is evaluated
+/// before transformation, including NetCDF default fills and validity limits.
+fn physical_values<E>(variable: &Variable<'_>, extents: E) -> Result<Vec<f64>, String>
+where
+    E: TryInto<netcdf::Extents>,
+    E::Error: Into<netcdf::Error>,
+{
+    let metadata = crate::numeric::NumericMetadata::from_netcdf(variable)?;
+    macro_rules! integers {
+        ($ty:ty) => {{
+            use crate::numeric::integer::{Integer, IntegerValidity};
+            let validity = IntegerValidity::<$ty>::from_netcdf(variable)?;
+            return variable.get_values::<$ty, _>(extents).map_err(err)?.into_iter().map(|value| {
+                if validity.is_missing(value) { Ok(f64::NAN) }
+                else {
+                    let value = value.exact_f64().ok_or_else(|| format!("{} contains 64-bit integers that cannot be represented exactly by physical double export", variable.name()))?;
+                    Ok(metadata.decode_valid(value, crate::ValueEncoding::Physical))
+                }
+            }).collect();
+        }};
     }
+    match variable.vartype() {
+        netcdf::types::NcVariableType::Int(netcdf::types::IntType::I64) => integers!(i64),
+        netcdf::types::NcVariableType::Int(netcdf::types::IntType::U64) => integers!(u64),
+        _ => {}
+    }
+    let mut values = variable.get_values::<f64, _>(extents).map_err(err)?;
+    for value in &mut values {
+        *value = metadata.physical_value(*value).unwrap_or(f64::NAN);
+    }
+    Ok(values)
+}
+fn attr_number(v: &Variable<'_>, name: &str) -> Option<f64> {
+    numeric_attribute(v, name).first().copied()
 }
 fn all_variables(file: &netcdf::File) -> Result<Vec<String>, String> {
     fn visit(group: &netcdf::Group<'_>, prefix: &str, paths: &mut Vec<String>) {
@@ -209,7 +270,7 @@ pub fn inspect_subset_product(path: &Path) -> Result<Vec<SubsetVariable>, String
     inspect_subset_product_with_rules(path, &[])
 }
 
-/// Prefer H5Jive's configured geolocation discovery, then regular coordinate axes.
+/// Prefer generic NetCDF/CF discovery; DIPL rules fill nonstandard layouts.
 pub fn inspect_subset_product_with_rules(
     path: &Path,
     rules: &[GeolocationRule],
@@ -253,6 +314,16 @@ pub fn inspect_subset_product_with_rules(
                 .ok()
                 .flatten()
         });
+        let scan = preferred
+            .as_ref()
+            .and_then(|geo| geo.scan_direction.clone());
+        let latitude_bounds = preferred
+            .as_ref()
+            .and_then(|geo| geo.latitude_bounds.clone());
+        let longitude_bounds = preferred
+            .as_ref()
+            .and_then(|geo| geo.longitude_bounds.clone());
+        let deduce_bounds = preferred.as_ref().is_some_and(|geo| geo.deduce_bounds);
         let preferred_candidates = preferred.as_ref().and_then(|geo| {
             let latitude = geo.latitude.trim_start_matches('/');
             let longitude = geo.longitude.trim_start_matches('/');
@@ -324,8 +395,30 @@ pub fn inspect_subset_product_with_rules(
                         })
                         .cloned()
                 };
-                configured
-                    .and_then(|name| find_time(name))
+                let declared = attr_string(&v, "coordinates");
+                let cf_time = declared
+                    .split_whitespace()
+                    .filter_map(|name| {
+                        crate::cf::resolve_reference(path, name, |p| {
+                            file.variable(p.trim_start_matches('/')).is_some()
+                        })
+                        .ok()
+                    })
+                    .chain(find_time(&dim).into_iter())
+                    .find(|candidate| {
+                        file.variable(candidate.trim_start_matches('/'))
+                            .is_some_and(|time| {
+                                numeric(&time)
+                                    && time.dimensions().len() == 1
+                                    && time.dimensions()[0].name() == dim
+                                    && (attr_string(&time, "standard_name") == "time"
+                                        || attr_string(&time, "axis") == "T"
+                                        || attr_string(&time, "units").contains(" since "))
+                            })
+                    })
+                    .map(|path| path.trim_start_matches('/').to_owned());
+                cf_time
+                    .or_else(|| configured.and_then(|name| find_time(name)))
                     .or_else(|| find_time(&dim))
             } else {
                 None
@@ -335,17 +428,19 @@ pub fn inspect_subset_product_with_rules(
                 shape,
                 latitude: axes.latitude,
                 longitude: axes.longitude,
+                latitude_bounds,
+                longitude_bounds,
                 regular_grid: axes.regular_grid,
+                deduce_bounds,
                 time,
+                scan,
             });
         }
     }
     Ok(candidates)
 }
 fn value(v: &Variable<'_>, index: &[usize]) -> Result<f64, String> {
-    let data = v
-        .get_values::<f64, _>((index.to_vec(), vec![1; index.len()]))
-        .map_err(err)?;
+    let data = physical_values(v, (index.to_vec(), vec![1; index.len()]))?;
     data.into_iter()
         .next()
         .ok_or_else(|| "Empty coordinate read".into())
@@ -370,9 +465,7 @@ fn row_coords(
     }
     if choice.regular_grid {
         let latitude = value(&lat, &[row])?;
-        let longitudes = lon
-            .get_values::<f64, _>((vec![col], vec![len]))
-            .map_err(err)?;
+        let longitudes = physical_values(&lon, (vec![col], vec![len]))?;
         Ok((vec![latitude; len], longitudes))
     } else {
         let read = |coordinate: &Variable<'_>| {
@@ -381,10 +474,58 @@ fn row_coords(
             } else {
                 (vec![row, col], vec![1, len])
             };
-            coordinate.get_values::<f64, _>((start, count)).map_err(err)
+            physical_values(coordinate, (start, count))
         };
         Ok((read(&lat)?, read(&lon)?))
     }
+}
+fn scan_row(
+    file: &netcdf::File,
+    scan: &ScanDirection,
+    time: usize,
+    row: usize,
+    col: usize,
+    len: usize,
+) -> Result<Vec<ScanDirectionClass>, String> {
+    if scan.constant.is_some() || scan.path.is_empty() {
+        return Ok(vec![scan.classify(f64::NAN, None); len]);
+    }
+    let variable = file
+        .variable(scan.path.trim_start_matches('/'))
+        .ok_or_else(|| format!("Scan direction variable {} is missing", scan.path))?;
+    let fill = attr_number(&variable, "_FillValue");
+    let (start, count) = match variable.dimensions().len() {
+        4 => (vec![time, row, col, 0], vec![1, 1, len, 1]),
+        3 => (vec![time, row, col], vec![1, 1, len]),
+        _ => (vec![row, col], vec![1, len]),
+    };
+    let values = variable.get_values::<f64, _>((start, count)).map_err(err)?;
+    Ok(values
+        .into_iter()
+        .map(|value| scan.classify(value, fill))
+        .collect())
+}
+fn scan_row_allowed(
+    file: &netcdf::File,
+    scan: Option<&ScanDirection>,
+    filter: ScanFilter,
+    time: usize,
+    row: usize,
+    col: usize,
+    len: usize,
+) -> Result<Option<Vec<bool>>, String> {
+    if filter == ScanFilter::Both {
+        return Ok(None);
+    }
+    let Some(scan) = scan else {
+        return Ok(None);
+    };
+    Ok(Some(
+        scan_row(file, scan, time, row, col, len)?
+            .into_iter()
+            .map(|direction| filter.allows(Some(direction)))
+            .collect(),
+    ))
 }
 fn data_row(
     v: &Variable<'_>,
@@ -394,14 +535,38 @@ fn data_row(
     col: usize,
     len: usize,
 ) -> Result<Vec<f64>, String> {
+    data_row_channels(
+        v,
+        choice,
+        time,
+        row,
+        col,
+        len,
+        0,
+        choice.shape.get(3).copied().unwrap_or(1),
+    )
+}
+fn data_row_channels(
+    v: &Variable<'_>,
+    choice: &SubsetVariable,
+    time: usize,
+    row: usize,
+    col: usize,
+    len: usize,
+    channel_start: usize,
+    channel_count: usize,
+) -> Result<Vec<f64>, String> {
     let (start, count) = if choice.shape.len() == 4 {
-        (vec![time, row, col, 0], vec![1, 1, len, choice.shape[3]])
+        (
+            vec![time, row, col, channel_start],
+            vec![1, 1, len, channel_count],
+        )
     } else if choice.shape.len() == 3 {
         (vec![time, row, col], vec![1, 1, len])
     } else {
         (vec![row, col], vec![1, len])
     };
-    v.get_values::<f64, _>((start, count)).map_err(err)
+    physical_values(v, (start, count))
 }
 fn same_choice(file: &netcdf::File, choice: &SubsetVariable) -> Result<SubsetVariable, String> {
     let v = file
@@ -443,6 +608,15 @@ pub fn preview_subset_coverage(
     choice: &SubsetVariable,
     max_points: usize,
 ) -> Result<CoveragePreview, String> {
+    preview_subset_coverage_with_filter(products, choice, max_points, ScanFilter::Both)
+}
+/// Combined map coverage with an additional forward/backward scan filter.
+pub fn preview_subset_coverage_with_filter(
+    products: &[PathBuf],
+    choice: &SubsetVariable,
+    max_points: usize,
+    scan_filter: ScanFilter,
+) -> Result<CoveragePreview, String> {
     let (width, height) = (360, 180);
     let mut counts = vec![0_u16; width * height];
     let mut sampled_points = 0;
@@ -459,7 +633,12 @@ pub fn preview_subset_coverage(
             for chunk in (0..cols).step_by(4096) {
                 let len = (cols - chunk).min(4096);
                 let (lats, lons) = row_coords(&file, &choice, row, chunk, len)?;
+                let allowed =
+                    scan_row_allowed(&file, choice.scan.as_ref(), scan_filter, 0, row, chunk, len)?;
                 for local in (0..len).step_by(stride.max(1)) {
+                    if allowed.as_ref().is_some_and(|allowed| !allowed[local]) {
+                        continue;
+                    }
                     let lat = lats[local];
                     let lon = lons[local];
                     if !lat.is_finite() || !lon.is_finite() || !(-90.0..=90.0).contains(&lat) {
@@ -486,76 +665,12 @@ pub fn preview_subset_coverage(
         sampled_points,
     })
 }
-fn days(year: i64, month: i64, day: i64) -> Option<i64> {
-    if !(1..=12).contains(&month) {
-        return None;
-    }
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    let month_days = match month {
-        2 => {
-            if leap {
-                29
-            } else {
-                28
-            }
-        }
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    };
-    if !(1..=month_days).contains(&day) {
-        return None;
-    }
-    let y = year - if month <= 2 { 1 } else { 0 };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = month + if month > 2 { -3 } else { 9 };
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    Some(era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468)
-}
-fn parse_day(s: &str) -> Option<i64> {
-    let digits = s.chars().filter(|c| c.is_ascii_digit()).collect::<String>();
-    if digits.len() < 8 {
-        return None;
-    }
-    days(
-        digits[0..4].parse().ok()?,
-        digits[4..6].parse().ok()?,
-        digits[6..8].parse().ok()?,
-    )
-}
+#[cfg(test)]
 fn parse_origin_seconds(origin: &str) -> Option<f64> {
-    let date = parse_day(origin)?;
-    let time = origin
-        .get(10..)?
-        .trim()
-        .trim_start_matches('t')
-        .trim_start_matches('T')
-        .trim();
-    if time.is_empty() {
-        return Some(date as f64 * 86400.0);
-    }
-    let time = time
-        .strip_suffix('z')
-        .or_else(|| time.strip_suffix('Z'))
-        .unwrap_or(time);
-    if time.split_whitespace().count() != 1 {
-        return None;
-    }
-    let parts = time.split(':').collect::<Vec<_>>();
-    if !(2..=3).contains(&parts.len()) {
-        return None;
-    }
-    let hour = parts[0].parse::<u32>().ok()?;
-    let minute = parts[1].parse::<u32>().ok()?;
-    let second = if parts.len() == 3 {
-        parts[2].parse::<f64>().ok()?
-    } else {
-        0.0
-    };
-    if hour > 23 || minute > 59 || !(0.0..60.0).contains(&second) {
-        return None;
-    }
-    Some(date as f64 * 86400.0 + hour as f64 * 3600.0 + minute as f64 * 60.0 + second)
+    crate::cf::time::CfTimeAxis::parse(&format!("seconds since {origin}"), "proleptic_gregorian")
+        .ok()?
+        .epoch_seconds(0.0)
+        .ok()
 }
 fn time_window(
     file: &netcdf::File,
@@ -578,38 +693,24 @@ fn time_window(
         .as_ref()
         .ok_or("Time range requested, but no matching time coordinate was found")?;
     let v = file.variable(path).ok_or("Time coordinate missing")?;
-    let calendar = attr_string(&v, "calendar").to_ascii_lowercase();
-    if !calendar.is_empty()
-        && !["standard", "gregorian", "proleptic_gregorian"].contains(&calendar.as_str())
-    {
-        return Err(format!("Unsupported CF calendar: {calendar}"));
+    let axis = crate::cf::time::CfTimeAxis::parse(
+        &attr_string(&v, "units"),
+        &attr_string(&v, "calendar"),
+    )?;
+    let numeric = crate::numeric::NumericMetadata::from_netcdf(&v)?;
+    let from_time = if from.trim().is_empty() {
+        f64::NEG_INFINITY
+    } else {
+        axis.date_limit(from)?
+    };
+    let through_time = if through.trim().is_empty() {
+        f64::INFINITY
+    } else {
+        axis.date_limit(through)? + 86400.0
+    };
+    if from_time >= through_time {
+        return Err("Start date must not follow end date".into());
     }
-    let units = attr_string(&v, "units").to_ascii_lowercase();
-    let (unit, origin) = units
-        .split_once(" since ")
-        .ok_or("Time coordinate needs CF units such as 'hours since YYYY-MM-DD'")?;
-    let base = parse_origin_seconds(origin).ok_or("Could not parse CF time origin")?;
-    let seconds = if unit.starts_with("day") {
-        86400.0
-    } else if unit.starts_with("hour") {
-        3600.0
-    } else if unit.starts_with("minute") {
-        60.0
-    } else if unit.starts_with("second") {
-        1.0
-    } else {
-        return Err(format!("Unsupported time units: {unit}"));
-    };
-    let from_day = if from.trim().is_empty() {
-        i64::MIN
-    } else {
-        parse_day(from).ok_or("Invalid start date")?
-    };
-    let through_day = if through.trim().is_empty() {
-        i64::MAX
-    } else {
-        parse_day(through).ok_or("Invalid end date")?
-    };
     let mut first = None;
     let mut last = 0;
     for start in (0..len).step_by(4096) {
@@ -619,8 +720,11 @@ fn time_window(
             .map_err(err)?;
         for (offset, time) in times.into_iter().enumerate() {
             let i = start + offset;
-            let day = ((base + time * seconds) / 86400.0).floor() as i64;
-            if day >= from_day && day <= through_day {
+            if numeric.is_missing(time) {
+                return Err("CF time coordinate contains missing values".into());
+            }
+            let time = axis.epoch_seconds(numeric.decode(time, crate::ValueEncoding::Physical))?;
+            if time >= from_time && time < through_time {
                 first.get_or_insert(i);
                 last = i + 1;
             }
@@ -671,11 +775,12 @@ fn spatial_window(
         return Ok(None);
     }
     let ordered = if choice.regular_grid {
-        let longitude = file
-            .variable(&choice.longitude)
-            .ok_or("Longitude variable missing")?
-            .get_values::<f64, _>(..)
-            .map_err(err)?;
+        let longitude = physical_values(
+            &file
+                .variable(&choice.longitude)
+                .ok_or("Longitude variable missing")?,
+            ..,
+        )?;
         let mut columns = (0..cols)
             .filter(|&index| selected_columns[index])
             .collect::<Vec<_>>();
@@ -710,18 +815,139 @@ fn spatial_window(
         width,
     }))
 }
+/// Exported numeric variables are doubles in physical space. Packing and
+/// range attributes must describe that representation, never the source type.
+fn is_placeholder_standard_name(value: &str) -> bool {
+    let value = value.trim();
+    value.is_empty() || value.eq_ignore_ascii_case("unknown")
+}
+
+fn attribute_has_placeholder_standard_name(value: &Attr) -> bool {
+    match value {
+        Attr::Str(value) => is_placeholder_standard_name(value),
+        Attr::Strs(values) => values.len() == 1 && is_placeholder_standard_name(&values[0]),
+        _ => false,
+    }
+}
+
 fn copy_attrs(
     source: &Variable<'_>,
     target: &mut netcdf::VariableMut<'_>,
     skip: &[&str],
 ) -> Result<(), String> {
+    let numeric = crate::numeric::NumericMetadata::read(|name| numeric_attribute(source, name))?;
     for attr in source.attributes() {
-        if skip.contains(&attr.name()) {
+        let name = attr.name();
+        if name == "standard_name"
+            && attr
+                .value()
+                .is_ok_and(|value| attribute_has_placeholder_standard_name(&value))
+        {
             continue;
         }
+        if skip.contains(&name)
+            || matches!(
+                name,
+                "_FillValue"
+                    | "missing_value"
+                    | "scale_factor"
+                    | "add_offset"
+                    | "valid_range"
+                    | "valid_min"
+                    | "valid_max"
+                    | "actual_range"
+                    | "_Unsigned"
+                    | "_ChunkSizes"
+                    | "_DeflateLevel"
+                    | "_Shuffle"
+                    | "_Endianness"
+                    | "_Fletcher32"
+                    | "_Storage"
+                    | "_NoFill"
+            )
+        {
+            continue;
+        }
+        if name == "flag_masks" {
+            return Err(format!(
+                "{} uses bit-mask flags, which require an integer-preserving export",
+                source.name()
+            ));
+        }
+        if name == "flag_values" {
+            target
+                .put_attribute(name, numeric_attribute(source, name))
+                .map_err(err)?;
+        } else {
+            target
+                .put_attribute(name, attr.value().map_err(err)?)
+                .map_err(err)?;
+        }
+    }
+    if !skip.contains(&"valid_range") {
+        let (low, high) = numeric.physical_limits();
+        match (low, high) {
+            (Some(low), Some(high)) => {
+                target
+                    .put_attribute("valid_range", vec![low, high])
+                    .map_err(err)?;
+            }
+            (Some(low), None) => {
+                target.put_attribute("valid_min", low).map_err(err)?;
+            }
+            (None, Some(high)) => {
+                target.put_attribute("valid_max", high).map_err(err)?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn ensure_coordinate_metadata(
+    target: &mut netcdf::VariableMut<'_>,
+    role: crate::CoordinateRole,
+) -> Result<(), String> {
+    let (standard_name, units) = match role {
+        crate::CoordinateRole::Latitude => ("latitude", "degrees_north"),
+        crate::CoordinateRole::Longitude => ("longitude", "degrees_east"),
+    };
+    if attr_string(target, "standard_name").trim().is_empty() {
         target
-            .put_attribute(attr.name(), attr.value().map_err(err)?)
+            .put_attribute("standard_name", standard_name)
             .map_err(err)?;
+    }
+    if attr_string(target, "units").trim().is_empty() {
+        target.put_attribute("units", units).map_err(err)?;
+    }
+    Ok(())
+}
+fn ensure_long_name(target: &mut netcdf::VariableMut<'_>, long_name: &str) -> Result<(), String> {
+    if attr_string(target, "long_name").trim().is_empty() {
+        target.put_attribute("long_name", long_name).map_err(err)?;
+    }
+    Ok(())
+}
+fn ensure_units(target: &mut netcdf::VariableMut<'_>, units: &str) -> Result<(), String> {
+    if attr_string(target, "units").trim().is_empty() {
+        target.put_attribute("units", units).map_err(err)?;
+    }
+    Ok(())
+}
+fn ensure_time_coordinate_metadata(target: &mut netcdf::VariableMut<'_>) -> Result<(), String> {
+    if attr_string(target, "standard_name").trim().is_empty() {
+        target.put_attribute("standard_name", "time").map_err(err)?;
+    }
+    if target.attribute("units_metadata").is_none() {
+        let calendar = attr_string(target, "calendar").trim().to_ascii_lowercase();
+        if matches!(
+            calendar.as_str(),
+            "" | "standard" | "gregorian" | "proleptic_gregorian" | "julian"
+        ) {
+            target
+                .put_attribute("units_metadata", "leap_seconds: unknown")
+                .map_err(err)?;
+        }
     }
     Ok(())
 }
@@ -734,6 +960,23 @@ fn netcdf_name(name: &str) -> bool {
 }
 /// Write a new NetCDF-4 file using a temporary sibling, leaving existing files untouched.
 pub fn export_subset(request: &SubsetRequest) -> Result<String, String> {
+    export_subset_with_limits(request, MosaicLimits::default())
+}
+
+/// Export with explicit gridded-mosaic memory ceilings.
+pub fn export_subset_with_limits(
+    request: &SubsetRequest,
+    limits: MosaicLimits,
+) -> Result<String, String> {
+    export_subset_with_options(request, limits, None)
+}
+
+/// Export with explicit mosaic limits and an optional spectral-channel window.
+pub fn export_subset_with_options(
+    request: &SubsetRequest,
+    limits: MosaicLimits,
+    channels: Option<MosaicChannelRange>,
+) -> Result<String, String> {
     if !request.bounds.valid() {
         return Err("Invalid geographic bounds".into());
     }
@@ -743,11 +986,15 @@ pub fn export_subset(request: &SubsetRequest) -> Result<String, String> {
     if request.output.exists() {
         return Err("Output file already exists".into());
     }
+    let requested_variables = request.variables.clone();
+    let expanded = dependencies::expand(request)?;
+    let request = &expanded;
     let staged_output = StagedOutput::new(&request.output, "subset", "nc").map_err(err)?;
     let result = (|| {
         let mut out = netcdf::create(staged_output.path()).map_err(err)?;
-        out.add_attribute("Conventions", "CF-1.10").map_err(err)?;
-        out.add_attribute("history", "Subset exported by H5Jive")
+        out.add_attribute("Conventions", crate::cf::TARGET_VERSION)
+            .map_err(err)?;
+        out.add_attribute("title", "H5Jive subset export")
             .map_err(err)?;
         out.add_attribute("geospatial_lat_min", request.bounds.south)
             .map_err(err)?;
@@ -774,6 +1021,7 @@ pub fn export_subset(request: &SubsetRequest) -> Result<String, String> {
                         path,
                         &request.variables,
                         &request.geolocation_rules,
+                        request.scan_filter,
                         request.bounds,
                         &request.from_date,
                         &request.through_date,
@@ -802,13 +1050,26 @@ pub fn export_subset(request: &SubsetRequest) -> Result<String, String> {
                     &request.through_date,
                     request.resolution,
                     request.mosaic_method,
+                    request.mosaic_sampling,
+                    limits,
+                    channels,
+                    request.scan_filter,
                 )?
             }
         }
         if used == 0 {
             return Err("No selected product has values inside the bounds and time range".into());
         }
+        provenance::write(
+            &mut out,
+            request,
+            &requested_variables,
+            limits,
+            channels,
+            used,
+        )?;
         out.close().map_err(err)?;
+        dependencies::validate(staged_output.path())?;
         staged_output.publish_new(&request.output).map_err(err)?;
         Ok(format!(
             "Exported {used} products to {}",
@@ -894,6 +1155,62 @@ mod tests {
         }
         file.close().unwrap();
     }
+    fn footprint_grid(path: &Path, with_bounds: bool) {
+        let mut file = netcdf::create(path).unwrap();
+        if with_bounds {
+            file.add_dimension("row", 2).unwrap();
+            file.add_dimension("column", 2).unwrap();
+            for (name, units, values) in [
+                ("latitude", "degrees_north", [50.0, 50.0, 52.0, 52.0]),
+                ("longitude", "degrees_east", [10.0, 12.0, 10.0, 12.0]),
+            ] {
+                let mut coordinate = file.add_variable::<f64>(name, &["row", "column"]).unwrap();
+                coordinate.put_attribute("units", units).unwrap();
+                coordinate.put_values(&values, ..).unwrap();
+            }
+            file.add_dimension("nv4", 4).unwrap();
+            for (name, values) in [
+                (
+                    "latitude_bounds",
+                    [
+                        49.0, 49.0, 51.0, 51.0, 49.0, 49.0, 51.0, 51.0, 51.0, 51.0, 53.0, 53.0,
+                        51.0, 51.0, 53.0, 53.0,
+                    ],
+                ),
+                (
+                    "longitude_bounds",
+                    [
+                        9.0, 11.0, 11.0, 9.0, 11.0, 13.0, 13.0, 11.0, 9.0, 11.0, 11.0, 9.0, 11.0,
+                        13.0, 13.0, 11.0,
+                    ],
+                ),
+            ] {
+                file.add_variable::<f64>(name, &["row", "column", "nv4"])
+                    .unwrap()
+                    .put_values(&values, ..)
+                    .unwrap();
+            }
+            file.add_variable::<f32>("u10", &["row", "column"])
+                .unwrap()
+                .put_values(&[1.0, 2.0, 3.0, 4.0], ..)
+                .unwrap();
+        } else {
+            for (name, units, values) in [
+                ("latitude", "degrees_north", [50.0, 52.0]),
+                ("longitude", "degrees_east", [10.0, 12.0]),
+            ] {
+                file.add_dimension(name, 2).unwrap();
+                let mut coordinate = file.add_variable::<f64>(name, &[name]).unwrap();
+                coordinate.put_attribute("units", units).unwrap();
+                coordinate.put_values(&values, ..).unwrap();
+            }
+            file.add_variable::<f32>("u10", &["latitude", "longitude"])
+                .unwrap()
+                .put_values(&[1.0, 2.0, 3.0, 4.0], ..)
+                .unwrap();
+        }
+        file.close().unwrap();
+    }
 
     #[test]
     fn configured_time_coordinate_can_differ_from_dimension_name() {
@@ -941,6 +1258,7 @@ mod tests {
             longitude_bounds: String::new(),
             time_coordinate: "observation_time".into(),
             scan_direction: None,
+            ..Default::default()
         };
         let choice = inspect_subset_product_with_rules(&input, &[rule.clone()])
             .unwrap()
@@ -1102,6 +1420,8 @@ mod tests {
             through_date: String::new(),
             mode,
             mosaic_method: MosaicMethod::Mean,
+            mosaic_sampling: MosaicSampling::Center,
+            scan_filter: ScanFilter::Both,
             series_group: String::new(),
             series_dimension: "product".into(),
             resolution: 1.0,
@@ -1109,8 +1429,39 @@ mod tests {
             geolocation_rules: Vec::new(),
         }
     }
+    fn footprint_request(
+        input: &Path,
+        variable: SubsetVariable,
+        output: PathBuf,
+        sampling: MosaicSampling,
+    ) -> SubsetRequest {
+        let mut request = request(vec![input.to_path_buf()], output, SubsetMode::Mosaic);
+        request.variables = vec![variable];
+        request.bounds = SubsetBounds {
+            west: 9.0,
+            south: 49.0,
+            east: 13.0,
+            north: 53.0,
+        };
+        request.from_date = String::new();
+        request.through_date = String::new();
+        request.resolution = 0.5;
+        request.mosaic_sampling = sampling;
+        request
+    }
+    fn populated_cells(request: &SubsetRequest) -> usize {
+        export_subset(request).unwrap();
+        let file = netcdf::open(&request.output).unwrap();
+        file.variable("u10_count")
+            .unwrap()
+            .get_values::<u32, _>(..)
+            .unwrap()
+            .into_iter()
+            .filter(|&count| count > 0)
+            .count()
+    }
     #[test]
-    fn combined_series_rejects_different_packing_before_publication() {
+    fn combined_series_normalizes_different_packing_to_physical_values() {
         for regular in [true, false] {
             let dir = directory();
             let a = dir.join("a.nc");
@@ -1130,43 +1481,31 @@ mod tests {
                     .unwrap();
                 file.close().unwrap();
             }
-            let mut request = request(
-                vec![a, b.clone()],
-                dir.join("scale.nc"),
-                SubsetMode::TimeSeries,
-            );
-            assert!(export_subset(&request)
-                .unwrap_err()
-                .contains("scale_factor"));
-            assert!(!request.output.exists());
-            {
+            for (case, scale, offset, expected) in [
+                ("scale", 0.01, 0.0, 1.0),
+                ("offset", 0.1, 1.0, 11.0),
+                ("matching", 0.1, 0.0, 10.0),
+            ] {
                 let mut file = netcdf::append(&b).unwrap();
                 let mut variable = file.variable_mut("u10").unwrap();
-                variable.put_attribute("scale_factor", 0.1).unwrap();
-                variable.put_attribute("add_offset", 1.0).unwrap();
+                variable.put_attribute("scale_factor", scale).unwrap();
+                variable.put_attribute("add_offset", offset).unwrap();
                 file.close().unwrap();
+                let request = request(
+                    vec![a.clone(), b.clone()],
+                    dir.join(format!("{case}.nc")),
+                    SubsetMode::TimeSeries,
+                );
+                export_subset(&request).unwrap();
+                let file = netcdf::open(&request.output).unwrap();
+                let variable = file.variable("u10").unwrap();
+                assert!(variable.attribute("scale_factor").is_none());
+                assert!(variable.attribute("add_offset").is_none());
+                assert_eq!(
+                    variable.get_values::<f64, _>(..).unwrap(),
+                    [vec![1.0; 4], vec![expected; 4]].concat()
+                );
             }
-            request.output = dir.join("offset.nc");
-            assert!(export_subset(&request).unwrap_err().contains("add_offset"));
-            assert!(!request.output.exists());
-            {
-                let mut file = netcdf::append(&b).unwrap();
-                file.variable_mut("u10")
-                    .unwrap()
-                    .put_attribute("add_offset", 0.0)
-                    .unwrap();
-                file.close().unwrap();
-            }
-            request.output = dir.join("matching.nc");
-            export_subset(&request).unwrap();
-            let file = netcdf::open(&request.output).unwrap();
-            let variable = file.variable("u10").unwrap();
-            assert_eq!(attr_number(&variable, "scale_factor"), Some(0.1));
-            assert_eq!(
-                variable.get_values::<f64, _>(..).unwrap(),
-                [vec![10.0; 4], vec![100.0; 4]].concat()
-            );
-            drop(file);
             std::fs::remove_dir_all(dir).unwrap();
         }
     }
@@ -1297,6 +1636,104 @@ mod tests {
             .unwrap();
         assert!(means.iter().any(|&x| x == 4.0));
         assert!(counts.iter().any(|&x| x == 2));
+    }
+    #[test]
+    fn footprint_overlap_is_default_and_uses_explicit_corner_bounds() {
+        assert_eq!(MosaicSampling::default(), MosaicSampling::FootprintOverlap);
+        let dir = directory();
+        let input = dir.join("corners.nc");
+        footprint_grid(&input, true);
+        let variable = inspect_subset_product(&input)
+            .unwrap()
+            .into_iter()
+            .find(|choice| choice.path == "u10")
+            .unwrap();
+        assert!(variable.latitude_bounds.is_some());
+        assert!(variable.longitude_bounds.is_some());
+        let centers = footprint_request(
+            &input,
+            variable.clone(),
+            dir.join("centers.nc"),
+            MosaicSampling::Center,
+        );
+        let overlap = footprint_request(
+            &input,
+            variable,
+            dir.join("overlap.nc"),
+            MosaicSampling::FootprintOverlap,
+        );
+        let center_cells = populated_cells(&centers);
+        let overlap_cells = populated_cells(&overlap);
+        assert!(center_cells > 0);
+        assert!(
+            overlap_cells > center_cells,
+            "footprint overlap should fill more cells ({overlap_cells}) than centers ({center_cells})"
+        );
+    }
+    #[test]
+    fn footprint_overlap_uses_deduced_regular_grid_bounds() {
+        let dir = directory();
+        let input = dir.join("deduced.nc");
+        footprint_grid(&input, false);
+        let rule = GeolocationRule {
+            file_glob: "deduced.nc".into(),
+            latitude: "latitude".into(),
+            longitude: "longitude".into(),
+            deduce_bounds: true,
+            ..Default::default()
+        };
+        let variable = inspect_subset_product_with_rules(&input, std::slice::from_ref(&rule))
+            .unwrap()
+            .into_iter()
+            .find(|choice| choice.path == "u10")
+            .unwrap();
+        assert!(variable.regular_grid);
+        assert!(variable.deduce_bounds);
+        let centers = footprint_request(
+            &input,
+            variable.clone(),
+            dir.join("deduced_centers.nc"),
+            MosaicSampling::Center,
+        );
+        let overlap = footprint_request(
+            &input,
+            variable,
+            dir.join("deduced_overlap.nc"),
+            MosaicSampling::FootprintOverlap,
+        );
+        let center_cells = populated_cells(&centers);
+        let overlap_cells = populated_cells(&overlap);
+        assert!(center_cells > 0);
+        assert!(
+            overlap_cells > center_cells,
+            "deduced footprints should fill more cells ({overlap_cells}) than centers ({center_cells})"
+        );
+    }
+    #[test]
+    fn mosaic_limits_are_configurable() {
+        let dir = directory();
+        let input = dir.join("input.nc");
+        swath(&input, 2, 50.0, 2.0);
+        let request = request(vec![input], dir.join("limited.nc"), SubsetMode::Mosaic);
+        let cells_error = export_subset_with_limits(
+            &request,
+            MosaicLimits {
+                max_cells: 1,
+                max_values: 100,
+            },
+        )
+        .unwrap_err();
+        assert!(cells_error.contains("mosaic_max_cells"), "{cells_error}");
+        let values_error = export_subset_with_limits(
+            &request,
+            MosaicLimits {
+                max_cells: 100,
+                max_values: 1,
+            },
+        )
+        .unwrap_err();
+        assert!(values_error.contains("mosaic_max_values"), "{values_error}");
+        assert!(!request.output.exists());
     }
     #[test]
     fn mosaic_methods_choose_expected_overlapping_values() {
@@ -1488,6 +1925,8 @@ mod tests {
             through_date: String::new(),
             mode: SubsetMode::Native,
             mosaic_method: MosaicMethod::Mean,
+            mosaic_sampling: MosaicSampling::Center,
+            scan_filter: ScanFilter::Both,
             series_group: String::new(),
             series_dimension: "product".into(),
             resolution: 1.0,
@@ -1543,6 +1982,8 @@ mod tests {
             through_date: "2026-04-08".into(),
             mode: SubsetMode::Native,
             mosaic_method: MosaicMethod::Mean,
+            mosaic_sampling: MosaicSampling::Center,
+            scan_filter: ScanFilter::Both,
             series_group: String::new(),
             series_dimension: "product".into(),
             resolution: 0.25,
@@ -1613,6 +2054,8 @@ mod tests {
             through_date: "2013-01-06".into(),
             mode: SubsetMode::Native,
             mosaic_method: MosaicMethod::Mean,
+            mosaic_sampling: MosaicSampling::Center,
+            scan_filter: ScanFilter::Both,
             series_group: String::new(),
             series_dimension: "product".into(),
             resolution: 1.0,
@@ -1686,6 +2129,8 @@ mod tests {
             series_group: "swaths".into(),
             series_dimension: "product".into(),
             mosaic_method: MosaicMethod::Mean,
+            mosaic_sampling: MosaicSampling::Center,
+            scan_filter: ScanFilter::Both,
             resolution: 1.0,
             output: output.clone(),
             geolocation_rules: Vec::new(),
@@ -1790,6 +2235,8 @@ mod tests {
             through_date: "2013-01-06".into(),
             mode: SubsetMode::Mosaic,
             mosaic_method: MosaicMethod::Mean,
+            mosaic_sampling: MosaicSampling::Center,
+            scan_filter: ScanFilter::Both,
             series_group: String::new(),
             series_dimension: "product".into(),
             resolution: 0.5,
@@ -1814,6 +2261,180 @@ mod tests {
             .all(|(&value, count)| count == 0 || value.is_finite()));
         result.close().unwrap();
         std::fs::remove_file(output).unwrap();
+        std::fs::remove_dir(output_dir).unwrap();
+    }
+    #[test]
+    fn gome2_mosaic_exports_only_the_selected_channel_range() {
+        let input = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/satellite/gome2_band3_20130106_gome.nc");
+        let source = netcdf::open(&input).unwrap();
+        let variable = inspect_subset_product(&input)
+            .unwrap()
+            .into_iter()
+            .find(|choice| choice.path.ends_with("/OBSERVATIONS/radiance"))
+            .unwrap();
+        let (latitude, longitude) = (0..625)
+            .find_map(|row| {
+                let (latitudes, longitudes) = row_coords(&source, &variable, row, 0, 32).ok()?;
+                let radiance = source.variable(&variable.path)?;
+                let values = data_row(&radiance, &variable, 0, row, 0, 32).ok()?;
+                latitudes.into_iter().zip(longitudes).enumerate().find_map(
+                    |(column, (lat, lon))| {
+                        let values = &values[column * 64..(column + 1) * 64];
+                        (lat.is_finite()
+                            && lon.is_finite()
+                            && lat.abs() < 85.0
+                            && lon.abs() < 175.0
+                            && values[3].is_finite()
+                            && values[4].is_finite()
+                            && values[3] < 1.0e30
+                            && values[4] < 1.0e30)
+                            .then_some((lat, lon))
+                    },
+                )
+            })
+            .unwrap();
+        let output_dir = directory();
+        let output = output_dir.join("gome2_channel_range.nc");
+        let request = SubsetRequest {
+            products: vec![input],
+            variables: vec![variable],
+            bounds: SubsetBounds {
+                west: longitude - 1.0,
+                south: latitude - 1.0,
+                east: longitude + 1.0,
+                north: latitude + 1.0,
+            },
+            from_date: "2013-01-06".into(),
+            through_date: "2013-01-06".into(),
+            mode: SubsetMode::Mosaic,
+            mosaic_method: MosaicMethod::Mean,
+            mosaic_sampling: MosaicSampling::Center,
+            scan_filter: ScanFilter::Both,
+            series_group: String::new(),
+            series_dimension: "product".into(),
+            resolution: 0.5,
+            output: output.clone(),
+            geolocation_rules: Vec::new(),
+        };
+        let error = export_subset_with_options(
+            &request,
+            MosaicLimits::default(),
+            Some(MosaicChannelRange {
+                start: 63,
+                count: 2,
+            }),
+        )
+        .unwrap_err();
+        assert!(error.contains("has 64 channels"), "{error}");
+        export_subset_with_options(
+            &request,
+            MosaicLimits::default(),
+            Some(MosaicChannelRange { start: 3, count: 2 }),
+        )
+        .unwrap();
+        let result = netcdf::open(&output).unwrap();
+        assert_eq!(
+            result
+                .variable("radiance")
+                .unwrap()
+                .dimensions()
+                .last()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(
+            result
+                .variable("channel_0")
+                .unwrap()
+                .get_values::<i64, _>(..)
+                .unwrap(),
+            vec![3, 4]
+        );
+        result.close().unwrap();
+        std::fs::remove_file(output).unwrap();
+        std::fs::remove_dir(output_dir).unwrap();
+    }
+    #[test]
+    fn gome2_mosaic_respects_scan_direction_filter() {
+        let input = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/satellite/gome2_band3_20130106_gome.nc");
+        let rule = GeolocationRule {
+            file_glob: "*_gome.nc".into(),
+            observation_group: "OBSERVATIONS".into(),
+            coordinate_group: "GEODATA".into(),
+            latitude: "latitude".into(),
+            longitude: "longitude".into(),
+            latitude_bounds: "latitude_bounds".into(),
+            longitude_bounds: "longitude_bounds".into(),
+            scan_direction: Some(crate::ScanDirectionRule {
+                group: "coordinate".into(),
+                variable: "scan_direction".into(),
+                forward_values: vec![1],
+                backward_values: vec![2],
+                forward_groups: Vec::new(),
+                backward_groups: Vec::new(),
+                default_filter: ScanFilter::Forward,
+            }),
+            ..Default::default()
+        };
+        let variable = inspect_subset_product_with_rules(&input, std::slice::from_ref(&rule))
+            .unwrap()
+            .into_iter()
+            .find(|choice| choice.path.ends_with("/OBSERVATIONS/radiance"))
+            .expect("GOME-2 radiance should be discoverable");
+        assert!(variable.scan.is_some());
+        let output_dir = directory();
+        let mut totals = [0_u64; 3];
+        for (index, filter) in [ScanFilter::Both, ScanFilter::Forward, ScanFilter::Backward]
+            .into_iter()
+            .enumerate()
+        {
+            let output = output_dir.join(format!("gome2_scan_{index}.nc"));
+            let request = SubsetRequest {
+                products: vec![input.clone()],
+                variables: vec![variable.clone()],
+                bounds: SubsetBounds {
+                    west: -180.0,
+                    south: -90.0,
+                    east: 180.0,
+                    north: 90.0,
+                },
+                from_date: "2013-01-06".into(),
+                through_date: "2013-01-06".into(),
+                mode: SubsetMode::Mosaic,
+                mosaic_method: MosaicMethod::Mean,
+                mosaic_sampling: MosaicSampling::Center,
+                scan_filter: filter,
+                series_group: String::new(),
+                series_dimension: "product".into(),
+                resolution: 1.0,
+                output: output.clone(),
+                geolocation_rules: vec![rule.clone()],
+            };
+            export_subset_with_options(
+                &request,
+                MosaicLimits::default(),
+                Some(MosaicChannelRange { start: 0, count: 1 }),
+            )
+            .unwrap();
+            let result = netcdf::open(&output).unwrap();
+            totals[index] = result
+                .variable("radiance_count")
+                .unwrap()
+                .get_values::<u32, _>(..)
+                .unwrap()
+                .into_iter()
+                .map(u64::from)
+                .sum();
+            result.close().unwrap();
+            std::fs::remove_file(output).unwrap();
+        }
+        assert!(totals[0] > totals[1], "scan counts: {totals:?}");
+        assert!(totals[0] > totals[2], "scan counts: {totals:?}");
+        assert!(totals[1] > 0, "scan counts: {totals:?}");
+        assert!(totals[2] > 0, "scan counts: {totals:?}");
         std::fs::remove_dir(output_dir).unwrap();
     }
     #[test]

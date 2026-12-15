@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "catalogs": [
+    {
+      "id": "cf-1.13",
+      "path": "standards/cf-1.13/requirements.json"
+    },
+    {
+      "id": "scientific-numeric",
+      "path": "scientific/numeric/requirements.json"
+    },
+    {
+      "id": "scientific-reproducibility",
+      "path": "scientific/reproducibility/requirements.json"
+    },
+    {
+      "id": "scientific-reference-validation",
+      "path": "scientific/reference-validation/requirements.json"
+    },
+    {
+      "id": "hdf5-backend-1",
+      "path": "standards/hdf5-backend-1/requirements.json"
+    },
+    {
+      "id": "netcdf-model-1",
+      "path": "standards/netcdf-model-1/requirements.json"
+    }
+  ]
+}

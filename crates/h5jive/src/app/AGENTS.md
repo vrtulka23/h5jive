@@ -29,6 +29,24 @@ changing a cross-cutting flow.
    and compose after the runtime project; do not apply them from the runtime
    `DIPfile`. Build-only constants live in `settings/build/`. Use palette colors
    and the shared UI helpers rather than hardcoded theme colors.
+   GUI appearance profiles own interface chrome and non-data status colors.
+   Data color profiles (`DataColorProfile`, `Settings::data_colors`, and
+   `Settings::data_colormap`) own every data-semantic color: continuous
+   colormaps, colorbars, heatmap/volume/geospatial data rendering, data-value
+   table and statistics tinting, and NaN, +Inf, -Inf, fill, and their
+   visibility controls. Never use GUI palette colors for data semantics, and
+   never use data special colors for chrome or plugin status. Give new
+   non-data statuses dedicated `Palette` fields. Special-value colors must
+   pass the CIELAB contrast validation in `settings.rs` against the sampled
+   active colormap and the other special colors.
+   All buttons, including modal popup and dialog buttons, use the global button
+   colors from `ui_style.rs`, applied by `layout.rs`. Reuse the shared spacing
+   roles and text helpers from `ui_style.rs` for panels, compact controls,
+   dialog content, empty states, and inline validation. Do not locally override
+   `StyleColor::Button`,
+   `ButtonHovered`, or `ButtonActive` for popup actions, and do not reintroduce
+   accent-orange dialog buttons. Use `draw_dialog_button` for sized dialog
+   actions so the shared theme stays authoritative.
 5. Preserve Dear ImGui scope pairing and stable widget IDs. Use a bounded
    `ListClipper` or table scrolling for large lists. Keep view and plugin
    selections usable when files are absent or loading.
@@ -79,7 +97,9 @@ changing a cross-cutting flow.
    stack in `layout.rs` and `draw_notice_bubble` in `ui.rs`. This covers file
    opens, dataset scans and metadata, exports, searches, edits, view jobs, and
    plugin jobs. Derive loading text from active work; do not render separate
-   loading, progress, or job-completion text inline. Emit an Error notice when
+   loading, progress, or job-completion text inline. Loading bubbles are
+   per-task and cancellable for read-only work; cancellation must leave the
+   pre-loading caches and selection intact. Emit an Error notice when
    background work fails or a worker disconnects, even when a persistent panel
    error remains as an actionable fallback. Loading bubbles appear only while
    work is active. Info bubbles (neutral status) last 5 seconds, Success bubbles

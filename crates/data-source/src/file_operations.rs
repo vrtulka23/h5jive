@@ -1,7 +1,20 @@
 //! Shared admission and opening policy for mutations of HDF5 files.
 
 use crate::{display_path, error, DataError, Entry, File, Kind, Result};
-use hdf5_metno::{plist::ObjectCopy, File as H5File, Group};
+use hdf5_metno::{
+    plist::ObjectCopy,
+    types::{TypeDescriptor, VarLenAscii, VarLenUnicode},
+    File as H5File, Group, IndexType, IterationOrder, LinkType, Location, LocationType,
+    MinorErrorCode,
+};
+#[allow(deprecated)]
+use hdf5_metno_sys::h5d::H5Dvlen_reclaim;
+use hdf5_metno_sys::{
+    h5a::{H5Aread, H5Awrite},
+    h5o::{H5O_COPY_EXPAND_REFERENCE_FLAG, H5O_COPY_WITHOUT_ATTR_FLAG},
+    h5p::{H5Pset_copy_object, H5P_DEFAULT},
+    h5t::{H5T_class_t, H5Tdetect_class, H5Tis_variable_str},
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::Deref,
@@ -50,6 +63,20 @@ impl WritableFile {
                 {
                     thread::sleep(READ_HANDLE_RETRY_DELAY);
                 }
+                Err(err) if is_file_lock_conflict(&err) => {
+                    match H5File::with_options()
+                        .with_fapl(|fapl| fapl.file_locking(false))
+                        .open_rw(path)
+                    {
+                        Ok(file) => return Ok(Self { file, _lock: lock }),
+                        Err(lock_free_error) => {
+                            return Err(DataError(format!(
+                                "Cannot open {} for writing without HDF5 file locking: {lock_free_error}. Close any other program using the file and retry.",
+                                display_path(path)
+                            )))
+                        }
+                    }
+                }
                 Err(err) => {
                     return Err(DataError(format!(
                         "Cannot open {} for writing: {err}",
@@ -60,6 +87,13 @@ impl WritableFile {
         }
         unreachable!()
     }
+}
+
+fn is_file_lock_conflict(error: &hdf5_metno::Error) -> bool {
+    let message = error.to_string();
+    error.contains_minor(MinorErrorCode::CantLockFile)
+        || message.contains("unable to lock file")
+        || message.contains("already open for read-only")
 }
 
 impl Deref for WritableFile {
@@ -98,8 +132,86 @@ pub struct CopyOutcome {
     pub error: Option<String>,
 }
 
-/// Copy an HDF5 object with optional reference-expansion properties.
-pub fn copy_hdf5_object(
+fn validate_attribute_references(
+    names: Vec<String>,
+    mut open: impl FnMut(&str) -> hdf5_metno::Result<hdf5_metno::Attribute>,
+    object_path: &str,
+) -> Result<()> {
+    for name in names {
+        let attribute = open(&name).map_err(error)?;
+        let dtype = attribute.dtype().map_err(error)?;
+        let has_references = hdf5_metno::sync::sync(|| unsafe {
+            H5Tdetect_class(dtype.id(), H5T_class_t::H5T_REFERENCE) > 0
+        });
+        if has_references {
+            return Err(error(format!(
+                "attribute {name} on {object_path} contains HDF5 object references (for example NetCDF-4 dimension scales), which cannot be remapped safely"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_group_copy_attributes(group: &Group, object_path: &str) -> Result<()> {
+    validate_attribute_references(
+        group.attr_names().map_err(error)?,
+        |name| group.attr(name),
+        object_path,
+    )?;
+    for (name, link) in group
+        .links(IndexType::Name, IterationOrder::Increasing)
+        .map_err(error)?
+    {
+        if link.link_type != LinkType::Hard {
+            continue;
+        }
+        let child_path = if object_path == "/" {
+            format!("/{name}")
+        } else {
+            format!("{object_path}/{name}")
+        };
+        let info = group.loc_info_by_name(&name).map_err(error)?;
+        match info.loc_type {
+            LocationType::Group => {
+                let child = group.group(&name).map_err(error)?;
+                validate_group_copy_attributes(&child, &child_path)?;
+            }
+            LocationType::Dataset => {
+                let child = group.dataset(&name).map_err(error)?;
+                validate_attribute_references(
+                    child.attr_names().map_err(error)?,
+                    |attribute| child.attr(attribute),
+                    &child_path,
+                )?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn validate_copy_source_object(
+    source: &H5File,
+    source_path: &str,
+    kind: Hdf5ObjectKind,
+) -> Result<()> {
+    match kind {
+        Hdf5ObjectKind::Group => {
+            let group = source.group(source_path).map_err(error)?;
+            validate_group_copy_attributes(&group, source_path)
+        }
+        Hdf5ObjectKind::Dataset => {
+            let dataset = source.dataset(source_path).map_err(error)?;
+            validate_attribute_references(
+                dataset.attr_names().map_err(error)?,
+                |name| dataset.attr(name),
+                source_path,
+            )
+        }
+    }
+}
+
+fn copy_hdf5_object_unchecked(
     source: &H5File,
     source_path: &str,
     destination_parent: &Group,
@@ -115,7 +227,164 @@ pub fn copy_hdf5_object(
             dataset.copy_to_with_props(destination_parent, name, properties.map(|v| &**v), None)
         }),
     }
-    .map_err(error)
+    .map_err(error)?;
+    if properties.is_some_and(ObjectCopy::copy_without_attr) {
+        restore_copied_attributes(source, source_path, destination_parent, name, kind)?;
+    }
+    Ok(())
+}
+
+/// Copy an HDF5 object with optional reference-expansion properties.
+pub fn copy_hdf5_object(
+    source: &H5File,
+    source_path: &str,
+    destination_parent: &Group,
+    name: &str,
+    kind: Hdf5ObjectKind,
+    properties: Option<&ObjectCopy>,
+) -> Result<()> {
+    validate_copy_source_object(source, source_path, kind)?;
+    copy_hdf5_object_unchecked(
+        source,
+        source_path,
+        destination_parent,
+        name,
+        kind,
+        properties,
+    )
+}
+
+#[allow(deprecated)]
+fn copy_h5_attributes(source: &Location, destination: &Location) -> Result<()> {
+    for name in source.attr_names().map_err(error)? {
+        if destination.attr(&name).is_ok() {
+            destination.delete_attr(&name).map_err(error)?;
+        }
+        let source_attr = source.attr(&name).map_err(error)?;
+        let dtype = source_attr.dtype().map_err(error)?;
+        let descriptor = dtype.to_descriptor().map_err(error)?;
+        let space = source_attr.space().map_err(error)?;
+        let encoding = source_attr.create_plist().map_err(error)?.char_encoding();
+        let destination_attr = destination
+            .new_attr_builder()
+            .char_encoding(encoding)
+            .empty_as(dtype.clone())
+            .shape(space.extents().map_err(error)?)
+            .create(name.as_str())
+            .map_err(error)?;
+
+        match descriptor {
+            TypeDescriptor::VarLenAscii => {
+                let values = source_attr.read_raw::<VarLenAscii>().map_err(error)?;
+                destination_attr
+                    .as_writer()
+                    .write_raw(values.as_slice())
+                    .map_err(error)?;
+                continue;
+            }
+            TypeDescriptor::VarLenUnicode => {
+                let values = source_attr.read_raw::<VarLenUnicode>().map_err(error)?;
+                destination_attr
+                    .as_writer()
+                    .write_raw(values.as_slice())
+                    .map_err(error)?;
+                continue;
+            }
+            _ => {}
+        }
+
+        let byte_len = dtype
+            .size()
+            .checked_mul(space.size())
+            .ok_or_else(|| error(format!("Attribute {name} is too large to copy")))?;
+        let mut buffer = vec![0_u128; byte_len.div_ceil(std::mem::size_of::<u128>())];
+        let source_id = source_attr.id();
+        let destination_id = destination_attr.id();
+        let dtype_id = dtype.id();
+        let read_result = hdf5_metno::sync::sync(|| unsafe {
+            H5Aread(source_id, dtype_id, buffer.as_mut_ptr().cast())
+        });
+        if read_result < 0 {
+            let _ = destination.delete_attr(&name);
+            return Err(error(format!("Could not read attribute {name}")));
+        }
+        let write_result = hdf5_metno::sync::sync(|| unsafe {
+            H5Awrite(destination_id, dtype_id, buffer.as_ptr().cast())
+        });
+        let reclaim_result = if h5_type_has_vlen_data(dtype_id) {
+            hdf5_metno::sync::sync(|| unsafe {
+                H5Dvlen_reclaim(
+                    dtype_id,
+                    space.id(),
+                    H5P_DEFAULT,
+                    buffer.as_mut_ptr().cast(),
+                )
+            })
+        } else {
+            0
+        };
+        if write_result < 0 {
+            let _ = destination.delete_attr(&name);
+            return Err(error(format!("Could not write attribute {name}")));
+        }
+        if reclaim_result < 0 {
+            return Err(error(format!("Could not release attribute {name} data")));
+        }
+    }
+    Ok(())
+}
+
+fn h5_type_has_vlen_data(dtype_id: hdf5_metno_sys::h5i::hid_t) -> bool {
+    hdf5_metno::sync::sync(|| unsafe {
+        H5Tdetect_class(dtype_id, H5T_class_t::H5T_VLEN) > 0 || H5Tis_variable_str(dtype_id) > 0
+    })
+}
+
+fn copy_h5_attribute_tree(source: &Group, destination: &Group) -> Result<()> {
+    copy_h5_attributes(source, destination)?;
+    for (name, link) in source
+        .links(IndexType::Name, IterationOrder::Increasing)
+        .map_err(error)?
+    {
+        if link.link_type != LinkType::Hard {
+            continue;
+        }
+        let source_info = source.loc_info_by_name(&name).map_err(error)?;
+        if source_info.loc_type == LocationType::Group {
+            let source_group = source.group(&name).map_err(error)?;
+            let destination_group = destination.group(&name).map_err(error)?;
+            copy_h5_attribute_tree(&source_group, &destination_group)?;
+        } else {
+            let destination_info = destination.loc_info_by_name(&name).map_err(error)?;
+            let source_object = source.open_by_token(source_info.token).map_err(error)?;
+            let destination_object = destination
+                .open_by_token(destination_info.token)
+                .map_err(error)?;
+            copy_h5_attributes(&source_object, &destination_object)?;
+        }
+    }
+    Ok(())
+}
+
+fn restore_copied_attributes(
+    source: &H5File,
+    source_path: &str,
+    destination_parent: &Group,
+    name: &str,
+    kind: Hdf5ObjectKind,
+) -> Result<()> {
+    match kind {
+        Hdf5ObjectKind::Group => {
+            let source_group = source.group(source_path).map_err(error)?;
+            let destination_group = destination_parent.group(name).map_err(error)?;
+            copy_h5_attribute_tree(&source_group, &destination_group)
+        }
+        Hdf5ObjectKind::Dataset => {
+            let source_dataset = source.dataset(source_path).map_err(error)?;
+            let destination_dataset = destination_parent.dataset(name).map_err(error)?;
+            copy_h5_attributes(&source_dataset, &destination_dataset)
+        }
+    }
 }
 
 fn collect_copy_items(entry: &Entry, items: &mut BTreeMap<String, Hdf5ObjectKind>) {
@@ -177,15 +446,16 @@ fn open_copy_files(
     }
     let source = H5File::open(source_path).map_err(|e| e.to_string())?;
     let copy_properties = ObjectCopy::try_new().map_err(|e| format!("Copy properties: {e}"))?;
-    // Keep object references valid when H5Ocopy crosses file boundaries.
+    // Expand references so copied datasets keep resolving. Attributes are restored
+    // afterwards because HDF5 1.10 crashes while copying dense vlen attributes.
     let property_result = hdf5_metno::sync::sync(|| unsafe {
-        hdf5_metno_sys::h5p::H5Pset_copy_object(
+        H5Pset_copy_object(
             copy_properties.id(),
-            hdf5_metno_sys::h5o::H5O_COPY_EXPAND_REFERENCE_FLAG,
+            H5O_COPY_EXPAND_REFERENCE_FLAG | H5O_COPY_WITHOUT_ATTR_FLAG,
         )
     });
     if property_result < 0 {
-        return Err("Could not enable HDF5 reference copying".into());
+        return Err("Could not configure HDF5 object copying".into());
     }
     let destination = WritableFile::open(destination_path).map_err(|error| error.to_string())?;
     Ok((source, destination, copy_properties))
@@ -205,6 +475,10 @@ pub fn copy_missing_objects(
             .collect::<std::result::Result<Vec<_>, _>>()?;
         let (source, destination, copy_properties) =
             open_copy_files(source_path, destination_path)?;
+        for item in plan {
+            validate_copy_source_object(&source, &item.path, item.kind)
+                .map_err(|error| format!("{}: {error}", item.path))?;
+        }
         for (item, (parent_path, name)) in plan.iter().zip(paths) {
             if destination.link_exists(&item.path) {
                 continue;
@@ -215,7 +489,7 @@ pub fn copy_missing_objects(
                 destination.create_group(parent_path)
             }
             .map_err(|e| format!("{}: destination parent: {e}", item.path))?;
-            copy_hdf5_object(
+            copy_hdf5_object_unchecked(
                 &source,
                 &item.path,
                 &parent,

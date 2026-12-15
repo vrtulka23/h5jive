@@ -5,8 +5,8 @@ mod tests {
     use super::super::geospatial_point_budget;
     use super::*;
     use h5jive_data::{
-        export_subset, inspect_subset_product_with_rules, MosaicMethod, SubsetBounds, SubsetMode,
-        SubsetRequest,
+        export_subset, inspect_subset_product_with_rules, MosaicMethod, MosaicSampling,
+        SubsetBounds, SubsetMode, SubsetRequest,
     };
 
     #[test]
@@ -47,6 +47,8 @@ mod tests {
                 through_date: "2013-01-06".into(),
                 mode,
                 mosaic_method: MosaicMethod::Mean,
+                mosaic_sampling: MosaicSampling::FootprintOverlap,
+                scan_filter: ScanFilter::Both,
                 series_group: String::new(),
                 series_dimension: "product".into(),
                 resolution: 5.0,
@@ -125,6 +127,8 @@ mod tests {
                 through_date: "2026-04-02".into(),
                 mode,
                 mosaic_method: MosaicMethod::Mean,
+                mosaic_sampling: MosaicSampling::FootprintOverlap,
+                scan_filter: ScanFilter::Both,
                 series_group: String::new(),
                 series_dimension: "product".into(),
                 resolution: 0.25,
@@ -159,6 +163,64 @@ mod tests {
         }
         std::fs::remove_dir(directory).unwrap();
     }
+
+    #[test]
+    fn regular_grid_can_deduce_map_footprints_without_bounds_variables() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/plugins/spatiotemporal_subset/era5/ERA5_2026_04.nc");
+        let file = File::open(&path).unwrap();
+        let dataset = "u10";
+        let shape = file.dataset_info(dataset).unwrap().shape;
+        let mut geo = file.geolocation(dataset).unwrap().unwrap();
+        assert!(geo.latitude_bounds.is_none());
+        assert!(geo.longitude_bounds.is_none());
+
+        let raw = load_map_data(&file, dataset, &shape, &geo, Some(0), 0, 1000).unwrap();
+        assert!(raw.points.iter().all(|point| point.footprint.is_none()));
+
+        geo.deduce_bounds = true;
+        let deduced = load_map_data(&file, dataset, &shape, &geo, Some(0), 0, 1000).unwrap();
+        assert_eq!(deduced.points.len(), 21 * 17);
+        assert!(deduced.points.iter().all(|point| point.footprint.is_some()));
+        let footprint = deduced.points[0].footprint.unwrap();
+        let west = footprint
+            .iter()
+            .map(|corner| corner[0])
+            .fold(f32::INFINITY, f32::min);
+        let east = footprint
+            .iter()
+            .map(|corner| corner[0])
+            .fold(f32::NEG_INFINITY, f32::max);
+        let south = footprint
+            .iter()
+            .map(|corner| corner[1])
+            .fold(f32::INFINITY, f32::min);
+        let north = footprint
+            .iter()
+            .map(|corner| corner[1])
+            .fold(f32::NEG_INFINITY, f32::max);
+        assert!((east - west - 0.25).abs() < 1e-4);
+        assert!((north - south - 0.25).abs() < 1e-4);
+    }
+
+    #[test]
+    fn bundled_gridmet_example_uses_deduced_grid_footprints() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/climate/tmmn_2025.nc");
+        let file = File::open(&path).unwrap();
+        let dataset = "/air_temperature";
+        let geolocation = file
+            .geolocation_with_rules(dataset, &Settings::load().unwrap().dataset_rules)
+            .unwrap()
+            .unwrap();
+        assert!(geolocation.deduce_bounds);
+        let shape = file.dataset_info(dataset).unwrap().shape;
+        assert!(super::super::regular_grid_axes(&file, &shape, &geolocation));
+        let map = load_map_data(&file, dataset, &shape, &geolocation, Some(0), 0, 500).unwrap();
+        assert!(!map.points.is_empty());
+        assert!(map.points.iter().all(|point| point.footprint.is_some()));
+    }
+
     #[test]
     fn sampling_includes_both_ends_without_duplicates() {
         assert_eq!(sampled_indexes(48, 5), [0, 11, 23, 35, 47]);
@@ -167,19 +229,33 @@ mod tests {
 
     #[test]
     fn zoom_raises_detail_until_every_pixel_is_available() {
-        assert_eq!(geospatial_point_budget(30_000, 4.0, 1.0, 1_681_200), 30_000);
         assert_eq!(
-            geospatial_point_budget(30_000, 4.0, 2.0, 1_681_200),
+            geospatial_point_budget(30_000, 4.0, 1.0, 1_681_200, usize::MAX),
+            30_000
+        );
+        assert_eq!(
+            geospatial_point_budget(30_000, 4.0, 2.0, 1_681_200, usize::MAX),
             120_000
         );
         assert_eq!(
-            geospatial_point_budget(30_000, 4.0, 4.0, 1_681_200),
+            geospatial_point_budget(30_000, 4.0, 4.0, 1_681_200, usize::MAX),
             480_000
         );
         assert_eq!(
-            geospatial_point_budget(30_000, 4.0, 8.0, 1_681_200),
+            geospatial_point_budget(30_000, 4.0, 8.0, 1_681_200, usize::MAX),
             1_681_200
         );
+        assert_eq!(
+            geospatial_point_budget(30_000, 4.0, 8.0, 100_000_000, 1_000_000),
+            1_000_000
+        );
+    }
+
+    #[test]
+    fn stale_zoom_detail_is_subsampled_to_the_current_budget() {
+        assert_eq!(geo_point_stride(30_000, 30_000), 1);
+        assert_eq!(geo_point_stride(1_920_000, 30_000), 64);
+        assert_eq!(geo_point_stride(1_000_000, 1_000_000), 1);
     }
 
     #[test]
@@ -200,7 +276,7 @@ mod tests {
             .points
             .iter()
             .all(|point| (-90.0..=90.0).contains(&point.latitude)));
-        assert!(data.range.is_some_and(|(min, max)| min < max));
+        assert!(data.ranges.linear.is_some_and(|(min, max)| min < max));
         assert!(data
             .points
             .iter()
@@ -209,7 +285,7 @@ mod tests {
             .points
             .iter()
             .any(|point| point.scan_direction == Some(h5jive_data::ScanDirectionClass::Backward)));
-        let controls = GeoViewControls::new(true);
+        let controls = GeoViewControls::new(true, false);
         assert_eq!(controls.applied.scan_filter, ScanFilter::Both);
         assert!(data
             .points
@@ -248,7 +324,7 @@ mod tests {
                 .count()
                 > map.points.len() / 2
         );
-        assert!(map.range.is_some_and(|(min, max)| min < max));
+        assert!(map.ranges.linear.is_some_and(|(min, max)| min < max));
     }
 
     #[test]
@@ -295,7 +371,7 @@ mod tests {
                             .fold(f32::INFINITY, f32::min);
                     latitude_span > 1.0
                 }));
-            assert!(map.range.is_some_and(|(min, max)| min < max));
+            assert!(map.ranges.linear.is_some_and(|(min, max)| min < max));
         }
     }
 
@@ -399,16 +475,22 @@ mod tests {
             load_map_data_with_batch_limit(&file, dataset, &shape, &geo, Some(0), 32, 30_000, 0)
                 .unwrap();
         let plane = read_map_radiance_plane(&file, dataset, &shape, Some(0), 32).unwrap();
-        assert!(
-            read_map_radiance_plane_with_cancel(&file, dataset, &shape, Some(0), 32, &|| true,)
-                .unwrap_err()
-                .contains("cancelled")
-        );
+        assert!(read_map_radiance_plane_with_cancel(
+            &file,
+            dataset,
+            &shape,
+            Some(0),
+            32,
+            h5jive_data::ValueEncoding::Stored,
+            &|| true,
+        )
+        .unwrap_err()
+        .contains("cancelled"));
         let cached =
             load_map_data_with_radiance(&file, dataset, &shape, &geo, Some(0), 32, 30_000, &plane)
                 .unwrap();
-        assert_eq!(batched.range, rows.range);
-        assert_eq!(batched.range, cached.range);
+        assert_eq!(batched.ranges, rows.ranges);
+        assert_eq!(batched.ranges, cached.ranges);
         assert_eq!(batched.points.len(), rows.points.len());
         for (left, right) in batched.points.iter().zip(&rows.points) {
             assert_eq!(left.latitude, right.latitude);
@@ -458,6 +540,7 @@ mod tests {
             longitude_bounds: "longitude_bounds".into(),
             time_coordinate: String::new(),
             scan_direction: None,
+            ..Default::default()
         };
         let geo = file.geolocation_with_rules(path, &[rule]).unwrap().unwrap();
         let shape = file.dataset_info(path).unwrap().shape;
@@ -520,7 +603,7 @@ mod tests {
                 start.elapsed().as_secs_f64() * 1_000.0,
                 map.points.len()
             );
-            std::hint::black_box(map.range);
+            std::hint::black_box(map.ranges);
         }
     }
 }

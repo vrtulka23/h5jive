@@ -23,21 +23,68 @@
   transient state.
 
 - `settings/build/` contains compiled DIPL constants; `settings/runtime/`
-  contains release-owned DIPL defaults, schemas, and appearance profiles.
+  contains release-owned DIPL defaults, schemas, GUI appearance profiles, and
+  data color profiles.
   `settings/user/` is the persistent local project. Its `DIPfile` applies
   `overrides.dip` and registers local sources with `code[]`; it also owns the
   dataset cache. It is composed with the runtime project at startup and must be
   preserved in packaging and upgrade paths. Installed releases use the same
   `settings/runtime/` and `settings/user/` peer layout as the source checkout.
-- `examples/arrays/`, `examples/metadata/`, `examples/satellite/`, and
-  `examples/plugins/` keep the general, metadata-editor, geospatial, and
-  Plugin Lab fixtures separate.
+  First-install initialization derives source visibility switches from the
+  runtime catalog and writes `enabled = true` entries plus a commented root
+  override example. Existing user files stay intact. The release packaging
+  smoke launch creates the same starter file; an untouched starter still
+  permits migration of a legacy override file.
+- `examples/arrays/`, `examples/metadata/`, `examples/scaling/`,
+  `examples/satellite/`, `examples/climate/`, and `examples/plugins/` keep the
+  general, metadata-editor, scaling, geospatial, climate, and Plugin Lab
+  fixtures separate.
+  Release packaging copies this directory beside the executable and settings
+  tree; **Files → Example files** resolves that copy so installed builds can
+  open samples without embedding data in the executable.
 - `website/` is the static Astro project page; `docs/` is this mdBook guide.
+- `conformance/` owns versioned requirement inventories, links to implementation
+  and named regression tests, and a shared evidence verifier. It covers external
+  standards and scoped scientific contracts; it does not duplicate backend
+  implementation. See [Conformance and scientific assurance](conformance.md)
+  before adding or claiming standards support.
 
 General explanations for the active browser, inspector view, or plugin belong
 in **Help → Help for current section**, which opens a popup. Keep controls and
 viewers focused on the task; show loading, errors, and actionable empty states
 where they occur.
+
+`app/ui_style.rs` owns the shared GUI theme and spacing roles, applied once by
+the app shell. Reuse its panel, compact-control, dialog, tooltip, and table
+spacing instead of repeating numeric insets. The values come from the compiled
+DIPL project in `settings/build/gui_spacing.dip`; edit it and rebuild to change
+them. `settings/build/schemas/gui_spacing.dip` defines their defaults and bounds.
+These roles retain the existing
+desktop density: ordinary panels use 8 px padding, compact controls use 6/4 px
+item spacing, and dialog content and tooltips use 12/10 px padding. Simple
+prompts use the ordinary panel inset; do not add a second nested margin.
+View-specific plot geometry and data colors remain with their existing owners.
+Use the shared section titles, muted explanations and empty states, and inline
+validation/error text. These helpers preserve the font and scope their colors
+so neighboring controls keep the global theme. File, Attributes, and Statistics
+reuse `begin_property_table`; specialized coordinate and data tables retain
+their own layouts. Help popups continue through the `ui.rs` help helpers and
+`App::draw_help_popup`. Transient status still belongs in the notice stack.
+
+Plot toolbars use `draw_segmented_toggle`/`draw_choice_button` for non-data
+controls, with the global button colors, rounding, hover, pressed, and focus
+states. `gui_spacing.plot_button_height` gives value, zoom, encoding, and scale
+buttons the same compiled height. The Physical/Stored and Linear/Log controls
+are two-segment selectors: both options stay visible, the selected segment is
+highlighted, and clicking either segment selects it directly. All five figure
+views share a fixed-width value/control panel. `gui_spacing.plot_value_panel_width`
+defaults to 107 px as a floor; the panel grows only to the font-derived minimum
+needed for both full labels and the global button padding. The panel never
+shrinks with the canvas; undersized views ask for more room. Value filters put
+None/All and Zero on the first row, Positive and Negative on the second,
+followed by NaN/Fill and +Inf/-Inf. Special-value filters retain their
+data-profile colors. Changing encoding still reports `encoding_changed` through
+the shared navigation result and invalidates caches.
 
 The Metadata inspector validates and applies one typed attribute change at a
 time. Scalar values use their ordinary text form. Numeric arrays use
@@ -70,8 +117,10 @@ storage and is not changed by this operation.
 
 NetCDF convention metadata is edited only when its meaning can be validated
 without rewriting data. `coordinates` must name existing, compatible latitude
-and longitude variables. `bounds` must reference an existing variable with the
-coordinate's dimensions plus a trailing size-2 dimension. `grid_mapping` must
+and longitude variables. `bounds` must reference an existing numeric variable
+with the coordinate's actual dimension identities plus a trailing vertex
+dimension: size two for 1D coordinates and at least three for multidimensional
+coordinates. `grid_mapping` must
 reference one existing scalar variable, and `axis` must be `X`, `Y`, `Z`, or
 `T`. `units` and `standard_name` are ordinary nonempty text edits.
 `scale_factor`, `add_offset`, and `calendar` remain read-only until dedicated
@@ -79,10 +128,13 @@ editors exist because changing them changes how stored values are interpreted.
 
 ## Build and API reference
 
-The SNT3 runtime and build helper are pinned together at 0.11.1. The sys crate
-builds the matching bundled native source, including the MinGW thread-local
-storage and C++ runtime linking fixes. Windows builds use UCRT64's native
-compiler and HDF5 paths; no separate SNT3 source patch or build is needed.
+The SNT3 runtime and build helper are pinned together at 0.12.1. DIPL data
+patterns use exact array extents with `= none` when payloads are omitted.
+Windows builds source `scripts/stage-snt3-sdk.sh` before Cargo. It verifies the
+matching release SDK, rebuilds only the SNT3 HDF5 adapter from the crate's
+source against UCRT64's shared HDF5, and stages it with the SDK archives. This
+avoids the sys crate recording MinGW's `libhdf5.dll.a` import library as a
+static archive, which otherwise loads a second HDF5 runtime.
 
 The workspace uses the Dear ImGui 0.23 release train. ImPlot entry points take
 `PlotUi`; axis configuration runs in the `with_plot_setup` setup closure, and
@@ -116,18 +168,52 @@ cargo doc --workspace --no-deps
 `check-layering.sh` verifies the crate dependency directions and rejects new
 backend imports in the UI or raw channel polling outside the shared job layer.
 
+Numeric cache keys include `DatasetVersion` (the file slot's revision and
+Stored/Physical encoding). File opens and completed mutations advance the
+revision, including writes that report a partial failure. Encoding changes
+use the same view-cache invalidation path as selection changes, cancelling
+native tile jobs as well as overviews and refinements.
+
+`app/mutations.rs` owns shared write admission, reader suspension, reopening,
+and completion. Cell, bulk, and metadata jobs reuse `FileMutation`; Plugin Lab
+submits `PluginMutationRequest` values to the app-owned write job. Plugins
+never release loaded file handles themselves. Writes remain active across
+plugin invalidation and cannot be cancelled by navigation. The inspector is
+suspended while a loaded file is being written. Completion refreshes only the
+affected slot and its dependent panes, preserves valid selections, and reports
+reopen errors independently of operation errors. A failed operation still
+reopens and invalidates the destination because it may have partially changed.
+
 The H5Jive build script uses `scinumtools3::format_dip_file` to check and,
 when needed, format the build and runtime settings before generating compiled
 settings. Formatting uses the nearest DIPfile's style options and requires no
 installed `snt` CLI. All files are formatted successfully before any changes
 are written. User overrides and resources are never formatted by the build.
 
+Dataset source `path_fields` selects the optional date, time, orbit, and numeric
+index metadata in the Browser. Core resolves `auto` from regex captures and
+validates explicit selections. UI filters and columns share that resolved
+model; sorting uses semantic columns rather than positions in a variable table.
+Core compiles metadata search expressions once per filter rebuild, using the
+same parser for inline UI validation. Date/time masks use fixed-width digits
+with `*` wildcards; inclusive ranges ignore positions wildcarded at both ends
+so recurring month/minute ranges work independently of year/hour. Numeric
+filters retain prefix matching and add inclusive ranges. Filtering uses the
+cached metadata without opening product files; partial metadata matches when
+its known components permit a match. Search syntax and examples live in the
+current-section Help popup and tooltips.
+Index cache version 3 adds time and index values. Version 2 remains readable
+for unchanged date/orbit-only sources; other sources require an explicit
+refresh. Source regexes use parenthesized string concatenation, split at logical
+path boundaries. DIPL joins the fragments without extra whitespace; no regex
+extended-mode flag is needed. Dataset-format/geolocation definitions are independent.
+
 macOS CI and release builds source `.github/scripts/build-hdf5-macos.sh`.
 It builds checksum-verified HDF5 2.2.0 with the small
 `hdf5-btree-modify.patch`: `H5B2_modify` must initialize the internal-node
 callback's `changed` flag, just as it does for leaf nodes. Dense attribute
 writes can leave that flag untouched; reading its uninitialized value causes
-metadata-cache flush failures and a subsequent NetCDF close crash on Intel.
+metadata-cache flush failures and a subsequent NetCDF close crash.
 The script redirects a local copy of Homebrew NetCDF to the patched HDF5 so
 Cargo, SNT3, and packaged releases use the same library. A native smoke check
 updates a fresh copy of the metadata example ten times before Rust compilation.
@@ -138,6 +224,13 @@ macOS release packaging removes duplicate `LC_RPATH` entries after
 search paths to the same bundle path, which dyld rejects. The Windows installer
 smoke check launches from outside the source checkout so its runtime settings
 and user-project initialization are checked in the installed directory.
+
+Native release builds compile the source selected by the release tag. The
+manual workflow's "Use workflow from" selector chooses the workflow definition
+only. Release preparation rejects source with SNT3 sys older than 0.12.1,
+which lacks the SDK staging path and its MinGW fixes, and records the tagged
+commit. All platform jobs check out that exact commit so a later tag change
+cannot make them build different sources.
 
 Run the reproducible demo generator with:
 
@@ -158,6 +251,21 @@ The Band 3 sample is regenerated from a local Level 1B product with:
 cargo run -p h5jive --example generate_gome2_band3 -- \
   ../mock_datasets/GOME2/01/06/20130106101404Z_32260_gome.nc \
   examples/satellite/gome2_band3_20130106_gome.nc
+```
+
+The two-day GridMET sample is regenerated from an annual product with:
+
+```sh
+cargo run -p h5jive-data --example generate_gridmet_example -- \
+  ../mock_datasets/issue6_scale_offset/tmmn_2025.nc \
+  examples/climate/tmmn_2025.nc
+```
+
+The linear/logarithmic scaling fixture is regenerated with:
+
+```sh
+cargo run -p h5jive-data --example generate_lin_log_example -- \
+  examples/scaling/lin_log_scaling.nc
 ```
 
 ## Performance checks

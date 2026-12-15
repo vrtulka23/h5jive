@@ -4,8 +4,8 @@ set -euo pipefail
 
 # H5B2_modify leaves an internal-node callback's "changed" flag uninitialized.
 # Dense attribute writes can leave it untouched (H5HF_write does not change the
-# B-tree record). On Intel this causes cache flush failures and nc_close crashes.
-# Build the fixed library and make NetCDF use that same HDF5 instance.
+# B-tree record). This can cause cache flush failures and nc_close crashes. Build
+# the fixed library and make NetCDF use that same HDF5 instance.
 hdf5_version=2.2.0
 hdf5_build_root="${RUNNER_TEMP:?}/hdf5-patched"
 hdf5_prefix="$hdf5_build_root/install"

@@ -66,7 +66,16 @@ pub(crate) fn load_heatmap_tile(
     bounds: [usize; 4],
     replacement: f64,
 ) -> Result<HeatmapImage, String> {
-    load_heatmap_tile_with_cancel(file, path, shape, slice, bounds, replacement, &|| false)
+    load_heatmap_tile_with_cancel(
+        file,
+        path,
+        shape,
+        slice,
+        bounds,
+        replacement,
+        h5jive_data::ValueEncoding::Stored,
+        &|| false,
+    )
 }
 
 pub(crate) fn load_heatmap_tile_with_cancel(
@@ -76,6 +85,7 @@ pub(crate) fn load_heatmap_tile_with_cancel(
     slice: &TableSlice,
     bounds: [usize; 4],
     replacement: f64,
+    encoding: h5jive_data::ValueEncoding,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<HeatmapImage, String> {
     if cancelled() {
@@ -84,17 +94,21 @@ pub(crate) fn load_heatmap_tile_with_cancel(
     let [r0, r1, c0, c1] = bounds;
     let (start, count) = slice.region(shape, r0, r1, c0, c1);
     let region = file
-        .masked_region(path, &start, &count)
+        .masked_region_with_encoding(path, &start, &count, encoding)
         .map_err(|e| e.to_string())?;
     let mut values = Vec::with_capacity((r1 - r0) * (c1 - c0));
     let mut plotted = Vec::with_capacity(values.capacity());
+    let mut specials = Vec::with_capacity(values.capacity());
     for row in r0..r1 {
         if cancelled() {
             return Err("2D loading cancelled".into());
         }
         for column in c0..c1 {
-            let value = region.data[slice.region_offset(&count, row, column, &start)];
-            if SpecialValue::from_value(value, region.fill_value).is_some() {
+            let index = slice.region_offset(&count, row, column, &start);
+            let value = region.data[index];
+            let special = SpecialValue::from_region(&region, index);
+            specials.push(special);
+            if special.is_some() {
                 plotted.push(replacement);
             } else {
                 plotted.push(value);
@@ -103,15 +117,20 @@ pub(crate) fn load_heatmap_tile_with_cancel(
         }
     }
     flip_heatmap_plot_rows(&mut plotted, c1 - c0);
-    let mut range = None;
-    extend_finite_range(&mut range, &values, region.fill_value);
+    let mut ranges = ColorRanges::default();
+    for (&value, special) in values.iter().zip(&specials) {
+        if special.is_none() {
+            ranges.add_finite(value);
+        }
+    }
     Ok(HeatmapImage {
         bounds,
         grid: [r1 - r0, c1 - c0],
         values,
         plotted,
+        specials,
         fill_value: region.fill_value,
-        range,
+        ranges,
     })
 }
 
@@ -129,7 +148,16 @@ pub(crate) fn load_heatmap_overview(
     grid: [usize; 2],
 ) -> Result<HeatmapImage, String> {
     let bounds = [0, slice.rows(shape), 0, slice.columns(shape)];
-    load_heatmap_overview_with_cancel(file, path, shape, slice, bounds, grid, &|| false)
+    load_heatmap_overview_with_cancel(
+        file,
+        path,
+        shape,
+        slice,
+        bounds,
+        grid,
+        h5jive_data::ValueEncoding::Stored,
+        &|| false,
+    )
 }
 
 pub(crate) fn load_heatmap_overview_with_cancel(
@@ -139,6 +167,7 @@ pub(crate) fn load_heatmap_overview_with_cancel(
     slice: &TableSlice,
     bounds: [usize; 4],
     grid: [usize; 2],
+    encoding: h5jive_data::ValueEncoding,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<HeatmapImage, String> {
     let rows = slice.rows(shape);
@@ -155,6 +184,7 @@ pub(crate) fn load_heatmap_overview_with_cancel(
         .collect::<Vec<_>>();
     let mut values = vec![0.0; grid[0] * grid[1]];
     let mut plotted = vec![0.0; values.len()];
+    let mut specials = vec![None; values.len()];
     let mut fill_value = None;
     // Read only the rows represented in the overview. Large compressed datasets
     // may store one whole scanline per chunk, so reading skipped rows still
@@ -191,20 +221,22 @@ pub(crate) fn load_heatmap_overview_with_cancel(
                 sample_columns[last_column - 1] + 1,
             );
             let region = file
-                .masked_region(path, &start, &count)
+                .masked_region_with_encoding(path, &start, &count, encoding)
                 .map_err(|err| err.to_string())?;
             fill_value = region.fill_value;
             for row_bin in first_row..last_row {
                 for column_bin in first_column..last_column {
-                    let value = region.data[slice.region_offset(
+                    let offset = slice.region_offset(
                         &count,
                         sample_rows[row_bin],
                         sample_columns[column_bin],
                         &start,
-                    )];
+                    );
+                    let value = region.data[offset];
                     let index = row_bin * grid[1] + column_bin;
                     values[index] = value;
-                    if SpecialValue::from_value(value, region.fill_value).is_none() {
+                    specials[index] = SpecialValue::from_region(&region, offset);
+                    if specials[index].is_none() {
                         plotted[index] = value;
                     }
                 }
@@ -213,15 +245,20 @@ pub(crate) fn load_heatmap_overview_with_cancel(
         first_row = last_row;
     }
     flip_heatmap_plot_rows(&mut plotted, grid[1]);
-    let mut range = None;
-    extend_finite_range(&mut range, &values, fill_value);
+    let mut ranges = ColorRanges::default();
+    for (&value, special) in values.iter().zip(&specials) {
+        if special.is_none() {
+            ranges.add_finite(value);
+        }
+    }
     Ok(HeatmapImage {
         bounds,
         grid,
         values,
         plotted,
+        specials,
         fill_value,
-        range,
+        ranges,
     })
 }
 
@@ -232,24 +269,61 @@ pub(crate) fn scan_heatmap_range(
     shape: &[usize],
     slice: &TableSlice,
 ) -> Result<Option<(f64, f64)>, String> {
-    scan_heatmap_range_with_cancel(file, path, shape, slice, &|| false)
+    scan_heatmap_range_with_cancel(
+        file,
+        path,
+        shape,
+        slice,
+        h5jive_data::ValueEncoding::Stored,
+        &|| false,
+    )
 }
 
+#[cfg(test)]
+pub(crate) fn scan_heatmap_ranges(
+    file: &File,
+    path: &str,
+    shape: &[usize],
+    slice: &TableSlice,
+) -> Result<ColorRanges, String> {
+    scan_heatmap_ranges_with_cancel(
+        file,
+        path,
+        shape,
+        slice,
+        h5jive_data::ValueEncoding::Stored,
+        &|| false,
+    )
+}
+
+#[cfg(test)]
 pub(crate) fn scan_heatmap_range_with_cancel(
     file: &File,
     path: &str,
     shape: &[usize],
     slice: &TableSlice,
+    encoding: h5jive_data::ValueEncoding,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Option<(f64, f64)>, String> {
+    Ok(scan_heatmap_ranges_with_cancel(file, path, shape, slice, encoding, cancelled)?.linear)
+}
+
+pub(crate) fn scan_heatmap_ranges_with_cancel(
+    file: &File,
+    path: &str,
+    shape: &[usize],
+    slice: &TableSlice,
+    encoding: h5jive_data::ValueEncoding,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<ColorRanges, String> {
     let rows = slice.rows(shape);
     let columns = slice.columns(shape);
     if rows == 0 || columns == 0 {
-        return Ok(None);
+        return Ok(ColorRanges::default());
     }
     let tile_columns = columns.min(256);
     let tile_rows = rows.min((65_536 / tile_columns).max(1));
-    let mut range = None;
+    let mut ranges = ColorRanges::default();
     for row in (0..rows).step_by(tile_rows) {
         if cancelled() {
             return Err("2D loading cancelled".into());
@@ -266,10 +340,14 @@ pub(crate) fn scan_heatmap_range_with_cancel(
                 (column + tile_columns).min(columns),
             );
             let region = file
-                .masked_region(path, &start, &count)
+                .masked_region_with_encoding(path, &start, &count, encoding)
                 .map_err(|err| err.to_string())?;
-            extend_finite_range(&mut range, &region.data, region.fill_value);
+            for index in 0..region.data.len() {
+                if let Some(value) = region.finite_at(index) {
+                    ranges.add_finite(value);
+                }
+            }
         }
     }
-    Ok(range)
+    Ok(ranges)
 }

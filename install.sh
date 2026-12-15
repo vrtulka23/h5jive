@@ -4,7 +4,8 @@ set -eu
 
 usage() {
     cat <<'EOF'
-Usage: sh install.sh [--version TAG] [--uninstall]
+Usage: curl -fsSL .../install.sh | sh -s -- [--version TAG] [--uninstall]
+       sh install.sh [--version TAG] [--uninstall]
 
 Installs the latest release by default. No administrator access is needed.
 Set H5JIVE_INSTALL_DIR and H5JIVE_BIN_DIR to change the destinations.
@@ -108,7 +109,7 @@ if [ "$uninstall" = true ]; then
         exit 1
     fi
     if is_our_launcher; then rm -f "$link"; fi
-    rm -rf "$install_dir/H5Jive.app" "$install_dir/lib"
+    rm -rf "$install_dir/H5Jive.app" "$install_dir/lib" "$install_dir/examples"
     rm -f "$install_dir/h5jive" "$install_dir/README.md" "$install_dir/LICENSE"
     echo "Uninstalled H5Jive from $install_dir"
     echo "User settings retained at $install_dir/settings/user"
@@ -125,8 +126,11 @@ platform_os=$(uname -s)
 platform_arch=$(uname -m)
 case "$platform_os:$platform_arch" in
     Linux:x86_64|Linux:amd64) archive=h5jive-linux-x86_64.tar.gz ;;
-    Darwin:x86_64) archive=h5jive-macos-x86_64.tar.gz ;;
     Darwin:arm64|Darwin:aarch64) archive=h5jive-macos-aarch64.tar.gz ;;
+    Darwin:x86_64)
+        echo 'Intel macOS is no longer supported. v0.2.5 is the final Intel release; newer releases require Apple Silicon.' >&2
+        exit 1
+        ;;
     *) echo 'Unsupported platform; use the Windows PowerShell installer on Windows.' >&2; exit 1 ;;
 esac
 
@@ -157,7 +161,16 @@ fi
 parent=$(dirname "$install_dir")
 mkdir -p "$parent" "$bin_dir"
 stage=$(mktemp -d "$parent/.h5jive-install.XXXXXX")
-trap 'rm -rf "$stage"' 0
+cleanup_stage() {
+    if [ -d "$stage" ]; then
+        rm -rf "$stage" 2>/dev/null || {
+            sleep 1
+            rm -rf "$stage" 2>/dev/null ||
+                echo "Warning: temporary files remain at $stage" >&2
+        }
+    fi
+}
+trap cleanup_stage 0
 trap 'exit 1' 1 2 3 15
 
 echo "Downloading $archive"
@@ -236,13 +249,15 @@ if ! mv "$package" "$install_dir"; then
     exit 1
 fi
 quoted_target=$(printf '%s' "$install_dir/h5jive" | sed "s/'/'\\\\''/g")
+quoted_bin_dir=$(printf '%s' "$bin_dir" | sed "s/'/'\\\\''/g")
 if [ "$platform_os" = Darwin ]; then
     quoted_app=$(printf '%s' "$install_dir/H5Jive.app" | sed "s/'/'\\\\''/g")
     cat > "$stage/launcher" <<EOF
 #!/bin/sh
 # H5Jive launcher
 case "\${1:-}" in
-    -v|--version|-h|--help|--inspect|--settings-help)
+    -v|--version|-h|--help|--inspect|--settings-help|update)
+        export H5JIVE_BIN_DIR='$quoted_bin_dir'
         exec '$quoted_target' "\$@"
         ;;
 esac
@@ -270,6 +285,7 @@ else
     cat > "$stage/launcher" <<EOF
 #!/bin/sh
 # H5Jive launcher
+export H5JIVE_BIN_DIR='$quoted_bin_dir'
 exec '$quoted_target' "\$@"
 EOF
 fi

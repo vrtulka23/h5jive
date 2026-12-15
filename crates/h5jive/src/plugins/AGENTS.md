@@ -25,14 +25,20 @@ state. Share stateless data and drawing helpers when behavior overlaps.
    For numeric A/B choices, use `core::numeric_datasets` and
    `core::compatible_datasets`, then `app::dataset_choice_picker`. Filter the
    shared catalog for a plugin's required rank or shape instead of walking
-   each file tree and rebuilding a searchable picker.
+   each file tree and rebuilding a searchable picker. Use the shared
+   `app::fit_combo` helper for text dataset or source selectors instead of a
+   raw `combo_simple_string`. These helpers fit the popup width to the longest
+   item, cap it to the remaining panel width, use the large popup height, and
+   keep consistent popup padding. Do not add a plugin-specific scrolling child
+   window around a dataset selector.
    Use `app::BackgroundJob` for keyed worker tasks: start them outside the
    frame loop, poll results during frames, and cancel stale previews when
    selection or input changes. Keep write jobs alive until they finish.
    Report start failures, completion messages (use Success), worker disconnects,
    and all other transient operation status through `PluginContext.notices`. Implement
-   `active_task_labels()` for every long-running plugin job so the global
-   loading bubble includes it. Do not add a plugin status/message/error field or
+   `active_tasks()` for every long-running plugin job so the global loading
+   bubbles include it, and implement `cancel_task()` for cancellable reads.
+   Do not add a plugin status/message/error field or
    render loading, progress, or completion text inline; keep only persistent
    form validation and actionable empty/error states in the plugin panel.
    For map or globe previews, use `core::MapViewport`,
@@ -68,6 +74,11 @@ state. Share stateless data and drawing helpers when behavior overlaps.
    existing normal tooltip visible when Tutorial tips are off. Follow the
    shared `app/tutorial_tips.rs` helpers for tutorial and plain tooltips.
    Keep claims about value comparison or visualization precise.
+6. Comparison and operation status colors come from dedicated `Palette`
+   status fields. Do not use data special-value colors (`palette.nan`,
+   `palette.positive_inf`, `palette.negative_inf`, or `palette.fill`) for
+   plugin status, and do not use GUI status colors for dataset value
+   semantics. Data-semantic colors come from the active data color profile.
 
 Use the plain ASCII `-` sign in plugin UI labels and buttons. The bundled font
 can render the typographic minus `−` as `?`.

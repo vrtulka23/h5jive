@@ -99,7 +99,7 @@ impl State {
     }
 
     fn invalidate_preview(&mut self) {
-        self.job.cancel();
+        self.job.reset();
         self.preview = None;
         self.needs_redraw = true;
     }
@@ -108,11 +108,17 @@ impl State {
         self.job.is_busy()
     }
 
-    pub fn active_task_labels(&self) -> Vec<&'static str> {
+    pub fn active_tasks(&self) -> Vec<PluginLoadingTask> {
         if self.job.is_busy() {
-            vec!["value comparison"]
+            vec![PluginLoadingTask::ValueComparison]
         } else {
             Vec::new()
+        }
+    }
+
+    pub fn cancel_task(&mut self, task: PluginLoadingTask) {
+        if task == PluginLoadingTask::ValueComparison {
+            self.job.cancel();
         }
     }
 
@@ -305,6 +311,7 @@ fn load_preview(
         &key.slice,
         bounds,
         key.grid,
+        h5jive_data::ValueEncoding::Physical,
         cancelled,
     )?;
     let b = load_heatmap_overview_with_cancel(
@@ -314,6 +321,7 @@ fn load_preview(
         &key.slice,
         bounds,
         key.grid,
+        h5jive_data::ValueEncoding::Physical,
         cancelled,
     )?;
     let values = a
@@ -388,17 +396,34 @@ pub(super) fn draw_icon(draw: &DrawListMut<'_>, min: [f32; 2], max: [f32; 2], co
         .build();
 }
 
+pub(super) fn draw_help_details(ui: &Ui, palette: &Palette) {
+    help_heading(ui, palette, "Inputs and calculation");
+    help_paragraph(
+        ui,
+        palette,
+        "Choose a numeric dataset on the left, then a same-shaped dataset on the right from file A or B. Choose a difference or ratio; invalid values, fill values, nonfinite values, and ratios with a zero denominator are excluded from the calculated result.",
+    );
+    help_heading(ui, palette, "View and visibility");
+    help_paragraph(
+        ui,
+        palette,
+        "Select two dimensions for the 2D view and pin an index for every remaining dimension. The buttons beside the heatmap show or hide positive, zero, and negative results and special classes; their counts describe cells in the sampled preview.",
+    );
+}
+
 fn draw_preview(
     ui: &Ui,
     plot_ui: &PlotUi<'_>,
+    plot_context: &PlotContext,
     key: &PreviewKey,
     preview: &Preview,
     axis_names: &[String],
-    palette: &Palette,
+    settings: &Settings,
     decimals: usize,
     visibility: &mut ValueVisibility,
     tutorial_tips: bool,
 ) {
+    let palette = &settings.palette;
     let (min, max) = preview.range.unwrap_or((0.0, 1.0));
     if preview.range.is_none() {
         ui.text_disabled("No finite comparison values in this slice.");
@@ -408,11 +433,7 @@ fn draw_preview(
     let available = ui.content_region_avail();
     let plot_width = (available[0] - 75.0 - 128.0).max(100.0);
     let plot_height = available[1].max(310.0);
-    let map = if key.operation == Operation::Difference {
-        Colormap::RdBu
-    } else {
-        Colormap::Viridis
-    };
+    let map = registered_data_colormap(settings, plot_context);
     plot_ui.with_colormap(map, || {
         let title = format!(
             "##value-comparison-{}-{}-{}-{}-{:?}-{:?}",
@@ -431,6 +452,10 @@ fn draw_preview(
                     AxisFlags::NONE,
                 );
                 setup.setup_axes_limits(0.0, columns as f64, 0.0, rows as f64, PlotCond::Once);
+                setup.setup_axis_limits_constraints(Axis::X1, 0.0, columns as f64);
+                setup.setup_axis_limits_constraints(Axis::Y1, 0.0, rows as f64);
+                setup.setup_axis_zoom_constraints(Axis::X1, 1.0, columns as f64);
+                setup.setup_axis_zoom_constraints(Axis::Y1, 1.0, rows as f64);
             },
             |plot_ui| {
                 if visibility.any_enabled() {
@@ -441,6 +466,7 @@ fn draw_preview(
                         key.grid,
                         (min, max),
                         [0.0, 0.0, columns as f64, rows as f64],
+                        false,
                     );
                 }
                 if visibility.any_enabled()
@@ -527,9 +553,9 @@ fn draw_preview(
                 }
             },
         );
-        ui.same_line_with_spacing(0.0, 6.0);
+        ui.same_line_with_spacing(0.0, COMPACT_ITEM_SPACING[0]);
         plot_ui.colormap_scale("##comparison_scale", min, max, plot_height, map);
-        ui.same_line_with_spacing(0.0, 6.0);
+        ui.same_line_with_spacing(0.0, COMPACT_ITEM_SPACING[0]);
         ui.child_window("comparison_special_controls")
             .size([116.0, plot_height])
             .build(ui, || {
@@ -549,8 +575,19 @@ pub(super) fn draw(
     lab: &mut PluginLab,
     ui: &Ui,
     plot_ui: &PlotUi<'_>,
+    plot_context: &PlotContext,
     context: PluginContext<'_>,
 ) -> Option<Selection> {
+    let has_example = super::draw_example_pair_button(
+        ui,
+        lab,
+        context.settings,
+        context.file_paths,
+        "Value comparison A + B",
+    );
+    if has_example {
+        ui.spacing();
+    }
     let state = &mut lab.value_comparison;
     let choices = Arc::clone(
         state
@@ -558,7 +595,15 @@ pub(super) fn draw(
             .get_or_insert_with(|| Arc::new(numeric_datasets(context.files, 2))),
     );
     if choices.is_empty() {
-        ui.text_wrapped("Load a file with a numeric dataset of at least two dimensions.");
+        empty_state(
+            ui,
+            &context.settings.palette,
+            if has_example {
+                "Load a file with a numeric dataset of at least two dimensions, or use the example button above."
+            } else {
+                "Load a file with a numeric dataset of at least two dimensions."
+            },
+        );
         return None;
     }
     default_pair(
@@ -567,10 +612,10 @@ pub(super) fn draw(
         context.selection,
         context.settings.pinned_default,
     );
-    let _compact_spacing = ui.push_style_var(StyleVar::ItemSpacing([6.0, 4.0]));
+    let _compact_spacing = compact_controls(ui);
     let all = choices.iter().collect::<Vec<_>>();
     let available_width = ui.content_region_avail()[0];
-    let panel_gap = 6.0;
+    let panel_gap = COMPACT_ITEM_SPACING[0];
     let panel_width = ((available_width - panel_gap) * 0.5).max(1.0);
     ui.child_window("value_dataset_controls")
         .size([panel_width, 0.0])
@@ -732,6 +777,7 @@ pub(super) fn draw(
         .as_ref()
         .is_none_or(|(cached, _)| cached != &key)
         && state.job.key().is_none_or(|running| running != &key)
+        && !state.job.is_cancelled_for(&key)
     {
         state.invalidate_preview();
         state.start(context.file_paths, key.clone());
@@ -759,16 +805,21 @@ pub(super) fn draw(
             draw_preview(
                 ui,
                 plot_ui,
+                plot_context,
                 &key,
                 preview,
                 &axis_names,
-                &context.settings.palette,
+                context.settings,
                 context.settings.display_decimals,
                 &mut state.visibility,
                 context.settings.tutorial_tips,
             );
         }
-        Some((_, Err(error))) => ui.text_wrapped(format!("Could not compare datasets: {error}")),
+        Some((_, Err(error))) => inline_error(
+            ui,
+            &context.settings.palette,
+            format!("Could not compare datasets: {error}"),
+        ),
         None => {}
     }
     None
@@ -1023,6 +1074,7 @@ mod tests {
                     .draw(
                         ui,
                         &plot_ui,
+                        &plot_ctx,
                         &mut files,
                         &paths,
                         &settings,

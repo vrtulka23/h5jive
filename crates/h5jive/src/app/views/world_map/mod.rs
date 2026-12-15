@@ -11,6 +11,22 @@ pub(crate) struct GeoSource {
     pub(super) selection: Selection,
     pub(super) shape: Vec<usize>,
     pub(super) geolocation: Geolocation,
+    pub(super) has_pixel_bounds: bool,
+}
+
+fn regular_grid_axes(file: &File, shape: &[usize], geolocation: &Geolocation) -> bool {
+    if shape.len() < 2 {
+        return false;
+    }
+    let rows = shape[shape.len() - 2];
+    let columns = shape[shape.len() - 1];
+    file.dataset_info(&geolocation.latitude)
+        .ok()
+        .is_some_and(|info| info.numeric && info.shape == [rows])
+        && file
+            .dataset_info(&geolocation.longitude)
+            .ok()
+            .is_some_and(|info| info.numeric && info.shape == [columns])
 }
 
 pub(crate) fn coastlines() -> &'static Vec<Vec<[f32; 2]>> {
@@ -100,10 +116,124 @@ mod badge_position_tests {
             initial
         );
     }
+
+    #[test]
+    fn grid_labels_use_cardinal_directions() {
+        assert_eq!(format_longitude(-120), "120°W");
+        assert_eq!(format_longitude(0), "0°");
+        assert_eq!(format_longitude(45), "45°E");
+        assert_eq!(format_latitude(-30), "30°S");
+        assert_eq!(format_latitude(0), "0°");
+        assert_eq!(format_latitude(60), "60°N");
+    }
 }
 
 fn longitude_near(longitude: f32, reference: f32) -> f32 {
     reference + (longitude - reference + 180.0).rem_euclid(360.0) - 180.0
+}
+
+pub(super) const GRID_LABEL_FONT_SIZE: f32 = 11.0;
+pub(super) const LONGITUDE_LABEL_GAP: f32 = 46.0;
+pub(super) const LATITUDE_LABEL_GAP: f32 = 24.0;
+
+pub(super) fn format_longitude(longitude: i32) -> String {
+    match longitude {
+        0 => "0°".to_owned(),
+        value if value > 0 => format!("{value}°E"),
+        value => format!("{}°W", value.unsigned_abs()),
+    }
+}
+
+pub(super) fn format_latitude(latitude: i32) -> String {
+    match latitude {
+        0 => "0°".to_owned(),
+        value if value > 0 => format!("{value}°N"),
+        value => format!("{}°S", value.unsigned_abs()),
+    }
+}
+
+pub(super) fn grid_label_colors(palette: &Palette) -> ([f32; 4], [f32; 4]) {
+    let text = mix_color(palette.muted, palette.text, 0.35);
+    let mut background = palette.background;
+    background[3] = 0.78;
+    (text, background)
+}
+
+pub(super) fn draw_grid_label(
+    draw: &dear_app::imgui::DrawListMut<'_>,
+    position: [f32; 2],
+    text_size: [f32; 2],
+    label: &str,
+    text_color: [f32; 4],
+    background: [f32; 4],
+) {
+    draw.add_rect(
+        [position[0] - 3.0, position[1] - 1.0],
+        [
+            position[0] + text_size[0] + 3.0,
+            position[1] + text_size[1] + 1.0,
+        ],
+        background,
+    )
+    .filled(true)
+    .build();
+    draw.add_text(position, text_color, label);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_world_grid_labels(
+    ui: &Ui,
+    draw: &dear_app::imgui::DrawListMut<'_>,
+    frame_min: [f32; 2],
+    frame_size: [f32; 2],
+    origin: [f32; 2],
+    map_size: [f32; 2],
+    view: MapViewport,
+    grid_step: usize,
+    palette: &Palette,
+) {
+    let right = frame_min[0] + frame_size[0];
+    let bottom = frame_min[1] + frame_size[1];
+    let (text_color, background) = grid_label_colors(palette);
+    ui.with_font_and_size(Some(ui.current_font()), GRID_LABEL_FONT_SIZE, || {
+        let mut last_x = f32::NEG_INFINITY;
+        for longitude in (-180_i32..=180).step_by(grid_step) {
+            if longitude.abs() == 180 {
+                continue;
+            }
+            let x = project(origin, map_size, view, longitude as f32, 0.0)[0];
+            if x < frame_min[0] || x > right || x - last_x < LONGITUDE_LABEL_GAP {
+                continue;
+            }
+            last_x = x;
+            let label = format_longitude(longitude);
+            let text_size = ui.calc_text_size(&label);
+            let position = [
+                (x - text_size[0] * 0.5).clamp(frame_min[0] + 4.0, right - text_size[0] - 4.0),
+                bottom - text_size[1] - 4.0,
+            ];
+            draw_grid_label(draw, position, text_size, &label, text_color, background);
+        }
+
+        let mut last_y = f32::INFINITY;
+        for latitude in (-90_i32..=90).step_by(grid_step) {
+            if latitude.abs() == 90 {
+                continue;
+            }
+            let y = project(origin, map_size, view, 0.0, latitude as f32)[1];
+            if y < frame_min[1] || y > bottom || last_y - y < LATITUDE_LABEL_GAP {
+                continue;
+            }
+            last_y = y;
+            let label = format_latitude(latitude);
+            let text_size = ui.calc_text_size(&label);
+            let position = [
+                frame_min[0] + 4.0,
+                (y - text_size[1] * 0.5).clamp(frame_min[1] + 2.0, bottom - text_size[1] - 2.0),
+            ];
+            draw_grid_label(draw, position, text_size, &label, text_color, background);
+        }
+    });
 }
 
 pub(super) fn geospatial_point_budget(
@@ -111,9 +241,12 @@ pub(super) fn geospatial_point_budget(
     zoom_factor: f32,
     zoom: f32,
     total: usize,
+    limit: usize,
 ) -> usize {
     let level = zoom.log2().floor().max(0.0) as i32;
-    ((base as f64 * (zoom_factor as f64).powi(level)) as usize).min(total)
+    ((base as f64 * (zoom_factor as f64).powi(level)) as usize)
+        .min(total)
+        .min(limit)
 }
 
 impl App {
@@ -126,10 +259,13 @@ impl App {
         if cached == key {
             return Some(result);
         }
-        let loading_same_source = cached.file == key.file
+        let request_suspended =
+            self.geo.map_job.is_busy() || self.geo.map_job.is_cancelled_for(key);
+        let loading_same_source = cached.version == key.version
+            && cached.file == key.file
             && cached.path == key.path
             && result.is_ok()
-            && self.geo.map_job.is_busy();
+            && request_suspended;
         loading_same_source.then_some(result)
     }
 
@@ -165,10 +301,15 @@ impl App {
             .get(&cache_key)
             .cloned()
             .flatten()?;
+        let has_pixel_bounds = (geolocation.latitude_bounds.is_some()
+            && geolocation.longitude_bounds.is_some())
+            || (geolocation.deduce_bounds
+                && regular_grid_axes(&self.session.files[selection.file], &shape, &geolocation));
         Some(GeoSource {
             selection,
             shape,
             geolocation,
+            has_pixel_bounds,
         })
     }
 
@@ -180,6 +321,7 @@ impl App {
     ) -> Option<MapKey> {
         let source = source?;
         let key = MapKey {
+            version: self.dataset_version(source.selection.file),
             file: source.selection.file,
             path: source.selection.path.clone(),
             time: options.time,
@@ -199,6 +341,7 @@ impl App {
                             if let Some(plane) = plane {
                                 self.geo.map_plane = Some((
                                     MapPlaneKey {
+                                        version: running.version,
                                         file: running.file,
                                         path: running.path.clone(),
                                         time: running.time.unwrap_or(0),
@@ -231,6 +374,9 @@ impl App {
         {
             return Some(key);
         }
+        if self.geo.map_job.is_cancelled_for(&key) {
+            return Some(key);
+        }
         let file_path = self.session.file_paths[source.selection.file].clone();
         let path = source.selection.path.clone();
         let shape = source.shape.clone();
@@ -239,6 +385,7 @@ impl App {
         let spectral = options.pinned.min(shape[shape.len() - 1] - 1);
         let preview_points = max_points.min(self.settings.map_max_points);
         let plane_key = MapPlaneKey {
+            version: key.version,
             file: key.file,
             path: key.path.clone(),
             time: time.unwrap_or(0),
@@ -252,6 +399,7 @@ impl App {
             .map(|(_, plane)| Arc::clone(plane));
         let generation = Arc::clone(&self.geo.map_load_generation);
         let expected_generation = generation.load(Ordering::Relaxed);
+        let encoding = key.version.encoding;
         self.geo
             .map_job
             .start(key.clone(), move |job_cancelled, progress| {
@@ -282,13 +430,14 @@ impl App {
                             spectral,
                             rows,
                             columns,
+                            encoding,
                         };
                         if plane.is_none() {
                             plane = load_map_plane(&disk_key).map(Arc::new);
                         }
                     }
                     if plane.is_none() && single_time && rows.saturating_mul(columns) > 100_000 {
-                        if let Ok(preview) = load_map_preview(
+                        if let Ok(preview) = load_map_preview_with_encoding(
                             &file,
                             &path,
                             &shape,
@@ -296,6 +445,7 @@ impl App {
                             time,
                             spectral,
                             preview_points,
+                            encoding,
                         ) {
                             if !progress(preview) {
                                 return Err("Map request cancelled".into());
@@ -310,9 +460,10 @@ impl App {
                             spectral,
                             rows,
                             columns,
+                            encoding,
                         };
                         let decoded = read_map_radiance_plane_with_cancel(
-                            &file, &path, &shape, time, spectral, &cancelled,
+                            &file, &path, &shape, time, spectral, encoding, &cancelled,
                         )?;
                         if cancelled() {
                             return Err("Map request cancelled".into());
@@ -324,7 +475,7 @@ impl App {
                         return Err("Map request cancelled".into());
                     }
                     let data = if let Some(decoded) = plane.as_deref() {
-                        load_map_data_with_radiance(
+                        load_map_data_with_radiance_and_encoding(
                             &file,
                             &path,
                             &shape,
@@ -333,9 +484,10 @@ impl App {
                             spectral,
                             max_points,
                             decoded,
+                            encoding,
                         )?
                     } else {
-                        load_map_data(
+                        load_map_data_with_encoding(
                             &file,
                             &path,
                             &shape,
@@ -343,6 +495,7 @@ impl App {
                             time,
                             spectral,
                             max_points,
+                            encoding,
                         )?
                     };
                     Ok((data, plane))
@@ -351,8 +504,16 @@ impl App {
         Some(key)
     }
 
-    pub(crate) fn draw_world_map_view(&mut self, ui: &Ui, plot_ctx: &PlotContext) {
+    pub(crate) fn draw_world_map_view(&mut self, ui: &Ui) {
+        let exporting = self.session.pending_export.is_some();
         let source = self.selected_geo_source();
+        let encoding_supported = source.as_ref().is_some_and(|source| {
+            self.session.files[source.selection.file]
+                .numeric_packing(&source.selection.path)
+                .ok()
+                .flatten()
+                .is_some()
+        });
         self.geo.map_controls.sync_source(
             source
                 .as_ref()
@@ -362,25 +523,38 @@ impl App {
                 .as_ref()
                 .and_then(|source| source.geolocation.scan_direction.as_ref())
                 .map_or(ScanFilter::Both, |scan| scan.default_filter),
+            source
+                .as_ref()
+                .map_or(0, |source| source.geolocation.default_time),
         );
         let options = self.geo.map_controls.applied;
-        let has_pixel_bounds = source.as_ref().is_some_and(|source| {
-            source.geolocation.latitude_bounds.is_some()
-                && source.geolocation.longitude_bounds.is_some()
-        });
+        let has_pixel_bounds = source
+            .as_ref()
+            .is_some_and(|source| source.has_pixel_bounds);
         let max_points = if let Some(source) = source.as_ref() {
             geospatial_point_budget(
                 self.settings.map_max_points,
                 self.settings.map_zoom_detail_factor,
                 self.geo.map_viewport.zoom,
                 source.shape.iter().take(3).product(),
+                self.settings.map_render_max_points,
             )
         } else {
-            self.settings.map_max_points
+            self.settings
+                .map_max_points
+                .min(self.settings.map_render_max_points)
         };
         let key = self.ensure_geo_data(source.as_ref(), options, max_points);
         let available = ui.content_region_avail();
-        let legend_width = self.settings.heatmap_legend_width.min(available[0] * 0.23);
+        let legend_width = plot_value_panel_width(ui);
+        if available[0] <= legend_width + PANEL_GAP {
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "Enlarge this panel to see the map and its controls.",
+            );
+            return;
+        }
         let legend_gap = PANEL_GAP;
         let controls_height = if self.geo.map_footer_height > 0.0 {
             self.geo.map_footer_height
@@ -408,6 +582,7 @@ impl App {
             cursor[1] + (map_area[1] - map_size[1]) * 0.5,
         ];
         ui.invisible_button("##map_canvas", map_area);
+        let controls_cursor = ui.cursor_screen_pos();
         let mouse = ui.io().mouse_pos();
         let inside = mouse[0] >= cursor[0]
             && mouse[0] <= cursor[0] + map_area[0]
@@ -428,24 +603,30 @@ impl App {
             self.geo.map_viewport.pan(map_size, ui.io().mouse_delta());
         }
         let view = self.geo.map_viewport;
+        let (frame_min, frame_max) = visible_map_rect(origin, map_size, cursor, map_area, view);
+        let frame_size = [
+            (frame_max[0] - frame_min[0]).max(1.0),
+            (frame_max[1] - frame_min[1]).max(1.0),
+        ];
+        self.session.figure_rect = [frame_min[0], frame_min[1], frame_size[0], frame_size[1]];
         let draw = ui.get_window_draw_list();
         let palette = &self.settings.palette;
         let ocean = palette.panel;
         draw.add_rect(
-            cursor,
-            [cursor[0] + map_area[0], cursor[1] + map_area[1]],
+            frame_min,
+            [frame_min[0] + frame_size[0], frame_min[1] + frame_size[1]],
             ocean,
         )
         .filled(true)
         .build();
         let _clip = draw.push_clip_rect(
-            cursor,
-            [cursor[0] + map_area[0], cursor[1] + map_area[1]],
+            frame_min,
+            [frame_min[0] + frame_size[0], frame_min[1] + frame_size[1]],
             true,
         );
         if let Some(texture) = self.earth_texture_id() {
-            // Transform the whole image with the map. As zoom grows it can
-            // expand into the padded canvas, which is clipped before controls.
+            // Transform the whole image with the map; the snug frame clips the
+            // zoomed image before it can reach the controls or blank margins.
             draw.add_image(
                 texture,
                 project(origin, map_size, view, -180.0, 90.0),
@@ -467,12 +648,12 @@ impl App {
         };
         for lon in (-180..=180).step_by(grid_step) {
             let x = project(origin, map_size, view, lon as f32, 0.0)[0];
-            draw.add_line([x, cursor[1]], [x, cursor[1] + map_area[1]], grid)
+            draw.add_line([x, frame_min[1]], [x, frame_min[1] + frame_size[1]], grid)
                 .build();
         }
         for lat in (-90..=90).step_by(grid_step) {
             let y = project(origin, map_size, view, 0.0, lat as f32)[1];
-            draw.add_line([cursor[0], y], [cursor[0] + map_area[0], y], grid)
+            draw.add_line([frame_min[0], y], [frame_min[0] + frame_size[0], y], grid)
                 .build();
         }
         let shore = mix_color(palette.text, palette.muted, 0.45);
@@ -491,24 +672,33 @@ impl App {
             }
         }
         draw.add_rect(
-            cursor,
-            [cursor[0] + map_area[0], cursor[1] + map_area[1]],
+            frame_min,
+            [frame_min[0] + frame_size[0], frame_min[1] + frame_size[1]],
             palette.border,
         )
         .build();
         let mut nearest: Option<(&MapPoint, f32)> = None;
         let map_data = self.visible_geo_data(key.as_ref());
+        let mut log_scale = self.geo.map_log_scale;
+        let map_auto_range = map_data
+            .and_then(|result| result.as_ref().ok())
+            .and_then(|data| data.ranges.select(log_scale));
+        let mut resolved = self
+            .geo
+            .map_colorbar
+            .resolve(&self.settings, map_auto_range, log_scale);
+        let range = resolved.range;
+        let aggregated = map_data
+            .and_then(|result| result.as_ref().ok())
+            .is_some_and(|data| data.aggregated);
+        let map_ok = matches!(map_data, Some(Ok(_)));
+        let map_error = map_data.and_then(|result| result.as_ref().err()).cloned();
+        let mut export_legend_rect = None;
         if let Some(Ok(data)) = map_data {
-            let range = if self.settings.heatmap_auto_range {
-                data.range
-            } else {
-                Some((
-                    self.settings.heatmap_value_min,
-                    self.settings.heatmap_value_max,
-                ))
-            };
+            let stride = geo_point_stride(data.points.len(), max_points);
+            let dense = data.points.len().div_ceil(stride) > DENSE_GEO_POINT_THRESHOLD;
             for special_pass in [false, true] {
-                for point in &data.points {
+                for point in data.points.iter().step_by(stride) {
                     if !options.scan_filter.allows(point.scan_direction) {
                         continue;
                     }
@@ -523,10 +713,10 @@ impl App {
                         continue;
                     }
                     let p = project(origin, map_size, view, point.longitude, point.latitude);
-                    let center_visible = p[0] >= cursor[0] - 4.0
-                        && p[0] <= cursor[0] + map_area[0] + 4.0
-                        && p[1] >= cursor[1] - 4.0
-                        && p[1] <= cursor[1] + map_area[1] + 4.0;
+                    let center_visible = p[0] >= frame_min[0] - 4.0
+                        && p[0] <= frame_min[0] + frame_size[0] + 4.0
+                        && p[1] >= frame_min[1] - 4.0
+                        && p[1] <= frame_min[1] + frame_size[1] + 4.0;
                     let polygon = if matches!(options.pixel_style, 1 | 2) {
                         point.footprint.map(|footprint| {
                             footprint.map(|corner| {
@@ -553,10 +743,10 @@ impl App {
                             .iter()
                             .map(|p| p[1])
                             .fold(f32::NEG_INFINITY, f32::max);
-                        let outside = right < cursor[0]
-                            || left > cursor[0] + map_area[0]
-                            || bottom < cursor[1]
-                            || top > cursor[1] + map_area[1];
+                        let outside = right < frame_min[0]
+                            || left > frame_min[0] + frame_size[0]
+                            || bottom < frame_min[1]
+                            || top > frame_min[1] + frame_size[1];
                         if outside {
                             continue;
                         }
@@ -568,9 +758,9 @@ impl App {
                         range,
                         options.dummy_color,
                         options.dummy_rgb,
-                        plot_ctx,
                         &self.settings,
                         palette,
+                        log_scale,
                     );
                     color[3] *= options.opacity;
                     match options.pixel_style {
@@ -592,14 +782,7 @@ impl App {
                                 )
                             }
                         }
-                        1 | 2 => draw
-                            .add_circle(p, self.settings.map_point_radius, color)
-                            .filled(true)
-                            .build(),
-                        _ => draw
-                            .add_circle(p, self.settings.map_point_radius, color)
-                            .filled(true)
-                            .build(),
+                        _ => draw_geo_point(&draw, p, self.settings.map_point_radius, color, dense),
                     }
                     if hovered {
                         if let Some(distance) =
@@ -613,15 +796,23 @@ impl App {
                 }
             }
         }
-        if let Some(Ok(data)) = map_data {
-            let current = self
-                .geo
-                .map_cache
-                .as_ref()
-                .is_some_and(|(cached, _)| key.as_ref() == Some(cached));
-            let (status, detail) = geo_render_badge(data, current);
-            let (badge_min, badge_max) = visible_map_rect(origin, map_size, cursor, map_area, view);
-            draw_render_badge(ui, &draw, badge_min, badge_max, status, &detail, palette);
+        if self.session.pending_export.is_none() {
+            if let Some(Ok(data)) = map_data {
+                let current = self
+                    .geo
+                    .map_cache
+                    .as_ref()
+                    .is_some_and(|(cached, _)| key.as_ref() == Some(cached));
+                let (status, detail) = geo_render_badge(data, current);
+                draw_render_badge(ui, &draw, frame_min, frame_max, status, &detail, palette);
+            }
+        }
+        let nearest =
+            nearest.map(|(point, _)| (point.latitude, point.longitude, point.value, point.special));
+        if self.settings.map_grid_labels {
+            draw_world_grid_labels(
+                ui, &draw, frame_min, frame_size, origin, map_size, view, grid_step, palette,
+            );
         }
         drop(_clip);
         drop(draw);
@@ -630,8 +821,8 @@ impl App {
                 ui,
                 origin,
                 map_size,
-                cursor,
-                map_area,
+                frame_min,
+                frame_size,
                 view,
                 &self.settings.pics_sites,
                 self.geo.selected_site_group.as_deref(),
@@ -641,75 +832,90 @@ impl App {
         } else {
             false
         };
-        if let Some(Ok(data)) = map_data {
-            let range = if self.settings.heatmap_auto_range {
-                data.range
+        if map_ok {
+            let legend_x = cursor[0] + map_area[0] + legend_gap;
+            let legend_origin = if exporting {
+                [legend_x, cursor[1]]
             } else {
-                Some((
-                    self.settings.heatmap_value_min,
-                    self.settings.heatmap_value_max,
-                ))
+                [legend_x, cursor[1] + plot_nav_height(encoding_supported)]
             };
+            let legend_size = if exporting {
+                [legend_width, map_area[1]]
+            } else {
+                [
+                    legend_width,
+                    (map_area[1] - plot_nav_height(encoding_supported)).max(1.0),
+                ]
+            };
+            export_legend_rect = Some([legend_x, cursor[1], legend_width, map_area[1]]);
             draw_heatmap_legend(
                 ui,
-                plot_ctx,
-                [
-                    cursor[0] + map_area[0] + legend_gap,
-                    cursor[1] + PLOT_NAV_HEIGHT,
-                ],
-                [legend_width, (map_area[1] - PLOT_NAV_HEIGHT).max(1.0)],
-                range,
+                "world",
+                legend_origin,
+                legend_size,
+                &mut self.geo.map_colorbar,
+                &mut resolved,
+                &mut log_scale,
                 false,
-                self.settings.heatmap_colormap_preset,
+                self.settings.data_colormap(),
                 palette,
                 self.settings.display_decimals,
+                self.settings.tutorial_tips,
+                !exporting,
+                self.settings.colorbar_range_drag,
             );
-            if let Some((point, _)) = nearest.filter(|_| !hovered_pics) {
+            if let Some((latitude, longitude, value, special)) = nearest.filter(|_| !hovered_pics) {
                 show_plain_tip(
                     ui,
                     &format!(
                         "Lat {:.3}°, Lon {:.3}°\n{}: {}",
-                        point.latitude,
-                        point.longitude,
-                        if data.aggregated {
-                            "Mean value"
-                        } else {
-                            "Value"
-                        },
-                        point.special.map_or_else(
-                            || format_value(point.value, self.settings.display_decimals),
+                        latitude,
+                        longitude,
+                        if aggregated { "Mean value" } else { "Value" },
+                        special.map_or_else(
+                            || format_value(value, self.settings.display_decimals),
                             |kind| kind.label().into()
                         )
                     ),
                 );
             }
         }
-        match map_data {
-            Some(Ok(_)) => {}
-            Some(Err(error)) => ui.text(format!("Map unavailable: {error}")),
-            None if source.is_none() => {
-                ui.text("Select a geolocated dataset to show observations.")
-            }
-            None => {}
+        if let Some(error) = map_error {
+            inline_error(
+                ui,
+                &self.settings.palette,
+                format!("Map unavailable: {error}"),
+            );
+        } else if !map_ok && source.is_none() {
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "Select a geolocated dataset to show observations.",
+            );
         }
-        let nav_width = if legend_width > 0.0 {
-            legend_width
+        self.session.figure_legend_rect = export_legend_rect;
+        self.geo.map_log_scale = log_scale;
+        let nav_width = legend_width;
+        let (nav, visibility_changed) = if exporting {
+            (PlotNavAction::None, ValueVisibilityChange::default())
         } else {
-            110.0_f32.min(available[0])
+            draw_visibility_navigation(
+                ui,
+                "world",
+                [cursor[0] + available[0] - nav_width, cursor[1]],
+                nav_width,
+                self.geo.map_viewport.zoom,
+                &mut self.workspace.value_visibility,
+                palette,
+                self.settings.tutorial_tips,
+                None,
+                encoding_supported,
+            )
         };
-        let controls_cursor = ui.cursor_screen_pos();
-        let (nav, visibility_changed) = draw_visibility_navigation(
-            ui,
-            "world",
-            [cursor[0] + available[0] - nav_width, cursor[1]],
-            nav_width,
-            self.geo.map_viewport.zoom,
-            &mut self.workspace.value_visibility,
-            palette,
-            self.settings.tutorial_tips,
-            None,
-        );
-        if visibility_changed {
+        if visibility_changed.encoding_changed {
+            self.invalidate_value_encoding_caches();
+        }
+        if visibility_changed.changed {
             self.profile.cache = None;
         }
         match nav {

@@ -3,6 +3,7 @@ website/node_modules/
 website/dist/
 website/.astro/
 docs/book/
+docs/audits/
 settings/.cache/
 settings/overrides.dip
 settings/runtime/.cache/
@@ -12,7 +13,8 @@ settings/user/overrides.dip
 settings/user/.cache/
 settings/user/**/*.dip
 settings/user/**/*.dipl
-PROPOSALS/*
+# Local-only proposals and agent handoffs, including PROPOSALS/AGENTS.md.
+/PROPOSALS/
 .spacegit/
 *.diph5
 .DS_Store

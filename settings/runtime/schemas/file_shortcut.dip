@@ -1,0 +1,6 @@
+?descr "A user-defined file shortcut shown in the Files menu."
+label str = ""
+  ?descr "Label shown in the Files > File shortcuts menu"
+
+path str
+  ?descr "File path opened by this shortcut; use an absolute path or a path relative to settings/runtime/"

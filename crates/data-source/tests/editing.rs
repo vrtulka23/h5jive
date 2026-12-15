@@ -1,4 +1,6 @@
-use h5jive_data::{File, NumericEdit};
+use h5jive_data::{CellEdit, File};
+use hdf5_metno::types::{FixedAscii, VarLenUnicode};
+use std::str::FromStr;
 use std::{
     path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
@@ -27,27 +29,27 @@ fn staged_integer_cells_write_exact_values_only_on_apply() {
             .unwrap();
     }
     let mut file = File::open(&path).unwrap();
-    let original = file.numeric_cell("/values", &[0, 0, 0]).unwrap();
+    let original = file.cell_text("/values", &[0, 0, 0]).unwrap();
     assert_eq!(original, "9007199254740993");
-    assert!(file.validate_numeric_edit("/values", "2.5").is_err());
-    assert!(file.validate_numeric_edit("/values", "Fill").is_err());
+    assert!(file.validate_cell_edit("/values", "2.5").is_err());
+    assert!(file.validate_cell_edit("/values", "Fill").is_err());
     assert_eq!(
-        file.validate_numeric_edit("/values", "9007199254740994")
+        file.validate_cell_edit("/values", "9007199254740994")
             .unwrap(),
         "9007199254740994"
     );
-    assert_eq!(file.numeric_cell("/values", &[0, 0, 0]).unwrap(), original);
+    assert_eq!(file.cell_text("/values", &[0, 0, 0]).unwrap(), original);
     file.release_for_edit().unwrap();
-    let outcome = File::apply_numeric_edits(
+    let outcome = File::apply_cell_edits(
         &path,
         "/values",
         &[
-            NumericEdit {
+            CellEdit {
                 coordinates: vec![0, 0, 0],
                 original,
                 replacement: "9007199254740994".into(),
             },
-            NumericEdit {
+            CellEdit {
                 coordinates: vec![1, 1, 1],
                 original: "8".into(),
                 replacement: "12".into(),
@@ -79,16 +81,16 @@ fn changed_original_prevents_the_whole_batch() {
             .write_raw(&[1.0, 2.0])
             .unwrap();
     }
-    let outcome = File::apply_numeric_edits(
+    let outcome = File::apply_cell_edits(
         &path,
         "/x",
         &[
-            NumericEdit {
+            CellEdit {
                 coordinates: vec![0],
                 original: "1".into(),
                 replacement: "5".into(),
             },
-            NumericEdit {
+            CellEdit {
                 coordinates: vec![1],
                 original: "99".into(),
                 replacement: "6".into(),
@@ -119,20 +121,20 @@ fn special_float_cells_can_be_replaced() {
             .unwrap();
     }
     let mut file = File::open(&path).unwrap();
-    assert_eq!(file.numeric_cell("/x", &[0]).unwrap(), "NaN");
-    assert_eq!(file.numeric_cell("/x", &[1]).unwrap(), "-9999");
-    assert_eq!(file.validate_numeric_edit("/x", "+Inf").unwrap(), "inf");
+    assert_eq!(file.cell_text("/x", &[0]).unwrap(), "NaN");
+    assert_eq!(file.cell_text("/x", &[1]).unwrap(), "-9999");
+    assert_eq!(file.validate_cell_edit("/x", "+Inf").unwrap(), "inf");
     file.release_for_edit().unwrap();
-    let outcome = File::apply_numeric_edits(
+    let outcome = File::apply_cell_edits(
         &path,
         "/x",
         &[
-            NumericEdit {
+            CellEdit {
                 coordinates: vec![0],
                 original: "NaN".into(),
                 replacement: "3.25".into(),
             },
-            NumericEdit {
+            CellEdit {
                 coordinates: vec![1],
                 original: "-9999".into(),
                 replacement: "4.5".into(),
@@ -165,33 +167,33 @@ fn special_text_sets_fill_nan_and_infinities() {
         dataset.write_raw(&[1.0, 2.0, 3.0, 4.0]).unwrap();
     }
     let mut file = File::open(&path).unwrap();
-    assert_eq!(file.validate_numeric_edit("/x", "Fill").unwrap(), "-9999");
-    assert_eq!(file.validate_numeric_edit("/x", "fill").unwrap(), "-9999");
-    assert_eq!(file.validate_numeric_edit("/x", "NaN").unwrap(), "NaN");
-    assert_eq!(file.validate_numeric_edit("/x", "nan").unwrap(), "NaN");
-    assert_eq!(file.validate_numeric_edit("/x", "+Inf").unwrap(), "inf");
-    assert_eq!(file.validate_numeric_edit("/x", "-inf").unwrap(), "-inf");
+    assert_eq!(file.validate_cell_edit("/x", "Fill").unwrap(), "-9999");
+    assert_eq!(file.validate_cell_edit("/x", "fill").unwrap(), "-9999");
+    assert_eq!(file.validate_cell_edit("/x", "NaN").unwrap(), "NaN");
+    assert_eq!(file.validate_cell_edit("/x", "nan").unwrap(), "NaN");
+    assert_eq!(file.validate_cell_edit("/x", "+Inf").unwrap(), "inf");
+    assert_eq!(file.validate_cell_edit("/x", "-inf").unwrap(), "-inf");
     file.release_for_edit().unwrap();
-    let outcome = File::apply_numeric_edits(
+    let outcome = File::apply_cell_edits(
         &path,
         "/x",
         &[
-            NumericEdit {
+            CellEdit {
                 coordinates: vec![0],
                 original: "1".into(),
                 replacement: "Fill".into(),
             },
-            NumericEdit {
+            CellEdit {
                 coordinates: vec![1],
                 original: "2".into(),
                 replacement: "nan".into(),
             },
-            NumericEdit {
+            CellEdit {
                 coordinates: vec![2],
                 original: "3".into(),
                 replacement: "+Inf".into(),
             },
-            NumericEdit {
+            CellEdit {
                 coordinates: vec![3],
                 original: "4".into(),
                 replacement: "-Inf".into(),
@@ -227,16 +229,16 @@ fn integer_fill_text_preserves_the_exact_sentinel() {
     }
     let mut file = File::open(&path).unwrap();
     assert_eq!(
-        file.validate_numeric_edit("/x", "fill").unwrap(),
+        file.validate_cell_edit("/x", "fill").unwrap(),
         fill.to_string()
     );
-    assert!(file.validate_numeric_edit("/x", "nan").is_err());
-    assert!(file.validate_numeric_edit("/x", "+Inf").is_err());
+    assert!(file.validate_cell_edit("/x", "nan").is_err());
+    assert!(file.validate_cell_edit("/x", "+Inf").is_err());
     file.release_for_edit().unwrap();
-    let outcome = File::apply_numeric_edits(
+    let outcome = File::apply_cell_edits(
         &path,
         "/x",
-        &[NumericEdit {
+        &[CellEdit {
             coordinates: vec![0],
             original: "0".into(),
             replacement: "Fill".into(),
@@ -249,6 +251,188 @@ fn integer_fill_text_preserves_the_exact_sentinel() {
         reopened.dataset("/x").unwrap().read_raw::<i64>().unwrap(),
         [fill]
     );
+    drop(reopened);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn text_scalar_and_array_cells_stage_and_apply() {
+    let path = temporary_file();
+    {
+        let file = hdf5_metno::File::create(&path).unwrap();
+        let scalar = VarLenUnicode::from_str("original time").unwrap();
+        file.new_dataset::<VarLenUnicode>()
+            .create("label")
+            .unwrap()
+            .write_scalar(&scalar)
+            .unwrap();
+        let values = [
+            VarLenUnicode::from_str("73861").unwrap(),
+            VarLenUnicode::from_str("73862").unwrap(),
+        ];
+        file.new_dataset::<VarLenUnicode>()
+            .shape([2])
+            .create("orbits")
+            .unwrap()
+            .write_raw(&values)
+            .unwrap();
+    }
+    let mut file = File::open(&path).unwrap();
+    assert_eq!(file.cell_text("/label", &[]).unwrap(), "original time");
+    assert_eq!(file.cell_text("/orbits", &[1]).unwrap(), "73862");
+    assert_eq!(
+        file.validate_cell_edit("/label", "updated time").unwrap(),
+        "updated time"
+    );
+    file.release_for_edit().unwrap();
+    let outcome = File::apply_cell_edits(
+        &path,
+        "/label",
+        &[CellEdit {
+            coordinates: vec![],
+            original: "original time".into(),
+            replacement: "updated time".into(),
+        }],
+    );
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    assert_eq!(outcome.applied, 1);
+    let outcome = File::apply_cell_edits(
+        &path,
+        "/orbits",
+        &[CellEdit {
+            coordinates: vec![1],
+            original: "73862".into(),
+            replacement: "73900".into(),
+        }],
+    );
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    assert_eq!(outcome.applied, 1);
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(reopened.scalar_text("/label").unwrap(), "updated time");
+    assert_eq!(
+        reopened.text_values("/orbits", 10).unwrap(),
+        ["73861", "73900"]
+    );
+    drop(reopened);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn numeric_scalar_cells_can_be_edited() {
+    let path = temporary_file();
+    {
+        let file = hdf5_metno::File::create(&path).unwrap();
+        file.new_dataset::<i64>()
+            .create("count")
+            .unwrap()
+            .write_scalar(&7_i64)
+            .unwrap();
+    }
+    let mut file = File::open(&path).unwrap();
+    assert_eq!(file.cell_text("/count", &[]).unwrap(), "7");
+    assert_eq!(file.validate_cell_edit("/count", "12").unwrap(), "12");
+    file.release_for_edit().unwrap();
+    let outcome = File::apply_cell_edits(
+        &path,
+        "/count",
+        &[CellEdit {
+            coordinates: vec![],
+            original: "7".into(),
+            replacement: "12".into(),
+        }],
+    );
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    assert_eq!(outcome.applied, 1);
+    let reopened = hdf5_metno::File::open(&path).unwrap();
+    assert_eq!(
+        reopened
+            .dataset("/count")
+            .unwrap()
+            .read_scalar::<i64>()
+            .unwrap(),
+        12
+    );
+    drop(reopened);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn fixed_width_text_cells_use_the_same_edit_path() {
+    let path = temporary_file();
+    let original = FixedAscii::<16>::from_ascii("alpha").unwrap();
+    {
+        let file = hdf5_metno::File::create(&path).unwrap();
+        file.new_dataset::<FixedAscii<16>>()
+            .shape([1])
+            .create("code")
+            .unwrap()
+            .write_raw(&[original])
+            .unwrap();
+    }
+    let mut file = File::open(&path).unwrap();
+    assert_eq!(file.cell_text("/code", &[0]).unwrap(), "alpha");
+    assert!(file
+        .validate_cell_edit("/code", "12345678901234567")
+        .is_err());
+    file.release_for_edit().unwrap();
+    let outcome = File::apply_cell_edits(
+        &path,
+        "/code",
+        &[CellEdit {
+            coordinates: vec![0],
+            original: "alpha".into(),
+            replacement: "beta".into(),
+        }],
+    );
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    assert_eq!(outcome.applied, 1);
+    let reopened = hdf5_metno::File::open(&path).unwrap();
+    assert_eq!(
+        reopened
+            .dataset("/code")
+            .unwrap()
+            .read_raw::<FixedAscii<16>>()
+            .unwrap()[0]
+            .as_str(),
+        "beta"
+    );
+    drop(reopened);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn cell_edits_bypass_an_external_reader_lock() {
+    use std::os::fd::AsRawFd;
+
+    let path = temporary_file();
+    {
+        let file = hdf5_metno::File::create(&path).unwrap();
+        file.new_dataset::<i64>()
+            .create("value")
+            .unwrap()
+            .write_scalar(&1_i64)
+            .unwrap();
+    }
+    let reader = std::fs::File::open(&path).unwrap();
+    assert_eq!(unsafe { libc::flock(reader.as_raw_fd(), libc::LOCK_SH) }, 0);
+
+    let outcome = File::apply_cell_edits(
+        &path,
+        "/value",
+        &[CellEdit {
+            coordinates: vec![],
+            original: "1".into(),
+            replacement: "2".into(),
+        }],
+    );
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    assert_eq!(outcome.applied, 1);
+
+    assert_eq!(unsafe { libc::flock(reader.as_raw_fd(), libc::LOCK_UN) }, 0);
+    drop(reader);
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(reopened.cell_text("/value", &[]).unwrap(), "2");
     drop(reopened);
     std::fs::remove_file(path).unwrap();
 }

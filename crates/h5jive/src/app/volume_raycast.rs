@@ -56,7 +56,8 @@ fn raster_has_full_overview(
     full_slice: &VolumeSlice,
 ) -> bool {
     raster.layer_keys.iter().any(|layer| {
-        layer.file == selected.volume.file
+        layer.version == selected.volume.version
+            && layer.file == selected.volume.file
             && layer.path == selected.volume.path
             && &layer.slice == full_slice
     })
@@ -134,6 +135,10 @@ impl App {
         {
             return;
         }
+        if self.volume.raster_cancelled.as_ref() == Some(&request.key) {
+            return;
+        }
+        self.volume.raster_cancelled = None;
         if let Some(job) = &self.volume.raster_job {
             // Finish one low-resolution frame before replacing it, so continuous
             // dragging cannot starve the preview. A full render yields to motion.
@@ -172,6 +177,17 @@ impl App {
         });
     }
 
+    pub(super) fn cancel_volume_raster(&mut self) {
+        let Some(job) = self.volume.raster_job.as_mut() else {
+            return;
+        };
+        if let Some(key) = job.job.key().cloned() {
+            self.volume.raster_cancelled = Some(key);
+        }
+        job.job.cancel();
+        self.volume.raster_job = None;
+    }
+
     pub(super) fn volume_raster_preview(
         &self,
         key: &VolumeRasterKey,
@@ -183,7 +199,8 @@ impl App {
         [f32; 2],
     )> {
         let compatible = |cached: &VolumeRasterKey| {
-            let compatible = cached.volume.file == key.volume.file
+            let compatible = cached.volume.version == key.volume.version
+                && cached.volume.file == key.volume.file
                 && cached.volume.path == key.volume.path
                 && cached.volume.slice.axes == key.volume.slice.axes
                 && cached.volume.slice.hidden == key.volume.slice.hidden
@@ -305,47 +322,25 @@ fn rotate(q: [f32; 4], point: [f32; 3]) -> [f32; 3] {
 
 #[derive(Clone, Copy)]
 pub(super) struct VolumeColorScale {
-    transformed_range: Option<(f64, f64)>,
-    log_reference: Option<f64>,
+    range: Option<(f64, f64)>,
+    logarithmic: bool,
 }
 
 impl VolumeColorScale {
     pub(super) fn new(range: Option<(f64, f64)>, logarithmic: bool) -> Self {
-        let Some((min, max)) =
-            range.filter(|(min, max)| min.is_finite() && max.is_finite() && max > min)
-        else {
-            return Self {
-                transformed_range: None,
-                log_reference: None,
-            };
-        };
-        let log_reference =
-            logarithmic.then(|| (min.abs().max(max.abs()) * 0.01).max(f64::MIN_POSITIVE));
-        let transform =
-            |value: f64| log_reference.map_or(value, |reference| (value / reference).asinh());
         Self {
-            transformed_range: Some((transform(min), transform(max))),
-            log_reference,
+            range: sanitize_color_range(range, logarithmic).filter(|(min, max)| max > min),
+            logarithmic,
         }
     }
 
     pub(super) fn fraction(self, value: f64) -> f32 {
-        let Some((min, max)) = self.transformed_range else {
-            return 0.5;
-        };
-        let transformed = self
-            .log_reference
-            .map_or(value, |reference| (value / reference).asinh());
-        ((transformed - min) / (max - min)).clamp(0.0, 1.0) as f32
+        color_fraction(value, self.range, self.logarithmic)
     }
 
+    #[cfg(test)]
     pub(super) fn value(self, fraction: f64) -> Option<f64> {
-        let (min, max) = self.transformed_range?;
-        let transformed = min + (max - min) * fraction;
-        Some(
-            self.log_reference
-                .map_or(transformed, |reference| transformed.sinh() * reference),
-        )
+        color_value_at_fraction(fraction, self.range, self.logarithmic)
     }
 }
 
@@ -673,6 +668,7 @@ mod tests {
             strides: [4, 2, 1],
             bounds: [[0.0, 0.5], [-0.5, 0.5], [-0.5, 0.5]],
             color_range: Some((0.0, 1.0)),
+            log_color_range: None,
             sampled: true,
         });
         let coarse = Arc::new(ExactVolumeData {
@@ -682,11 +678,13 @@ mod tests {
             strides: [4, 2, 1],
             bounds: [[-0.5, 0.5]; 3],
             color_range: Some((0.0, 1.0)),
+            log_color_range: None,
             sampled: true,
         });
         let mut request = VolumeRasterRequest {
             key: VolumeRasterKey {
                 volume: VolumeKey {
+                    version: DatasetVersion::default(),
                     file: 0,
                     path: "/volume".into(),
                     slice: VolumeSlice::new(&[2, 2, 2], false, PinnedDefault::Start),
@@ -737,6 +735,7 @@ mod tests {
     fn prior_volume_image_follows_pan_and_zoom_while_refining() {
         let old = VolumeRasterKey {
             volume: VolumeKey {
+                version: DatasetVersion::default(),
                 file: 0,
                 path: "/volume".into(),
                 slice: VolumeSlice::new(&[8, 8, 8], false, PinnedDefault::Start),
@@ -779,11 +778,13 @@ mod tests {
         let full_slice = VolumeSlice::new(&[8, 8, 8], false, PinnedDefault::Start);
         let overview = VolumeRasterKey {
             volume: VolumeKey {
+                version: DatasetVersion::default(),
                 file: 0,
                 path: "/volume".into(),
                 slice: full_slice.clone(),
             },
             layer_keys: vec![VolumeKey {
+                version: DatasetVersion::default(),
                 file: 0,
                 path: "/volume".into(),
                 slice: full_slice.clone(),
@@ -823,11 +824,13 @@ mod tests {
             strides: [4, 2, 1],
             bounds: [[-0.5, 0.5]; 3],
             color_range: Some((0.0, 1.0)),
+            log_color_range: None,
             sampled: false,
         });
         let mut request = VolumeRasterRequest {
             key: VolumeRasterKey {
                 volume: VolumeKey {
+                    version: DatasetVersion::default(),
                     file: 0,
                     path: String::new(),
                     slice: VolumeSlice::new(&[2, 2, 2], false, PinnedDefault::Start),
@@ -903,11 +906,13 @@ mod tests {
             strides: [1, 1, 1],
             bounds: [[-0.5, 0.5]; 3],
             color_range: None,
+            log_color_range: None,
             sampled: false,
         });
         let mut request = VolumeRasterRequest {
             key: VolumeRasterKey {
                 volume: VolumeKey {
+                    version: DatasetVersion::default(),
                     file: 0,
                     path: String::new(),
                     slice: VolumeSlice::new(&[1, 1, 1], false, PinnedDefault::Start),
@@ -953,11 +958,13 @@ mod tests {
             strides: [64, 64, 1],
             bounds: [[-0.5, 0.5]; 3],
             color_range: Some((0.0, 1.0)),
+            log_color_range: None,
             sampled: false,
         });
         let mut request = VolumeRasterRequest {
             key: VolumeRasterKey {
                 volume: VolumeKey {
+                    version: DatasetVersion::default(),
                     file: 0,
                     path: String::new(),
                     slice: VolumeSlice::new(&[1, 1, 64], false, PinnedDefault::Start),
@@ -1020,6 +1027,7 @@ mod tests {
         let mut request = VolumeRasterRequest {
             key: VolumeRasterKey {
                 volume: VolumeKey {
+                    version: DatasetVersion::default(),
                     file: 0,
                     path: String::new(),
                     slice,
@@ -1128,11 +1136,10 @@ mod tests {
         let base = 360.0 * 0.53;
         let scale = volume_axis_ratios(&slice, &shape).map(|ratio| base * ratio);
         let settings = Settings::load().unwrap();
-        let context = dear_app::imgui::Context::create();
-        let plot_ctx = PlotContext::create(&context);
         let palette = &settings.palette;
         let key = VolumeRasterKey {
             volume: VolumeKey {
+                version: DatasetVersion::default(),
                 file: 0,
                 path: String::new(),
                 slice,
@@ -1151,7 +1158,7 @@ mod tests {
                 fill: false,
                 ..ValueVisibility::default()
             },
-            preset: settings.heatmap_colormap_preset,
+            preset: settings.data_colormap(),
             color_stops: [
                 palette.heatmap_low,
                 palette.heatmap_mid,
@@ -1168,12 +1175,7 @@ mod tests {
             key,
             layers: vec![data],
             colors: std::array::from_fn(|index| {
-                continuous_color(
-                    &plot_ctx,
-                    index as f32 / 255.0,
-                    settings.heatmap_colormap_preset,
-                    palette,
-                )
+                continuous_color(index as f32 / 255.0, settings.data_colormap(), palette)
             }),
         };
         let rgba = render_exact_volume(&request);

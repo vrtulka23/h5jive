@@ -10,7 +10,6 @@ application
     ?descr "View selected at startup"
     !options ["spatial_3d", "slice_2d", "profiles_1d", "world_map", "globe", "data", "metadata"]
     !labels ["3D projection", "2D slice", "1D profiles", "Flat world map", "Globe", "Data table", "Metadata"]
-    !condition ({.} == "spatial_3d" || {.} == "slice_2d" || {.} == "profiles_1d" || {.} == "world_map" || {.} == "globe" || {.} == "data" || {.} == "metadata")
     ?rationale "Selects the viewer panel opened when the application starts."
     !setup
 
@@ -18,29 +17,68 @@ application
     ?descr "Show extra guidance in control tooltips; turn off from Help or local overrides"
     !setup
 
+  update_check_on_startup bool = true
+    ?descr "Check the configured GitHub release repository for a newer H5Jive version at startup"
+    !setup
+
+  update_repository str = "vrtulka23/h5jive"
+    ?descr "GitHub owner/repository or URL used for update checks and native installer downloads"
+    !setup
+
   show_hidden_files bool = false
     ?descr "Show files and folders whose names start with a dot in file pickers"
+
+  file_shortcuts map : file_shortcut
+    ?descr "User-defined file shortcuts shown in Files > File shortcuts. Add items in settings/user/overrides.dip."
+
+export
+  ?descr "Exported figure settings."
+  figure_directory str = ""
+    ?descr "Default folder for saved figures; empty uses the system Pictures folder, then the user home folder. Relative values resolve from the user home folder."
+    !setup
+
+  format str = "png"
+    ?descr "Default figure export format."
+    !options ["png", "jpeg", "pdf"]
+    !labels ["PNG", "JPEG", "PDF"]
+    !setup
+
+  white_background bool = false
+    ?descr "Use a white figure-export background instead of matching the rendered figure background."
+    !setup
+
+  include_title bool = true
+    ?descr "Include the view title in exported figures."
+    !setup
 
 graphics
   backend str = "auto"
     ?descr "WGPU backend: auto selects a native backend, or OpenGL for forwarded X11"
     !options ["auto", "metal", "vulkan", "gl", "vulkan,gl"]
     !labels ["Automatic", "Metal", "Vulkan", "OpenGL", "Vulkan + OpenGL"]
-    !condition ({.} == "auto" || {.} == "metal" || {.} == "vulkan" || {.} == "gl" || {.} == "vulkan,gl")
     !setup
 
   forwarded_x11_backend str = "vulkan,gl"
     ?descr "WGPU backends for SSH X11 forwarding on Linux when backend is auto"
     !options ["gl", "vulkan", "vulkan,gl"]
     !labels ["OpenGL", "Vulkan", "Vulkan + OpenGL"]
-    !condition ({.} == "gl" || {.} == "vulkan" || {.} == "vulkan,gl")
+
+  forwarded_x11_redraw_hz int = 10
+    ?descr "Maximum continuous redraw rate for SSH X11 forwarding on Linux; lower values reduce remote display traffic"
+    !condition ({.} >= 1 && {.} <= 60)
 
 appearance
   profile str = "h5jive"
     ?descr "Appearance profile applied at startup"
     !options ["dark", "light", "high_contrast", "soft_slate", "h5jive"]
     !labels ["Dark", "Light", "High contrast", "Soft slate", "H5Jive"]
-    !condition ({.} == "dark" || {.} == "light" || {.} == "high_contrast" || {.} == "soft_slate" || {.} == "h5jive")
+    !setup
+
+data_colors
+  ?descr "Data colormap and special-value colors applied at startup"
+  ?rationale "Separate from GUI colors so an interface theme change never changes how data values are rendered."
+  profile str = "viridis_high_contrast"
+    ?descr "Data color profile selected in Appearance > Data colors"
     !setup
 
 layout
@@ -71,11 +109,11 @@ layout
     !condition ({.} >= 3 && {.} <= 24)
 
   dual_min_pane_fraction float = 0.12
-    ?descr "Minimum share of the dual-layout viewer width kept by each pane"
+    ?descr "Minimum share of a two-pane viewer width kept by each pane"
     !condition ({.} > 0 && {.} < 0.5)
 
   dual_split_fraction float = 0.5
-    ?descr "Initial share of the dual-layout viewer width used by the File A pane"
+    ?descr "Initial share of a two-pane viewer width used by the left pane"
     !condition ({.} > 0 && {.} < 1)
 
   view_button_height int = 38
@@ -109,8 +147,12 @@ data
     ?descr "Initial index of dimensions pinned outside a table or slice"
     !options ["start", "middle", "end"]
     !labels ["First index", "Middle index", "Last index"]
-    !condition ({.} == "start" || {.} == "middle" || {.} == "end")
     !setup
+
+  value_encoding str = "physical"
+    ?descr "Initial numeric value representation for packed datasets; the runtime switch can override it per view"
+    !options ["stored", "physical"]
+    !labels ["Stored values", "Physical values"]
 
   region_cache_entries int = 4
     !condition ({.} >= 1 && {.} <= 64)
@@ -164,3 +206,8 @@ plugins
     ?descr "Show the spatiotemporal subset plugin in Plugin Lab."
 
   spatiotemporal_subset : spatiotemporal_subset_plugin_settings
+
+  dipl_data_pattern_enabled bool = true
+    ?descr "Show the DIPL data pattern plugin in Plugin Lab."
+
+  dipl_data_pattern : dipl_data_pattern_plugin_settings

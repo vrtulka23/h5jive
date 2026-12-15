@@ -1,0 +1,141 @@
+{
+  "schema_version": 1,
+  "id": "scientific-reproducibility",
+  "title": "Subset-export provenance and reproducibility contract",
+  "category": "scientific",
+  "target": "H5Jive subset export provenance 1",
+  "scope": "Root-level provenance written by H5Jive native, combined-series, and mosaic subset exports: software identity, export timestamp and mode, selection settings, requested variables, per-source path/SHA-256/size identity, mode-specific settings, and history. This is a self-defined product contract, not an external standard. It does not validate arbitrary source metadata or cover provenance for non-subset operations.",
+  "inventory_reviewed": true,
+  "sources": [],
+  "requirements": [
+    {
+      "id": "H5-REP-001",
+      "level": "required",
+      "statement": "Every subset export records the H5Jive version, embedded source revision, UTC ISO-8601 export timestamp with millisecond precision, export mode, and a history entry containing those identifiers.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/build.rs",
+        "crates/data-source/src/subset/provenance.rs",
+        "crates/data-source/src/subset/mod.rs"
+      ],
+      "checks": [
+        "provenance-metadata"
+      ]
+    },
+    {
+      "id": "H5-REP-002",
+      "level": "required",
+      "statement": "Every subset export records selection bounds, the inclusive date range, the scan filter, and the originally requested variable paths before dependency expansion, including shapes, regular-grid status, time coordinate, and geographic coordinate metadata.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/subset/provenance.rs",
+        "crates/data-source/src/subset/mod.rs"
+      ],
+      "checks": [
+        "provenance-metadata"
+      ]
+    },
+    {
+      "id": "H5-REP-003",
+      "level": "required",
+      "statement": "Every subset export records canonical source paths, streaming SHA-256 digests, and byte sizes for every source product independently, including multi-source exports.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/subset/provenance.rs",
+        "crates/data-source/src/subset/mod.rs"
+      ],
+      "checks": [
+        "provenance-metadata",
+        "source-identity"
+      ]
+    },
+    {
+      "id": "H5-REP-004",
+      "level": "required",
+      "statement": "Every subset export records mode-specific settings: series group and dimension for combined-series exports, and mosaic method, sampling, resolution, configured limits, and explicit channel selection for mosaics.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/subset/provenance.rs",
+        "crates/data-source/src/subset/mod.rs"
+      ],
+      "checks": [
+        "provenance-metadata"
+      ]
+    },
+    {
+      "id": "H5-REP-005",
+      "level": "required",
+      "statement": "Real-product exports emit provenance whose version, revision, timestamp, mode, selection settings, source identity, and requested-variable metadata match independent recomputation from ncdump headers and the committed source files.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/subset/provenance.rs",
+        "crates/data-source/examples/real_product_reference.rs",
+        "conformance/independent/real-products/run.py"
+      ],
+      "checks": [
+        "real-product-provenance"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "provenance-metadata",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "provenance_conformance",
+        "provenance_records_software_sources_and_settings_for_all_export_modes",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "provenance_records_software_sources_and_settings_for_all_export_modes"
+      ],
+      "test_files": [
+        "crates/data-source/tests/provenance_conformance.rs"
+      ]
+    },
+    {
+      "id": "source-identity",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "provenance_conformance",
+        "provenance_hashes_each_source_independently",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "provenance_hashes_each_source_independently"
+      ],
+      "test_files": [
+        "crates/data-source/tests/provenance_conformance.rs"
+      ]
+    },
+    {
+      "id": "real-product-provenance",
+      "adapter": "real-products-json",
+      "command": [
+        "python3",
+        "conformance/independent/real-products/run.py"
+      ],
+      "expected_tests": [
+        "provenance"
+      ],
+      "test_files": [
+        "conformance/independent/real-products/run.py",
+        "crates/data-source/examples/real_product_reference.rs"
+      ]
+    }
+  ]
+}

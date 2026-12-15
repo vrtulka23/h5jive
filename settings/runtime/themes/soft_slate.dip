@@ -17,6 +17,10 @@ themes[soft_slate] : appearance_profile
 
   accent = "#A5480A"
 
+  status_same = "#62C982"
+
+  status_different = "#EB6B6B"
+
   notice_info = "#6AA6FF"
 
   notice_success = "#62C982"

@@ -1,7 +1,11 @@
 # 2D slice rendering and color-scale settings.
 colormap str = "viridis"
 
+default_log_scale bool = false
+
 range_mode str = "auto"
+
+colorbar_range_drag bool = true
 
 cell_size int = 2
 
@@ -11,6 +15,7 @@ value_max float = 1.0
 
 max_cells int = 65536
 
+# Legacy compatibility values; shared width is in settings/build/gui_spacing.dip.
 legend_width int = 112
 
 legend_fraction float = 0.24

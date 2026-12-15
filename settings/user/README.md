@@ -4,11 +4,26 @@ This directory contains all preserved user-owned H5Jive state. H5Jive creates
 the directory, `DIPfile`, and `overrides.dip` on first launch, then composes the
 user project with the bundled runtime project.
 
+On a fresh install, `overrides.dip` includes an `enabled = true` switch for
+every bundled dataset source. Change a source's switch to `false` to hide it.
+The file also includes a commented example for changing a source's root path.
+Existing override files and edited switches are preserved across upgrades.
+
 - `overrides.dip` changes values in the bundled runtime defaults, such as
-  dataset roots, source visibility, and appearance choices.
+  dataset roots, source visibility, appearance choices, and file shortcuts.
+  The Appearance menu updates `viewer.appearance.profile` and
+  `viewer.data_colors.profile` here automatically. GUI colors and data colors
+  are independent selections.
 - `DIPfile` applies that override file and registers additional local DIPL
   resources under `code[]`.
+- `themes/` contains optional local GUI appearance profiles registered from
+  `DIPfile`.
+- `data_colors/` contains optional local data color profiles registered from
+  `DIPfile`.
 - `.cache/` contains generated Dataset Browser indexes.
+- `.cache/recent_files.json` contains the automatically maintained recent-file
+  list used by **Files → Recent files**. It is application state, not a DIPL
+  setting.
 - `dataset/sources/` contains new `dataset_sources[...]` entries.
 - `dataset/formats/` contains new `dataset_formats[...]` entries.
 
@@ -55,7 +70,7 @@ files are an error. See [local formats](dataset/formats/README.md) and
 ## `overrides.dip` examples
 
 Use this file to change bundled defaults without editing release-owned files.
-Copy the lines you need and remove the rest:
+Edit existing switches in place and add other overrides as needed. For example:
 
 ```dipl
 # Point bundled sources at machine-local repositories.
@@ -65,9 +80,20 @@ dataset_sources[gome2].root = "/data/GOME2"
 # Hide sources that are not used in this installation.
 dataset_sources[s5p].enabled = false
 
-# Change appearance and tooltip guidance.
+# Change GUI colors, data colors, and tooltip guidance.
 viewer.appearance.profile = "light"
+viewer.data_colors.profile = "cividis_accessible"
 viewer.application.tutorial_tips = false
+
+# Configure startup update checks and the release repository.
+viewer.application.update_check_on_startup = false
+viewer.application.update_repository = "owner/repository"
+
+# Add user-defined entries to Files > File shortcuts.
+# Paths may be absolute or relative to settings/runtime/.
+viewer.application.file_shortcuts[example_product]
+  label = "Example product"
+  path = "/data/example_product.h5"
 ```
 
 Use forward slashes in Windows paths, such as `D:/satellite/GOME`. Dataset
