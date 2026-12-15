@@ -1217,7 +1217,7 @@ dependencies = [
 
 [[package]]
 name = "h5jive"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "ab_glyph",
  "dear-app",
@@ -1242,7 +1242,7 @@ dependencies = [
 
 [[package]]
 name = "h5jive-data"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "dunce",
  "hdf5-metno",
