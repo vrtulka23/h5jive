@@ -886,15 +886,7 @@ impl App {
                 {
                     continue;
                 }
-                let mut col = observation_color(
-                    point,
-                    range,
-                    options.dummy_color,
-                    options.dummy_rgb,
-                    &self.settings,
-                    palette,
-                    log_scale,
-                );
+                let mut col = observation_color(point, range, &self.settings, palette, log_scale);
                 let brightness = 0.48 + 0.52 * p.depth.clamp(0.0, 1.0);
                 for channel in &mut col[..3] {
                     *channel *= brightness;

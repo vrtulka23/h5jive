@@ -747,8 +747,8 @@ fn geospatial_views_start_at_the_middle_of_the_fourth_axis() {
         path: "/radiance".into(),
     };
     let shape = [1, 219, 3, 1024];
-    let mut map = GeoViewControls::new(true, false);
-    let mut globe = GeoViewControls::new(true, true);
+    let mut map = GeoViewControls::new(true);
+    let mut globe = GeoViewControls::new(true);
     for controls in [&map, &globe] {
         assert_eq!(controls.applied.opacity, 0.5);
         assert_eq!(controls.applied.pixel_style, 2);

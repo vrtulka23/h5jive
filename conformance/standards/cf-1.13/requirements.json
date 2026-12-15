@@ -181,13 +181,15 @@
         "crates/h5jive/src/core/map_plane_cache.rs",
         "crates/h5jive/src/app/views/data.rs",
         "crates/h5jive/src/app/views/data_edit.rs",
-        "crates/h5jive/src/app/views/slice2d/mod.rs"
+        "crates/h5jive/src/app/views/slice2d/mod.rs",
+        "crates/h5jive/src/app/views/geospatial.rs"
       ],
       "checks": [
         "gui-packing",
         "gui-integers",
         "gui-aggregation",
-        "gui-cache"
+        "gui-cache",
+        "gui-geospatial-colors"
       ]
     },
     {
@@ -806,6 +808,26 @@
         "conformance/independent/ioos/run.py",
         "conformance/independent/ioos/requirements.txt",
         "crates/data-source/examples/cf_export_fixtures.rs"
+      ]
+    },
+    {
+      "id": "gui-geospatial-colors",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::views::geospatial::tests::geospatial_observation_colors_preserve_explicit_special_classes",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::views::geospatial::tests::geospatial_observation_colors_preserve_explicit_special_classes"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/views/geospatial.rs"
       ]
     }
   ]

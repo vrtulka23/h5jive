@@ -54,10 +54,10 @@ conformance/independent/ioos/.venv/bin/python -m pip install \
   -r conformance/independent/ioos/requirements.txt
 ```
 
-The verifier then executes 24 named Rust checks (20 in
+The verifier then executes 25 named Rust checks (20 in
 [cf_conformance.rs](../../../crates/data-source/tests/cf_conformance.rs) and
-four GUI/cache tests) plus the independent `ioos-json` adapter over 14 generated
-exports: 25 checks in total. The JSON catalog contains every exact command and
+five GUI/cache/color tests) plus the independent `ioos-json` adapter over 14 generated
+exports: 26 checks in total. The JSON catalog contains every exact command and
 implementation link. Tests create deterministic local fixtures and include
 classic NetCDF, NetCDF-4 and CDF-5 where relevant. A passing test is evidence
 for its assertions, not proof of every clause in the referenced CF chapter.
@@ -70,6 +70,7 @@ for its assertions, not proof of every clause in the referenced CF chapter.
 | Default fills | [numeric.rs](../../../crates/data-source/src/numeric.rs) | `cf_netcdf_default_fill_and_implicit_limits_respect_storage_precision` |
 | Implicit limits | [numeric.rs](../../../crates/data-source/src/numeric.rs) | `cf_explicit_integer_fill_defines_implicit_range_unless_limits_are_declared` |
 | Exact integer masks | [integer.rs](../../../crates/data-source/src/numeric/integer.rs) | `scientific_integer_masks_keep_adjacent_64_bit_values_distinct` |
+| Geospatial special-value colors | [geospatial.rs](../../../crates/h5jive/src/app/views/geospatial.rs) | `app::views::geospatial::tests::geospatial_observation_colors_preserve_explicit_special_classes` |
 | Calendar arithmetic | [cf/time.rs](../../../crates/data-source/src/cf/time.rs) | `cf_calendar_dates_keep_their_calendar_and_reform_rules` |
 | Calendar policy | [cf/time.rs](../../../crates/data-source/src/cf/time.rs) | `cf_calendar_date_filters_support_model_dates_and_reject_unknown_calendars` |
 | Group scope | [cf/mod.rs](../../../crates/data-source/src/cf/mod.rs) | `cf_references_obey_group_scope_and_explicit_paths` |

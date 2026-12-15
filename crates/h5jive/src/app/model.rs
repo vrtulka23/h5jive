@@ -218,8 +218,6 @@ pub(crate) struct GeoViewOptions {
     pub(crate) pinned: usize,
     pub(crate) pixel_style: usize,
     pub(crate) scan_filter: ScanFilter,
-    pub(crate) dummy_color: bool,
-    pub(crate) dummy_rgb: [f32; 3],
     pub(crate) opacity: f32,
     pub(crate) show_pics: bool,
 }
@@ -231,8 +229,6 @@ impl GeoViewOptions {
             pinned: 0,
             pixel_style: 2,
             scan_filter: ScanFilter::Both,
-            dummy_color: false,
-            dummy_rgb: [0.647, 0.282, 0.039],
             opacity: 0.5,
             show_pics,
         }
@@ -242,26 +238,17 @@ impl GeoViewOptions {
 pub(crate) struct GeoViewControls {
     pub(crate) draft: GeoViewOptions,
     pub(crate) applied: GeoViewOptions,
-    pub(crate) show_dummy_color: bool,
     source: Option<(usize, String)>,
 }
 
 impl GeoViewControls {
-    pub(crate) fn new(show_pics: bool, show_dummy_color: bool) -> Self {
+    pub(crate) fn new(show_pics: bool) -> Self {
         let options = GeoViewOptions::new(show_pics);
         Self {
             draft: options,
             applied: options,
-            show_dummy_color,
             source: None,
         }
-    }
-
-    pub(crate) fn with_dummy_rgb(mut self, accent: [f32; 4]) -> Self {
-        let rgb = [accent[0], accent[1], accent[2]];
-        self.draft.dummy_rgb = rgb;
-        self.applied.dummy_rgb = rgb;
-        self
     }
 
     pub(crate) fn sync_source(

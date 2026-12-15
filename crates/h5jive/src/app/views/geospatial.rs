@@ -235,62 +235,12 @@ fn pixel_style_button(
     clicked && enabled
 }
 
-/// Shared layer toggles used by the flat map and globe geospatial views.
-pub(crate) fn draw_layer_controls(
-    ui: &Ui,
-    id: &str,
-    show_dummy_color: bool,
-    dummy_color: &mut bool,
-    dummy_rgb: &mut [f32; 3],
-    data_opacity: &mut f32,
-    palette: &Palette,
-    tutorial_tips: bool,
-) {
-    if show_dummy_color {
-        let _dummy_button_color = (*dummy_color).then(|| {
-            ui.push_style_color(
-                StyleColor::Button,
-                mix_color(palette.panel, palette.accent, 0.32),
-            )
-        });
-        if ui.button(format!("Dummy color##{id}")) {
-            *dummy_color = !*dummy_color;
-        }
-        item_tip(
-            ui,
-            tutorial_tips,
-            "",
-            "Use one color for ordinary satellite pixels.",
-        );
-        drop(_dummy_button_color);
-        let remaining = ui.content_region_avail()[0];
-        let color_width = (ui.frame_height() * 2.0).max(24.0);
-        let inline_color = remaining >= CONTROL_INLINE_GAP + color_width;
-        if inline_color {
-            ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
-        }
-        ui.set_next_item_width(if inline_color {
-            color_width
-        } else {
-            ui.content_region_avail()[0].max(1.0)
-        });
-        ui.color_edit3_config(format!("##dummy_picker_{id}"), dummy_rgb)
-            .flags(ColorEditFlags::NO_INPUTS | ColorEditFlags::NO_LABEL)
-            .build();
-        item_tip(
-            ui,
-            tutorial_tips,
-            "Choose the color used for ordinary satellite pixels when Dummy color is on.",
-            "Pick a color that stands out against the map background.",
-        );
-    }
+/// Shared observation-opacity control for the flat map and globe.
+pub(crate) fn draw_layer_controls(ui: &Ui, id: &str, data_opacity: &mut f32, tutorial_tips: bool) {
     let opacity_label = "Data opacity";
     let opacity_label_width = ui.calc_text_size(opacity_label)[0];
     let inline_opacity =
         ui.content_region_avail()[0] >= opacity_label_width + CONTROL_INLINE_GAP + 40.0;
-    if inline_opacity {
-        ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
-    }
     ui.text(opacity_label);
     if inline_opacity {
         ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
@@ -385,20 +335,9 @@ pub(crate) fn draw_geo_view_controls(
     options: &mut GeoViewOptions,
     shape: Option<&[usize]>,
     pinned_axis_name: &str,
-    palette: &Palette,
     tutorial_tips: bool,
-    show_dummy_color: bool,
 ) {
-    draw_layer_controls(
-        ui,
-        id,
-        show_dummy_color,
-        &mut options.dummy_color,
-        &mut options.dummy_rgb,
-        &mut options.opacity,
-        palette,
-        tutorial_tips,
-    );
+    draw_layer_controls(ui, id, &mut options.opacity, tutorial_tips);
     if let Some(shape) = shape.filter(|shape| shape.len() >= 3) {
         let mut time_index = options.time.map_or(0, |index| index + 1) as i32;
         if ui
@@ -465,16 +404,13 @@ pub(crate) fn draw_geo_controls(
         action_width,
         280.0,
     ) {
-        let show_dummy_color = controls.show_dummy_color;
         draw_geo_view_controls(
             ui,
             &format!("##{id}_pixel_style"),
             &mut controls.draft,
             shape,
             pinned_axis_name,
-            &settings.palette,
             settings.tutorial_tips,
-            show_dummy_color,
         );
         changes.site_changed = draw_pics_controls(
             ui,
@@ -632,17 +568,12 @@ pub(crate) fn draw_pics_controls(
 pub(crate) fn observation_color(
     point: &MapPoint,
     range: Option<(f64, f64)>,
-    dummy_color: bool,
-    dummy_rgb: [f32; 3],
     settings: &Settings,
     palette: &Palette,
     logarithmic: bool,
 ) -> [f32; 4] {
     point.special.map_or_else(
         || {
-            if dummy_color {
-                return [dummy_rgb[0], dummy_rgb[1], dummy_rgb[2], 1.0];
-            }
             let fraction = color_fraction(point.value, range, logarithmic);
             continuous_color(fraction, settings.data_colormap(), palette)
         },
@@ -679,8 +610,8 @@ mod tests {
             .unwrap()
             .build();
         let settings = Settings::load().unwrap();
-        let mut map = GeoViewControls::new(true, false);
-        let mut globe = GeoViewControls::new(true, true);
+        let mut map = GeoViewControls::new(true);
+        let mut globe = GeoViewControls::new(true);
         let mut selected_pics = 0;
         let mut selected_group = None;
         let ui = context.frame();
@@ -731,63 +662,66 @@ mod tests {
     }
 
     #[test]
-    fn dummy_color_control_is_optional_per_geospatial_view() {
-        use dear_app::imgui::{Condition, Context, MouseButton};
+    fn geospatial_observation_colors_follow_active_colormap() {
+        let mut settings = Settings::load().unwrap();
+        let mut palette = settings.palette.clone();
+        palette.accent = [1.0, 0.0, 0.0, 1.0];
+        let mut point = MapPoint {
+            latitude: 0.0,
+            longitude: 0.0,
+            value: 0.0,
+            special: None,
+            scan_direction: None,
+            footprint: None,
+        };
+        for profile in 0..settings.data_color_profiles.len() {
+            settings.active_data_colors = profile;
+            let low = observation_color(&point, Some((0.0, 100.0)), &settings, &palette, false);
+            point.value = 100.0;
+            let high = observation_color(&point, Some((0.0, 100.0)), &settings, &palette, false);
+            assert_ne!(low, high);
+            assert_eq!(low, settings.data_colormap().sample(0.0, &palette));
+            assert_eq!(high, settings.data_colormap().sample(1.0, &palette));
+            point.value = 10.0;
+            assert_eq!(
+                observation_color(&point, Some((1.0, 100.0)), &settings, &palette, true),
+                settings.data_colormap().sample(0.5, &palette)
+            );
+            point.value = 0.0;
+        }
+    }
 
+    #[test]
+    fn geospatial_observation_colors_preserve_explicit_special_classes() {
         let settings = Settings::load().unwrap();
-        for show_dummy_color in [false, true] {
-            let mut context = Context::create();
-            context.set_ini_filename(None::<String>).unwrap();
-            context.io_mut().set_display_size([700.0, 200.0]);
-            context.io_mut().set_delta_time(1.0 / 60.0);
-            context
-                .font_atlas()
-                .try_claim_legacy_renderer()
-                .unwrap()
-                .build();
-            let mut dummy_color = false;
-            let mut dummy_rgb = [
-                settings.palette.accent[0],
-                settings.palette.accent[1],
-                settings.palette.accent[2],
-            ];
-            let mut opacity = 0.5;
-            let draw = |context: &mut Context,
-                        dummy_color: &mut bool,
-                        dummy_rgb: &mut [f32; 3],
-                        opacity: &mut f32| {
-                let ui = context.frame();
-                ui.window("Dummy color control")
-                    .position([0.0, 0.0], Condition::Always)
-                    .size([700.0, 100.0], Condition::Always)
-                    .build(|| {
-                        ui.set_cursor_screen_pos([20.0, 20.0]);
-                        draw_layer_controls(
-                            ui,
-                            "test",
-                            show_dummy_color,
-                            dummy_color,
-                            dummy_rgb,
-                            opacity,
-                            &settings.palette,
-                            false,
-                        );
-                    });
-                context.end_frame();
+        let palette = &settings.palette;
+        for (special, expected) in [
+            (SpecialValue::Fill, settings.data_colors().fill),
+            (SpecialValue::Nan, settings.data_colors().nan),
+            (
+                SpecialValue::PositiveInf,
+                settings.data_colors().positive_inf,
+            ),
+            (
+                SpecialValue::NegativeInf,
+                settings.data_colors().negative_inf,
+            ),
+        ] {
+            // An explicit class must survive even when its decoded value is finite.
+            let point = MapPoint {
+                latitude: 0.0,
+                longitude: 0.0,
+                value: 1.0,
+                special: Some(special),
+                scan_direction: None,
+                footprint: None,
             };
-
-            draw(&mut context, &mut dummy_color, &mut dummy_rgb, &mut opacity);
-            context.io_mut().add_mouse_pos_event([24.0, 30.0]);
-            draw(&mut context, &mut dummy_color, &mut dummy_rgb, &mut opacity);
-            context
-                .io_mut()
-                .add_mouse_button_event(MouseButton::Left, true);
-            draw(&mut context, &mut dummy_color, &mut dummy_rgb, &mut opacity);
-            context
-                .io_mut()
-                .add_mouse_button_event(MouseButton::Left, false);
-            draw(&mut context, &mut dummy_color, &mut dummy_rgb, &mut opacity);
-            assert_eq!(dummy_color, show_dummy_color);
+            for logarithmic in [false, true] {
+                assert_eq!(
+                    observation_color(&point, Some((0.1, 10.0)), &settings, palette, logarithmic),
+                    expected
+                );
+            }
         }
     }
 }

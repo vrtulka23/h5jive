@@ -753,15 +753,8 @@ impl App {
                     } else if !center_visible {
                         continue;
                     }
-                    let mut color = observation_color(
-                        point,
-                        range,
-                        options.dummy_color,
-                        options.dummy_rgb,
-                        &self.settings,
-                        palette,
-                        log_scale,
-                    );
+                    let mut color =
+                        observation_color(point, range, &self.settings, palette, log_scale);
                     color[3] *= options.opacity;
                     match options.pixel_style {
                         1 | 2 if polygon.is_some() => {

@@ -5132,9 +5132,8 @@ impl App {
         self.heatmap.range_job.reset();
         self.volume.draft_slice = None;
         self.volume.applied_slice = None;
-        self.geo.map_controls = GeoViewControls::new(self.settings.map_show_pics, false);
-        self.geo.globe_controls = GeoViewControls::new(self.settings.map_show_pics, true)
-            .with_dummy_rgb(self.settings.palette.accent);
+        self.geo.map_controls = GeoViewControls::new(self.settings.map_show_pics);
+        self.geo.globe_controls = GeoViewControls::new(self.settings.map_show_pics);
         self.geo.map_viewport = MapViewport::default();
         self.geo.globe_auto_center_source = None;
         self.geo.globe_auto_center_pending = false;

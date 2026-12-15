@@ -297,6 +297,11 @@ presented as a data product.
   ordinary-value opacity.
 - **Maps and globes:** points, pixel edges, or filled footprints; regular-grid
   footprints are deduced only when the format enables `deduce_bounds`.
+  Ordinary observations always use the active data colormap, with separate
+  profile colors for fill, NaN, and infinities. Data opacity adjusts transparency;
+  the globe also dims colors with depth. There is no single-color override.
+  This presentation change does not affect samples or derived statistics.
+  Color mapping is shared in `app/views/geospatial.rs`.
 
 Continuous color scales use the active data color profile and colormap.
 This includes the value-comparison plugin: both difference and ratio previews

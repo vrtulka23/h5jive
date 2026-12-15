@@ -426,9 +426,8 @@ impl GeoState {
             map_job: ProgressJob::default(),
             map_plane: None,
             map_load_generation: Arc::new(AtomicU64::new(0)),
-            map_controls: GeoViewControls::new(settings.map_show_pics, false),
-            globe_controls: GeoViewControls::new(settings.map_show_pics, true)
-                .with_dummy_rgb(settings.palette.accent),
+            map_controls: GeoViewControls::new(settings.map_show_pics),
+            globe_controls: GeoViewControls::new(settings.map_show_pics),
             selected_pics: 0,
             selected_site_group: None,
             map_viewport: MapViewport::default(),

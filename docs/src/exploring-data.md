@@ -204,8 +204,8 @@ the splitter is dragged.
   beyond the globe edge, they snap to the viewport border at the grid crossings.
   Grid lines outside the visible viewport are not labeled.
   Pixel style buttons apply immediately; color, opacity, PICS, and data
-  controls apply when **Update** is clicked. **Dummy color** replaces ordinary
-  observation colors with one picked color. The **Linear** / **Log** selector above
+  controls apply when **Update** is clicked. Observation colors follow the active
+  **Appearance > Data colors** profile. The **Linear** / **Log** selector above
   the colorbar changes the color scale; logarithmic mode uses positive finite
   values. Drag the colorbar handles to set a fixed display range that stretches
   the colormap between them, use **Auto** to return to the automatic range, and
