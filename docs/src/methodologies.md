@@ -448,7 +448,28 @@ presented as a data product.
 Inspector colorbars and profile value axes use the selected dataset's
 `long_name`, or **Data values** when it is absent or blank. Available `units`
 are appended in parentheses. Coordinate units discovered by the backend are
-appended to axis names and dimension selectors. The file tree exposes the same
+appended to 2D and profile figure axis names. 3D scene axes use short coordinate
+names with X/Y/Z prefixes (for example `X: day`, `Y: lat`, `Z: lon`), including
+saved 3D figures. The 3D value legend retains the dataset long name and units;
+coordinate metadata remains in control and voxel hover tooltips. This is a
+presentation choice and changes no coordinates, samples or statistics. Tick
+strokes point inward in screen space on all three scene axes, perpendicular
+to the projected axis, so thin or edge-on dimensions do not hide them. They are
+annotation lengths, not physical distances: `viewer.views.spatial_3d.axis_tick_length`
+defaults to 7 logical pixels (selectable 2 to 32). Tick text stays outside the
+volume. Axis names start beyond each axis end, then move outward until their
+font-measured rectangles clear all tick labels and previously placed axis
+names. `viewer.views.spatial_3d.axis_label_gap` sets the minimum separation
+(default 6 logical pixels, selectable 0 to 64). Half a pixel protects against
+raster rounding. Live views and saved figures use the same placement. These
+choices affect annotations only, not samples or derived statistics.
+Interactive dimension selectors and slice
+controls use coordinate names alone (for example GridMET's `day`, `lat`, and
+`lon`); selector options may also show dimension length. Coordinate long names
+and units remain available in control hover tooltips, independently of Tutorial
+tips and figure-label preferences. This keeps long time-unit definitions such
+as `days since ...` out of compact controls. 2D/profile axes, value labels and
+export captions retain their scientific metadata. The file tree exposes the same
 dataset long name and units on hover, even with Tutorial tips disabled.
 Labels are cached per dataset and pane and refreshed on file replacement,
 metadata writes, and explicit reload. Long figure labels wrap without ellipses
@@ -475,10 +496,37 @@ statistics are unchanged. Implementation: `app/labels.rs`,
 
 - **Profiles (1D):** source samples against an index or coordinate axis, linear
   or logarithmic value scaling, optional top-to-bottom value origin via
-  `viewer.views.profiles_1d.invert_value_axis`.
+  `viewer.views.profiles_1d.invert_value_axis`. All valid finite samples are
+  included independently of other views' sign/special-value filters; Log
+  displays positive finite samples only. Physical/Stored selects encoding.
+  Wheel zoom is centered at the pointer, left drag pans, and right drag selects
+  a rectangle. Both axes are bounded by the full source index extent and full
+  finite value range (positive range in Log); constant ranges receive display
+  padding. Zoom reset restores these limits. Navigation is in source-index
+  space, including for irregular coordinates; coordinate tick text annotates
+  indexes rather than resampling the axis. Lines are visual connections,
+  not interpolated measurements. Long profiles first show up to 256 sampled
+  source positions across the selected lines. The complete scan preserves
+  first, last, minimum, and maximum values in each display bin, rather than
+  averaging; **Envelope** identifies binned display, **Settled** native samples.
+  The visible X window is reread after navigation stops, with one neighboring
+  source sample on either side for line continuity. Global Y limits remain
+  fixed to the complete scan. Under `viewer.views.profiles_1d`, defaults are
+  `max_bins = 4096` (128–65536), `max_zoom = 1000000` (X additionally limited
+  to one source-index width), `zoom_factor = 1.25` per wheel step or button,
+  `box_zoom_min_pixels = 4`, and `refinement_delay_ms = 150`.
+  The initial overview's value range is provisional until the full scan ends.
+  Missing/nonfinite samples do not become measurements; bins containing no
+  valid samples break lines, while aggregation can obscure gaps within a bin.
+  Rendered exports retain the current viewport and displayed sample detail.
+  Navigation changes neither dataset statistics nor stored/exported arrays.
+  Main implementations: `core/profile_view.rs`, `core/model.rs`,
+  `app/jobs.rs`, and `app/views/profiles.rs`.
 - **Slices (2D):** row 0 at the top by default to match table order, native zoom
   tiles after the overview, and optional bottom-left origin via
-  `viewer.views.slice_2d.invert_row_axis`.
+  `viewer.views.slice_2d.invert_row_axis`. Fill values start hidden while NaN
+  and infinities start visible; the value buttons change each class
+  independently as a presentation filter.
 - **Volumes (3D):** perspective raycast, native or bounded sampled volume,
   opacity and depth dimming, and special-value visibility independent of the
   ordinary-value opacity.
@@ -487,7 +535,11 @@ statistics are unchanged. Implementation: `app/labels.rs`,
   `deduce_bounds`, while supported projected grids use declared interval bounds, or explicitly
   enabled midpoint deduction, for CRS-transformed footprints.
   Ordinary observations always use the active data colormap, with separate
-  profile colors for fill, NaN, and infinities. Data opacity adjusts transparency;
+  profile colors for fill, NaN, and infinities. Data opacity defaults to 80%
+  in both geographic views and adjusts transparency; set
+  `viewer.views.world_map.default_opacity` or
+  `viewer.views.globe.default_opacity` to change the startup default (0–1).
+  The Data opacity slider changes it during use;
   the globe also dims colors with depth. Fill values start hidden in both map
   and globe views while NaN and infinities start visible; the value buttons
   change each class independently. There is no single-color override.

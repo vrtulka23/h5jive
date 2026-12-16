@@ -1298,6 +1298,12 @@ impl App {
             source.as_ref().map(|source| source.shape.as_slice()),
             slice_axis_name,
             pinned_axis_name,
+            source.as_ref().map_or(["", ""], |source| {
+                [
+                    source.slice_axis_tip.as_str(),
+                    source.pinned_axis_tip.as_str(),
+                ]
+            }),
             has_bounds,
             source
                 .as_ref()

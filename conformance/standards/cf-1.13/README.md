@@ -20,7 +20,7 @@ or a requirement to add unsupported scientific workflows.
 | Exact 64-bit missing markers / validity | Tested in CF region API and statistics | Masking occurs before f64 conversion; returned numeric values remain f64 and may be rounded |
 | Wide integer subset exports | Restricted and tested | Masks are compared as integers. Valid 64-bit values not exactly representable as doubles are rejected before publication |
 | Scientific figure labels | Tested for existing inspector workflows | Available long names, dataset units, and discovered axis units are displayed and retained in figures; tree metadata tooltips, wrapping, pane isolation, and reloads are covered. No unit conversion or validation |
-| GUI missing-value classification | Tested | Tables/scalars, profiles, heatmaps, volumes, and shared world/globe data use explicit validity. Sampling, aggregation, and map caches preserve it |
+| GUI missing-value classification | Tested | Tables/scalars, profiles, heatmaps, volumes, and shared world/globe data use explicit validity. Sampling, profile zoom-window reads, aggregation, and map caches preserve it |
 | Regular 1D geographic axes and static geolocated swaths | Supported, with focused tests | Generic NetCDF/CF dimension coordinates, geographic aliases and explicit / ancestor references take precedence; DIPL fills nonstandard metadata. No dimension-aware lateral lookup |
 | Projected Transverse Mercator / UTM grids | Supported for map and globe geolocation | Reads CF `grid_mapping` WKT or CF Transverse Mercator parameters and 1D projected x/y axes, then converts cell centers and corners to longitude/latitude. Both spatial orders use dimension identity. Declared bounds take precedence; midpoint deduction requires `deduce_bounds = true`, and gaps are not aggregated into rectangles. Axis units must be metres or kilometres; CF offsets follow each axis's units. WKT uses metres/degrees, WGS 84 and Greenwich. Other datums, units, ellipsoids and projections are rejected rather than transformed |
 | Footprints and bounds | Partial | Rendering uses explicit quadrilaterals or configured regular-grid deduction. Bounds editing validates dimension identities and interval/polygon vertex counts; arbitrary polygons are not rendered |
@@ -56,8 +56,8 @@ conformance/independent/ioos/.venv/bin/python -m pip install \
   -r conformance/independent/ioos/requirements.txt
 ```
 
-The verifier executes 44 Rust checks covering 51 distinct named tests, plus
-the independent `ioos-json` adapter over 14 generated exports: 45 checks in
+The verifier executes 51 Rust checks covering 60 distinct named tests, plus
+the independent `ioos-json` adapter over 14 generated exports: 52 checks in
 total. The JSON catalog contains every exact command and
 implementation link. Tests create deterministic local fixtures and include
 classic NetCDF, NetCDF-4 and CDF-5 where relevant. A passing test is evidence
@@ -182,3 +182,18 @@ Useful future GUI changes require separate discussion. This evidence work adds
 no GUI controls or appearance changes.
 
 Projection accuracy uses pinned `proj4rs = 0.3.1` with Poder/Engsager, without native PROJ or datum shifts. The hashed [PROJ 9.8.1 reference coordinates](reference/tmerc-proj-9.8.1.csv) test both directions independently, including high latitudes, nonzero origins/offsets and wide meridian offsets. Bounds, dimension-identity, global-fit and background-alignment regressions are registered in the same catalog. These reference samples establish the asserted tolerances at those samples, not universal CRS certification.
+
+`gridmet_controls_use_coordinate_names_and_keep_full_metadata_on_hover` checks
+that compact selectors and 3D scene axes use coordinate names, including
+GridMET's day/lat/lon,
+while hover metadata and figure units remain available. Pane/reload regressions
+also check these compact labels. This changes presentation only.
+
+Profile navigation evidence includes
+`profile_zoom_window_recovers_native_samples_and_preserves_cf_masks`, the three
+named `core::profile_view::tests` regressions,
+`profile_mouse_navigation_zooms_pans_selects_and_bounds_the_domain`, and
+`profile_navigation_preserves_full_cache_and_ignores_shared_value_filters`.
+These check source-window detail and missingness, bounded navigation, actual
+mouse input, cache retention after cancellation, and independence from other
+views' sign filters. Zoom changes display only, not dataset statistics.

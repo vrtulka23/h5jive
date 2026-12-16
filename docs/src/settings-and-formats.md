@@ -150,7 +150,13 @@ profiles and registering new GUI or data color profiles in `settings/user/`.
 Dataset `long_name` and `units` are shown in plot value labels and exported
 colorbars by default. Numeric hover values in tables, 2D slices, maps, and globes
 also show available units; `show_value_units` controls those suffixes as well.
-Coordinate units are appended to discovered axis names.
+Coordinate units are appended to 2D/profile figure axis names. 3D scene axes
+use short coordinate names (also in exported figures); full metadata remains in
+control and voxel tooltips and the data-value legend keeps dataset units.
+Dimension selectors and
+slice controls use coordinate names alone; their hover tooltips retain the
+coordinate long name and units even when figure-label preferences or Tutorial
+tips are disabled.
 The file-tree tooltip also shows dataset long names and units, independently of
 Tutorial tips. Configure these choices in `settings/user/overrides.dip`:
 
@@ -521,3 +527,9 @@ Without bounds, the default is points; set the format/layout `deduce_bounds =
 true` only when midpoint-derived cells are appropriate. Disconnected or
 overlapping interval cells retain native sampled footprints rather than
 becoming rectangular aggregate cells. See [Methodologies](methodologies.md).
+
+3D ticks use a constant inward screen-space length, controlled by
+`viewer.views.spatial_3d.axis_tick_length` (7 logical pixels by default).
+Axis names clear measured tick-label and other name rectangles by at least
+`viewer.views.spatial_3d.axis_label_gap` (6 logical pixels by default).
+See [Methodologies](methodologies.md) for annotation placement details.

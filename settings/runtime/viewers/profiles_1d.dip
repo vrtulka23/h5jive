@@ -8,3 +8,13 @@ min_height int = 200
 x_tick_spacing int = 70
 
 y_tick_intervals int = 4
+
+max_zoom float = 1000000.0
+
+zoom_factor float = 1.25
+
+max_bins int = 4096
+
+box_zoom_min_pixels float = 4.0
+
+refinement_delay_ms int = 150

@@ -747,10 +747,10 @@ fn geospatial_views_start_at_the_middle_of_the_fourth_axis() {
         path: "/radiance".into(),
     };
     let shape = [1, 219, 3, 1024];
-    let mut map = GeoViewControls::new(true);
-    let mut globe = GeoViewControls::new(true);
+    let mut map = GeoViewControls::new(true, test_settings().map_default_opacity);
+    let mut globe = GeoViewControls::new(true, test_settings().globe_default_opacity);
     for controls in [&map, &globe] {
-        assert_eq!(controls.applied.opacity, 0.5);
+        assert_eq!(controls.applied.opacity, 0.8);
         assert_eq!(controls.applied.pixel_style, 2);
     }
     assert_eq!(test_settings().map_pinned_default, PinnedDefault::Middle);
@@ -784,8 +784,8 @@ fn geospatial_views_default_to_one_leading_slice() {
         path: "/reflectance".into(),
     };
     let shape = [284, 1563, 1743];
-    let mut map = GeoViewControls::new(true);
-    let mut globe = GeoViewControls::new(true);
+    let mut map = GeoViewControls::new(true, 0.8);
+    let mut globe = GeoViewControls::new(true, 0.8);
     map.sync_source(
         Some((&selection, &shape)),
         PinnedDefault::Middle,
@@ -801,7 +801,7 @@ fn geospatial_views_default_to_one_leading_slice() {
     assert_eq!(map.applied.time, Some(142));
     assert_eq!(globe.applied.time, Some(142));
 
-    let mut start = GeoViewControls::new(true);
+    let mut start = GeoViewControls::new(true, 0.8);
     start.sync_source(
         Some((&selection, [284, 1563, 1743].as_slice())),
         PinnedDefault::Start,
@@ -810,7 +810,7 @@ fn geospatial_views_default_to_one_leading_slice() {
     );
     assert_eq!(start.applied.time, Some(0));
 
-    let mut explicit = GeoViewControls::new(true);
+    let mut explicit = GeoViewControls::new(true, 0.8);
     explicit.sync_source(
         Some((&selection, [284, 1563, 1743].as_slice())),
         PinnedDefault::Middle,
@@ -819,7 +819,7 @@ fn geospatial_views_default_to_one_leading_slice() {
     );
     assert_eq!(explicit.applied.time, Some(6));
 
-    let mut two_dimensional = GeoViewControls::new(true);
+    let mut two_dimensional = GeoViewControls::new(true, 0.8);
     two_dimensional.sync_source(
         Some((&selection, [1563, 1743].as_slice())),
         PinnedDefault::Middle,
@@ -990,6 +990,7 @@ fn theme_colors_pop_in_reverse_scope_order() {
     ]);
     drop(colors);
     let data = ProfileData {
+        source_range: [0, 2],
         x_len: 2,
         sample_positions: None,
         min: -1.0,
@@ -1026,6 +1027,7 @@ fn theme_colors_pop_in_reverse_scope_order() {
             draw_profile_plot(
                 &ui,
                 &data,
+                &data,
                 &slice,
                 &["Index".into()],
                 "Temperature (K)",
@@ -1033,12 +1035,12 @@ fn theme_colors_pop_in_reverse_scope_order() {
                 &std::collections::HashMap::from([(0, "0 (12.5)".into()), (1, "1 (13.5)".into())]),
                 &["Value".into()],
                 test_settings().display_decimals,
-                1.0,
+                &mut super::ProfileNavigation::default(),
                 false,
                 true,
                 &mut visibility,
                 &mut log_scale,
-                test_settings().tutorial_tips,
+                test_settings(),
                 false,
                 true,
                 &mut figure_rect,
@@ -1061,6 +1063,7 @@ fn profile_plot_without_finite_values_closes_its_legend_child() {
         .build();
     let ui = context.frame();
     let data = ProfileData {
+        source_range: [0, 2],
         x_len: 2,
         sample_positions: None,
         min: f64::INFINITY,
@@ -1083,6 +1086,7 @@ fn profile_plot_without_finite_values_closes_its_legend_child() {
             draw_profile_plot(
                 &ui,
                 &data,
+                &data,
                 &slice,
                 &["Index".into()],
                 "Temperature (K)",
@@ -1090,12 +1094,12 @@ fn profile_plot_without_finite_values_closes_its_legend_child() {
                 &std::collections::HashMap::from([(0, "0 (12.5)".into()), (1, "1 (13.5)".into())]),
                 &["Value".into()],
                 settings.display_decimals,
-                1.0,
+                &mut super::ProfileNavigation::default(),
                 false,
                 true,
                 &mut visibility,
                 &mut log_scale,
-                settings.tutorial_tips,
+                settings,
                 false,
                 true,
                 &mut figure_rect,
@@ -1103,6 +1107,122 @@ fn profile_plot_without_finite_values_closes_its_legend_child() {
             );
         });
     assert!(figure_legend_rect.is_none());
+}
+
+#[test]
+fn profile_mouse_navigation_zooms_pans_selects_and_bounds_the_domain() {
+    use dear_app::imgui::{Condition, Context, MouseButton};
+    let mut context = Context::create();
+    context.set_ini_filename(None::<String>).unwrap();
+    context.io_mut().set_display_size([900., 650.]);
+    context.io_mut().set_delta_time(1. / 60.);
+    context
+        .font_atlas()
+        .try_claim_legacy_renderer()
+        .unwrap()
+        .build();
+    let data = ProfileData {
+        source_range: [0, 100],
+        x_len: 100,
+        sample_positions: None,
+        min: -50.,
+        max: 49.,
+        log_range: Some((1., 49.)),
+        lines: vec![ProfileLine {
+            index: 0,
+            bins: (0..100)
+                .map(|i| {
+                    let v = i as f64 - 50.;
+                    ProfileBin {
+                        first: v,
+                        last: v,
+                        min: v,
+                        max: v,
+                        count: 1,
+                    }
+                })
+                .collect(),
+        }],
+    };
+    let slice = ProfileSlice::new(&[100], false, PinnedDefault::Start);
+    let mut navigation = super::ProfileNavigation::default();
+    let render = |context: &mut Context, navigation: &mut super::ProfileNavigation| {
+        let ui = context.frame();
+        let mut visibility = ValueVisibility {
+            positive: false,
+            negative: false,
+            zero: false,
+            ..Default::default()
+        };
+        ui.window("Profile interaction")
+            .position([0., 0.], Condition::Always)
+            .size([850., 600.], Condition::Always)
+            .build(|| {
+                draw_profile_plot(
+                    &ui,
+                    &data,
+                    &data,
+                    &slice,
+                    &["Index".into()],
+                    "Value",
+                    &test_settings().palette,
+                    &Default::default(),
+                    &["Value".into()],
+                    3,
+                    navigation,
+                    false,
+                    false,
+                    &mut visibility,
+                    &mut false,
+                    test_settings(),
+                    false,
+                    false,
+                    &mut [0.; 4],
+                    &mut None,
+                );
+            });
+        context.end_frame();
+    };
+    render(&mut context, &mut navigation);
+    context.io_mut().add_mouse_pos_event([300., 200.]);
+    render(&mut context, &mut navigation);
+    context.io_mut().add_mouse_wheel_event([0., 2.]);
+    render(&mut context, &mut navigation);
+    let zoomed = navigation.viewport;
+    assert!(zoomed.x[1] - zoomed.x[0] < 1.);
+    assert!(zoomed.y[1] - zoomed.y[0] < 1.);
+    context
+        .io_mut()
+        .add_mouse_button_event(MouseButton::Left, true);
+    render(&mut context, &mut navigation);
+    context.io_mut().add_mouse_pos_event([340., 225.]);
+    render(&mut context, &mut navigation);
+    assert_ne!(navigation.viewport.x[0], zoomed.x[0]);
+    assert!(
+        ((navigation.viewport.x[1] - navigation.viewport.x[0]) - (zoomed.x[1] - zoomed.x[0])).abs()
+            < 1e-12
+    );
+    context
+        .io_mut()
+        .add_mouse_button_event(MouseButton::Left, false);
+    render(&mut context, &mut navigation);
+    let before_box = navigation.viewport;
+    context
+        .io_mut()
+        .add_mouse_button_event(MouseButton::Right, true);
+    render(&mut context, &mut navigation);
+    context.io_mut().add_mouse_pos_event([440., 325.]);
+    render(&mut context, &mut navigation);
+    context
+        .io_mut()
+        .add_mouse_button_event(MouseButton::Right, false);
+    render(&mut context, &mut navigation);
+    assert!(
+        navigation.viewport.x[1] - navigation.viewport.x[0] < before_box.x[1] - before_box.x[0]
+    );
+    context.io_mut().add_mouse_wheel_event([0., -100.]);
+    render(&mut context, &mut navigation);
+    assert_eq!(navigation.viewport, super::ProfileViewport::default());
 }
 
 #[test]

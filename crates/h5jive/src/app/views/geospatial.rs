@@ -336,6 +336,7 @@ pub(crate) fn draw_geo_view_controls(
     shape: Option<&[usize]>,
     slice_axis_name: &str,
     pinned_axis_name: &str,
+    axis_tips: [&str; 2],
     tutorial_tips: bool,
 ) {
     draw_layer_controls(ui, id, &mut options.opacity, tutorial_tips);
@@ -354,7 +355,7 @@ pub(crate) fn draw_geo_view_controls(
         item_tip(
             ui,
             tutorial_tips,
-            "",
+            axis_tips[0],
             "Choose one slice index, or 0 to load every slice along this axis.",
         );
     }
@@ -373,7 +374,7 @@ pub(crate) fn draw_geo_view_controls(
         item_tip(
             ui,
             tutorial_tips,
-            "",
+            axis_tips[1],
             "Pick a single index of the remaining dimension.",
         );
     }
@@ -391,6 +392,7 @@ pub(crate) fn draw_geo_controls(
     shape: Option<&[usize]>,
     slice_axis_name: &str,
     pinned_axis_name: &str,
+    axis_tips: [&str; 2],
     has_bounds: bool,
     has_scan: bool,
     selected_pics: &mut usize,
@@ -417,6 +419,7 @@ pub(crate) fn draw_geo_controls(
             shape,
             slice_axis_name,
             pinned_axis_name,
+            axis_tips,
             settings.tutorial_tips,
         );
         changes.site_changed = draw_pics_controls(
@@ -617,8 +620,8 @@ mod tests {
             .unwrap()
             .build();
         let settings = Settings::load().unwrap();
-        let mut map = GeoViewControls::new(true);
-        let mut globe = GeoViewControls::new(true);
+        let mut map = GeoViewControls::new(true, 0.8);
+        let mut globe = GeoViewControls::new(true, 0.8);
         let mut selected_pics = 0;
         let mut selected_group = None;
         let ui = context.frame();
@@ -632,6 +635,7 @@ mod tests {
                     Some(&[1, 8, 4, 16]),
                     "time",
                     "spectral",
+                    ["", ""],
                     true,
                     true,
                     &mut selected_pics,
@@ -645,6 +649,7 @@ mod tests {
                     Some(&[1, 8, 4, 16]),
                     "time",
                     "spectral",
+                    ["", ""],
                     true,
                     false,
                     &mut selected_pics,
@@ -662,6 +667,7 @@ mod tests {
                     Some(&[1, 8, 4, 16]),
                     "time",
                     "spectral",
+                    ["", ""],
                     true,
                     true,
                     &mut selected_pics,

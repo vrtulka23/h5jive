@@ -369,92 +369,136 @@ impl App {
         shape: &[usize],
         slice: &ProfileSlice,
     ) {
-        let key = ProfileKey {
+        let visibility = ValueVisibility {
+            encoding: self.workspace.value_visibility.encoding,
+            ..ValueVisibility::default()
+        };
+        let mut key = ProfileKey {
+            source_range: [0, shape[slice.x_axis]],
             version: self.dataset_version(selection.file),
             selection: selection.clone(),
             slice: slice.clone(),
-            visibility: self.workspace.value_visibility,
+            visibility,
         };
-        if self.profile.job.key() == Some(&key) {
-            match self
+        let same_source = |other: &ProfileKey| {
+            other.version == key.version
+                && other.selection == key.selection
+                && other.slice == key.slice
+                && other.visibility == key.visibility
+        };
+        if self
+            .profile
+            .job
+            .key()
+            .is_some_and(|active| !same_source(active))
+            || self
                 .profile
-                .job
-                .poll("Profile worker stopped unexpectedly.")
-            {
-                Some((_, JobEvent::Progress(data))) => {
-                    self.profile.cache = Some((key, Ok(data)));
-                }
-                Some((_, JobEvent::Finished(result))) => {
+                .cache
+                .as_ref()
+                .is_some_and(|(cached, _)| !same_source(cached))
+            || self
+                .profile
+                .full_cache
+                .as_ref()
+                .is_some_and(|(cached, _)| !same_source(cached))
+        {
+            self.profile.job.reset();
+            self.profile.full_cache = None;
+            self.profile.cache = None;
+            self.profile.navigation = ProfileNavigation::default();
+        }
+        while let Some((running, event)) = self
+            .profile
+            .job
+            .poll("Profile worker stopped unexpectedly.")
+        {
+            match event {
+                JobEvent::Progress(data) => self.profile.cache = Some((running, Ok(data))),
+                JobEvent::Finished(result) => {
                     if let Err(error) = &result {
                         self.session
                             .notices
                             .error(format!("Could not load profile: {error}"));
                     }
-                    self.profile.cache = Some((key, result));
+                    if running.source_range == [0, shape[slice.x_axis]] {
+                        if let Ok(data) = &result {
+                            self.profile.full_cache = Some((running.clone(), Arc::clone(data)));
+                        }
+                    }
+                    self.profile.cache = Some((running, result));
                 }
-                None => {}
             }
+        }
+        if self.profile.job.is_busy() && self.profile.full_cache.is_none() {
             return;
         }
-        if self
-            .profile
-            .cache
-            .as_ref()
-            .is_some_and(|(cached, _)| cached == &key)
+        if self.profile.full_cache.is_some() {
+            key.source_range = self
+                .profile
+                .navigation
+                .viewport
+                .source_range(shape[slice.x_axis]);
+            if key.source_range == [0, shape[slice.x_axis]] {
+                self.profile.job.reset();
+                let (full_key, data) = self.profile.full_cache.as_ref().unwrap();
+                self.profile.cache = Some((full_key.clone(), Ok(Arc::clone(data))));
+                return;
+            }
+            if self
+                .profile
+                .navigation
+                .changed_at
+                .is_some_and(|at| at.elapsed() < self.settings.profile_refinement_delay)
+            {
+                return;
+            }
+        }
+        if self.profile.job.key() == Some(&key)
+            || self
+                .profile
+                .cache
+                .as_ref()
+                .is_some_and(|(cached, _)| cached == &key)
+            || self.profile.job.is_cancelled_for(&key)
         {
             return;
         }
-        if self.profile.job.is_cancelled_for(&key) {
-            return;
-        }
-        self.profile.cache = None;
-        if self.profile.job.cancel() {
-            self.profile.load_generation.fetch_add(1, Ordering::Relaxed);
-        }
         let file_path = self.session.file_paths[selection.file].clone();
-        let dataset_path = selection.path.clone();
+        let path = selection.path.clone();
         let shape = shape.to_vec();
         let slice = slice.clone();
-        let visibility = self.workspace.value_visibility;
+        let range = key.source_range;
+        let max_bins = self.settings.profile_max_bins;
         let generation = Arc::clone(&self.workspace.view_load_generation);
         let expected = generation.load(Ordering::Relaxed);
-        let profile_generation = Arc::clone(&self.profile.load_generation);
-        let expected_profile = profile_generation.load(Ordering::Relaxed);
         self.profile.job.start(key, move |job_cancelled, progress| {
-            let cancelled = || {
-                job_cancelled()
-                    || generation.load(Ordering::Relaxed) != expected
-                    || profile_generation.load(Ordering::Relaxed) != expected_profile
-            };
-            if cancelled() {
-                return Err("Profile work was cancelled".into());
-            }
+            let cancelled = || job_cancelled() || generation.load(Ordering::Relaxed) != expected;
             let file = open_dataset_reader(&file_path)?;
-            if profile_needs_preview(&shape, &slice) {
+            if range == [0, shape[slice.x_axis]] && profile_needs_preview(&shape, &slice) {
                 let data = load_profile_preview_with_cancel(
                     &file,
-                    &dataset_path,
+                    &path,
                     &shape,
                     &slice,
                     &visibility,
                     PROFILE_OVERVIEW_SAMPLE_BUDGET,
                     &cancelled,
                 )?;
-                if !progress(data) {
+                if !progress(Arc::new(data)) {
                     return Err("Profile work was cancelled".into());
                 }
             }
-            if cancelled() {
-                return Err("Profile work was cancelled".into());
-            }
-            load_profile_with_cancel(
+            load_profile_range_with_cancel(
                 &file,
-                &dataset_path,
+                &path,
                 &shape,
                 &slice,
                 &visibility,
+                range,
+                max_bins,
                 &cancelled,
             )
+            .map(Arc::new)
         });
     }
 
@@ -546,7 +590,7 @@ impl App {
         if selection_changed {
             self.dataset.selection_key = key;
             self.volume.pan = [0.0, 0.0];
-            self.profile.zoom = 1.0;
+            self.profile.navigation = ProfileNavigation::default();
             self.heatmap.nav_override = None;
             self.heatmap.tick_view = None;
             self.heatmap.navigation_at = None;

@@ -153,6 +153,7 @@ struct GlobeRotation {
 
 #[derive(Clone, PartialEq, Eq)]
 struct ProfileKey {
+    source_range: [usize; 2],
     version: DatasetVersion,
     selection: Selection,
     slice: ProfileSlice,
@@ -333,15 +334,21 @@ impl Application for App {
             .dual_view
             .as_ref()
             .and_then(|dual| dual.inactive.as_ref())
-            .map(|state| state.navigation_deadlines())
+            .map(|state| state.navigation_deadlines(self.settings.profile_refinement_delay))
             .into_iter()
             .flatten();
-        for activity in [self.heatmap.navigation_at, self.volume.navigation_at]
+        for deadline in [self.heatmap.navigation_at, self.volume.navigation_at]
             .into_iter()
             .flatten()
+            .map(|activity| activity + REFINEMENT_IDLE)
+            .chain(
+                self.profile
+                    .navigation
+                    .changed_at
+                    .map(|activity| activity + self.settings.profile_refinement_delay),
+            )
             .chain(inactive_navigation)
         {
-            let deadline = activity + REFINEMENT_IDLE;
             if deadline > Instant::now() {
                 let _ = frame.wake_handle().request_redraw_at(deadline);
             }

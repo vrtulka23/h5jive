@@ -79,8 +79,12 @@ views are summarized in [Methodologies](methodologies.md).
 
 Colorbar headings use the dataset's `long_name`, falling back to **Data values**,
 and append available units in parentheses. Profiles use the same value label.
-Discovered coordinate units appear beside axis names and dimension selectors,
-for example **distance (km)**. Saved figures retain these names and units;
+Discovered coordinate units appear beside 2D/profile axis names, for example
+**distance (km)**. 3D axes use short labels such as **X: day**, **Y: lat**,
+and **Z: lon**. Dimension selectors and slice controls use short coordinate
+names such as **day**, **lat**, and **lon**. Hover over these controls to see
+the full coordinate long name and units, including long time-unit definitions.
+These metadata tooltips remain available with Tutorial tips turned off. Saved figures retain these names and units;
 long labels wrap within the compact legend. Logarithmic scaling is shown by the
 **Linear / Log** selector without adding a suffix to the heading. See
 [label settings](settings-and-formats.md#scientific-labels) to adjust visibility.
@@ -147,7 +151,13 @@ the splitter is dragged.
   dimension is time, the initial plot axis is the second dimension and time
   starts pinned. Long profiles first show sampled source positions while the
   full line loads. The plot badge shows the sample count per line and changes
-  from **Overview** to **Settled** when the full read finishes. The
+  from **Overview** to **Envelope** (binned extrema) or **Settled** (native
+  samples). Scroll over the graph to zoom at the pointer, drag left to pan,
+  or drag right to select a zoom rectangle. Both axes stay inside the full
+  domain; **Zoom reset** restores it. After navigation stops, the visible
+  region reloads at finer detail. Profiles always include valid finite values,
+  independently of the value filters in other views. See the
+  [methodology](methodologies.md#data-presentation) for sampling and limits. The
   **Linear** / **Log** selector above the line legend changes the value-axis scaling;
   logarithmic mode uses positive finite values. The value origin is at the
   bottom-left by default; set `viewer.views.profiles_1d.invert_value_axis` to
@@ -169,7 +179,8 @@ the splitter is dragged.
   matches the data table; set `viewer.views.slice_2d.invert_row_axis` to
   `false` in DIPL for a conventional bottom-left origin. Tick labels show the
   index first and the coordinate value below it. Zooming out stops at the full
-  slice extent; zoom in further to inspect individual cells.
+  slice extent; zoom in further to inspect individual cells. Fill values start
+  hidden; use the value buttons to show them.
 - **3D projection:** view voxel data with axis remapping, index ranges, opacity,
   logarithmic coloring, and preset orientations. Left drag rotates the object;
   right or middle drag, or Shift+left drag, moves it. Use **Center object** to
@@ -201,7 +212,7 @@ the splitter is dragged.
   Set `viewer.views.spatial_3d.hover_tooltip = false` to disable it.
 - **Flat world map:** view geolocated samples as point locations, pixel edges,
   or filled pixel footprints. Footprint modes require geographic bounds, declared projected interval bounds,
-  or explicitly enabled coordinate-edge deduction. Filled footprints and 50% opacity are the initial settings when bounds
+  or explicitly enabled coordinate-edge deduction. Filled footprints and 80% opacity are the initial settings when bounds
   are available. Fill values start hidden; use the value buttons to show them.
   Three- and four-dimensional datasets open on one leading-axis
   slice (for example time or wavelength); the slider label follows the dimension
@@ -224,7 +235,7 @@ the splitter is dragged.
   dragging, and zoom with the wheel or zoom arrows. Select a PICS site to center
   it, or use **Center** to rotate and fit zoom to the selected observations.
   Three- and four-dimensional datasets open on one leading-axis slice (plus the
-  pinned fourth-axis channel for 4D). Filled footprints and 50% opacity are the
+  pinned fourth-axis channel for 4D). Filled footprints and 80% opacity are the
   initial settings when bounds are available. Fill values start hidden; use the
   value buttons to show them. **Data opacity** controls the
   transparency of the observations.

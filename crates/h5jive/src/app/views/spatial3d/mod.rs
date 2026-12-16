@@ -505,18 +505,18 @@ impl App {
         let axis_marks =
             self.volume_axis_marks(ui, selection, &slice, shape, bounds, center, scale);
         let hull = projected_volume_hull(bounds, center, scale, self.volume.rotation);
-        for mark in &axis_marks {
-            draw_axis_mark(
-                ui,
-                &draw,
-                mark,
-                center,
-                scale,
-                self.volume.rotation,
-                &hull,
-                self.settings.palette.text,
-            );
-        }
+        draw_axis_marks(
+            ui,
+            &draw,
+            &axis_marks,
+            center,
+            scale,
+            self.volume.rotation,
+            &hull,
+            self.settings.palette.text,
+            self.settings.volume_axis_label_gap,
+            self.settings.volume_axis_tick_length,
+        );
         if self.session.pending_export.is_none() {
             if let Some((status, render_size, source_sampled)) = render_status {
                 let detail = format!("{} × {} px", render_size[0], render_size[1]);
@@ -705,7 +705,7 @@ impl App {
             }
             let mut far = end;
             let offset = |axis: usize, pixels: f32| pixels / scale[axis].max(1.0);
-            far[slot] += (origin[slot] - end[slot]).signum() * offset(slot, 9.0);
+            far[slot] += (end[slot] - origin[slot]).signum() * offset(slot, 9.0);
             let outward_direction = if origin[outward] == bounds[outward][1] {
                 1.0
             } else {
@@ -715,11 +715,7 @@ impl App {
             marks.push(AxisMark::AxisName {
                 point: far,
                 outward: label_outward,
-                label: format!(
-                    "{}: {}",
-                    ["X", "Y", "Z"][slot],
-                    axis_name(&self.dataset.axis_names, axis)
-                ),
+                label: volume_axis_label(&self.dataset.coordinate_controls, slot, axis),
             });
             let tick_budget = if pixels < 90.0 {
                 1
@@ -742,17 +738,16 @@ impl App {
             for index in ticks {
                 let mut point = origin;
                 point[slot] = -axis_center(index, shape[axis]);
-                let mut tip = point;
-                tip[outward] += outward_direction * offset(outward, 7.0);
-                marks.push(AxisMark::Line {
-                    from: point,
-                    to: tip,
-                    thickness: 1.3,
+                marks.push(AxisMark::Tick {
+                    point,
+                    outward: label_outward,
                 });
-                tip[outward] += outward_direction * offset(outward, 11.0);
+                // Text keeps its exterior anchor, independently of the inward stroke.
+                let mut label_point = point;
+                label_point[outward] += outward_direction * offset(outward, 18.0);
                 let label = self.coordinate_label(selection, axis, index);
                 marks.push(AxisMark::Text {
-                    point: tip,
+                    point: label_point,
                     outward: label_outward,
                     label: super::AxisTickLabel::new(index, &label).centered(ui),
                 });
@@ -763,6 +758,10 @@ impl App {
 }
 
 enum AxisMark {
+    Tick {
+        point: [f32; 3],
+        outward: [f32; 2],
+    },
     Line {
         from: [f32; 3],
         to: [f32; 3],

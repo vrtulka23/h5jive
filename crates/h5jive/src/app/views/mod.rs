@@ -24,6 +24,7 @@ pub(crate) use world_map::coastlines;
 
 #[cfg(test)]
 pub(super) use profiles::draw_profile_plot;
+pub(super) use profiles::ProfileNavigation;
 pub(super) use slice2d::*;
 #[cfg(test)]
 pub(super) use spatial3d::project_rotated;

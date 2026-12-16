@@ -1,6 +1,106 @@
 use super::*;
 
 #[test]
+fn ticks_stay_visible_and_inward_on_all_axes_for_thin_and_rotated_volumes() {
+    let bounds = [[-0.5, 0.5]; 3];
+    let center = [400.0, 300.0];
+    for scale in [[200., 180., 120.], [0.2, 200., 300.]] {
+        for (yaw, pitch) in [(0., 0.), (0.65, 0.45), (-1.2, 0.8), (1.57, -0.6)] {
+            let rotation = VolumeRotation::from_angles(yaw, pitch);
+            let origin = front_axis_corner(rotation, [0.5; 3], bounds);
+            for slot in 0..3 {
+                let mut end = origin;
+                end[slot] = -origin[slot];
+                let from = project_rotated(origin, center, scale, rotation).0;
+                let to = project_rotated(end, center, scale, rotation).0;
+                let outward = axis_label_direction(from, to, center);
+                let mut point = origin;
+                point[slot] = 0.0;
+                let screen = project_rotated(point, center, scale, rotation).0;
+                let tip = inward_axis_tick_tip(screen, outward, 7.0);
+                let delta = [tip[0] - screen[0], tip[1] - screen[1]];
+                assert!((delta[0].hypot(delta[1]) - 7.0).abs() < 0.0001);
+                assert!(delta[0] * outward[0] + delta[1] * outward[1] < 0.0);
+            }
+        }
+    }
+}
+
+#[test]
+fn axis_names_clear_all_measured_tick_labels_and_other_axis_names() {
+    let bounds = [[-0.5, 0.5]; 3];
+    let center = [400., 300.];
+    let measure = |text: &str| {
+        [
+            text.lines().map(str::len).max().unwrap_or(0) as f32 * 7.,
+            text.lines().count() as f32 * 16.,
+        ]
+    };
+    for scale in [[200., 180., 120.], [0.2, 200., 300.], [20., 10., 5.]] {
+        for (yaw, pitch) in [(0., 0.), (0.65, 0.45), (-1.2, 0.8), (1.57, -0.6)] {
+            let rotation = VolumeRotation::from_angles(yaw, pitch);
+            let origin = front_axis_corner(rotation, [0.5; 3], bounds);
+            let hull = projected_volume_hull(bounds, center, scale, rotation);
+            let mut marks = Vec::new();
+            for slot in 0..3 {
+                let mut end = origin;
+                end[slot] = -origin[slot];
+                let outward = axis_label_direction(
+                    project_rotated(origin, center, scale, rotation).0,
+                    project_rotated(end, center, scale, rotation).0,
+                    center,
+                );
+                for fraction in [0., 0.5, 1.] {
+                    let mut point = origin;
+                    point[slot] = origin[slot] + fraction * (end[slot] - origin[slot]);
+                    marks.push(AxisMark::Text {
+                        point,
+                        outward,
+                        label: "12345.67\ncoordinate value".into(),
+                    });
+                }
+                // Force the old worst case: title and final tick share an anchor.
+                marks.push(AxisMark::AxisName {
+                    point: end,
+                    outward,
+                    label: format!("{}: longitude", ["X", "Y", "Z"][slot]),
+                });
+            }
+            for gap in [0., 6., 12.] {
+                let positions =
+                    axis_label_positions(&marks, center, scale, rotation, &hull, gap, measure);
+                for (i, mark) in marks.iter().enumerate() {
+                    let AxisMark::AxisName { label, .. } = mark else {
+                        continue;
+                    };
+                    let a = positions[i].unwrap();
+                    let size = measure(label);
+                    for (j, other) in marks.iter().enumerate() {
+                        if i == j {
+                            continue;
+                        }
+                        let (AxisMark::Text { label, .. } | AxisMark::AxisName { label, .. }) =
+                            other
+                        else {
+                            continue;
+                        };
+                        let b = positions[j].unwrap();
+                        let other_size = measure(label);
+                        assert!(
+                            a[0] + size[0] + gap <= b[0]
+                                || b[0] + other_size[0] + gap <= a[0]
+                                || a[1] + size[1] + gap <= b[1]
+                                || b[1] + other_size[1] + gap <= a[1],
+                            "overlap at yaw {yaw}, pitch {pitch}, scale {scale:?}, gap {gap}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn axis_tick_labels_stay_outside_the_projected_tick() {
     let hull = [[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]];
     let screen = [150.0, 50.0];

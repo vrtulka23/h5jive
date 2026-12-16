@@ -223,13 +223,13 @@ pub(crate) struct GeoViewOptions {
 }
 
 impl GeoViewOptions {
-    fn new(show_pics: bool) -> Self {
+    fn new(show_pics: bool, opacity: f32) -> Self {
         Self {
             time: None,
             pinned: 0,
             pixel_style: 2,
             scan_filter: ScanFilter::Both,
-            opacity: 0.5,
+            opacity,
             show_pics,
         }
     }
@@ -242,8 +242,8 @@ pub(crate) struct GeoViewControls {
 }
 
 impl GeoViewControls {
-    pub(crate) fn new(show_pics: bool) -> Self {
-        let options = GeoViewOptions::new(show_pics);
+    pub(crate) fn new(show_pics: bool, opacity: f32) -> Self {
+        let options = GeoViewOptions::new(show_pics, opacity);
         Self {
             draft: options,
             applied: options,

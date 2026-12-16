@@ -22,3 +22,23 @@ x_tick_spacing int = 70
 y_tick_intervals int = 4
   ?descr "Target number of y-axis intervals."
   !condition ({.} >= 1 && {.} <= 12)
+
+max_zoom float = 1000000.0
+  ?descr "Maximum magnification per profile axis. The source axis additionally stops at one sample; zooming out stops at the full data domain."
+  !condition ({.} >= 2 && {.} <= 1000000000)
+
+zoom_factor float = 1.25
+  ?descr "Cursor-centered magnification step per wheel unit or zoom-button click."
+  !condition ({.} > 1 && {.} <= 2)
+
+max_bins int = 4096
+  ?descr "Maximum first/last/extrema bins per profile line. Zoomed source windows are reread and become native samples when they fit this budget."
+  !condition ({.} >= 128 && {.} <= 65536)
+
+box_zoom_min_pixels float = 4.0
+  ?descr "Minimum right-drag box width and height in logical pixels before applying profile zoom."
+  !condition ({.} >= 1 && {.} <= 32)
+
+refinement_delay_ms int = 150
+  ?descr "Quiet time after profile navigation before reading finer source detail."
+  !condition ({.} >= 0 && {.} <= 2000)

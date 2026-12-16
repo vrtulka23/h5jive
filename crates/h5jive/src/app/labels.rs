@@ -1,5 +1,45 @@
 use super::*;
 
+/// Compact control identity and source metadata, independent of figure labels.
+#[derive(Clone, Debug, Default)]
+pub(super) struct CoordinateControlLabel {
+    name: String,
+    tooltip: String,
+}
+
+pub(super) fn control_axis_name(labels: &[CoordinateControlLabel], axis: usize) -> String {
+    labels
+        .get(axis)
+        .map_or_else(|| format!("Dimension {axis}"), |label| label.name.clone())
+}
+
+pub(super) fn control_axis_options(
+    labels: &[CoordinateControlLabel],
+    shape: &[usize],
+) -> Vec<String> {
+    shape
+        .iter()
+        .enumerate()
+        .map(|(axis, length)| format!("{} ({length})", control_axis_name(labels, axis)))
+        .collect()
+}
+
+pub(super) fn control_axis_tip(labels: &[CoordinateControlLabel], axis: usize) -> &str {
+    labels.get(axis).map_or("", |label| label.tooltip.as_str())
+}
+
+pub(super) fn volume_axis_label(
+    labels: &[CoordinateControlLabel],
+    slot: usize,
+    axis: usize,
+) -> String {
+    format!(
+        "{}: {}",
+        ["X", "Y", "Z"][slot],
+        control_axis_name(labels, axis)
+    )
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct DatasetLabelMetadata {
     pub(super) long_name: Option<String>,
@@ -124,6 +164,7 @@ impl App {
 
     pub(super) fn refresh_dataset_labels(&mut self, selection: Option<Selection>) {
         self.dataset.axis_names.clear();
+        self.dataset.coordinate_controls.clear();
         self.dataset.label_metadata = DatasetLabelMetadata::default();
         let Some(selection) = selection else {
             return;
@@ -136,18 +177,58 @@ impl App {
                 .notices
                 .error(format!("Could not read dataset axis metadata: {error}")),
         }
-        if self.settings.show_axis_units {
+        self.dataset.coordinate_controls = self
+            .dataset
+            .axis_names
+            .iter()
+            .map(|name| CoordinateControlLabel {
+                name: name.clone(),
+                tooltip: format!("Coordinate: {name}"),
+            })
+            .collect();
+        {
             match file.coordinate_axes(&selection.path) {
                 Ok(axes) => {
-                    for (name, axis) in self.dataset.axis_names.iter_mut().zip(&axes) {
-                        *name = label_with_units(name, axis.units.as_deref());
+                    for ((name, control), axis) in self
+                        .dataset
+                        .axis_names
+                        .iter_mut()
+                        .zip(&mut self.dataset.coordinate_controls)
+                        .zip(&axes)
+                    {
+                        if self.settings.show_axis_units {
+                            *name = label_with_units(name, axis.units.as_deref());
+                        }
+                        let metadata = match axis.variable.as_deref() {
+                            Some(path) => match DatasetLabelMetadata::read(file, path) {
+                                Ok(metadata) => metadata,
+                                Err(error) => {
+                                    self.session.notices.error(format!(
+                                        "Could not read coordinate labels: {error}"
+                                    ));
+                                    DatasetLabelMetadata {
+                                        long_name: None,
+                                        units: axis.units.clone(),
+                                    }
+                                }
+                            },
+                            None => DatasetLabelMetadata {
+                                long_name: None,
+                                units: axis.units.clone(),
+                            },
+                        };
+                        let tooltip = metadata.tooltip();
+                        if !tooltip.is_empty() {
+                            control.tooltip.push('\n');
+                            control.tooltip.push_str(&tooltip);
+                        }
                     }
                     self.dataset.coordinates_cache = Some(Ok(axes));
                 }
                 Err(error) => self
                     .session
                     .notices
-                    .error(format!("Could not read axis units: {error}")),
+                    .error(format!("Could not read coordinate labels: {error}")),
             }
         }
         let key = (selection.file, selection.path.clone());
@@ -215,6 +296,9 @@ mod tests {
                     .unwrap()
                     .write_scalar(&hdf5_metno::types::VarLenUnicode::from_str("km").unwrap())
                     .unwrap();
+                distance.new_attr::<hdf5_metno::types::VarLenUnicode>()
+                    .create("long_name").unwrap()
+                    .write_scalar(&hdf5_metno::types::VarLenUnicode::from_str("Distance measured along the complete instrument observation trajectory").unwrap()).unwrap();
                 file.new_dataset::<f64>()
                     .shape([3])
                     .create("plain")
@@ -360,6 +444,11 @@ mod tests {
         assert_eq!(app.value_label(), "Data values");
         assert!(app
             .dataset
+            .coordinate_controls
+            .iter()
+            .all(|label| !label.tooltip.contains("km")));
+        assert!(app
+            .dataset
             .axis_names
             .iter()
             .all(|name| !name.contains("km")));
@@ -370,6 +459,11 @@ mod tests {
         });
         assert_eq!(app.value_label(), expected);
         assert_eq!(app.dataset.axis_names, ["distance (km)"]);
+        assert_eq!(
+            control_axis_name(&app.dataset.coordinate_controls, 0),
+            "distance"
+        );
+        assert!(control_axis_tip(&app.dataset.coordinate_controls, 0).contains("Units: km"));
         let key = (0, "/signal".to_owned());
         app.dataset.tree_label_cache.insert(
             key.clone(),
@@ -378,7 +472,12 @@ mod tests {
                 units: None,
             }),
         );
+        app.dataset.coordinate_controls[0].name = "stale control".into();
         app.reload_selected_dataset();
+        assert_eq!(
+            control_axis_name(&app.dataset.coordinate_controls, 0),
+            "distance"
+        );
         assert_eq!(app.value_label(), expected);
         assert_eq!(
             app.dataset.tree_label_cache[&key]
@@ -408,6 +507,68 @@ mod tests {
         assert!(empty.tooltip().is_empty());
         assert_eq!(label_with_units("x", Some("  ")), "x");
         assert_eq!(label_with_units("x", Some("1")), "x (1)");
+    }
+
+    #[test]
+    fn gridmet_controls_use_coordinate_names_and_keep_full_metadata_on_hover() {
+        let fixture = Fixture::new();
+        let mut app = fixture.app();
+        app.refresh_selected_view();
+        assert_eq!(
+            control_axis_name(&app.dataset.coordinate_controls, 0),
+            "distance"
+        );
+        let tip = control_axis_tip(&app.dataset.coordinate_controls, 0);
+        assert!(tip.contains(
+            "Long name: Distance measured along the complete instrument observation trajectory"
+        ));
+        assert!(tip.contains("Units: km"));
+        app.settings.show_axis_units = false;
+        app.settings.show_long_name = false;
+        app.settings.tutorial_tips = false;
+        app.refresh_dataset_labels(app.session.selection.clone());
+        assert_eq!(
+            control_axis_name(&app.dataset.coordinate_controls, 0),
+            "distance"
+        );
+        assert!(control_axis_tip(&app.dataset.coordinate_controls, 0).contains("Units: km"));
+
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/climate/tmmn_2025.nc");
+        app.session.files[0] = File::open(&path).unwrap();
+        app.session.file_paths[0] = canonical_path(&path);
+        app.session.selection = Some(Selection {
+            file: 0,
+            path: "/air_temperature".into(),
+        });
+        app.settings.show_axis_units = true;
+        app.settings.show_long_name = true;
+        app.refresh_selected_view();
+        let shape = app.session.files[0]
+            .dataset_info("/air_temperature")
+            .unwrap()
+            .shape;
+        let names = (0..3)
+            .map(|axis| control_axis_name(&app.dataset.coordinate_controls, axis))
+            .collect::<Vec<_>>();
+        assert_eq!(names, ["day", "lat", "lon"]);
+        assert_eq!(
+            (0..3)
+                .map(|slot| volume_axis_label(&app.dataset.coordinate_controls, slot, slot))
+                .collect::<Vec<_>>(),
+            ["X: day", "Y: lat", "Z: lon"]
+        );
+        let options = control_axis_options(&app.dataset.coordinate_controls, &shape);
+        assert_eq!(options[1], format!("lat ({})", shape[1]));
+        assert!(options
+            .iter()
+            .all(|option| !option.contains("degrees_") && !option.contains("since")));
+        assert!(control_axis_tip(&app.dataset.coordinate_controls, 0).contains("days since"));
+        assert!(
+            control_axis_tip(&app.dataset.coordinate_controls, 1).contains("Units: degrees_north")
+        );
+        assert_eq!(app.dataset.axis_names[1], "lat (degrees_north)");
+        assert_eq!(app.value_label(), "tmmn (K)");
     }
 
     #[test]

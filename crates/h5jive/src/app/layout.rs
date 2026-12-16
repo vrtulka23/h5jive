@@ -2916,8 +2916,10 @@ fn draw_inspector_help_details(view: ViewMode, ui: &Ui, palette: &Palette) {
             help_paragraph(
                 ui,
                 palette,
-                "Choose the profile dimension and pin the remaining dimensions to select one line through the dataset. Long profiles can first show a sampled overview while the full line loads; the badge changes to Settled when the full read finishes.",
+                "Choose the profile dimension and pin the remaining dimensions to select one line through the dataset. Profiles show valid finite values independently of other views' value filters; Log uses positive values. Long profiles first show a sampled Overview, followed by an extrema-preserving Envelope or native Settled samples.",
             );
+            help_heading(ui, palette, "Navigation");
+            help_paragraph(ui, palette, "Scroll over the graph to zoom at the pointer. Drag with the left mouse button to pan; drag with the right button to select a zoom rectangle. Both axes stay inside the full domain. Zoom reset restores the whole graph. After navigation stops, the visible source window reloads with finer detail; zoom does not change statistics or stored data.");
         }
         ViewMode::Spatial3d => {
             help_heading(ui, palette, "Volume and navigation");
@@ -3244,6 +3246,60 @@ mod dual_view_tests {
             display_backend: None,
             settings,
         }
+    }
+
+    #[test]
+    fn profile_navigation_preserves_full_cache_and_ignores_shared_value_filters() {
+        let selection = Selection {
+            file: 0,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let mut app = test_app(Some(selection.clone()));
+        app.refresh_selected_view();
+        app.workspace.value_visibility.positive = false;
+        app.workspace.value_visibility.negative = false;
+        app.workspace.value_visibility.zero = false;
+        let slice = app.profile.applied_slice.clone().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while app.profile.full_cache.is_none() {
+            app.poll_profile(&selection, &[8], &slice);
+            assert!(Instant::now() < deadline, "profile worker timed out");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let full = Arc::clone(&app.profile.full_cache.as_ref().unwrap().1);
+        assert_eq!(
+            full.lines[0]
+                .bins
+                .iter()
+                .map(|bin| bin.count)
+                .sum::<usize>(),
+            8
+        );
+        app.profile
+            .navigation
+            .viewport
+            .select([0.25, 0.25], [0.75, 0.75], [8., 100.]);
+        app.poll_profile(&selection, &[8], &slice);
+        assert_eq!(app.profile.job.key().unwrap().source_range, [1, 7]);
+        app.profile.job.cancel();
+        app.poll_profile(&selection, &[8], &slice);
+        assert!(!app.profile.job.is_busy());
+        assert!(Arc::ptr_eq(
+            &full,
+            &app.profile.full_cache.as_ref().unwrap().1
+        ));
+        app.workspace.value_visibility.positive = true;
+        app.poll_profile(&selection, &[8], &slice);
+        assert!(Arc::ptr_eq(
+            &full,
+            &app.profile.full_cache.as_ref().unwrap().1
+        ));
+        app.profile.navigation.viewport = ProfileViewport::default();
+        app.poll_profile(&selection, &[8], &slice);
+        assert!(Arc::ptr_eq(
+            &full,
+            app.profile.cache.as_ref().unwrap().1.as_ref().unwrap()
+        ));
     }
 
     #[test]
@@ -4459,6 +4515,7 @@ mod dual_view_tests {
             app.dataset.find_replace_dialog = Some(test_find_dialog(b.clone()));
             app.profile.job.start(
                 ProfileKey {
+                    source_range: [0, 8],
                     version: DatasetVersion::default(),
                     selection: b.clone(),
                     slice: ProfileSlice::new(&[8], false, PinnedDefault::Start),
@@ -5193,6 +5250,7 @@ impl App {
         self.dataset.tree_label_cache.clear();
         self.dataset.label_metadata = DatasetLabelMetadata::default();
         self.dataset.axis_names.clear();
+        self.dataset.coordinate_controls.clear();
         self.clear_selected_dataset_views();
         self.heatmap.overview_cache = None;
         self.heatmap.overview_job.reset();
@@ -5201,8 +5259,14 @@ impl App {
         self.heatmap.range_job.reset();
         self.volume.draft_slice = None;
         self.volume.applied_slice = None;
-        self.geo.map_controls = GeoViewControls::new(self.settings.map_show_pics);
-        self.geo.globe_controls = GeoViewControls::new(self.settings.map_show_pics);
+        self.geo.map_controls = GeoViewControls::new(
+            self.settings.map_show_pics,
+            self.settings.map_default_opacity,
+        );
+        self.geo.globe_controls = GeoViewControls::new(
+            self.settings.map_show_pics,
+            self.settings.globe_default_opacity,
+        );
         self.geo.map_viewport = MapViewport::default();
         self.geo.globe_auto_center_source = None;
         self.geo.globe_auto_center_pending = false;

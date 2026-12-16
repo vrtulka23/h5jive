@@ -1,5 +1,17 @@
 use super::super::*;
 use super::AxisTickLabel;
+use dear_app::imgui::{InvisibleButtonMouseButtons, InvisibleButtonOptions, MouseButton};
+
+#[derive(Default)]
+pub(crate) struct ProfileNavigation {
+    pub(crate) viewport: ProfileViewport,
+    pub(crate) box_start: Option<([f64; 2], [f32; 2])>,
+    pub(crate) changed_at: Option<Instant>,
+}
+
+fn profile_navigation_height(encoding_supported: bool) -> f32 {
+    (2 + usize::from(encoding_supported)) as f32 * (PLOT_BUTTON_HEIGHT + PLOT_CONTROL_GAP)
+}
 
 impl App {
     pub(crate) fn draw_profile_view(&mut self, ui: &Ui) {
@@ -82,7 +94,7 @@ impl App {
         let Some(draft) = self.profile.draft_slice.as_mut() else {
             return;
         };
-        let labels = axis_option_labels(&self.dataset.axis_names, shape);
+        let labels = control_axis_options(&self.dataset.coordinate_controls, shape);
         let available = ui.content_region_avail()[0].max(1.0);
         let side_by_side = shape.len() > 1 && available >= 360.0;
         ui.text("X");
@@ -103,7 +115,7 @@ impl App {
         item_tip(
             ui,
             tutorial_tips,
-            "",
+            control_axis_tip(&self.dataset.coordinate_controls, draft.x_axis),
             "Choose the dimension to plot along the horizontal axis.",
         );
         if shape.len() > 1 {
@@ -119,7 +131,7 @@ impl App {
             profile_options.extend(profile_axes.iter().map(|&axis| {
                 format!(
                     "Compare across {}",
-                    axis_name(&self.dataset.axis_names, axis)
+                    control_axis_name(&self.dataset.coordinate_controls, axis)
                 )
             }));
             let mut profile_option = draft
@@ -140,7 +152,7 @@ impl App {
                     draft.y_indexes = draft.pinned[axis].to_string();
                 }
             }
-            item_tip(ui, tutorial_tips, "Choose Single or Compare.", "Single plots one line with every other axis pinned. Compare plots lines at the selected indexes of another axis.");
+            item_tip(ui, tutorial_tips, draft.y_axis.map_or("Choose Single or Compare.", |axis| control_axis_tip(&self.dataset.coordinate_controls, axis)), "Single plots one line with every other axis pinned. Compare plots lines at the selected indexes of another axis.");
         }
         if draft.y_axis.is_some() {
             ui.set_next_item_width((available * 0.65).max(60.0).min(available.max(1.0)));
@@ -163,7 +175,7 @@ impl App {
                 continue;
             }
             let mut index = draft.pinned[axis] as i32;
-            let name = axis_name(&self.dataset.axis_names, axis);
+            let name = control_axis_name(&self.dataset.coordinate_controls, axis);
             ui.set_next_item_width((available * 0.65).max(60.0).min(available.max(1.0)));
             ui.slider(
                 format!(
@@ -179,7 +191,7 @@ impl App {
             item_tip(
                 ui,
                 tutorial_tips,
-                "",
+                control_axis_tip(&self.dataset.coordinate_controls, axis),
                 "Set the slice index for this dimension, then click Update.",
             );
             draft.pinned[axis] = index as usize;
@@ -190,26 +202,42 @@ impl App {
             return;
         };
         self.poll_profile(selection, shape, &slice);
-        let Some((_, result)) = self.profile.cache.as_ref() else {
+        let wanted = self
+            .profile
+            .navigation
+            .viewport
+            .source_range(shape[slice.x_axis]);
+        let cached = self
+            .profile
+            .cache
+            .as_ref()
+            .and_then(|(_, result)| result.as_ref().ok());
+        let full = self.profile.full_cache.as_ref().map(|(_, data)| data);
+        let displayed = cached
+            .filter(|data| data.source_range[0] <= wanted[0] && data.source_range[1] >= wanted[1])
+            .or(full)
+            .or(cached);
+        let Some(data) = displayed.map(Arc::clone) else {
+            if let Some((_, Err(error))) = &self.profile.cache {
+                inline_error(ui, &self.settings.palette, error);
+            }
             return;
         };
-        let (x_len, line_indexes) = match result {
-            Ok(data) => (
-                data.x_len,
-                data.lines.iter().map(|line| line.index).collect::<Vec<_>>(),
-            ),
-            Err(error) => {
-                inline_error(ui, &self.settings.palette, error);
-                return;
-            }
-        };
+        let domain = full.map(Arc::clone).unwrap_or_else(|| Arc::clone(&data));
+        let x_len = data.x_len;
+        let line_indexes = data.lines.iter().map(|line| line.index).collect::<Vec<_>>();
         let mut x_labels = HashMap::new();
         let loading = self.profile.job.is_busy();
         let x_inverted = self
             .coordinate_axes_for(&selection)
             .is_some_and(|axes| coordinate_is_descending(axes.get(slice.x_axis)));
+        let visible_start = (self.profile.navigation.viewport.x[0] * x_len as f64).floor() as usize;
+        let visible_end = (self.profile.navigation.viewport.x[1] * x_len as f64).ceil() as usize;
         for tick_count in 1..=6 {
-            for index in axis_ticks(x_len, tick_count) {
+            for index in axis_ticks(visible_end.saturating_sub(visible_start).max(1), tick_count)
+                .into_iter()
+                .map(|index| visible_start + index)
+            {
                 x_labels.entry(index).or_insert_with(|| {
                     if loading {
                         self.cached_coordinate_label(slice.x_axis, index)
@@ -235,13 +263,14 @@ impl App {
             })
             .collect::<Vec<_>>();
         let value_label = self.value_label();
-        let data = self.profile.cache.as_ref().unwrap().1.as_ref().unwrap();
+
         let mut log_scale = self.profile.log_scale;
         let mut figure_rect = [0.0; 4];
         let mut figure_legend_rect = None;
         let (nav, visibility_changed) = draw_profile_plot(
             ui,
-            data,
+            &data,
+            &domain,
             &slice,
             &self.dataset.axis_names,
             &value_label,
@@ -249,12 +278,12 @@ impl App {
             &x_labels,
             &line_labels,
             self.settings.display_decimals,
-            self.profile.zoom,
+            &mut self.profile.navigation,
             x_inverted,
             self.settings.profile_invert_value_axis,
             &mut self.workspace.value_visibility,
             &mut log_scale,
-            self.settings.tutorial_tips,
+            &self.settings,
             self.dataset.numeric_packing.is_some(),
             self.session.pending_export.is_some(),
             &mut figure_rect,
@@ -269,18 +298,14 @@ impl App {
         if visibility_changed.changed {
             self.profile.cache = None;
         }
-        self.profile.zoom = match nav {
-            PlotNavAction::Reset => 1.0,
-            PlotNavAction::ZoomOut => (self.profile.zoom / 1.25).max(1.0),
-            PlotNavAction::ZoomIn => (self.profile.zoom * 1.25).min(64.0),
-            PlotNavAction::None | PlotNavAction::Center => self.profile.zoom,
-        };
+        let _ = nav;
     }
 }
 
 pub(crate) fn draw_profile_plot(
     ui: &Ui,
     data: &ProfileData,
+    domain: &ProfileData,
     slice: &ProfileSlice,
     axis_names: &[String],
     value_label: &str,
@@ -288,12 +313,12 @@ pub(crate) fn draw_profile_plot(
     x_labels: &HashMap<usize, String>,
     line_labels: &[String],
     decimals: usize,
-    zoom: f32,
+    navigation: &mut ProfileNavigation,
     x_inverted: bool,
     invert_value_axis: bool,
     visibility: &mut ValueVisibility,
     logarithmic: &mut bool,
-    tutorial_tips: bool,
+    settings: &Settings,
     encoding_supported: bool,
     exporting: bool,
     figure_rect: &mut [f32; 4],
@@ -316,13 +341,15 @@ pub(crate) fn draw_profile_plot(
                 draw_profile_canvas(
                     ui,
                     data,
+                    domain,
                     slice,
                     axis_names,
                     value_label,
                     palette,
                     x_labels,
                     decimals,
-                    zoom,
+                    navigation,
+                    settings,
                     x_inverted,
                     invert_value_axis,
                     logarithmic_now,
@@ -348,26 +375,37 @@ pub(crate) fn draw_profile_plot(
             let legend_top = if exporting {
                 origin[1]
             } else {
-                (nav, visibility_changed) = draw_visibility_navigation(
+                nav = draw_plot_navigation(
                     ui,
                     "profile",
                     origin,
                     ui.content_region_avail()[0],
-                    zoom,
-                    visibility,
-                    palette,
-                    tutorial_tips,
+                    navigation.viewport.magnification(),
+                    settings.tutorial_tips,
                     None,
-                    encoding_supported,
                 );
-                let toggle_top = origin[1] + plot_nav_height(encoding_supported, false);
+                if encoding_supported {
+                    ui.set_cursor_screen_pos([
+                        origin[0],
+                        origin[1] + profile_navigation_height(false),
+                    ]);
+                    visibility_changed.encoding_changed = draw_value_encoding_toggle(
+                        ui,
+                        &mut visibility.encoding,
+                        ui.content_region_avail()[0],
+                        settings.tutorial_tips,
+                        "profile_encoding",
+                    );
+                    visibility_changed.changed = visibility_changed.encoding_changed;
+                }
+                let toggle_top = origin[1] + profile_navigation_height(encoding_supported);
                 draw_color_scale_toggle(
                     ui,
                     "profile_color_scale",
                     [origin[0], toggle_top],
                     ui.content_region_avail()[0],
                     logarithmic,
-                    tutorial_tips,
+                    settings.tutorial_tips,
                 );
                 toggle_top + COLOR_SCALE_TOGGLE_HEIGHT + COLOR_SCALE_TOGGLE_GAP
             };
@@ -407,6 +445,35 @@ pub(crate) fn draw_profile_plot(
                 ui.text_wrapped(&line_labels[line_number]);
             }
         });
+    let before = navigation.viewport;
+    let max_zoom = [
+        settings.profile_max_zoom.min(data.x_len.max(1) as f64),
+        settings.profile_max_zoom,
+    ];
+    match nav {
+        PlotNavAction::Reset => {
+            navigation.viewport = ProfileViewport::default();
+            navigation.box_start = None;
+        }
+        PlotNavAction::ZoomIn => {
+            navigation
+                .viewport
+                .zoom_at([0.5; 2], settings.profile_zoom_factor, max_zoom)
+        }
+        PlotNavAction::ZoomOut => {
+            navigation
+                .viewport
+                .zoom_at([0.5; 2], 1. / settings.profile_zoom_factor, max_zoom)
+        }
+        _ => {}
+    }
+    if *logarithmic != logarithmic_now {
+        navigation.viewport.y = [0., 1.];
+        navigation.box_start = None;
+    }
+    if navigation.viewport != before {
+        navigation.changed_at = Some(Instant::now());
+    }
     (nav, visibility_changed)
 }
 pub(crate) fn profile_line_color(palette: &Palette, index: usize) -> [f32; 4] {
@@ -427,13 +494,15 @@ pub(crate) fn plot_fraction(fraction: f64, inverted: bool) -> f32 {
 pub(crate) fn draw_profile_canvas(
     ui: &Ui,
     data: &ProfileData,
+    domain: &ProfileData,
     slice: &ProfileSlice,
     axis_names: &[String],
     value_label: &str,
     palette: &Palette,
     x_labels: &HashMap<usize, String>,
     decimals: usize,
-    zoom: f32,
+    navigation: &mut ProfileNavigation,
+    settings: &Settings,
     x_inverted: bool,
     invert_value_axis: bool,
     logarithmic: bool,
@@ -450,7 +519,7 @@ pub(crate) fn draw_profile_canvas(
     let side_padding = (tick_width * 0.5 + 8.0).clamp(16.0, 100.0);
     let right = size[0] - side_padding;
     let bottom = size[1] - (line_height * 3.0 + 24.0).max(64.0);
-    if logarithmic && data.log_range.is_none() {
+    if logarithmic && domain.log_range.is_none() {
         empty_state(
             ui,
             palette,
@@ -459,10 +528,10 @@ pub(crate) fn draw_profile_canvas(
         return;
     }
     let (mut minimum, mut maximum) = if logarithmic {
-        let (low, high) = data.log_range.expect("log range checked before layout");
+        let (low, high) = domain.log_range.expect("log range checked before layout");
         (low.ln(), high.ln())
     } else {
-        (data.min, data.max)
+        (domain.min, domain.max)
     };
     if !minimum.is_finite() || !maximum.is_finite() {
         empty_state(ui, palette, "No finite values to plot.");
@@ -477,11 +546,11 @@ pub(crate) fn draw_profile_canvas(
         minimum -= margin;
         maximum += margin;
     }
-    let midpoint = minimum * 0.5 + maximum * 0.5;
-    let half_span = (maximum * 0.5 - minimum * 0.5) / zoom as f64;
-    minimum = midpoint - half_span;
-    maximum = midpoint + half_span;
-    let y_tick_labels = (0..=4)
+    let full_range = [minimum, maximum];
+    let interpolate = |fraction: f64| full_range[0] * (1. - fraction) + full_range[1] * fraction;
+    minimum = interpolate(navigation.viewport.y[0]);
+    maximum = interpolate(navigation.viewport.y[1]);
+    let mut y_tick_labels = (0..=4)
         .map(|step| {
             let fraction = step as f64 / 4.0;
             let transformed = minimum * (1.0 - fraction) + maximum * fraction;
@@ -513,12 +582,114 @@ pub(crate) fn draw_profile_canvas(
     let x1 = origin[0] + right;
     let y0 = origin[1] + top;
     let y1 = origin[1] + bottom;
-    let x_span = data.x_len as f32 / zoom;
-    let x_min = (data.x_len as f32 - x_span) * 0.5;
+    if show_render_badge {
+        ui.set_cursor_screen_pos([x0, y0]);
+        ui.invisible_button_options(
+            "##profile_navigation_canvas",
+            [x1 - x0, y1 - y0],
+            InvisibleButtonOptions::new().mouse_buttons(
+                InvisibleButtonMouseButtons::LEFT | InvisibleButtonMouseButtons::RIGHT,
+            ),
+        );
+        item_tip(
+            ui,
+            settings.tutorial_tips,
+            "Wheel zoom · left-drag pan · right-drag box zoom",
+            "",
+        );
+        let mouse = ui.io().mouse_pos();
+        let screen_fraction = [
+            ((mouse[0] - x0) / (x1 - x0)).clamp(0., 1.) as f64,
+            ((mouse[1] - y0) / (y1 - y0)).clamp(0., 1.) as f64,
+        ];
+        let fraction = [
+            if x_inverted {
+                1. - screen_fraction[0]
+            } else {
+                screen_fraction[0]
+            },
+            if invert_value_axis {
+                screen_fraction[1]
+            } else {
+                1. - screen_fraction[1]
+            },
+        ];
+        let before = navigation.viewport;
+        let max_zoom = [
+            settings.profile_max_zoom.min(data.x_len.max(1) as f64),
+            settings.profile_max_zoom,
+        ];
+        if ui.is_item_hovered() && ui.io().mouse_wheel() != 0. {
+            navigation.box_start = None;
+            navigation.viewport.zoom_at(
+                fraction,
+                settings
+                    .profile_zoom_factor
+                    .powf(ui.io().mouse_wheel() as f64),
+                max_zoom,
+            );
+        }
+        if ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
+            navigation.box_start = None;
+            let delta = ui.io().mouse_delta();
+            navigation.viewport.pan([
+                delta[0] as f64 / (x1 - x0) as f64 * if x_inverted { 1. } else { -1. },
+                delta[1] as f64 / (y1 - y0) as f64 * if invert_value_axis { -1. } else { 1. },
+            ]);
+        }
+        if ui.is_item_hovered() && ui.is_mouse_clicked(MouseButton::Right) {
+            navigation.box_start = Some((navigation.viewport.at(fraction), mouse));
+        }
+        if let Some((start, pixel)) = navigation.box_start {
+            if ui.is_mouse_released(MouseButton::Right) {
+                navigation.box_start = None;
+                if (mouse[0] - pixel[0]).abs() >= settings.profile_box_zoom_min_pixels
+                    && (mouse[1] - pixel[1]).abs() >= settings.profile_box_zoom_min_pixels
+                {
+                    navigation
+                        .viewport
+                        .select(start, navigation.viewport.at(fraction), max_zoom);
+                }
+            } else if ui.is_mouse_down(MouseButton::Right) {
+                let draw = ui.get_window_draw_list();
+                draw.add_rect(
+                    [
+                        pixel[0].min(mouse[0]).max(x0),
+                        pixel[1].min(mouse[1]).max(y0),
+                    ],
+                    [
+                        pixel[0].max(mouse[0]).min(x1),
+                        pixel[1].max(mouse[1]).min(y1),
+                    ],
+                    palette.accent,
+                )
+                .build();
+            }
+        }
+        if navigation.viewport != before {
+            navigation.changed_at = Some(Instant::now());
+        }
+        ui.set_cursor_screen_pos([origin[0], origin[1] + size[1]]);
+    }
+    minimum = interpolate(navigation.viewport.y[0]);
+    maximum = interpolate(navigation.viewport.y[1]);
+    y_tick_labels = (0..=4)
+        .map(|step| {
+            let fraction = step as f64 / 4.;
+            let value = minimum * (1. - fraction) + maximum * fraction;
+            format_value(if logarithmic { value.exp() } else { value }, decimals)
+        })
+        .collect();
+    let x_span = data.x_len as f64 * (navigation.viewport.x[1] - navigation.viewport.x[0]);
+    let x_min = data.x_len as f64 * navigation.viewport.x[0];
     let x_position = |bin: usize, count: usize| {
         let index = data.sample_positions.as_ref().map_or_else(
-            || (bin as f32 + 0.5) / count as f32 * data.x_len as f32,
-            |positions| positions[bin] as f32 + 0.5,
+            || {
+                data.source_range[0] as f64
+                    + (bin as f64 + 0.5) / count as f64
+                        * (data.source_range[1] - data.source_range[0]) as f64
+            },
+            |positions| positions[bin] as f64 + 0.5,
         );
         let normalized = ((index - x_min) / x_span) as f64;
         x0 + plot_fraction(normalized, x_inverted) * (x1 - x0)
@@ -533,11 +704,15 @@ pub(crate) fn draw_profile_canvas(
         } else {
             value
         };
-        let fraction = if (maximum - minimum).is_finite() {
-            (value - minimum) / (maximum - minimum)
+        // Normalize against the full range before applying the viewport. At high
+        // zoom a large-offset visible range can round to identical endpoints.
+        let fraction = if (full_range[1] - full_range[0]).is_finite() {
+            (value - full_range[0]) / (full_range[1] - full_range[0])
         } else {
-            (value * 0.5 - minimum * 0.5) / (maximum * 0.5 - minimum * 0.5)
+            (value * 0.5 - full_range[0] * 0.5) / (full_range[1] * 0.5 - full_range[0] * 0.5)
         };
+        let fraction = (fraction - navigation.viewport.y[0])
+            / (navigation.viewport.y[1] - navigation.viewport.y[0]);
         Some(y1 - plot_fraction(fraction, invert_value_axis) * (y1 - y0))
     };
     let draw = ui.get_window_draw_list();
@@ -564,7 +739,7 @@ pub(crate) fn draw_profile_canvas(
         draw.add_text([x0 - width - 8.0, label_y], palette.text, label);
     }
     let visible_start = x_min.floor().max(0.0) as usize;
-    let visible_end = (x_min + x_span).ceil().min(data.x_len as f32) as usize;
+    let visible_end = (x_min + x_span).ceil().min(data.x_len as f64) as usize;
     let visible_count = visible_end.saturating_sub(visible_start).max(1);
     let x_ticks = visible_count
         .saturating_sub(1)
@@ -574,7 +749,10 @@ pub(crate) fn draw_profile_canvas(
         .into_iter()
         .map(|index| visible_start + index)
     {
-        let normalized = ((index as f32 + 0.5 - x_min) / x_span) as f64;
+        let normalized = (index as f64 + 0.5 - x_min) / x_span;
+        if !(0.0..=1.0).contains(&normalized) {
+            continue;
+        }
         let x = x0 + plot_fraction(normalized, x_inverted) * (x1 - x0);
         draw.add_line([x, y1], [x, y1 + 5.0], palette.text).build();
         let label = x_labels.get(&index);
@@ -627,9 +805,14 @@ pub(crate) fn draw_profile_canvas(
         }
     }
     drop(clip);
-    let sample_count = data.sample_positions.as_ref().map_or(data.x_len, Vec::len);
+    let sample_count = data.sample_positions.as_ref().map_or_else(
+        || data.lines.first().map_or(0, |line| line.bins.len()),
+        Vec::len,
+    );
     let status = if data.sample_positions.is_some() {
         "Overview"
+    } else if sample_count < data.source_range[1] - data.source_range[0] {
+        "Envelope"
     } else {
         "Settled"
     };
