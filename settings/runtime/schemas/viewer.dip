@@ -202,6 +202,8 @@ views
 
   globe : globe_view_settings
 
+  earth_background : earth_background_view_settings
+
 plugins
   ?descr "Built-in plugins; each plugin has its own validated DIPL settings."
   path_comparison_enabled bool = true

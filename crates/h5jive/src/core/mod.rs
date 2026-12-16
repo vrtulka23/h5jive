@@ -1,6 +1,7 @@
 //! Dataset selection, loading, and value logic independent of the GUI.
 use h5jive_data::{
-    AttributeValue, CoordinateAxis, File, Geolocation, OpenOptions, Region, ScanDirectionClass,
+    AttributeValue, CoordinateAxis, File, Geolocation, OpenOptions, ProjectedGeolocation, Region,
+    ScanDirectionClass,
 };
 
 #[cfg(test)]

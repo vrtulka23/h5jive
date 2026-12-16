@@ -1,0 +1,25 @@
+?descr "Optional local or on-request downloaded high-resolution Earth background shared by the flat map and globe."
+enabled bool = true
+  ?descr "Use the configured high-resolution Earth background at high magnification. Disable it to keep the downloaded image cached but return to the bundled texture."
+
+path str = ""
+  ?descr "Local equirectangular 2:1 image (PNG, JPEG, BMP, or TIFF). Empty uses the bundled 4096 x 2048 Natural Earth texture. Relative paths resolve from the user home folder."
+
+download_url str = "https://naciscdn.org/naturalearth/10m/raster/NE2_HR_LC_SR_W_DR.zip"
+  ?descr "ZIP archive downloaded only after explicit user confirmation. The archive must contain an equirectangular 2:1 TIFF image. Empty disables downloading."
+
+max_width int = 8192
+  ?descr "Maximum width or height in pixels of an uploaded background detail texture; larger regions are downsampled and clipped to the GPU texture limit."
+  !condition ({.} >= 1024 && {.} <= 32768)
+
+map_zoom float = 8.0
+  ?descr "Flat-map magnification at which local detail from the configured background image is loaded over the bundled texture."
+  !condition ({.} >= 1 && {.} <= 4096)
+
+globe_zoom float = 2.0
+  ?descr "Globe magnification at which local detail from the configured background image is loaded over the bundled texture."
+  !condition ({.} >= 1 && {.} <= 4096)
+
+detail_buffer float = 0.25
+  ?descr "Fraction of the visible map or globe span loaded around the view as a panning buffer."
+  !condition ({.} >= 0 && {.} <= 2)

@@ -265,8 +265,15 @@ impl GeoViewControls {
                 .filter(|(_, shape)| shape.len() == 4)
                 .map_or(0, |(_, shape)| default.index(shape[3]));
             let time = source
-                .filter(|(_, shape)| shape.len() >= 3 && default_time > 0)
-                .map(|(_, shape)| (default_time - 1).min(shape[0] - 1));
+                .filter(|(_, shape)| shape.len() >= 3 && shape[0] > 0)
+                .map(|(_, shape)| {
+                    let index = if default_time > 0 {
+                        default_time - 1
+                    } else {
+                        default.index(shape[0])
+                    };
+                    index.min(shape[0] - 1)
+                });
             self.draft.time = time;
             self.applied.time = time;
             self.draft.pinned = pinned;

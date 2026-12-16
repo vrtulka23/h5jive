@@ -20,6 +20,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 pub mod cf;
+mod crs;
 mod dataset_content;
 mod dataset_operations;
 mod dipl_data_pattern;
@@ -33,6 +34,10 @@ mod numeric;
 use numeric::NumericMetadata;
 mod statistics;
 mod subset;
+pub use crs::{
+    Ellipsoid, ProjectedCrs, ProjectionMethod, TransverseMercator, WGS84_INVERSE_FLATTENING,
+    WGS84_SEMI_MAJOR_AXIS,
+};
 pub use dataset_content::{compare_dataset_contents, DatasetContentComparison};
 pub use dataset_operations::{
     execute_dataset_operation, AxisRange, DatasetOperation, DatasetOperationRequest,
@@ -53,8 +58,8 @@ pub use find_replace::{
 use formats::*;
 pub use geolocation::{
     geographic_coordinate_role, select_geographic_axes, CoordinateCandidate, CoordinateRole,
-    GeographicAxes, Geolocation, GeolocationRule, ScanDirection, ScanDirectionClass,
-    ScanDirectionRule, ScanFilter,
+    GeographicAxes, Geolocation, GeolocationRule, ProjectedGeolocation, ScanDirection,
+    ScanDirectionClass, ScanDirectionRule, ScanFilter,
 };
 pub use metadata::{
     apply_metadata_delete, apply_metadata_edit, attribute_copy_restriction,
@@ -83,6 +88,13 @@ type Result<T> = std::result::Result<T, DataError>;
 fn error(value: impl fmt::Display) -> DataError {
     DataError(value.to_string())
 }
+
+/// Maximum number of values returned by one rectangular region read.
+///
+/// This is a compiled safety ceiling for single-request allocations. Callers
+/// with larger selections must tile their reads. It admits a large 2-D
+/// scientific raster plane while keeping peak output bounded.
+pub const REGION_VALUE_LIMIT: usize = 4_000_000;
 
 /// Resolve a filesystem path without Windows verbatim prefixes.
 ///
@@ -147,6 +159,7 @@ fn file_format_from_netcdf(format: NcFormat) -> FileFormat {
 
 pub struct File {
     inner: Backend,
+    source_path: PathBuf,
     region_datasets: RefCell<Vec<(String, H5Dataset)>>,
     netcdf_metadata: Option<NcFile>,
     pub format: FileFormat,
@@ -924,9 +937,12 @@ impl File {
             || count
                 .iter()
                 .try_fold(1usize, |total, &n| total.checked_mul(n))
-                .is_none_or(|n| n > 1_000_000)
+                .is_none_or(|n| n > REGION_VALUE_LIMIT)
         {
-            return Err(error("region exceeds dataset bounds or 1,000,000 values"));
+            return Err(error(format!(
+                "region exceeds dataset bounds or {} values",
+                REGION_VALUE_LIMIT
+            )));
         }
         let (data, fill_value) = match &self.inner {
             Backend::Hdf5(file) => {
@@ -1048,6 +1064,7 @@ impl File {
         };
         Ok(Self {
             inner,
+            source_path: canonical_path(path),
             region_datasets: RefCell::new(Vec::new()),
             netcdf_metadata,
             format,

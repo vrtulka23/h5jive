@@ -378,6 +378,46 @@ fn exact_volume_preserves_every_native_cell_and_axis_order() {
     }
 }
 
+#[cfg(test)]
+#[test]
+fn large_band_plane_uses_bounded_preview_above_one_million_pixels() {
+    use hdf5_metno::File as H5File;
+
+    let path = std::env::temp_dir().join(format!(
+        "h5jive-volume-large-plane-{}-{}.h5",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let shape = [65, 1001, 1001];
+    {
+        let writer = H5File::create(&path).unwrap();
+        writer
+            .new_dataset::<f32>()
+            .shape(shape)
+            .chunk([1, 128, 128])
+            .fill_value(42.0_f32)
+            .create("reflectance")
+            .unwrap();
+    }
+    let file = File::open(&path).unwrap();
+    let slice = VolumeSlice::new(&shape, false, PinnedDefault::Start);
+    let volume = load_volume_data(&file, "/reflectance", &shape, &slice, 4_000).unwrap();
+    let _ = std::fs::remove_file(&path);
+
+    assert!(volume.sampled);
+    assert!(volume.values.len() <= 4_000);
+    assert_eq!(volume.values.len(), volume.specials.len());
+    assert_eq!(
+        volume.dimensions.iter().product::<usize>(),
+        volume.values.len()
+    );
+    assert!(volume.dimensions.iter().all(|&length| length > 1));
+    assert!(volume.values.iter().all(|&value| value == 42.0));
+}
+
 #[test]
 fn s5p_large_radiance_uses_a_bounded_volume_preview_when_available() {
     let directory =

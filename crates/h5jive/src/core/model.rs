@@ -57,6 +57,31 @@ impl Default for MapViewport {
     }
 }
 impl MapViewport {
+    pub(crate) fn fit(
+        mut center: [f32; 2],
+        longitude_span: f32,
+        latitude_span: f32,
+        max_zoom: f32,
+    ) -> Self {
+        const FIT_MARGIN: f32 = 0.8;
+        const MIN_FIT_SPAN: f32 = 1e-4;
+        let mut longitude_span = longitude_span.abs().max(MIN_FIT_SPAN);
+        // The flat map has a fixed seam at +/-180 degrees. A compact wrapped
+        // extent cannot be shown there without clipping one side; fit the full
+        // longitude range instead. The globe keeps the compact wrapped fit.
+        if center[0] - longitude_span * 0.5 < -180.0 || center[0] + longitude_span * 0.5 > 180.0 {
+            center[0] = 0.0;
+            longitude_span = 360.0;
+        }
+        let latitude_span = latitude_span.abs().max(MIN_FIT_SPAN);
+        let zoom = (FIT_MARGIN * 360.0 / longitude_span)
+            .min(FIT_MARGIN * 180.0 / latitude_span)
+            .clamp(1.0, max_zoom.max(1.0));
+        let mut viewport = Self { center, zoom };
+        viewport.clamp();
+        viewport
+    }
+
     pub(crate) fn project(self, origin: [f32; 2], size: [f32; 2], lon: f32, lat: f32) -> [f32; 2] {
         [
             origin[0] + size[0] * (0.5 + (lon - self.center[0]) * self.zoom / 360.0),

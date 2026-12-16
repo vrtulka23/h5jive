@@ -1,7 +1,9 @@
 # Flat map interaction and satellite sample settings.
 default_log_scale bool = false
 
-max_zoom float = 1024.0
+auto_fit bool = true
+
+max_zoom float = 4096.0
 
 site_zoom float = 96.0
 

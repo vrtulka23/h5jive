@@ -88,8 +88,9 @@ the shared navigation result and invalidates caches.
 
 The right value panel uses `control_frame_padding_x/y` for button interiors and
 `control_inline_gap` for every horizontal and vertical gap between filter,
-navigation, encoding, and scale buttons. **Zoom reset** fills one row; the globe's
-**Center** action occupies its own row so both labels fit the compact panel.
+navigation, encoding, and scale buttons. **Zoom reset** fills one row; the map
+and globe **Center** actions each occupy their own row so both labels fit the
+compact panel.
 `plot_nav_height` accounts for that optional row. Scientific headings wrap to
 the available width; they do not widen the panel. `app/labels.rs` owns dataset
 name/unit text and the tree metadata cache. Pane state swaps the selected label

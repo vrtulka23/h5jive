@@ -13,14 +13,18 @@ Existing override files and edited switches are preserved across upgrades.
   dataset roots, source visibility, appearance choices, and file shortcuts.
   The Appearance menu updates `viewer.appearance.profile` and
   `viewer.data_colors.profile` here automatically. GUI colors and data colors
-  are independent selections.
+  are independent selections. The high-resolution Earth background download
+  action also saves `viewer.views.earth_background.path` here, and the
+  Appearance toggle saves `viewer.views.earth_background.enabled`.
 - `DIPfile` applies that override file and registers additional local DIPL
   resources under `code[]`.
 - `themes/` contains optional local GUI appearance profiles registered from
   `DIPfile`.
 - `data_colors/` contains optional local data color profiles registered from
   `DIPfile`.
-- `.cache/` contains generated Dataset Browser indexes.
+- `.cache/` contains generated Dataset Browser indexes, map-plane caches, and
+  downloaded high-resolution Earth backgrounds under
+  `.cache/earth_background/`.
 - `.cache/recent_files.json` contains the automatically maintained recent-file
   list used by **Files → Recent files**. It is application state, not a DIPL
   setting.

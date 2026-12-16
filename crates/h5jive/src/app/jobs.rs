@@ -58,6 +58,9 @@ impl App {
             self.geo.map_job.reset();
             self.geo.map_load_generation.fetch_add(1, Ordering::Relaxed);
         }
+        if !matches!(view, ViewMode::WorldMap | ViewMode::Globe) {
+            self.geo.earth_background_job.reset();
+        }
         self.heatmap.navigation_at = None;
         self.volume.navigation_at = None;
         self.workspace.view = view;

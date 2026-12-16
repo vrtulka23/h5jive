@@ -200,25 +200,34 @@ the splitter is dragged.
   before returning. Sampled previews identify the picked source sample.
   Set `viewer.views.spatial_3d.hover_tooltip = false` to disable it.
 - **Flat world map:** view geolocated samples as point locations, pixel edges,
-  or filled pixel footprints. Footprint modes require latitude and longitude
-  bounds. Filled footprints and 50% opacity are the initial settings when bounds
-  are available. Icon buttons to the left of **Update** switch pixel styles
+  or filled pixel footprints. Footprint modes require geographic bounds, declared projected interval bounds,
+  or explicitly enabled coordinate-edge deduction. Filled footprints and 50% opacity are the initial settings when bounds
+  are available. Fill values start hidden; use the value buttons to show them.
+  Three- and four-dimensional datasets open on one leading-axis
+  slice (for example time or wavelength); the slider label follows the dimension
+  metadata and `0` loads every slice. In 4D data the fourth-axis channel is also
+  pinned. Icon buttons to the left of **Update** switch pixel styles
   immediately. Wheel zoom is centered on the pointer; drag to pan. Use the zoom
-  arrows or select a PICS site to zoom
-  in. Latitude and longitude labels mark the visible grid lines in both the flat
-  map and globe, with crowded labels omitted automatically; disable them with
-  `viewer.views.world_map.grid_labels`. **Data opacity** lets the Earth image
-  show through the observations. The **Linear** / **Log** selector above the colorbar
-  changes the color scale; logarithmic mode uses positive finite values. Drag
+  arrows or select a PICS site to zoom in, or select **Center** to refit the
+  selected observations. Latitude and longitude labels mark the visible grid
+  lines in both the flat map and globe, with crowded labels omitted
+  automatically; disable them with `viewer.views.world_map.grid_labels`.
+  **Data opacity** lets the Earth image show through the observations. The
+  **Linear** / **Log** selector above the colorbar changes the color scale;
+  logarithmic mode uses positive finite values. Drag
   the colorbar handles to set a fixed display range that stretches the colormap
   between them, use **Auto** to return to the automatic range, and switch
   **Linear** / **Log** to reset the limits for the new scale. Press
-  **Update** to apply color, opacity, and PICS visibility. For 4D data it also
-  loads the chosen pinned fourth-axis plane.
+  **Update** to apply color, opacity, PICS visibility, and the selected
+  leading-axis slice (and, for 4D data, the pinned fourth-axis channel).
 - **Globe:** rotate the geolocated samples and PICS regions on a sphere by
   dragging, and zoom with the wheel or zoom arrows. Select a PICS site to center
-  it. Filled footprints and 50% opacity are the initial settings when bounds
-  are available. **Data opacity** controls the transparency of the observations.
+  it, or use **Center** to rotate and fit zoom to the selected observations.
+  Three- and four-dimensional datasets open on one leading-axis slice (plus the
+  pinned fourth-axis channel for 4D). Filled footprints and 50% opacity are the
+  initial settings when bounds are available. Fill values start hidden; use the
+  value buttons to show them. **Data opacity** controls the
+  transparency of the observations.
   Latitude and longitude labels follow the visible graticule; when zoomed in
   beyond the globe edge, they snap to the viewport border at the grid crossings.
   Grid lines outside the visible viewport are not labeled.
@@ -234,17 +243,41 @@ For large geolocated datasets, the map and globe first show a labeled sampled
 preview, then replace it with the full map. At reduced detail, bounded pixels
 are grouped into display cells using the arithmetic mean of valid source
 values; this display mean is not weighted by footprint area.
+Both views auto-fit the selected dataset when it opens or when **Center** is
+clicked; disable initial auto-fit with `viewer.views.world_map.auto_fit` or
+`viewer.views.globe.auto_fit`.
+At high magnification the bundled 4096 × 2048 Earth texture becomes visibly
+enlarged. Crossing the default thresholds (flat-map zoom 8, globe zoom 2)
+opens a one-time prompt when no higher-resolution background is configured.
+Choose **Download and use** to fetch the public-domain Natural Earth II 1:10m
+archive on request; H5Jive caches the extracted 21600 × 10800 TIFF under
+`settings/user/.cache/earth_background/` and remembers it in
+`settings/user/overrides.dip`. The same action is available later from
+**Appearance > Download high-resolution Earth background...** until a background
+is available. Afterward, **Appearance > High-resolution Earth background** is a
+checkable switch: uncheck it to return to the bundled texture while keeping the
+downloaded file cached. No download starts automatically, and the loading
+bubble can cancel it. To use your own image
+instead, set `viewer.views.earth_background.path` in
+`settings/user/overrides.dip` to a local equirectangular 2:1 PNG, JPEG, BMP,
+or TIFF image. The image is loaded asynchronously at that threshold and
+draws over the bundled texture in the visible view; only the viewed region plus
+a configurable buffer is decoded, `max_width` caps the uploaded region's width
+or height at 8192 pixels by default, and `detail_buffer` controls the panning
+margin.
 Zoom changes reuse
 the decoded radiance plane in memory; selecting a different dataset releases
 that plane. A local disk cache also speeds up later visits to the same source,
-time, and spectral channel. It is limited to 512 MiB and invalidated when the
-source file changes. Set `H5JIVE_MAP_CACHE=off` to disable it, or set
-`H5JIVE_MAP_CACHE_DIR` to choose its location. The 3D view uses its own
-separate in-memory overview and refinement caches.
+time, and spectral channel. It is limited to 512 MiB, stores decoded planes up
+to 4,000,000 cells, and is invalidated when the source file changes. Set
+`H5JIVE_MAP_CACHE=off` to disable it, or set `H5JIVE_MAP_CACHE_DIR` to choose
+its location. The 3D view uses its own separate in-memory overview and
+refinement caches.
 
 Each plot view has **Zoom reset** and zoom controls below the value buttons and above
 its legend. They act immediately. **Zoom reset** restores the initial plot limits or
-camera position and orientation.
+camera position and orientation. The map and globe also provide **Center** to
+refit the selected dataset extent.
 
 Choose **Files > Save current view...** to save the displayed view as PNG, JPEG,
 or PDF. The dialog also chooses a background that matches the rendered figure
@@ -267,3 +300,9 @@ Special values such as NaN, infinities, and fill values use the colors shared
 with the 2D view. In the bundled Band 3 sample, select
 `MODE_NADIR/BAND_3/OBSERVATIONS/radiance`. The map and globe use the accompanying
 latitude, longitude, four-corner bounds, and scan direction datasets.
+
+Projected grids preserve their X/Y dimension order. They use declared cell
+bounds when present and otherwise show centers as points; midpoint footprints
+require the format/layout `deduce_bounds` switch. See the central
+[methodology reference](methodologies.md) for projection validation and footprint
+limitations.

@@ -232,7 +232,7 @@ fn parse_version_component(component: Option<&str>, value: &str) -> Result<u64, 
         .ok_or_else(|| format!("Invalid release version: {value}"))
 }
 
-fn curl_command() -> Command {
+pub(super) fn curl_command() -> Command {
     #[cfg(target_os = "windows")]
     let program = "curl.exe";
     #[cfg(not(target_os = "windows"))]

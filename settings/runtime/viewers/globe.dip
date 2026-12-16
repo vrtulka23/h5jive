@@ -1,10 +1,14 @@
 # Rotatable Earth view settings.
 default_log_scale bool = false
 
+auto_fit bool = true
+
 zoom_min float = 0.55
 
-zoom_max float = 64.0
+zoom_max float = 1024.0
 
 zoom_factor float = 1.12
+
+texture_error_pixels float = 0.5
 
 pinned_default str = "middle"

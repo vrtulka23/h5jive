@@ -345,8 +345,8 @@ pub(crate) fn draw_profile_plot(
         .size([legend_width, available[1]])
         .build(ui, || {
             let origin = ui.cursor_screen_pos();
-            if exporting {
-                ui.set_cursor_screen_pos(origin);
+            let legend_top = if exporting {
+                origin[1]
             } else {
                 (nav, visibility_changed) = draw_visibility_navigation(
                     ui,
@@ -369,13 +369,13 @@ pub(crate) fn draw_profile_plot(
                     logarithmic,
                     tutorial_tips,
                 );
-                ui.set_cursor_screen_pos([
-                    origin[0],
-                    toggle_top + COLOR_SCALE_TOGGLE_HEIGHT + COLOR_SCALE_TOGGLE_GAP,
-                ]);
-            }
+                toggle_top + COLOR_SCALE_TOGGLE_HEIGHT + COLOR_SCALE_TOGGLE_GAP
+            };
             if !data.min.is_finite() || !data.max.is_finite() {
                 return;
+            }
+            if !exporting {
+                ui.set_cursor_screen_pos([origin[0], legend_top]);
             }
             *figure_legend_rect = Some([
                 origin[0],

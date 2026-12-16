@@ -3,19 +3,26 @@ default_log_scale bool = false
   ?descr "Start the globe color scale in logarithmic mode using positive finite values."
   !setup
 
+auto_fit bool = true
+  ?descr "Rotate and zoom the globe to fit the selected dataset when it opens or when Center is clicked."
+
 zoom_min float = 0.55
   ?descr "Minimum globe zoom."
   !condition ({.} >= 0.25 && {.} < {.zoom_max})
 
-zoom_max float = 64.0
+zoom_max float = 1024.0
   ?descr "Maximum globe zoom, clipped to the dedicated globe canvas."
-  !condition ({.} > {.zoom_min} && {.} <= 256)
+  !condition ({.} > {.zoom_min} && {.} <= 4096)
 
 zoom_factor float = 1.12
   ?descr "Magnification step per mouse wheel unit."
   !condition ({.} > 1 && {.} <= 2)
 
+texture_error_pixels float = 0.5
+  ?descr "Maximum geometric interpolation error in physical pixels for globe background triangles. Smaller values improve alignment at higher rendering cost."
+  !condition ({.} >= 0.1 && {.} <= 4)
+
 pinned_default str = "middle"
-  ?descr "Initial index for the fourth dimension of a geolocated 4D dataset."
+  ?descr "Initial index for the extra non-spatial axes of a geolocated 3D/4D dataset when no format default_time overrides it."
   !options ["start", "middle", "end"]
   !setup

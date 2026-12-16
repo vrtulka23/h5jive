@@ -12,6 +12,8 @@ pub(crate) struct GeoSource {
     pub(super) shape: Vec<usize>,
     pub(super) geolocation: Geolocation,
     pub(super) has_pixel_bounds: bool,
+    pub(super) slice_axis_name: String,
+    pub(super) pinned_axis_name: String,
 }
 
 fn regular_grid_axes(file: &File, shape: &[usize], geolocation: &Geolocation) -> bool {
@@ -126,10 +128,92 @@ mod badge_position_tests {
         assert_eq!(format_latitude(0), "0°");
         assert_eq!(format_latitude(60), "60°N");
     }
+
+    #[test]
+    fn longitude_near_keeps_nearby_values_exact_and_unwraps_across_the_date_line() {
+        assert_eq!(longitude_near(-87.0, -120.0), -87.0);
+        assert_eq!(longitude_near(179.5, -179.5), -180.5);
+        assert_eq!(longitude_near(-179.5, 179.5), 180.5);
+    }
+
+    #[test]
+    fn filled_footprints_disable_antialiased_fringe_for_seamless_tiles() {
+        use dear_app::imgui::{Condition, Context};
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([160.0, 120.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        {
+            let ui = context.frame();
+            ui.window("Footprint seams")
+                .position([0.0, 0.0], Condition::Always)
+                .size([160.0, 120.0], Condition::Always)
+                .build(|| {
+                    let draw = ui.get_window_draw_list();
+                    for (index, filled_footprints) in [false, true].into_iter().enumerate() {
+                        let offset = index as f32 * 40.0;
+                        with_seamless_footprint_fills(&draw, filled_footprints, || {
+                            draw.add_quad_filled(
+                                [20.0 + offset, 40.0],
+                                [30.0 + offset, 40.0],
+                                [30.0 + offset, 50.0],
+                                [20.0 + offset, 50.0],
+                                [1.0, 1.0, 1.0, 1.0],
+                            );
+                        });
+                    }
+                });
+        }
+        let frame = context.render_legacy();
+        let vertices = frame
+            .draw_data()
+            .draw_lists()
+            .flat_map(|list| list.vtx_buffer().iter().copied())
+            .collect::<Vec<_>>();
+        let in_tiles = |vertex: &&dear_app::imgui::DrawVert| {
+            (19.0..=71.0).contains(&vertex.pos[0]) && (39.0..=51.0).contains(&vertex.pos[1])
+        };
+        let tile_vertices = vertices.iter().filter(in_tiles).collect::<Vec<_>>();
+        let white = tile_vertices
+            .iter()
+            .filter(|vertex| vertex.rgba() == [255, 255, 255, 255])
+            .count();
+        let transparent = tile_vertices
+            .iter()
+            .filter(|vertex| vertex.rgba()[3] == 0)
+            .count();
+        assert_eq!(tile_vertices.len(), 12);
+        assert_eq!(white, 8);
+        assert_eq!(
+            transparent, 4,
+            "only the anti-aliased quad should emit transparent fringe vertices"
+        );
+    }
 }
 
 fn longitude_near(longitude: f32, reference: f32) -> f32 {
-    reference + (longitude - reference + 180.0).rem_euclid(360.0) - 180.0
+    if (longitude - reference).abs() <= 180.0 {
+        longitude
+    } else {
+        reference + (longitude - reference + 180.0).rem_euclid(360.0) - 180.0
+    }
+}
+
+pub(super) fn with_seamless_footprint_fills<R>(
+    draw: &dear_app::imgui::DrawListMut<'_>,
+    filled_footprints: bool,
+    f: impl FnOnce() -> R,
+) -> R {
+    if filled_footprints {
+        draw.with_draw_flags(dear_app::imgui::DrawFlags::AA_FILL, false, f)
+    } else {
+        f()
+    }
 }
 
 pub(super) const GRID_LABEL_FONT_SIZE: f32 = 11.0;
@@ -249,6 +333,20 @@ pub(super) fn geospatial_point_budget(
         .min(limit)
 }
 
+pub(super) fn geospatial_source_points(shape: &[usize], time: Option<usize>) -> usize {
+    let plane = match shape {
+        [rows, columns] => rows.saturating_mul(*columns),
+        [_, rows, columns] | [_, rows, columns, _] => rows.saturating_mul(*columns),
+        _ => return 0,
+    };
+    let slices = if shape.len() >= 3 && time.is_none() {
+        shape[0]
+    } else {
+        1
+    };
+    plane.saturating_mul(slices)
+}
+
 impl App {
     pub(super) fn visible_geo_data(
         &self,
@@ -301,7 +399,10 @@ impl App {
             .get(&cache_key)
             .cloned()
             .flatten()?;
-        let has_pixel_bounds = (geolocation.latitude_bounds.is_some()
+        let has_pixel_bounds = geolocation.projected.as_ref().is_some_and(|projected| {
+            (projected.x_bounds.is_some() && projected.y_bounds.is_some())
+                || geolocation.deduce_bounds
+        }) || (geolocation.latitude_bounds.is_some()
             && geolocation.longitude_bounds.is_some())
             || (geolocation.deduce_bounds
                 && regular_grid_axes(&self.session.files[selection.file], &shape, &geolocation));
@@ -310,7 +411,34 @@ impl App {
             shape,
             geolocation,
             has_pixel_bounds,
+            slice_axis_name: axis_name(&self.dataset.axis_names, 0),
+            pinned_axis_name: axis_name(&self.dataset.axis_names, 3),
         })
+    }
+
+    fn try_fit_map_dataset(&mut self, key: Option<&MapKey>, scan_filter: ScanFilter) {
+        if !self.geo.map_auto_fit_pending {
+            return;
+        }
+        let (Some(key), Some((cached, result))) = (key, self.geo.map_cache.as_ref()) else {
+            return;
+        };
+        if cached != key {
+            return;
+        }
+        let extent = result
+            .as_ref()
+            .ok()
+            .and_then(|data| geospatial_extent(&data.points, scan_filter));
+        self.geo.map_auto_fit_pending = false;
+        if let Some(extent) = extent {
+            self.geo.map_viewport = MapViewport::fit(
+                extent.center,
+                extent.longitude_span,
+                extent.latitude_span,
+                self.settings.map_max_zoom,
+            );
+        }
     }
 
     pub(super) fn ensure_geo_data(
@@ -506,7 +634,16 @@ impl App {
 
     pub(crate) fn draw_world_map_view(&mut self, ui: &Ui) {
         let exporting = self.session.pending_export.is_some();
+        self.geo.visibility.encoding = self.workspace.value_visibility.encoding;
         let source = self.selected_geo_source();
+        let source_id = source
+            .as_ref()
+            .map(|source| (source.selection.file, source.selection.path.clone()));
+        if self.geo.map_auto_fit_source != source_id {
+            self.geo.map_auto_fit_source = source_id;
+            self.geo.map_auto_fit_pending =
+                self.geo.map_auto_fit_source.is_some() && self.settings.map_auto_fit;
+        }
         let encoding_supported = source.as_ref().is_some_and(|source| {
             self.session.files[source.selection.file]
                 .numeric_packing(&source.selection.path)
@@ -536,7 +673,7 @@ impl App {
                 self.settings.map_max_points,
                 self.settings.map_zoom_detail_factor,
                 self.geo.map_viewport.zoom,
-                source.shape.iter().take(3).product(),
+                geospatial_source_points(&source.shape, options.time),
                 self.settings.map_render_max_points,
             )
         } else {
@@ -545,6 +682,7 @@ impl App {
                 .min(self.settings.map_render_max_points)
         };
         let key = self.ensure_geo_data(source.as_ref(), options, max_points);
+        self.try_fit_map_dataset(key.as_ref(), options.scan_filter);
         let available = ui.content_region_avail();
         let legend_width = plot_value_panel_width(ui);
         let value_label = self.value_label();
@@ -591,6 +729,7 @@ impl App {
             && mouse[1] <= cursor[1] + map_area[1];
         let hovered = ui.is_item_hovered() && inside;
         if hovered && ui.io().mouse_wheel() != 0.0 {
+            self.geo.map_auto_fit_pending = false;
             let factor = self.settings.map_zoom_factor.powf(ui.io().mouse_wheel());
             self.geo.map_viewport.zoom_at(
                 origin,
@@ -601,6 +740,7 @@ impl App {
             );
         }
         if ui.is_item_active() && ui.is_mouse_dragging(dear_app::imgui::MouseButton::Left) {
+            self.geo.map_auto_fit_pending = false;
             self.geo.map_viewport.pan(map_size, ui.io().mouse_delta());
         }
         let view = self.geo.map_viewport;
@@ -609,6 +749,20 @@ impl App {
             (frame_max[0] - frame_min[0]).max(1.0),
             (frame_max[1] - frame_min[1]).max(1.0),
         ];
+        let detail_enabled = view.zoom >= self.settings.earth_background_map_zoom;
+        if detail_enabled {
+            let visible = map_earth_detail_bounds(view, origin, map_size, frame_min, frame_max);
+            let pixels_per_degree = map_detail_pixels_per_degree(
+                map_size,
+                view.zoom,
+                ui.io().display_framebuffer_scale(),
+            );
+            self.ensure_earth_detail(
+                visible,
+                pixels_per_degree,
+                self.settings.earth_background_detail_buffer,
+            );
+        }
         self.session.figure_rect = [frame_min[0], frame_min[1], frame_size[0], frame_size[1]];
         let draw = ui.get_window_draw_list();
         let palette = &self.settings.palette;
@@ -625,17 +779,39 @@ impl App {
             [frame_min[0] + frame_size[0], frame_min[1] + frame_size[1]],
             true,
         );
-        if let Some(texture) = self.earth_texture_id() {
+        if let Some(textures) = self.earth_render_textures(detail_enabled) {
             // Transform the whole image with the map; the snug frame clips the
             // zoomed image before it can reach the controls or blank margins.
             draw.add_image(
-                texture,
+                textures.base,
                 project(origin, map_size, view, -180.0, 90.0),
                 project(origin, map_size, view, 180.0, -90.0),
                 [0.0, 0.0],
                 [1.0, 1.0],
                 [1.0, 1.0, 1.0, 1.0],
             );
+            if let Some((detail, bounds)) = textures.detail {
+                draw.add_image(
+                    detail,
+                    project(
+                        origin,
+                        map_size,
+                        view,
+                        bounds.west as f32,
+                        bounds.north as f32,
+                    ),
+                    project(
+                        origin,
+                        map_size,
+                        view,
+                        bounds.east as f32,
+                        bounds.south as f32,
+                    ),
+                    [0.0, 0.0],
+                    [1.0, 1.0],
+                    [1.0, 1.0, 1.0, 1.0],
+                );
+            }
         }
         let grid = mix_color(palette.border, palette.muted, 0.35);
         let grid_step = if view.zoom >= 32.0 {
@@ -698,97 +874,121 @@ impl App {
         if let Some(Ok(data)) = map_data {
             let stride = geo_point_stride(data.points.len(), max_points);
             let dense = data.points.len().div_ceil(stride) > DENSE_GEO_POINT_THRESHOLD;
-            for special_pass in [false, true] {
-                for point in data.points.iter().step_by(stride) {
-                    if !options.scan_filter.allows(point.scan_direction) {
-                        continue;
-                    }
-                    if point.special.is_some() != special_pass {
-                        continue;
-                    }
-                    if !self
-                        .workspace
-                        .value_visibility
-                        .allows_class(point.value, point.special)
-                    {
-                        continue;
-                    }
-                    let p = project(origin, map_size, view, point.longitude, point.latitude);
-                    let center_visible = p[0] >= frame_min[0] - 4.0
-                        && p[0] <= frame_min[0] + frame_size[0] + 4.0
-                        && p[1] >= frame_min[1] - 4.0
-                        && p[1] <= frame_min[1] + frame_size[1] + 4.0;
-                    let polygon = if matches!(options.pixel_style, 1 | 2) {
-                        point.footprint.map(|footprint| {
-                            footprint.map(|corner| {
-                                project(
-                                    origin,
-                                    map_size,
-                                    view,
-                                    longitude_near(corner[0], point.longitude),
-                                    corner[1],
-                                )
-                            })
-                        })
-                    } else {
-                        None
-                    };
-                    if let Some(polygon) = polygon.as_ref() {
-                        let left = polygon.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min);
-                        let right = polygon
-                            .iter()
-                            .map(|p| p[0])
-                            .fold(f32::NEG_INFINITY, f32::max);
-                        let top = polygon.iter().map(|p| p[1]).fold(f32::INFINITY, f32::min);
-                        let bottom = polygon
-                            .iter()
-                            .map(|p| p[1])
-                            .fold(f32::NEG_INFINITY, f32::max);
-                        let outside = right < frame_min[0]
-                            || left > frame_min[0] + frame_size[0]
-                            || bottom < frame_min[1]
-                            || top > frame_min[1] + frame_size[1];
-                        if outside {
+            let filled_footprints = options.pixel_style == 2;
+            let draw_points = || {
+                for special_pass in [false, true] {
+                    for point in data.points.iter().step_by(stride) {
+                        if !options.scan_filter.allows(point.scan_direction) {
                             continue;
                         }
-                    } else if !center_visible {
-                        continue;
-                    }
-                    let mut color =
-                        observation_color(point, range, &self.settings, palette, log_scale);
-                    color[3] *= options.opacity;
-                    match options.pixel_style {
-                        1 | 2 if polygon.is_some() => {
-                            let polygon = polygon.unwrap();
-                            if options.pixel_style == 2 {
-                                draw.add_quad_filled(
-                                    polygon[0], polygon[1], polygon[2], polygon[3], color,
-                                );
-                            } else {
-                                draw.add_quad(
-                                    polygon[0],
-                                    polygon[1],
-                                    polygon[2],
-                                    polygon[3],
-                                    color,
-                                    1.0,
-                                    dear_app::imgui::DrawFlags::NONE,
-                                )
-                            }
+                        if point.special.is_some() != special_pass {
+                            continue;
                         }
-                        _ => draw_geo_point(&draw, p, self.settings.map_point_radius, color, dense),
-                    }
-                    if hovered {
-                        if let Some(distance) =
-                            pixel_hover_distance(mouse, p, polygon.as_ref(), options.pixel_style)
-                        {
-                            if nearest.is_none_or(|(_, previous)| distance <= previous) {
-                                nearest = Some((point, distance));
+                        if !self.geo.visibility.allows_class(point.value, point.special) {
+                            continue;
+                        }
+                        let p = project(origin, map_size, view, point.longitude, point.latitude);
+                        let center_visible = p[0] >= frame_min[0] - 4.0
+                            && p[0] <= frame_min[0] + frame_size[0] + 4.0
+                            && p[1] >= frame_min[1] - 4.0
+                            && p[1] <= frame_min[1] + frame_size[1] + 4.0;
+                        let polygon = if matches!(options.pixel_style, 1 | 2) {
+                            point.footprint.map(|footprint| {
+                                footprint.map(|corner| {
+                                    project(
+                                        origin,
+                                        map_size,
+                                        view,
+                                        longitude_near(corner[0], point.longitude),
+                                        corner[1],
+                                    )
+                                })
+                            })
+                        } else {
+                            None
+                        };
+                        if let Some(polygon) = polygon.as_ref() {
+                            let left = polygon.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min);
+                            let right = polygon
+                                .iter()
+                                .map(|p| p[0])
+                                .fold(f32::NEG_INFINITY, f32::max);
+                            let top = polygon.iter().map(|p| p[1]).fold(f32::INFINITY, f32::min);
+                            let bottom = polygon
+                                .iter()
+                                .map(|p| p[1])
+                                .fold(f32::NEG_INFINITY, f32::max);
+                            let outside = right < frame_min[0]
+                                || left > frame_min[0] + frame_size[0]
+                                || bottom < frame_min[1]
+                                || top > frame_min[1] + frame_size[1];
+                            if outside {
+                                continue;
+                            }
+                        } else if !center_visible {
+                            continue;
+                        }
+                        let mut color =
+                            observation_color(point, range, &self.settings, palette, log_scale);
+                        color[3] *= options.opacity;
+                        match options.pixel_style {
+                            1 | 2 if polygon.is_some() => {
+                                let polygon = polygon.unwrap();
+                                if options.pixel_style == 2 {
+                                    draw.add_quad_filled(
+                                        polygon[0], polygon[1], polygon[2], polygon[3], color,
+                                    );
+                                } else {
+                                    draw.add_quad(
+                                        polygon[0],
+                                        polygon[1],
+                                        polygon[2],
+                                        polygon[3],
+                                        color,
+                                        1.0,
+                                        dear_app::imgui::DrawFlags::NONE,
+                                    )
+                                }
+                            }
+                            _ if filled_footprints && !dense => {
+                                draw.with_draw_flags(
+                                    dear_app::imgui::DrawFlags::AA_FILL,
+                                    true,
+                                    || {
+                                        draw_geo_point(
+                                            &draw,
+                                            p,
+                                            self.settings.map_point_radius,
+                                            color,
+                                            false,
+                                        );
+                                    },
+                                );
+                            }
+                            _ => draw_geo_point(
+                                &draw,
+                                p,
+                                self.settings.map_point_radius,
+                                color,
+                                dense,
+                            ),
+                        }
+                        if hovered {
+                            if let Some(distance) = pixel_hover_distance(
+                                mouse,
+                                p,
+                                polygon.as_ref(),
+                                options.pixel_style,
+                            ) {
+                                if nearest.is_none_or(|(_, previous)| distance <= previous) {
+                                    nearest = Some((point, distance));
+                                }
                             }
                         }
                     }
                 }
-            }
+            };
+            with_seamless_footprint_fills(&draw, filled_footprints, draw_points);
         }
         if self.session.pending_export.is_none() {
             if let Some(Ok(data)) = map_data {
@@ -833,7 +1033,7 @@ impl App {
             } else {
                 [
                     legend_x,
-                    cursor[1] + plot_nav_height(encoding_supported, false),
+                    cursor[1] + plot_nav_height(encoding_supported, true),
                 ]
             };
             let legend_size = if exporting {
@@ -841,7 +1041,7 @@ impl App {
             } else {
                 [
                     legend_width,
-                    (map_area[1] - plot_nav_height(encoding_supported, false)).max(1.0),
+                    (map_area[1] - plot_nav_height(encoding_supported, true)).max(1.0),
                 ]
             };
             export_legend_rect = Some([legend_x, cursor[1], legend_width, map_area[1]]);
@@ -909,22 +1109,31 @@ impl App {
                 [cursor[0] + available[0] - nav_width, cursor[1]],
                 nav_width,
                 self.geo.map_viewport.zoom,
-                &mut self.workspace.value_visibility,
+                &mut self.geo.visibility,
                 palette,
                 self.settings.tutorial_tips,
-                None,
+                Some(source.is_some()),
                 encoding_supported,
             )
         };
         if visibility_changed.encoding_changed {
+            self.workspace.value_visibility.encoding = self.geo.visibility.encoding;
             self.invalidate_value_encoding_caches();
         }
         if visibility_changed.changed {
             self.profile.cache = None;
         }
         match nav {
-            PlotNavAction::Reset => self.geo.map_viewport = MapViewport::default(),
+            PlotNavAction::Reset => {
+                self.geo.map_auto_fit_pending = false;
+                self.geo.map_viewport = MapViewport::default();
+            }
+            PlotNavAction::Center => {
+                self.geo.map_auto_fit_pending = true;
+                self.try_fit_map_dataset(key.as_ref(), options.scan_filter);
+            }
             PlotNavAction::ZoomOut | PlotNavAction::ZoomIn => {
+                self.geo.map_auto_fit_pending = false;
                 let step = if nav == PlotNavAction::ZoomIn { 1 } else { -1 };
                 let center = [origin[0] + map_size[0] * 0.5, origin[1] + map_size[1] * 0.5];
                 self.geo.map_viewport.zoom_at(
@@ -935,18 +1144,22 @@ impl App {
                     self.settings.map_max_zoom,
                 );
             }
-            PlotNavAction::None | PlotNavAction::Center => {}
+            PlotNavAction::None => {}
         }
         ui.set_cursor_screen_pos(controls_cursor);
+        let slice_axis_name = source
+            .as_ref()
+            .map_or("axis 0", |source| source.slice_axis_name.as_str());
+        let pinned_axis_name = source
+            .as_ref()
+            .map_or("axis 3", |source| source.pinned_axis_name.as_str());
         let changes = draw_geo_controls(
             ui,
             "map",
             &mut self.geo.map_controls,
             source.as_ref().map(|source| source.shape.as_slice()),
-            self.dataset
-                .axis_names
-                .get(3)
-                .map_or("axis 3", String::as_str),
+            slice_axis_name,
+            pinned_axis_name,
             has_pixel_bounds,
             source
                 .as_ref()
@@ -956,6 +1169,7 @@ impl App {
             &self.settings,
         );
         if changes.site_changed {
+            self.geo.map_auto_fit_pending = false;
             if let Some(site) = self
                 .geo
                 .selected_pics

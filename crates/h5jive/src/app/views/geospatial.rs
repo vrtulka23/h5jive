@@ -334,6 +334,7 @@ pub(crate) fn draw_geo_view_controls(
     id: &str,
     options: &mut GeoViewOptions,
     shape: Option<&[usize]>,
+    slice_axis_name: &str,
     pinned_axis_name: &str,
     tutorial_tips: bool,
 ) {
@@ -341,7 +342,11 @@ pub(crate) fn draw_geo_view_controls(
     if let Some(shape) = shape.filter(|shape| shape.len() >= 3) {
         let mut time_index = options.time.map_or(0, |index| index + 1) as i32;
         if ui
-            .slider_config("Time index (0 = all)", 0, shape[0] as i32)
+            .slider_config(
+                format!("{slice_axis_name} index (0 = all)"),
+                0,
+                shape[0] as i32,
+            )
             .build(&mut time_index)
         {
             options.time = (time_index > 0).then_some((time_index - 1) as usize);
@@ -350,7 +355,7 @@ pub(crate) fn draw_geo_view_controls(
             ui,
             tutorial_tips,
             "",
-            "Choose one time index, or 0 to include all times.",
+            "Choose one slice index, or 0 to load every slice along this axis.",
         );
     }
     if let Some(shape) = shape.filter(|shape| shape.len() == 4) {
@@ -384,6 +389,7 @@ pub(crate) fn draw_geo_controls(
     id: &str,
     controls: &mut GeoViewControls,
     shape: Option<&[usize]>,
+    slice_axis_name: &str,
     pinned_axis_name: &str,
     has_bounds: bool,
     has_scan: bool,
@@ -409,6 +415,7 @@ pub(crate) fn draw_geo_controls(
             &format!("##{id}_pixel_style"),
             &mut controls.draft,
             shape,
+            slice_axis_name,
             pinned_axis_name,
             settings.tutorial_tips,
         );
@@ -623,6 +630,7 @@ mod tests {
                     "map",
                     &mut map,
                     Some(&[1, 8, 4, 16]),
+                    "time",
                     "spectral",
                     true,
                     true,
@@ -635,6 +643,7 @@ mod tests {
                     "globe",
                     &mut globe,
                     Some(&[1, 8, 4, 16]),
+                    "time",
                     "spectral",
                     true,
                     false,
@@ -651,6 +660,7 @@ mod tests {
                     "narrow_map",
                     &mut map,
                     Some(&[1, 8, 4, 16]),
+                    "time",
                     "spectral",
                     true,
                     true,

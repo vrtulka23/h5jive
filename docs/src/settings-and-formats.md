@@ -33,9 +33,13 @@ to turn them off or on; the choice is saved in `settings/user/overrides.dip`.
 Normal tooltips remain when tutorial tips are off. You can also set
 `viewer.application.tutorial_tips = false` in that override file.
 
-The **Appearance** menu also writes its selection to
-`settings/user/overrides.dip`, so the chosen profile is restored on the next
-launch.
+The **Appearance** menu also writes its selections to
+`settings/user/overrides.dip`, so the chosen color profiles are restored on the
+next launch. Its high-resolution Earth background action saves the downloaded
+background path there as well. Once the background is available, the menu
+shows **High-resolution Earth background** as a checkable switch that saves
+`viewer.views.earth_background.enabled`; disabling it keeps the cached file but
+uses the bundled texture again.
 
 File pickers hide files and folders whose names start with a dot by default.
 Set `viewer.application.show_hidden_files = true` in the override file to show
@@ -435,12 +439,19 @@ list its ancestor names in `forward_groups` and `backward_groups`. GOME-1 uses
 this layout for separate scan-mode groups. The same general fields can describe
 other products that divide forward and backward observations into groups.
 
-Four-dimensional radiance arrays use their first three dimensions for map
-geolocation and a pinned fourth-axis index for values. The world map and globe
-have separate `pinned_default` settings under `viewer.views.world_map` and
-`viewer.views.globe`; each accepts `start`, `middle`, or `end`. Their data display
-controls apply when **Update** is clicked. Axis names come from NetCDF or HDF5
-dimension metadata. Synthetic dimension scales are omitted from value labels.
+Geolocated three- and four-dimensional datasets open on one spatial plane. For
+a 3D array, the leading non-spatial axis (for example time, wavelength, band,
+or level) is reduced to one slice. For a 4D array, the first three axes provide
+the leading slice and spatial grid, and the fourth axis is pinned as the channel
+index. The world map and globe have separate `pinned_default` settings under
+`viewer.views.world_map` and `viewer.views.globe`; each accepts `start`,
+`middle`, or `end` and supplies the default index for the leading slice and, in
+4D data, the pinned fourth axis. A positive format or layout `default_time`
+overrides the leading-axis default with an explicit one-based index. Selecting
+`0` in the slice control loads all leading-axis slices. Axis names come from
+NetCDF or HDF5 dimension metadata, with units appended when enabled. Synthetic
+dimension scales are omitted from value labels. Data display controls apply
+when **Update** is clicked.
 
 The bundled GOME-2 Band 3 sample contains radiance channels, pixel centers,
 four footprint corners, and scan direction copied from a Level 1B product.
@@ -462,3 +473,51 @@ with its own bounds. Datasets without bounds keep point sampling. Set
 `viewer.views.world_map.max_points` in `settings/runtime/viewers/world_map.dip` to
 control the whole-world cell count and `zoom_detail_factor` to control how
 quickly detail grows with zoom. Both settings apply to map and globe views.
+`viewer.views.world_map.auto_fit` and `viewer.views.globe.auto_fit` (both `true`
+by default) frame the selected dataset when it opens or when **Center** is
+clicked. The flat map's `max_zoom` defaults to 4096 and the globe's `zoom_max`
+defaults to 1024.
+
+The optional `viewer.views.earth_background` settings draw local detail over the
+bundled 4096 × 2048 Earth background at high magnification without bundling a
+larger asset. `enabled` (default `true`) controls whether the configured image
+is used; set it to `false` to keep the file cached while using only the bundled
+texture. Set `path` in `settings/user/overrides.dip` to a local
+equirectangular 2:1 PNG, JPEG, BMP, or TIFF image; values may be absolute, use
+`~/`, or resolve relative to the user home folder. For example, the official
+Natural Earth 1:10m Natural Earth II raster is a 21600 × 10800 TIFF. At high
+magnification H5Jive loads only the visible longitude/latitude region plus
+`detail_buffer` (0.25 of the visible span on each side by default), not the
+whole world. Striped RGB/RGBA TIFF regions are read directly from the required
+strips; other formats decode the whole image within the 2 GiB transient budget.
+`max_width` (8192 by default) caps the uploaded region's width or height and is
+further clipped to the GPU texture limit. `map_zoom` (8 by default) and
+`globe_zoom` (2 by default) are the magnifications at which local detail becomes
+eligible to load; a region is requested only when the view needs more
+resolution than the bundled texture provides. Below the threshold, while
+loading, or after an error, the bundled texture remains in use.
+
+`download_url` defaults to the public-domain Natural Earth II 1:10m archive at
+`https://naciscdn.org/naturalearth/10m/raster/NE2_HR_LC_SR_W_DR.zip`. H5Jive
+never downloads this archive automatically. When no local `path` is configured,
+crossing the zoom threshold opens a one-time confirmation prompt, and the same
+dialog is available from **Appearance > Download high-resolution Earth background...**.
+After confirmation H5Jive downloads the ZIP with `curl` on a cancellable
+background worker, extracts the largest TIFF entry to
+`settings/user/.cache/earth_background/`, validates its 2:1 dimensions, and
+persists the selected path and enables it in `settings/user/overrides.dip`.
+After a background is available, **Appearance > High-resolution Earth background**
+is a checkable switch rather than a download button; unchecking it saves
+`enabled = false` without deleting the cache. An existing valid cache is reused
+without downloading again. Network, extraction, and validation failures appear
+as error notices and keep the bundled texture active. Set `download_url = ""`
+to disable the download action.
+
+Globe background geometry uses `viewer.views.globe.texture_error_pixels`
+(default 0.5 physical pixels, range 0.1 to 4); smaller values increase mesh
+density. This is a geometric display tolerance and does not change scientific
+statistics. Projected grid footprints use declared interval bounds first.
+Without bounds, the default is points; set the format/layout `deduce_bounds =
+true` only when midpoint-derived cells are appropriate. Disconnected or
+overlapping interval cells retain native sampled footprints rather than
+becoming rectangular aggregate cells. See [Methodologies](methodologies.md).

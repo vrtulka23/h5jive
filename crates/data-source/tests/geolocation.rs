@@ -204,3 +204,34 @@ fn ancestor_groups_classify_scan_direction_without_pixel_flags() {
     std::fs::remove_file(path).unwrap();
     std::fs::remove_dir(directory).unwrap();
 }
+
+#[test]
+fn avuelo_mock_product_discovers_projected_utm_geolocation_when_available() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(
+        "../../../mock_datasets/AVUELO/AV320250228t154201_000_L2A_OE_5988d8f5_RFL_ORT_enhanced_v1.nc",
+    );
+    if !path.exists() {
+        return;
+    }
+    let file = File::open(&path).unwrap();
+    let crs_attributes = file.attributes("/crs").unwrap();
+    let wkt = crs_attributes
+        .iter()
+        .find(|attribute| attribute.name == "crs_wkt")
+        .unwrap();
+    assert!(wkt.value.starts_with("PROJCS[\"WGS 84 / UTM zone 16N\""));
+    assert!(wkt.value.len() > 256);
+
+    let geo = file.geolocation("/reflectance").unwrap().unwrap();
+    let projected = geo.projected.expect("projected AVUELO geolocation");
+    assert_eq!(projected.x, "/easting");
+    assert_eq!(projected.y, "/northing");
+    assert_eq!(projected.crs.epsg, Some(32616));
+    assert!(projected.crs.name.contains("UTM zone 16N"));
+    let (longitude, latitude) = projected
+        .crs
+        .inverse(876_664.710_270_299, 997_312.603_863_199)
+        .unwrap();
+    assert!((longitude - -83.574_990_953_408_39).abs() < 1e-8);
+    assert!((latitude - 9.006_299_716_519_583).abs() < 1e-8);
+}

@@ -84,7 +84,7 @@ Missing or unsupported dependency layouts stop the export with an error;
 uncopied regular-axis bounds references are omitted. Series reject incompatible
 relationship metadata and CRS definitions. Mosaics attach the generated count
 field as ancillary data and omit source relationships invalidated by the new
-grid. There is no automatic CRS transformation or categorical-flag aggregation. No quality
+grid. There is no automatic reprojection during subset export or categorical-flag aggregation. No quality
 flag filtering or arbitrary-precision arithmetic is introduced. The shared decoding
 implementation is `crates/data-source/src/numeric.rs`; read adapters are in
 `lib.rs` and `subset/mod.rs`, and mosaic accumulation is in `subset/mosaic.rs`.
@@ -140,12 +140,49 @@ provides fallback mappings for nonstandard layouts and supplies product-specific
 scan rules and preview defaults; it does not replace valid generic coordinates.
 CF time metadata also takes precedence over a configured fallback name.
 All CF latitude/longitude unit aliases are recognized. Rotated geographic and
-projected axis standard names are excluded from ordinary geographic axes;
-transforming those coordinates to geographic positions is not implemented.
+projected axis standard names are excluded from ordinary geographic axes.
+Projected grids are geolocated when a CF `grid_mapping` variable supplies a
+Transverse Mercator or UTM definition, either as WKT (`crs_wkt`, `spatial_ref`,
+or `wkt`) or as CF `grid_mapping_name` plus projection parameters, and the data
+variable has 1D projected x/y axes (`projection_x_coordinate` /
+`projection_y_coordinate`, `axis = X`/`Y`, or easting/northing names). Map and
+globe views inverse-project cell centers and cell corners to longitude and
+latitude. The supported projection family is Transverse Mercator, including
+UTM, on the WGS 84 ellipsoid with no datum shift; other projections,
+ellipsoid/datum transformations, and rotated grids are not transformed.
+Projected axes must declare metre or kilometre units (including their singular
+and plural US/UK spellings); x and y are normalized independently to metres.
+CF false easting/northing use the units of the corresponding axis. Missing or
+unsupported axis units disable projected geolocation. WKT definitions must use
+metres and degrees, a WGS 84 datum/ensemble and ellipsoid, and the Greenwich
+prime meridian. Other datums, units, nonzero datum shifts, and invalid ellipsoids
+are rejected, without falling back from an unsupported WKT to CF parameters.
+CF-only definitions without explicit Earth-shape metadata retain the WGS 84
+default; explicit non-WGS84 metadata is rejected. This is bounded coordinate
+normalization, not a general UDUNITS converter or datum transformation.
+Subset discovery and export still require geographic latitude/longitude
+coordinates, so projected variables are not offered as reprojected subset
+choices. Coordinate conversion is driven by source metadata and always uses physical
+coordinate values, independently of the Stored/Physical observation selector.
+It does not change stored observations or source statistics. NetCDF dimensions
+are matched by identity and HDF5 attached scales by object identity; both X/Y
+spatial orders are supported. Plain HDF5 without scales needs explicit dimension
+names or unique spatial lengths; ambiguous square grids are not guessed. The
+existing leading-slice/trailing-channel layout remains required for 3D/4D maps.
+Poder/Engsager sixth-order Transverse Mercator is provided by pinned pure-Rust
+`proj4rs` 0.3.1, with no native PROJ dependency or datum transformation.
+Independent pyproj 3.8.0 / PROJ 9.8.1 reference coordinates cover both directions,
+high latitudes, nonzero origins and meridian offsets up to 27 degrees. Named
+tests require 1 micrometre in projected coordinates and 2e-11 degrees in
+geographic coordinates at those reference samples. This is sampled validation,
+not a universal accuracy certification. Non-finite results and coordinates
+outside the algorithm's numerical domain are rejected.
 References resolve explicit paths or the closest containing/ancestor group;
 dimension-aware lateral lookup is not implemented. Legacy format-specific
 coordinate-name heuristics remain available. Main implementation:
-`crates/data-source/src/cf/mod.rs` and `geolocation.rs`.
+`crates/data-source/src/cf/mod.rs`, `crates/data-source/src/crs.rs`, and
+`crates/data-source/src/geolocation.rs`; projected map loading is in
+`crates/h5jive/src/core/geospatial.rs`.
 
 ### Time coordinates and date filtering
 
@@ -181,6 +218,20 @@ When a format supplies four-corner latitude and longitude bounds, the world map,
 globe, and gridded mosaic use those corners as the sample footprint. Corner
 values must be finite and latitudes must be within -90 to 90 degrees. A sample
 with invalid corner data falls back to its coordinate center.
+
+For supported projected grids, declared numeric X/Y interval bounds take
+precedence. Their shapes and NetCDF dimension identities must match the
+coordinate; missing/invalid endpoints or intervals excluding their center
+produce errors rather than an invented replacement. Native footprints retain
+gaps and overlaps. Reduced displays use point sampling for disconnected or
+overlapping cells, retaining each sampled native footprint; only contiguous
+interval grids can be combined into rectangular display cells. If no bounds
+are declared, centers render as points by default. Per-format/layout
+`deduce_bounds = true` explicitly permits midpoint inference from monotonic
+projected axes: interior edges are halfway between neighbors, and outer edges
+extend half a spacing. Non-monotonic or duplicate axes cannot be inferred. All
+four corners are inverse-projected. These are display methods; statistics and
+subset export retain their existing methods.
 
 The metadata bounds editor accepts two endpoints for 1D coordinates and at
 least three vertices for multidimensional coordinates, with the same actual
@@ -242,6 +293,82 @@ ceilings, not scientific thresholds.
 
 ### Map and globe display
 
+Geolocated three- and four-dimensional datasets open on one spatial plane.
+The leading non-spatial axis (for example time, wavelength, band, or level) is
+reduced to one slice, and a 4D array also pins its fourth channel axis. Map and
+globe use their own `pinned_default` setting (`start`, `middle`, or `end`;
+default `middle`) for these initial indexes. A positive per-format or
+per-layout `default_time` overrides the leading-axis choice with an explicit
+one-based index. The slice-control label comes from dataset axis metadata, and
+setting that slider to `0` explicitly loads every leading-axis slice, sharing
+the display point budget across them. Auto-fit is controlled by
+`viewer.views.world_map.auto_fit` and `viewer.views.globe.auto_fit` (both `true`
+by default): it frames the selected observations and footprints when a dataset
+opens or **Center** is clicked, while manual pan, rotation, or zoom cancels a
+pending fit. Because the flat map has a fixed seam at +/-180 degrees, a dataset
+whose fitted extent crosses that seam uses the full world view so both sides
+remain visible; the globe retains its compact wrapped extent. Global or antipodal
+observations with no unique spherical mean still receive a conservative extent
+fit; no physical centroid is inferred from cancellation of spherical vectors. The flat map allows zoom up to
+`viewer.views.world_map.max_zoom` (4096 by default) and the globe up to
+`viewer.views.globe.zoom_max` (1024 by default).
+
+The map and globe use the bundled 4096 × 2048 Natural Earth II shaded-relief
+texture by default. An optional user-supplied equirectangular 2:1 image can
+replace it over the visible view at high magnification through
+`viewer.views.earth_background`. Supported local formats are PNG, JPEG, BMP,
+and TIFF. `enabled` (default `true`) controls whether the configured image is
+used; disabling it keeps the image cached but displays only the bundled
+texture. The path may be absolute, start with `~`, or resolve relative to the
+user home folder. On a background worker, H5Jive computes the visible
+longitude/latitude window, adds `detail_buffer` (0.25 of the visible span on
+each side by default), expands it to at least 256 output pixels, and decodes
+only the source-pixel rectangle covering that window. For equirectangular
+RGB/RGBA striped TIFFs, including the 21600 × 10800 Natural Earth II raster,
+only the required TIFF strips are read. Other formats and unsupported TIFF
+layouts use a whole-image decode fallback whose transient allocation budget is
+2 GiB. The region is decimated to at most twice the output size and resampled
+with a triangle filter to match the display's physical pixel density; it is
+capped at `max_width` (8192 pixels by default) and the GPU's maximum 2D texture
+dimension, then drawn over the bundled texture. A region is requested only when
+the view needs more pixels per degree than the bundled texture provides.
+The globe uses a shared longitude/latitude triangle grid, split at detail
+boundaries and restricted to a conservative visible spherical cap (including
+polar and date-line views). Grid spacing decreases with projected globe radius
+to bound geometric interpolation error to
+`viewer.views.globe.texture_error_pixels` (0.5 physical pixels by default;
+selectable 0.1 to 4). The bound is `R * (d_lon + d_lat)^2 / 8`, with angles in
+radians; viewport pixel density is included. Projection arithmetic uses doubles
+until final screen vertices. Base and detail patches share grid edges. This
+controls geometric alignment, not the cartographic resolution or accuracy of
+the Earth raster. It does not change data values or statistics.
+Existing regions are reused while they cover the view at sufficient resolution,
+so panning reloads only after leaving the buffered region. Below `map_zoom`
+(8 by default), below `globe_zoom` (2 by default), while a region is loading,
+or after an error, the bundled texture remains visible. Sources up to
+21600 × 10800 pixels are accepted. Non-equirectangular, oversized, over-budget,
+unreadable, or unsupported images produce an error notice and leave the bundled
+texture active. When no
+local path is configured, crossing the threshold opens a one-time prompt. The
+user can request the public-domain Natural Earth II 1:10m TIFF from the
+configured `download_url` only by confirming the prompt or choosing
+**Appearance > Download high-resolution Earth background...**. H5Jive downloads the ZIP
+with `curl` on a cancellable background worker, extracts the largest TIFF entry
+into `settings/user/.cache/earth_background/`, validates its equirectangular 2:1
+dimensions, and saves the resulting path in `settings/user/overrides.dip` with
+`enabled = true`. Once the image is available, the same Appearance menu entry
+becomes a checkable **High-resolution Earth background** switch that saves
+`enabled` without deleting the cached image.
+Cache identity includes a SHA-256 digest of the complete configured URL, including
+host, directories and query parameters; old filename-only entries are not
+trusted for a new selection. Cached images are reused without downloading again, and any download or
+extraction failure reports an error and leaves the bundled texture active.
+Background texture choice affects presentation only and does not change derived
+dataset statistics. The textures use one mip level; the bundled texture covers
+the whole world, and high-resolution regions are drawn only at or above their
+zoom threshold rather than being minified globally. Main implementation:
+`app/geo_texture.rs`.
+
 Large geolocated datasets first show a labeled sampled preview and then replace
 it with the full map when loading finishes. When the map is zoomed out, reduced
 detail groups neighboring bounded pixels into display cells. Each cell uses the
@@ -250,10 +377,18 @@ corners; this is not an area-weighted mean. Datasets without bounds use point
 sampling. Zooming in loads finer detail and returns to native samples when the
 source resolution is reached. `viewer.views.world_map.max_points` (30,000 by
 default) sets the whole-world display budget; `zoom_detail_factor` (4 by default)
-controls its growth as zoom doubles. Both settings apply to map and globe.
+controls its growth as zoom doubles. Point-budget totals follow the spatial
+plane of the displayed slice rather than every unselected leading-axis slice.
+Both settings apply to map and globe.
 Display aggregation changes the preview values, not source statistics or subset
-export methods. The map cache stores decoded source planes and is invalidated
-when the file changes. Main implementation: `core/geospatial.rs`.
+export methods. The map cache stores decoded source planes up to 4,000,000
+cells and is invalidated when the file changes. Main implementation:
+`core/geospatial.rs`.
+
+Filled pixel footprints are emitted without per-cell anti-aliased edges so
+adjacent cells share exact, watertight boundaries at high magnification;
+anti-aliasing remains enabled for point markers, footprint outlines, and
+standalone overlays.
 
 The latitude/longitude graticule labels are presentation aids. Their positions
 follow the visible grid lines and do not change the underlying coordinates.
@@ -264,7 +399,11 @@ The 3D view renders native voxels when the selected volume fits the exact
 loader. Larger selections use a bounded sampled preview, labeled as such in the
 view; crop the axis ranges to inspect native voxels. The preview limit is
 `viewer.views.spatial_3d.preview_max_voxels`, subject to the compiled resource
-ceiling in `settings/build/resource_limits.dip`.
+ceiling in `settings/build/resource_limits.dip`. A single backend region read
+is capped at 4,000,000 values; the exact loader and sampled preview therefore
+reject selected planes above that size. The sampled preview reads only the
+selected source planes and keeps only the bounded sample grid, so it does not
+change statistics or export data.
 
 The 3D hover picker follows the same perspective ray, voxel boundaries, and
 fine-over-coarse layer precedence as rendering. It selects the outermost voxel
@@ -344,10 +483,14 @@ statistics are unchanged. Implementation: `app/labels.rs`,
   opacity and depth dimming, and special-value visibility independent of the
   ordinary-value opacity.
 - **Maps and globes:** points, pixel edges, or filled footprints; regular-grid
-  footprints are deduced only when the format enables `deduce_bounds`.
+  geographic footprints are deduced only when the format enables
+  `deduce_bounds`, while supported projected grids use declared interval bounds, or explicitly
+  enabled midpoint deduction, for CRS-transformed footprints.
   Ordinary observations always use the active data colormap, with separate
   profile colors for fill, NaN, and infinities. Data opacity adjusts transparency;
-  the globe also dims colors with depth. There is no single-color override.
+  the globe also dims colors with depth. Fill values start hidden in both map
+  and globe views while NaN and infinities start visible; the value buttons
+  change each class independently. There is no single-color override.
   This presentation change does not affect samples or derived statistics.
   Color mapping is shared in `app/views/geospatial.rs`.
 
@@ -439,6 +582,7 @@ then the home folder.
 | --- | --- |
 | Gridded-mosaic sampling and aggregation | `crates/data-source/src/subset/mosaic.rs` |
 | Subset geolocation and coordinate selection | `crates/data-source/src/subset/mod.rs` |
+| Projected CRS parsing and geolocation | `crates/data-source/src/crs.rs`, `crates/data-source/src/geolocation.rs` |
 | Subset-export provenance metadata | `crates/data-source/src/subset/provenance.rs` |
 | Statistics and sampled approximations | `crates/data-source/src/statistics.rs` |
 | Map footprint and reduced-detail aggregation | `crates/h5jive/src/core/geospatial.rs`, `crates/h5jive/src/app/views/world_map/data.rs` |

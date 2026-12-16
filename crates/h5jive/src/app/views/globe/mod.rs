@@ -1,6 +1,7 @@
 use super::super::*;
 use super::world_map::{
-    draw_grid_label, format_latitude, format_longitude, geospatial_point_budget, grid_label_colors,
+    draw_grid_label, format_latitude, format_longitude, geospatial_point_budget,
+    geospatial_source_points, grid_label_colors, with_seamless_footprint_fills,
     GRID_LABEL_FONT_SIZE, LATITUDE_LABEL_GAP, LONGITUDE_LABEL_GAP,
 };
 use super::{coastlines, draw_geo_controls, observation_color, pixel_hover_distance};
@@ -11,6 +12,51 @@ type Projected = GlobePoint;
 struct TextureVertex {
     projected: Projected,
     uv: [f32; 2],
+}
+
+/// Share mesh edges across the base and detail textures, including a detail
+/// window smaller than a base tile. This also keeps their boundary watertight.
+fn earth_texture_axes(
+    detail: Option<EarthBounds>,
+    visible: EarthBounds,
+    radius: f32,
+    error: f32,
+) -> (Vec<f64>, Vec<f64>) {
+    fn axis(low: f64, high: f64, step: f64, detail: Option<(f64, f64)>) -> Vec<f64> {
+        let first = (low / step).ceil() as i32;
+        let last = (high / step).floor() as i32;
+        let mut edges = vec![low, high];
+        edges.extend(
+            (first..=last)
+                .map(|index| f64::from(index) * step)
+                .filter(|&value| value > low && value < high),
+        );
+        if let Some((start, end)) = detail {
+            edges.extend(
+                [start, end]
+                    .into_iter()
+                    .filter(|&value| value > low && value < high),
+            );
+        }
+        edges.sort_by(f64::total_cmp);
+        edges.dedup();
+        edges
+    }
+    let step = globe_texture_step_degrees(radius, error);
+    (
+        axis(
+            visible.west,
+            visible.east,
+            step,
+            detail.map(|bounds| (bounds.west, bounds.east)),
+        ),
+        axis(
+            visible.south,
+            visible.north,
+            step,
+            detail.map(|bounds| (bounds.south, bounds.north)),
+        ),
+    )
 }
 
 fn draw_visible_texture_patch(
@@ -559,6 +605,20 @@ impl GlobeRotation {
     }
 }
 
+fn globe_fit_zoom(extent: &GeospatialExtent, zoom_min: f32, zoom_max: f32) -> f32 {
+    let half_lon = (extent.longitude_span * 0.5)
+        .to_radians()
+        .min(std::f32::consts::FRAC_PI_2);
+    let half_lat = (extent.latitude_span * 0.5)
+        .to_radians()
+        .min(std::f32::consts::FRAC_PI_2);
+    let angular = half_lon.sin().max(half_lat.sin()).max(1e-6);
+    let fill = 0.85 * 0.5 / 0.43;
+    (fill / angular)
+        .max(1.0)
+        .clamp(zoom_min, zoom_max.max(zoom_min))
+}
+
 impl App {
     fn try_center_dataset(&mut self, key: Option<&MapKey>, scan_filter: ScanFilter) {
         if !self.geo.globe_auto_center_pending {
@@ -570,23 +630,30 @@ impl App {
         if cached != key || self.geo.map_job.is_busy() {
             return;
         }
-        let center = result
+        let extent = result
             .as_ref()
             .ok()
-            .and_then(|data| geospatial_center(&data.points, scan_filter));
+            .and_then(|data| geospatial_extent(&data.points, scan_filter));
         self.geo.globe_auto_center_pending = false;
-        if let Some([longitude, latitude]) = center {
+        if let Some(extent) = extent {
+            let [longitude, latitude] = extent.center;
             self.geo.globe_rotation = GlobeRotation::toward(
                 self.geo.globe_yaw,
                 self.geo.globe_pitch,
                 longitude,
                 latitude,
             );
+            self.geo.globe_zoom = globe_fit_zoom(
+                &extent,
+                self.settings.globe_zoom_min,
+                self.settings.globe_zoom_max,
+            );
         }
     }
 
     pub(crate) fn draw_globe_view(&mut self, ui: &Ui) {
         let exporting = self.session.pending_export.is_some();
+        self.geo.visibility.encoding = self.workspace.value_visibility.encoding;
         let source = self.selected_geo_source();
         let encoding_supported = source.as_ref().is_some_and(|source| {
             self.session.files[source.selection.file]
@@ -599,7 +666,8 @@ impl App {
             .as_ref()
             .map(|source| (source.selection.file, source.selection.path.clone()));
         if self.geo.globe_auto_center_source != source_id {
-            self.geo.globe_auto_center_pending = source_id.is_some();
+            self.geo.globe_auto_center_pending =
+                source_id.is_some() && self.settings.globe_auto_fit;
             self.geo.globe_auto_center_source = source_id;
             self.geo.globe_rotation = None;
         }
@@ -625,7 +693,7 @@ impl App {
                 self.settings.map_max_points,
                 self.settings.map_zoom_detail_factor,
                 self.geo.globe_zoom,
-                source.shape.iter().take(3).product(),
+                geospatial_source_points(&source.shape, options.time),
                 self.settings.map_render_max_points,
             )
         } else {
@@ -674,6 +742,7 @@ impl App {
         let within =
             (mouse[0] - center[0]).powi(2) + (mouse[1] - center[1]).powi(2) <= radius.powi(2);
         if ui.is_item_hovered() && within && ui.io().mouse_wheel() != 0.0 {
+            self.geo.globe_auto_center_pending = false;
             self.geo.globe_zoom = (self.geo.globe_zoom
                 * self.settings.globe_zoom_factor.powf(ui.io().mouse_wheel()))
             .clamp(self.settings.globe_zoom_min, self.settings.globe_zoom_max);
@@ -694,56 +763,74 @@ impl App {
                 self.geo.globe_rotation = None;
             }
         }
-        let earth_texture = self.earth_texture_id();
+        let detail_enabled = self.geo.globe_zoom >= self.settings.earth_background_globe_zoom;
+        if detail_enabled {
+            let visible =
+                globe_visible_bounds(radius, area, self.geo.globe_yaw, self.geo.globe_pitch);
+            let pixels_per_degree =
+                globe_detail_pixels_per_degree(radius, ui.io().display_framebuffer_scale());
+            self.ensure_earth_detail(
+                visible,
+                pixels_per_degree,
+                self.settings.earth_background_detail_buffer,
+            );
+        }
+        let earth_textures = self.earth_render_textures(detail_enabled);
         let draw = ui.get_window_draw_list();
         let clip = draw.push_clip_rect(cursor, [cursor[0] + area[0], cursor[1] + area[1]], true);
         let palette = &self.settings.palette;
         let ocean = palette.panel;
         draw.add_circle(center, radius, ocean).filled(true).build();
         draw.add_circle(center, radius, palette.border).build();
-        if let Some(texture) = earth_texture {
-            for south in (-90..90).step_by(5) {
-                let north = south + 5;
-                for west in (-180..180).step_by(5) {
-                    let east = west + 5;
+        if let Some(textures) = earth_textures {
+            let (longitudes, latitudes) = earth_texture_axes(
+                textures.detail.map(|(_, bounds)| bounds),
+                globe_visible_bounds(radius, area, self.geo.globe_yaw, self.geo.globe_pitch),
+                radius,
+                self.settings.globe_texture_error_pixels
+                    / ui.io()
+                        .display_framebuffer_scale()
+                        .into_iter()
+                        .fold(1.0_f32, f32::max),
+            );
+            for latitude in latitudes.windows(2) {
+                let [south, north] = [latitude[0], latitude[1]];
+                for longitude in longitudes.windows(2) {
+                    let [west, east] = [longitude[0], longitude[1]];
+                    let (texture, u0, v0, u1, v1) = match textures.detail {
+                        Some((detail, bounds))
+                            if bounds.contains_span(west, south, east, north) =>
+                        {
+                            let longitude_span = bounds.width().max(1e-9);
+                            let latitude_span = bounds.height().max(1e-9);
+                            (
+                                detail,
+                                ((west - bounds.west) / longitude_span).clamp(0.0, 1.0) as f32,
+                                ((bounds.north - north) / latitude_span).clamp(0.0, 1.0) as f32,
+                                ((east - bounds.west) / longitude_span).clamp(0.0, 1.0) as f32,
+                                ((bounds.north - south) / latitude_span).clamp(0.0, 1.0) as f32,
+                            )
+                        }
+                        _ => (
+                            textures.base,
+                            (west as f32 + 180.0) / 360.0,
+                            (90.0 - north as f32) / 180.0,
+                            (east as f32 + 180.0) / 360.0,
+                            (90.0 - south as f32) / 180.0,
+                        ),
+                    };
+                    let projection = GlobeProjection {
+                        center,
+                        radius,
+                        yaw: self.geo.globe_yaw,
+                        pitch: self.geo.globe_pitch,
+                    };
                     let corners = [
-                        project(
-                            west as f32,
-                            north as f32,
-                            center,
-                            radius,
-                            self.geo.globe_yaw,
-                            self.geo.globe_pitch,
-                        ),
-                        project(
-                            east as f32,
-                            north as f32,
-                            center,
-                            radius,
-                            self.geo.globe_yaw,
-                            self.geo.globe_pitch,
-                        ),
-                        project(
-                            east as f32,
-                            south as f32,
-                            center,
-                            radius,
-                            self.geo.globe_yaw,
-                            self.geo.globe_pitch,
-                        ),
-                        project(
-                            west as f32,
-                            south as f32,
-                            center,
-                            radius,
-                            self.geo.globe_yaw,
-                            self.geo.globe_pitch,
-                        ),
+                        projection.project_f64(west, north),
+                        projection.project_f64(east, north),
+                        projection.project_f64(east, south),
+                        projection.project_f64(west, south),
                     ];
-                    let u0 = (west as f32 + 180.0) / 360.0;
-                    let u1 = (east as f32 + 180.0) / 360.0;
-                    let v0 = (90.0 - north as f32) / 180.0;
-                    let v1 = (90.0 - south as f32) / 180.0;
                     draw_visible_texture_patch(
                         &draw,
                         texture,
@@ -860,88 +947,112 @@ impl App {
         if let Some(Ok(data)) = map_data {
             let stride = geo_point_stride(data.points.len(), max_points);
             let dense = data.points.len().div_ceil(stride) > DENSE_GEO_POINT_THRESHOLD;
-            for point in data.points.iter().step_by(stride) {
-                if !options.scan_filter.allows(point.scan_direction) {
-                    continue;
-                }
-                if !self
-                    .workspace
-                    .value_visibility
-                    .allows_class(point.value, point.special)
-                {
-                    continue;
-                }
-                let p = project(
-                    point.longitude,
-                    point.latitude,
-                    center,
-                    radius,
-                    self.geo.globe_yaw,
-                    self.geo.globe_pitch,
-                );
-                if p.depth < 0.0
-                    || (p.point[0] < cursor[0] - 32.0
-                        || p.point[0] > cursor[0] + area[0] + 32.0
-                        || p.point[1] < cursor[1] - 32.0
-                        || p.point[1] > cursor[1] + area[1] + 32.0)
-                {
-                    continue;
-                }
-                let mut col = observation_color(point, range, &self.settings, palette, log_scale);
-                let brightness = 0.48 + 0.52 * p.depth.clamp(0.0, 1.0);
-                for channel in &mut col[..3] {
-                    *channel *= brightness;
-                }
-                col[3] *= options.opacity;
-                let polygon = if options.pixel_style == 0 {
-                    None
-                } else {
-                    point.footprint.and_then(|corners| {
-                        let projected = corners.map(|corner| {
-                            project(
-                                corner[0],
-                                corner[1],
-                                center,
-                                radius,
-                                self.geo.globe_yaw,
-                                self.geo.globe_pitch,
-                            )
-                        });
-                        projected
-                            .iter()
-                            .all(|corner| corner.depth >= 0.0)
-                            .then(|| projected.map(|corner| corner.point))
-                    })
-                };
-                if options.pixel_style == 0 || point.footprint.is_none() {
-                    draw_geo_point(&draw, p.point, self.settings.map_point_radius, col, dense);
-                } else if let Some(corners) = polygon {
-                    if options.pixel_style == 2 {
-                        draw.add_quad_filled(corners[0], corners[1], corners[2], corners[3], col);
-                    } else {
-                        draw.add_quad(
-                            corners[0],
-                            corners[1],
-                            corners[2],
-                            corners[3],
-                            col,
-                            1.0,
-                            dear_app::imgui::DrawFlags::NONE,
-                        );
+            let filled_footprints = options.pixel_style == 2;
+            let draw_points = || {
+                for point in data.points.iter().step_by(stride) {
+                    if !options.scan_filter.allows(point.scan_direction) {
+                        continue;
                     }
-                } else {
-                    continue;
-                }
-                if within {
-                    if let Some(distance) =
-                        pixel_hover_distance(mouse, p.point, polygon.as_ref(), options.pixel_style)
+                    if !self.geo.visibility.allows_class(point.value, point.special) {
+                        continue;
+                    }
+                    let p = project(
+                        point.longitude,
+                        point.latitude,
+                        center,
+                        radius,
+                        self.geo.globe_yaw,
+                        self.geo.globe_pitch,
+                    );
+                    if p.depth < 0.0
+                        || (p.point[0] < cursor[0] - 32.0
+                            || p.point[0] > cursor[0] + area[0] + 32.0
+                            || p.point[1] < cursor[1] - 32.0
+                            || p.point[1] > cursor[1] + area[1] + 32.0)
                     {
-                        if nearest.is_none_or(|(_, old)| distance <= old) {
-                            nearest = Some((point, distance));
+                        continue;
+                    }
+                    let mut col =
+                        observation_color(point, range, &self.settings, palette, log_scale);
+                    let brightness = 0.48 + 0.52 * p.depth.clamp(0.0, 1.0);
+                    for channel in &mut col[..3] {
+                        *channel *= brightness;
+                    }
+                    col[3] *= options.opacity;
+                    let polygon = if options.pixel_style == 0 {
+                        None
+                    } else {
+                        point.footprint.and_then(|corners| {
+                            let projected = corners.map(|corner| {
+                                project(
+                                    corner[0],
+                                    corner[1],
+                                    center,
+                                    radius,
+                                    self.geo.globe_yaw,
+                                    self.geo.globe_pitch,
+                                )
+                            });
+                            projected
+                                .iter()
+                                .all(|corner| corner.depth >= 0.0)
+                                .then(|| projected.map(|corner| corner.point))
+                        })
+                    };
+                    if options.pixel_style == 0 || point.footprint.is_none() {
+                        if filled_footprints && !dense {
+                            draw.with_draw_flags(dear_app::imgui::DrawFlags::AA_FILL, true, || {
+                                draw_geo_point(
+                                    &draw,
+                                    p.point,
+                                    self.settings.map_point_radius,
+                                    col,
+                                    false,
+                                );
+                            });
+                        } else {
+                            draw_geo_point(
+                                &draw,
+                                p.point,
+                                self.settings.map_point_radius,
+                                col,
+                                dense,
+                            );
+                        }
+                    } else if let Some(corners) = polygon {
+                        if options.pixel_style == 2 {
+                            draw.add_quad_filled(
+                                corners[0], corners[1], corners[2], corners[3], col,
+                            );
+                        } else {
+                            draw.add_quad(
+                                corners[0],
+                                corners[1],
+                                corners[2],
+                                corners[3],
+                                col,
+                                1.0,
+                                dear_app::imgui::DrawFlags::NONE,
+                            );
+                        }
+                    } else {
+                        continue;
+                    }
+                    if within {
+                        if let Some(distance) = pixel_hover_distance(
+                            mouse,
+                            p.point,
+                            polygon.as_ref(),
+                            options.pixel_style,
+                        ) {
+                            if nearest.is_none_or(|(_, old)| distance <= old) {
+                                nearest = Some((point, distance));
+                            }
                         }
                     }
                 }
-            }
+            };
+            with_seamless_footprint_fills(&draw, filled_footprints, draw_points);
         }
         if self.session.pending_export.is_none() {
             if let Some(Ok(data)) = map_data {
@@ -1137,7 +1248,7 @@ impl App {
                 [cursor[0] + available[0] - nav_width, cursor[1]],
                 nav_width,
                 self.geo.globe_zoom,
-                &mut self.workspace.value_visibility,
+                &mut self.geo.visibility,
                 palette,
                 self.settings.tutorial_tips,
                 Some(source.is_some()),
@@ -1145,6 +1256,7 @@ impl App {
             )
         };
         if visibility_changed.encoding_changed {
+            self.workspace.value_visibility.encoding = self.geo.visibility.encoding;
             self.invalidate_value_encoding_caches();
         }
         if visibility_changed.changed {
@@ -1164,6 +1276,7 @@ impl App {
                 self.try_center_dataset(key.as_ref(), options.scan_filter);
             }
             PlotNavAction::ZoomOut | PlotNavAction::ZoomIn => {
+                self.geo.globe_auto_center_pending = false;
                 let step = if nav == PlotNavAction::ZoomIn { 1 } else { -1 };
                 self.geo.globe_zoom = (self.geo.globe_zoom
                     * self.settings.globe_zoom_factor.powi(step))
@@ -1172,15 +1285,19 @@ impl App {
             PlotNavAction::None => {}
         }
         ui.set_cursor_screen_pos(controls_cursor);
+        let slice_axis_name = source
+            .as_ref()
+            .map_or("axis 0", |source| source.slice_axis_name.as_str());
+        let pinned_axis_name = source
+            .as_ref()
+            .map_or("axis 3", |source| source.pinned_axis_name.as_str());
         let changes = draw_geo_controls(
             ui,
             "globe",
             &mut self.geo.globe_controls,
             source.as_ref().map(|source| source.shape.as_slice()),
-            self.dataset
-                .axis_names
-                .get(3)
-                .map_or("axis 3", String::as_str),
+            slice_axis_name,
+            pinned_axis_name,
             has_bounds,
             source
                 .as_ref()
@@ -1234,6 +1351,117 @@ mod centering_tests {
     }
 
     #[test]
+    fn globe_texture_interpolation_stays_within_physical_pixel_error() {
+        // The first location previously had a reproducible 42-pixel offset.
+        for (longitude, latitude) in [(-83.55_f32, 9.0_f32), (35.0, 80.0), (179.95, -45.0)] {
+            for (zoom, scale) in [(2.0, 1.0), (1024.0, 1.0), (4096.0, 2.0)] {
+                let radius = 800.0 * 0.43 * zoom;
+                let yaw = -longitude.to_radians();
+                let pitch = latitude.to_radians();
+                let visible = globe_visible_bounds(radius, [1000., 800.], yaw, pitch);
+                let (longitudes, latitudes) =
+                    earth_texture_axes(None, visible, radius, 0.5 / scale);
+                let projection = GlobeProjection {
+                    center: [500., 400.],
+                    radius,
+                    yaw,
+                    pitch,
+                };
+                let mut checked = 0;
+                for ys in latitudes.windows(2) {
+                    for xs in longitudes.windows(2) {
+                        let nw = projection.project_f64(xs[0], ys[1]).point;
+                        let ne = projection.project_f64(xs[1], ys[1]).point;
+                        let se = projection.project_f64(xs[1], ys[0]).point;
+                        let sw = projection.project_f64(xs[0], ys[0]).point;
+                        for (u, v) in [(0.5_f32, 0.5_f32), (0.25, 0.75), (0.75, 0.25)] {
+                            let sample = projection
+                                .project_f64(
+                                    xs[0] + f64::from(u) * (xs[1] - xs[0]),
+                                    ys[1] - f64::from(v) * (ys[1] - ys[0]),
+                                )
+                                .point;
+                            // Offscreen patches are irrelevant to visible alignment.
+                            if !(0.0..=1000.0).contains(&sample[0])
+                                || !(0.0..=800.0).contains(&sample[1])
+                            {
+                                continue;
+                            }
+                            let at = |i: usize| {
+                                if v <= u {
+                                    (1.0 - u) * nw[i] + (u - v) * ne[i] + v * se[i]
+                                } else {
+                                    (1.0 - v) * nw[i] + u * se[i] + (v - u) * sw[i]
+                                }
+                            };
+                            let error = (sample[0] - at(0)).hypot(sample[1] - at(1)) * scale;
+                            checked += 1;
+                            assert!(error <= 0.55, "{longitude},{latitude}, zoom {zoom}, scale {scale}: {error} pixels");
+                        }
+                    }
+                }
+                assert!(checked > 0, "alignment check must include visible samples");
+            }
+        }
+    }
+
+    #[test]
+    fn close_zoom_texture_mesh_covers_the_entire_detail_window() {
+        let detail = EarthBounds {
+            west: -85.7,
+            east: -81.416_666_666_666_67,
+            south: 6.866_666_666_666_674,
+            north: 11.150_000_000_000_006,
+        };
+        let (longitudes, latitudes) = earth_texture_axes(
+            Some(detail),
+            EarthBounds {
+                west: -180.0,
+                east: 180.0,
+                south: -90.0,
+                north: 90.0,
+            },
+            100.0,
+            0.5,
+        );
+        let mut detail_area = 0.0;
+        let mut world_area = 0.0;
+        for latitude in latitudes.windows(2) {
+            for longitude in longitudes.windows(2) {
+                let [west, east] = [longitude[0], longitude[1]];
+                let [south, north] = [latitude[0], latitude[1]];
+                let area = (east - west) * (north - south);
+                assert!(area > 0.0);
+                world_area += area;
+                if detail.contains_span(west, south, east, north) {
+                    detail_area += area;
+                }
+            }
+        }
+        assert!((world_area - 360.0 * 180.0).abs() < 1e-6);
+        assert!((detail_area - detail.width() * detail.height()).abs() < 1e-9);
+        // Exact base-grid boundaries must not create zero-area patches.
+        let (longitudes, latitudes) = earth_texture_axes(
+            Some(EarthBounds {
+                west: -85.0,
+                east: -80.0,
+                south: 5.0,
+                north: 10.0,
+            }),
+            EarthBounds {
+                west: -180.0,
+                east: 180.0,
+                south: -90.0,
+                north: 90.0,
+            },
+            100.0,
+            0.5,
+        );
+        assert!(longitudes.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(latitudes.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    #[test]
     fn date_line_dataset_centers_on_visible_hemisphere() {
         let points = [point(179.0, 20.0), point(-179.0, 20.0)];
         let [longitude, latitude] = geospatial_center(&points, ScanFilter::Both).unwrap();
@@ -1262,6 +1490,22 @@ mod centering_tests {
             geospatial_center(&[point(0.0, 0.0), point(180.0, 0.0)], ScanFilter::Both),
             None
         );
+    }
+
+    #[test]
+    fn fit_zoom_makes_small_swaths_reachable_and_keeps_the_world_at_zoom_one() {
+        let swath = GeospatialExtent {
+            center: [-83.55, 9.0],
+            longitude_span: 0.06,
+            latitude_span: 0.05,
+        };
+        assert_eq!(globe_fit_zoom(&swath, 0.55, 1024.0), 1024.0);
+        let world = GeospatialExtent {
+            center: [0.0, 0.0],
+            longitude_span: 360.0,
+            latitude_span: 180.0,
+        };
+        assert_eq!(globe_fit_zoom(&world, 0.55, 1024.0), 1.0);
     }
 
     #[test]

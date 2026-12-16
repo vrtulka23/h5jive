@@ -24,6 +24,8 @@ impl App {
         self.clear_selected_dataset_views();
         self.geo.globe_auto_center_source = None;
         self.geo.globe_rotation = None;
+        self.geo.map_auto_fit_source = None;
+        self.geo.map_auto_fit_pending = false;
     }
 
     /// Clear metadata derived from the currently selected file entry.
@@ -67,5 +69,6 @@ impl App {
         self.geo.map_job.reset();
         self.geo.map_plane = None;
         self.geo.map_load_generation.fetch_add(1, Ordering::Relaxed);
+        self.geo.map_auto_fit_pending = false;
     }
 }

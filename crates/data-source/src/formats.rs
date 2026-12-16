@@ -595,25 +595,13 @@ pub(super) fn read_h5_attributes(
             let value = if let Some(values) = &float_values {
                 format_numbers(values)
             } else if let TypeDescriptor::FixedAscii(length) = descriptor {
-                if length <= 256 {
-                    attribute
-                        .read_raw::<FixedAscii<256>>()
-                        .ok()
-                        .map(|values| format_strings(values.iter().map(|value| value.as_str())))
-                        .unwrap_or_else(|| format!("<{descriptor}; shape {:?}>", attribute.shape()))
-                } else {
-                    format!("<{descriptor}; shape {:?}>", attribute.shape())
-                }
+                read_h5_fixed_strings(&attribute, length)
+                    .map(|values| format_strings(values.iter().map(String::as_str)))
+                    .unwrap_or_else(|| format!("<{descriptor}; shape {:?}>", attribute.shape()))
             } else if let TypeDescriptor::FixedUnicode(length) = descriptor {
-                if length <= 256 {
-                    attribute
-                        .read_raw::<FixedUnicode<256>>()
-                        .ok()
-                        .map(|values| format_strings(values.iter().map(|value| value.as_str())))
-                        .unwrap_or_else(|| format!("<{descriptor}; shape {:?}>", attribute.shape()))
-                } else {
-                    format!("<{descriptor}; shape {:?}>", attribute.shape())
-                }
+                read_h5_fixed_strings(&attribute, length)
+                    .map(|values| format_strings(values.iter().map(String::as_str)))
+                    .unwrap_or_else(|| format!("<{descriptor}; shape {:?}>", attribute.shape()))
             } else if matches!(descriptor, TypeDescriptor::Integer(_)) {
                 attribute
                     .read_raw::<i64>()
@@ -648,6 +636,33 @@ pub(super) fn read_h5_attributes(
             })
         })
         .collect()
+}
+
+fn read_h5_fixed_strings(attribute: &H5Attribute, length: usize) -> Option<Vec<String>> {
+    if length == 0 {
+        return None;
+    }
+    let count = attribute.size();
+    let mut bytes = vec![0_u8; count.checked_mul(length)?];
+    let datatype = attribute.dtype().ok()?;
+    let status = hdf5_metno::sync::sync(|| unsafe {
+        hdf5_metno_sys::h5a::H5Aread(attribute.id(), datatype.id(), bytes.as_mut_ptr().cast())
+    });
+    if status < 0 {
+        return None;
+    }
+    Some(
+        bytes
+            .chunks_exact(length)
+            .map(|chunk| {
+                let end = chunk
+                    .iter()
+                    .rposition(|&byte| byte != 0)
+                    .map_or(0, |index| index + 1);
+                String::from_utf8_lossy(&chunk[..end]).into_owned()
+            })
+            .collect(),
+    )
 }
 pub(super) fn format_strings<'a>(values: impl Iterator<Item = &'a str>) -> String {
     let values: Vec<&str> = values.take(65).collect();

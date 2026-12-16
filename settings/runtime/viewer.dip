@@ -19,6 +19,9 @@ viewer : h5jive_settings
     globe
       {viewer_globe?}
 
+    earth_background
+      {viewer_earth_background?}
+
   plugins
     {viewer_plugins?}
 

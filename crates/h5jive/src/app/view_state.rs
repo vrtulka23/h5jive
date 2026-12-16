@@ -135,6 +135,9 @@ pub(super) struct WorkspaceState {
     pub(super) show_dataset_registration_help: bool,
     pub(super) show_dip_override_help: bool,
     pub(super) show_appearance_help: bool,
+    pub(super) show_earth_background_download: bool,
+    pub(super) earth_background_download_job:
+        BackgroundJob<EarthBackgroundDownloadRequest, EarthBackgroundDownload>,
     pub(super) updater: UpdaterState,
 }
 
@@ -171,6 +174,8 @@ impl WorkspaceState {
             show_dataset_registration_help: false,
             show_dip_override_help: false,
             show_appearance_help: false,
+            show_earth_background_download: false,
+            earth_background_download_job: BackgroundJob::default(),
             updater: UpdaterState::default(),
         }
     }
@@ -401,6 +406,7 @@ pub(super) struct GeoState {
     pub(super) map_job: ProgressJob<MapKey, (MapData, Option<Arc<Region>>), MapData>,
     pub(super) map_plane: Option<(MapPlaneKey, Arc<Region>)>,
     pub(super) map_load_generation: Arc<AtomicU64>,
+    pub(super) visibility: ValueVisibility,
     pub(super) map_controls: GeoViewControls,
     pub(super) globe_controls: GeoViewControls,
     pub(super) selected_pics: usize,
@@ -409,12 +415,20 @@ pub(super) struct GeoState {
     pub(super) map_footer_height: f32,
     pub(super) globe_footer_height: f32,
     pub(super) earth_texture: Option<EarthTexture>,
+    pub(super) earth_texture_limit: u32,
+    pub(super) earth_background_job: BackgroundJob<EarthDetailRequest, EarthBackgroundImage>,
+    pub(super) earth_detail_failed_path: Option<PathBuf>,
+    pub(super) earth_detail_loaded_request: Option<EarthDetailRequest>,
+    pub(super) earth_source_size: Option<(PathBuf, u32, u32)>,
+    pub(super) earth_background_warned: bool,
     pub(super) globe_yaw: f32,
     pub(super) globe_pitch: f32,
     pub(super) globe_zoom: f32,
     pub(super) globe_auto_center_source: Option<(usize, String)>,
     pub(super) globe_auto_center_pending: bool,
     pub(super) globe_rotation: Option<GlobeRotation>,
+    pub(super) map_auto_fit_source: Option<(usize, String)>,
+    pub(super) map_auto_fit_pending: bool,
     pub(super) map_log_scale: bool,
     pub(super) globe_log_scale: bool,
     pub(super) map_colorbar: ColorbarState,
@@ -428,6 +442,11 @@ impl GeoState {
             map_job: ProgressJob::default(),
             map_plane: None,
             map_load_generation: Arc::new(AtomicU64::new(0)),
+            visibility: ValueVisibility {
+                encoding: settings.value_encoding,
+                fill: false,
+                ..ValueVisibility::default()
+            },
             map_controls: GeoViewControls::new(settings.map_show_pics),
             globe_controls: GeoViewControls::new(settings.map_show_pics),
             selected_pics: 0,
@@ -436,12 +455,20 @@ impl GeoState {
             map_footer_height: 0.0,
             globe_footer_height: 0.0,
             earth_texture: None,
+            earth_texture_limit: wgpu::Limits::default().max_texture_dimension_2d,
+            earth_background_job: BackgroundJob::default(),
+            earth_detail_failed_path: None,
+            earth_detail_loaded_request: None,
+            earth_source_size: None,
+            earth_background_warned: false,
             globe_yaw: 0.0,
             globe_pitch: 0.0,
             globe_zoom: 1.0,
             globe_auto_center_source: None,
             globe_auto_center_pending: false,
             globe_rotation: None,
+            map_auto_fit_source: None,
+            map_auto_fit_pending: false,
             map_log_scale: settings.map_default_log_scale,
             globe_log_scale: settings.globe_default_log_scale,
             map_colorbar: ColorbarState::default(),
@@ -574,6 +601,7 @@ impl PaneViewState {
             || self.profile.job.is_busy()
             || self.volume.raster_job.is_some()
             || self.geo.map_job.is_busy()
+            || self.geo.earth_background_job.is_busy()
     }
 
     pub(super) fn globe_rotating(&self) -> bool {
@@ -611,5 +639,24 @@ impl DualViewState {
             DualViewMode::Split => pane,
             DualViewMode::Mirror => self.mirror_file,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn geospatial_visibility_starts_with_fill_disabled() {
+        let settings = Settings::load().unwrap();
+        let geo = GeoState::new(&settings);
+        assert!(!geo.visibility.fill);
+        assert!(geo.visibility.positive);
+        assert!(geo.visibility.zero);
+        assert!(geo.visibility.negative);
+        assert!(geo.visibility.nan);
+        assert!(geo.visibility.positive_inf);
+        assert!(geo.visibility.negative_inf);
+        assert_eq!(geo.visibility.encoding, settings.value_encoding);
     }
 }

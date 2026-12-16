@@ -24,6 +24,8 @@ fn file_menu_label(path: &std::path::Path) -> String {
 enum LoadingCancel {
     File(usize),
     Map,
+    EarthBackground,
+    EarthBackgroundDownload,
     HeatmapTile,
     HeatmapOverview,
     HeatmapViewOverview,
@@ -312,6 +314,42 @@ impl App {
                             );
                         }
                     }
+                    ui.separator();
+                    let earth_background_available = self
+                        .settings
+                        .earth_background_path
+                        .as_ref()
+                        .is_some_and(|path| path.is_file());
+                    if earth_background_available {
+                        let enabled = self.settings.earth_background_enabled;
+                        if ui.menu_item_enabled_selected_no_shortcut(
+                            "High-resolution Earth background",
+                            enabled,
+                            true,
+                        ) {
+                            self.set_earth_background_enabled(!enabled);
+                        }
+                        item_tip(
+                            ui,
+                            tutorial_tips,
+                            "",
+                            if enabled {
+                                "Uncheck to keep the downloaded image cached but return to the bundled Earth texture."
+                            } else {
+                                "Check to use the downloaded high-resolution Earth background again."
+                            },
+                        );
+                    } else {
+                        if ui.menu_item("Download high-resolution Earth background...") {
+                            self.workspace.show_earth_background_download = true;
+                        }
+                        item_tip(
+                            ui,
+                            tutorial_tips,
+                            "",
+                            "Open the optional download for the public-domain Natural Earth II 1:10m texture. No download starts until you confirm.",
+                        );
+                    }
                 }
                 if let Some(_menu) = ui.begin_menu("Help") {
                     let (section_title, _) = self.current_help_topic();
@@ -562,6 +600,7 @@ impl App {
         let menu_height = menu_height + mode_bar_height;
         let panel_height = (size[1] - menu_height).max(1.0);
         if self.file_mutation_busy() {
+            self.draw_earth_background_download_dialog(ui);
             self.draw_global_status_overlays(ui, size);
             return;
         }
@@ -569,6 +608,7 @@ impl App {
             self.session.view_rect = [0.0; 4];
             self.draw_dataset_browser(ui, menu_height, panel_height, flags);
             self.draw_help_dialogs(ui);
+            self.draw_earth_background_download_dialog(ui);
             self.draw_file_picker(ui);
             self.draw_global_status_overlays(ui, size);
             self.draw_file_drop_overlay(ui, size);
@@ -585,6 +625,7 @@ impl App {
                 flags,
             );
             self.draw_help_dialogs(ui);
+            self.draw_earth_background_download_dialog(ui);
             self.draw_file_picker(ui);
             self.draw_global_status_overlays(ui, size);
             self.draw_file_drop_overlay(ui, size);
@@ -880,6 +921,7 @@ impl App {
         drop(inspector_border);
         if self.session.pending_export.is_none() {
             self.draw_help_dialogs(ui);
+            self.draw_earth_background_download_dialog(ui);
             self.draw_pending_selection_dialog(ui);
             self.draw_metadata_delete_dialog(ui);
             self.draw_file_picker(ui);
@@ -1183,6 +1225,20 @@ impl App {
                 });
             }
         }
+        if self.geo.earth_background_job.is_busy() {
+            bubbles.push(LoadingBubble {
+                id: "earth-background".to_owned(),
+                label: "Loading high-resolution Earth background detail".to_owned(),
+                cancel: Some(LoadingCancel::EarthBackground),
+            });
+        }
+        if self.workspace.earth_background_download_job.is_busy() {
+            bubbles.push(LoadingBubble {
+                id: "earth-background-download".to_owned(),
+                label: "Downloading high-resolution Earth background".to_owned(),
+                cancel: Some(LoadingCancel::EarthBackgroundDownload),
+            });
+        }
         if self.heatmap.tile_job.is_busy() {
             if let Some(label) = self.heatmap_tile_loading_label() {
                 bubbles.push(LoadingBubble {
@@ -1367,6 +1423,12 @@ impl App {
             }
             LoadingCancel::Map => {
                 self.geo.map_job.cancel();
+            }
+            LoadingCancel::EarthBackground => {
+                self.geo.earth_background_job.cancel();
+            }
+            LoadingCancel::EarthBackgroundDownload => {
+                self.workspace.earth_background_download_job.cancel();
             }
             LoadingCancel::HeatmapTile => {
                 self.heatmap.tile_job.cancel();
@@ -2054,7 +2116,7 @@ impl App {
                 help_paragraph(
                     ui,
                     palette,
-                    "The Appearance menu writes only the two profile selections to settings/user/overrides.dip. It does not rewrite profile definitions. Restart H5Jive after editing DIPL files.",
+                    "The Appearance menu saves color profile selections, the downloaded high-resolution Earth background path, and its enabled switch to settings/user/overrides.dip. It does not rewrite profile definitions. Restart H5Jive after editing DIPL files.",
                 );
             },
         );

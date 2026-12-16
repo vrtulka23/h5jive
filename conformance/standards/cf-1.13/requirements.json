@@ -20,6 +20,13 @@
       "sha256": "1b8af2d85f542654435007e117b069dd8914dd33bc5f7fd09b38257c77d55bd5",
       "retrieved": "2026-12-14",
       "version": "NetCDF-C documentation 4.10.1 (snapshot)"
+    },
+    {
+      "path": "conformance/standards/cf-1.13/reference/tmerc-proj-9.8.1.csv",
+      "url": "https://proj.org/en/9.8/operations/projections/tmerc.html",
+      "sha256": "d0da0d93048abf432f44c4adbdce739f5de13d160e62ea20b2c1f9ec05993ed6",
+      "retrieved": "2026-12-16",
+      "version": "Independent numeric reference generated with pyproj 3.8.0 and PROJ 9.8.1 (+algo=poder_engsager, WGS84)"
     }
   ],
   "requirements": [
@@ -146,6 +153,35 @@
       ],
       "checks": [
         "geographic-units"
+      ]
+    },
+    {
+      "id": "H5-CF-COORD-003",
+      "level": "required",
+      "statement": "Interpret CF grid_mapping projected CRS metadata for Transverse Mercator and UTM grids, transforming projected x/y coordinates to geographic positions for map and globe views. Preserve spatial dimension identities, prefer declared interval bounds, require opt-in for inferred footprints, retain gaps during display sampling, and validate projection and globe-background geometry against named reference tests.",
+      "status": "implemented",
+      "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#grid-mappings-and-projections",
+      "implementation": [
+        "crates/data-source/src/crs.rs",
+        "crates/data-source/src/geolocation.rs",
+        "crates/h5jive/src/core/geospatial.rs",
+        "crates/h5jive/src/core/model.rs",
+        "crates/h5jive/src/app/views/globe/mod.rs",
+        "crates/data-source/Cargo.toml",
+        "crates/h5jive/src/core/geographic_projection.rs",
+        "crates/h5jive/src/app/geo_texture.rs"
+      ],
+      "checks": [
+        "projected-grid-mapping",
+        "projected-map-loading",
+        "projected-crs-rejection",
+        "geospatial-dateline-fit",
+        "globe-detail-coverage",
+        "projected-map-geometry",
+        "projection-reference-accuracy",
+        "globe-background-alignment",
+        "geospatial-global-fit",
+        "earth-background-cache-identity"
       ]
     },
     {
@@ -444,6 +480,51 @@
       ],
       "test_files": [
         "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "projected-grid-mapping",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_projected_",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_projected_grid_mapping_geolocates_transverse_mercator_axes",
+        "cf_projected_geolocation_normalizes_units_and_rejects_unsupported_crs",
+        "cf_projected_axes_follow_dimension_identity_in_both_spatial_orders",
+        "cf_projected_axes_reject_unrelated_equal_length_dimensions",
+        "cf_projected_bounds_require_coordinate_dimension_identity"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "projected-map-loading",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::views::world_map::data::tests::projected_utm_grid_geolocates_derives_footprints_and_aggregates_on_map",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::views::world_map::data::tests::projected_utm_grid_geolocates_derives_footprints_and_aggregates_on_map"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/views/world_map/data.rs"
       ]
     },
     {
@@ -1039,6 +1120,165 @@
       ],
       "test_files": [
         "crates/h5jive/src/app/views/spatial3d/tests.rs"
+      ]
+    },
+    {
+      "id": "projected-crs-rejection",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "crs::tests::rejects_non_wgs84_datums_and_non_metre_degree_wkt",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "crs::tests::rejects_non_wgs84_datums_and_non_metre_degree_wkt"
+      ],
+      "test_files": [
+        "crates/data-source/src/crs.rs"
+      ]
+    },
+    {
+      "id": "geospatial-dateline-fit",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::geospatial::cell_tests::flat_map_fit_keeps_dateline_samples_and_footprints_visible",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::geospatial::cell_tests::flat_map_fit_keeps_dateline_samples_and_footprints_visible"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/geospatial.rs"
+      ]
+    },
+    {
+      "id": "globe-detail-coverage",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::views::globe::centering_tests::close_zoom_texture_mesh_covers_the_entire_detail_window",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::views::globe::centering_tests::close_zoom_texture_mesh_covers_the_entire_detail_window"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/views/globe/mod.rs"
+      ]
+    },
+    {
+      "id": "projected-map-geometry",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::views::world_map::data::tests::projected_",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::views::world_map::data::tests::projected_spatial_orders_and_explicit_gapped_bounds_preserve_locations",
+        "app::views::world_map::data::tests::projected_footprint_deduction_requires_explicit_opt_in",
+        "app::views::world_map::data::tests::projected_utm_grid_geolocates_derives_footprints_and_aggregates_on_map"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/views/world_map/data.rs"
+      ]
+    },
+    {
+      "id": "projection-reference-accuracy",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "crs::tests::transverse_mercator_",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "crs::tests::transverse_mercator_matches_independent_proj_9_8_1_references",
+        "crs::tests::transverse_mercator_rejects_out_of_domain_and_invalid_parameters",
+        "crs::tests::transverse_mercator_forward_inverse_round_trip"
+      ],
+      "test_files": [
+        "crates/data-source/src/crs.rs"
+      ]
+    },
+    {
+      "id": "globe-background-alignment",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::views::globe::centering_tests::globe_texture_interpolation_stays_within_physical_pixel_error",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::views::globe::centering_tests::globe_texture_interpolation_stays_within_physical_pixel_error"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/views/globe/mod.rs"
+      ]
+    },
+    {
+      "id": "geospatial-global-fit",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::geospatial::cell_tests::global_and_antipodal_extents_remain_fittable",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::geospatial::cell_tests::global_and_antipodal_extents_remain_fittable"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/geospatial.rs"
+      ]
+    },
+    {
+      "id": "earth-background-cache-identity",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::geo_texture::tests::earth_background_cache_identity_includes_host_directory_and_query",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::geo_texture::tests::earth_background_cache_identity_includes_host_directory_and_query"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/geo_texture.rs"
       ]
     }
   ]

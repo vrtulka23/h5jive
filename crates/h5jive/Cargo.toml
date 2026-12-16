@@ -10,14 +10,17 @@ ab_glyph = "0.2"
 dear-app = { version = "0.23", git = "https://github.com/Latias94/dear-imgui-rs", branch = "main", features = ["implot"] }
 dear-implot = { version = "0.23", git = "https://github.com/Latias94/dear-imgui-rs", branch = "main" }
 flate2 = "1"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff"] }
 h5jive-data = { path = "../data-source" }
 scinumtools3 = "=0.12.1"
 dunce = "1.0"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
+tiff = "0.11"
 winit = "0.30"
+zip = { version = "2.6", default-features = false, features = ["deflate-flate2", "flate2"] }
 
 [dev-dependencies]
 hdf5-metno = "0.15"

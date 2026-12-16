@@ -320,6 +320,8 @@ impl Application for App {
             || self.profile.job.is_busy()
             || self.volume.raster_job.is_some()
             || self.geo.map_job.is_busy()
+            || self.geo.earth_background_job.is_busy()
+            || self.workspace.earth_background_download_job.is_busy()
             || self.workspace.updater.check_job.is_busy()
             || self.workspace.updater.install_job.is_busy()
             || inactive_busy

@@ -3,7 +3,10 @@ default_log_scale bool = false
   ?descr "Start the map color scale in logarithmic mode using positive finite values."
   !setup
 
-max_zoom float = 1024.0
+auto_fit bool = true
+  ?descr "Center and zoom the flat map to fit the selected dataset when it opens or when Center is clicked."
+
+max_zoom float = 4096.0
   ?descr "Maximum flat map magnification relative to the world view."
   !condition ({.} >= 2 && {.} <= 4096)
 
@@ -37,6 +40,6 @@ point_radius float = 2.0
   !condition ({.} >= 0.5 && {.} <= 8)
 
 pinned_default str = "middle"
-  ?descr "Initial index for the fourth dimension of a geolocated 4D dataset."
+  ?descr "Initial index for the extra non-spatial axes of a geolocated 3D/4D dataset when no format default_time overrides it."
   !options ["start", "middle", "end"]
   !setup

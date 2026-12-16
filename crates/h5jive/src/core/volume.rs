@@ -152,8 +152,8 @@ fn load_exact_volume_with_cancel(
         .min()
         .ok_or("No visible axis")?;
     let plane = total / count[slow_axis];
-    let chunk_size = (1_000_000 / plane).max(1);
-    if plane > 1_000_000 {
+    let chunk_size = (h5jive_data::REGION_VALUE_LIMIT / plane).max(1);
+    if plane > h5jive_data::REGION_VALUE_LIMIT {
         return Err("One volume plane exceeds the reader limit; crop the axis ranges".into());
     }
     let full_count = count[slow_axis];
@@ -264,10 +264,10 @@ pub(crate) fn load_volume_data_with_cancel(
         .try_fold(1usize, |product, &length| product.checked_mul(length))
         .ok_or("Volume dimensions overflow")?;
     let plane = total / lengths[0];
-    if total <= 64_000_000 && plane <= 1_000_000 {
+    if total <= 64_000_000 && plane <= h5jive_data::REGION_VALUE_LIMIT {
         return load_exact_volume_with_cancel(file, path, shape, slice, encoding, cancelled);
     }
-    if plane > 1_000_000 {
+    if plane > h5jive_data::REGION_VALUE_LIMIT {
         return Err("One volume plane exceeds the reader limit; crop an axis range".into());
     }
     let factor = (preview_limit as f64 / total as f64)

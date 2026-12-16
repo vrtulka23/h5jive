@@ -1264,6 +1264,7 @@ pub(super) struct Settings {
     pub(super) map_max_points: usize,
     pub(super) map_render_max_points: usize,
     pub(super) map_default_log_scale: bool,
+    pub(super) map_auto_fit: bool,
     pub(super) map_zoom_detail_factor: f32,
     pub(super) map_point_radius: f32,
     pub(super) map_show_pics: bool,
@@ -1271,12 +1272,21 @@ pub(super) struct Settings {
     pub(super) map_pinned_default: PinnedDefault,
     pub(super) globe_pinned_default: PinnedDefault,
     pub(super) globe_default_log_scale: bool,
+    pub(super) globe_auto_fit: bool,
     pub(super) map_max_zoom: f32,
     pub(super) map_site_zoom: f32,
     pub(super) map_zoom_factor: f32,
     pub(super) globe_zoom_min: f32,
     pub(super) globe_zoom_max: f32,
     pub(super) globe_zoom_factor: f32,
+    pub(super) globe_texture_error_pixels: f32,
+    pub(super) earth_background_enabled: bool,
+    pub(super) earth_background_path: Option<PathBuf>,
+    pub(super) earth_background_download_url: String,
+    pub(super) earth_background_max_width: u32,
+    pub(super) earth_background_map_zoom: f32,
+    pub(super) earth_background_globe_zoom: f32,
+    pub(super) earth_background_detail_buffer: f32,
     pub(super) pics_sites: Vec<PicsSite>,
     pub(super) show_dataset_shape: bool,
     pub(super) title: String,
@@ -1304,6 +1314,14 @@ fn resolve_configured_directory(value: &str, home: Option<&std::path::Path>) -> 
         Some(home) if !path.is_absolute() => home.join(path),
         _ => path,
     }
+}
+
+fn resolve_configured_file(value: &str, home: Option<&std::path::Path>) -> Option<PathBuf> {
+    let value = value.trim();
+    if value.is_empty() {
+        return None;
+    }
+    Some(canonical_path(&resolve_configured_directory(value, home)))
 }
 
 fn resolve_export_directory(
@@ -1698,6 +1716,12 @@ impl Settings {
         let example_files = read_example_files(&project);
         let example_pairs = read_example_pairs(&project);
         let home_directory = super::user_home_directory();
+        let earth_background_enabled = values.boolean("views.earth_background.enabled")?;
+        let earth_background_path = resolve_configured_file(
+            &values.string("views.earth_background.path")?,
+            home_directory.as_deref(),
+        );
+        let earth_background_download_url = values.string("views.earth_background.download_url")?;
         let pictures_directory = system_pictures_directory(home_directory.as_deref());
         let figure_export_directory = resolve_export_directory(
             &values.string("export.figure_directory")?,
@@ -1838,6 +1862,7 @@ impl Settings {
             map_max_points: values.count("views.world_map.max_points")?,
             map_render_max_points: compiled_limits::RESOURCE_LIMITS.map_render_max_points,
             map_default_log_scale: values.boolean("views.world_map.default_log_scale")?,
+            map_auto_fit: values.boolean("views.world_map.auto_fit")?,
             map_zoom_detail_factor: values.fraction("views.world_map.zoom_detail_factor")?,
             map_point_radius: values.fraction("views.world_map.point_radius")?,
             map_show_pics: values.boolean("views.world_map.show_pics")?,
@@ -1851,12 +1876,25 @@ impl Settings {
             )
             .expect("DIPL validates globe pinned_default"),
             globe_default_log_scale: values.boolean("views.globe.default_log_scale")?,
+            globe_auto_fit: values.boolean("views.globe.auto_fit")?,
             map_max_zoom: values.fraction("views.world_map.max_zoom")?,
             map_site_zoom: values.fraction("views.world_map.site_zoom")?,
             map_zoom_factor: values.fraction("views.world_map.zoom_factor")?,
             globe_zoom_min: values.fraction("views.globe.zoom_min")?,
             globe_zoom_max: values.fraction("views.globe.zoom_max")?,
             globe_zoom_factor: values.fraction("views.globe.zoom_factor")?,
+            globe_texture_error_pixels: values.fraction("views.globe.texture_error_pixels")?,
+            earth_background_enabled,
+            earth_background_path,
+            earth_background_download_url,
+            earth_background_max_width: u32::try_from(
+                values.count("views.earth_background.max_width")?,
+            )
+            .expect("DIPL bounds views.earth_background.max_width"),
+            earth_background_map_zoom: values.fraction("views.earth_background.map_zoom")?,
+            earth_background_globe_zoom: values.fraction("views.earth_background.globe_zoom")?,
+            earth_background_detail_buffer: values
+                .fraction("views.earth_background.detail_buffer")?,
             pics_sites: read_pics_sites(&dip)?,
             show_dataset_shape: values.boolean("tree.show_dataset_shape")?,
             title: values.string("application.title")?,
@@ -1874,6 +1912,20 @@ impl Settings {
     pub(super) fn set_update_check_on_startup(&mut self, enabled: bool) -> std::io::Result<()> {
         write_update_check_override(&self.user_override_path, enabled)?;
         self.update_check_on_startup = enabled;
+        Ok(())
+    }
+
+    pub(super) fn set_earth_background_path(&mut self, path: PathBuf) -> std::io::Result<()> {
+        let path = canonical_path(&path);
+        write_earth_background_selection_override(&self.user_override_path, &path)?;
+        self.earth_background_path = Some(path);
+        self.earth_background_enabled = true;
+        Ok(())
+    }
+
+    pub(super) fn set_earth_background_enabled(&mut self, enabled: bool) -> std::io::Result<()> {
+        write_earth_background_enabled_override(&self.user_override_path, enabled)?;
+        self.earth_background_enabled = enabled;
         Ok(())
     }
 
@@ -1952,7 +2004,46 @@ fn write_data_color_profile_override(path: &std::path::Path, name: &str) -> std:
     write_dipl_override(path, "viewer.data_colors.profile", &format!("\"{name}\""))
 }
 
+fn write_earth_background_enabled_override(
+    path: &std::path::Path,
+    enabled: bool,
+) -> std::io::Result<()> {
+    write_dipl_override(
+        path,
+        "viewer.views.earth_background.enabled",
+        &enabled.to_string(),
+    )
+}
+
+fn earth_background_path_dipl_value(background_path: &std::path::Path) -> String {
+    let mut value = background_path.to_string_lossy().into_owned();
+    #[cfg(windows)]
+    {
+        value = value.replace('\\', "/");
+    }
+    value = value.replace('"', "\\\"");
+    format!("\"{value}\"")
+}
+
+fn write_earth_background_selection_override(
+    path: &std::path::Path,
+    background_path: &std::path::Path,
+) -> std::io::Result<()> {
+    let value = earth_background_path_dipl_value(background_path);
+    write_dipl_overrides(
+        path,
+        &[
+            ("viewer.views.earth_background.path", &value),
+            ("viewer.views.earth_background.enabled", "true"),
+        ],
+    )
+}
+
 fn write_dipl_override(path: &std::path::Path, key: &str, value: &str) -> std::io::Result<()> {
+    write_dipl_overrides(path, &[(key, value)])
+}
+
+fn write_dipl_overrides(path: &std::path::Path, overrides: &[(&str, &str)]) -> std::io::Result<()> {
     use std::io::Write;
 
     let existing = std::fs::read_to_string(path)?;
@@ -1960,11 +2051,15 @@ fn write_dipl_override(path: &std::path::Path, key: &str, value: &str) -> std::i
         .lines()
         .filter(|line| {
             line.split_once('=')
-                .is_none_or(|(name, _)| name.trim() != key)
+                .is_none_or(|(name, _)| !overrides.iter().any(|(key, _)| name.trim() == *key))
         })
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    lines.push(format!("{key} = {value}"));
+    lines.extend(
+        overrides
+            .iter()
+            .map(|(key, value)| format!("{key} = {value}")),
+    );
     let contents = format!("{}\n", lines.join("\n"));
 
     let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
@@ -2054,8 +2149,8 @@ mod settings_tests {
         default_wgpu_backends, ensure_user_project, forwarded_x11_from_env, initial_user_overrides,
         load_project_with_user_resources, read_example_files, read_example_pairs,
         read_file_shortcuts, read_recent_files_cache, recent_files_cache_path,
-        remember_recent_file, resolve_export_directory, user_settings_directory,
-        write_recent_files_cache, Settings,
+        remember_recent_file, resolve_configured_file, resolve_export_directory,
+        user_settings_directory, write_recent_files_cache, Settings, ViewerValues,
     };
     use dear_app::wgpu;
     use scinumtools3::Project;
@@ -2126,6 +2221,72 @@ mod settings_tests {
         assert_eq!(settings.figure_export_format, "png");
         assert!(!settings.figure_export_white_background);
         assert!(settings.figure_export_include_title);
+    }
+
+    #[test]
+    fn earth_background_defaults_and_path_resolution_load_from_dipl() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-earth-background-settings-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let home = root.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let user_directory = root.join("user");
+        std::fs::create_dir_all(&user_directory).unwrap();
+
+        let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile");
+        let project = load_project_with_user_resources(&runtime, &user_directory).unwrap();
+        let values = ViewerValues(&project);
+        let configured_path = values.string("views.earth_background.path").unwrap();
+        assert_eq!(configured_path, "");
+        assert!(resolve_configured_file(&configured_path, Some(&home)).is_none());
+        assert_eq!(
+            values
+                .string("views.earth_background.download_url")
+                .unwrap(),
+            "https://naciscdn.org/naturalearth/10m/raster/NE2_HR_LC_SR_W_DR.zip"
+        );
+        assert!(values.boolean("views.earth_background.enabled").unwrap());
+        assert_eq!(
+            values.count("views.earth_background.max_width").unwrap(),
+            8192
+        );
+        assert_eq!(
+            values.fraction("views.earth_background.map_zoom").unwrap(),
+            8.0
+        );
+        assert_eq!(
+            values
+                .fraction("views.earth_background.globe_zoom")
+                .unwrap(),
+            2.0
+        );
+        assert_eq!(
+            values
+                .fraction("views.earth_background.detail_buffer")
+                .unwrap(),
+            0.25
+        );
+
+        assert_eq!(resolve_configured_file("", Some(&home)), None);
+        assert_eq!(
+            resolve_configured_file("maps/earth.tif", Some(&home)),
+            Some(super::canonical_path(&home.join("maps/earth.tif")))
+        );
+        assert_eq!(
+            resolve_configured_file("~/maps/earth.tif", Some(&home)),
+            Some(super::canonical_path(&home.join("maps/earth.tif")))
+        );
+        let absolute = root.join("absolute.tif");
+        assert_eq!(
+            resolve_configured_file(&absolute.to_string_lossy(), Some(&home)),
+            Some(super::canonical_path(&absolute))
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -2610,6 +2771,56 @@ mod package_tests {
                 .count(),
             1
         );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn earth_background_selection_override_preserves_other_dipl_overrides() {
+        let path = std::env::temp_dir().join(format!(
+            "h5jive-earth-background-overrides-{}-{}.dip",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(
+            &path,
+            "# keep this\nviewer.appearance.profile = \"dark\"\nviewer.views.earth_background.path = \"/old/earth.tif\"\nviewer.views.earth_background.enabled = false\n",
+        )
+        .unwrap();
+        let background = std::path::Path::new("/tmp/h5jive-cache/earth background.tif");
+        super::write_earth_background_selection_override(&path, background).unwrap();
+        let result = std::fs::read_to_string(&path).unwrap();
+        assert!(result.contains("# keep this"));
+        assert!(result.contains("viewer.appearance.profile = \"dark\""));
+        assert_eq!(
+            result
+                .matches("viewer.views.earth_background.enabled = true")
+                .count(),
+            1
+        );
+        assert_eq!(
+            result
+                .matches("viewer.views.earth_background.path = \"/tmp/h5jive-cache/earth background.tif\"")
+                .count(),
+            1
+        );
+        assert!(!result.contains("/old/earth.tif"));
+
+        super::write_earth_background_enabled_override(&path, false).unwrap();
+        let result = std::fs::read_to_string(&path).unwrap();
+        assert!(result.contains("viewer.appearance.profile = \"dark\""));
+        assert!(result.contains(
+            "viewer.views.earth_background.path = \"/tmp/h5jive-cache/earth background.tif\""
+        ));
+        assert_eq!(
+            result
+                .matches("viewer.views.earth_background.enabled = false")
+                .count(),
+            1
+        );
+        assert!(!result.contains("viewer.views.earth_background.enabled = true"));
         std::fs::remove_file(path).unwrap();
     }
 

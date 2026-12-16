@@ -9,7 +9,7 @@ use std::{
 
 const MAGIC: &[u8; 8] = b"H5JMAP03";
 const MAX_CACHE_BYTES: u64 = 512 * 1024 * 1024;
-pub(crate) const MAX_PLANE_CELLS: usize = 2_000_000;
+pub(crate) const MAX_PLANE_CELLS: usize = 4_000_000;
 
 pub(crate) struct MapPlaneCacheKey<'a> {
     pub(crate) source: &'a Path,

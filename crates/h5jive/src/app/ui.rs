@@ -383,8 +383,8 @@ pub(super) fn draw_plot_navigation(
         item_tip(
             ui,
             tutorial_tips,
-            "Rotate toward the selected dataset.",
-            "Turn the globe toward the selected dataset.",
+            "Center on the selected dataset",
+            "Recenter the view and fit the selected dataset's extent.",
         );
         clicked
     } else {
@@ -1987,10 +1987,22 @@ pub(crate) fn draw_entry(
             geolocation
                 .as_ref()
                 .map(|geo| {
-                    format!(
-                        "Geolocated dataset\nLatitude: {}\nLongitude: {}\nDouble-click to reload.",
-                        geo.latitude, geo.longitude
-                    )
+                    if let Some(projected) = &geo.projected {
+                        let epsg = projected
+                            .crs
+                            .epsg
+                            .map(|code| format!(" (EPSG:{code})"))
+                            .unwrap_or_default();
+                        format!(
+                            "Geolocated dataset (projected CRS)\nCRS: {}{}\nX: {}\nY: {}\nDouble-click to reload.",
+                            projected.crs.name, epsg, projected.x, projected.y
+                        )
+                    } else {
+                        format!(
+                            "Geolocated dataset\nLatitude: {}\nLongitude: {}\nDouble-click to reload.",
+                            geo.latitude, geo.longitude
+                        )
+                    }
                 })
                 .unwrap_or_else(|| "Double-click to reload this dataset.".into())
         } else {

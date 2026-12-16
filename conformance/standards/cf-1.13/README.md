@@ -21,7 +21,8 @@ or a requirement to add unsupported scientific workflows.
 | Wide integer subset exports | Restricted and tested | Masks are compared as integers. Valid 64-bit values not exactly representable as doubles are rejected before publication |
 | Scientific figure labels | Tested for existing inspector workflows | Available long names, dataset units, and discovered axis units are displayed and retained in figures; tree metadata tooltips, wrapping, pane isolation, and reloads are covered. No unit conversion or validation |
 | GUI missing-value classification | Tested | Tables/scalars, profiles, heatmaps, volumes, and shared world/globe data use explicit validity. Sampling, aggregation, and map caches preserve it |
-| Regular 1D geographic axes and static geolocated swaths | Supported, with focused tests | Generic NetCDF/CF dimension coordinates, geographic aliases and explicit / ancestor references take precedence; DIPL fills nonstandard metadata. No projected-coordinate transformation or dimension-aware lateral lookup |
+| Regular 1D geographic axes and static geolocated swaths | Supported, with focused tests | Generic NetCDF/CF dimension coordinates, geographic aliases and explicit / ancestor references take precedence; DIPL fills nonstandard metadata. No dimension-aware lateral lookup |
+| Projected Transverse Mercator / UTM grids | Supported for map and globe geolocation | Reads CF `grid_mapping` WKT or CF Transverse Mercator parameters and 1D projected x/y axes, then converts cell centers and corners to longitude/latitude. Both spatial orders use dimension identity. Declared bounds take precedence; midpoint deduction requires `deduce_bounds = true`, and gaps are not aggregated into rectangles. Axis units must be metres or kilometres; CF offsets follow each axis's units. WKT uses metres/degrees, WGS 84 and Greenwich. Other datums, units, ellipsoids and projections are rejected rather than transformed |
 | Footprints and bounds | Partial | Rendering uses explicit quadrilaterals or configured regular-grid deduction. Bounds editing validates dimension identities and interval/polygon vertex counts; arbitrary polygons are not rendered |
 | Time filtering and combined-series time conversion | Supported for six calendar families | Standard/Gregorian, proleptic Gregorian, Julian, 365-day, 366-day, 360-day; series retain the calendar and require strictly increasing per-product time |
 | Native / series / mosaic numeric export encoding | Tested | Physical doubles; packing applied once, validity limits transformed, stale actual_range omitted; products can have different packing |
@@ -31,11 +32,11 @@ or a requirement to add unsupported scientific workflows.
 | Legacy `_Unsigned` reinterpretation | Not implemented | Native unsigned NetCDF types are supported; reinterpreting a signed variable through the legacy attribute is not |
 | General unit conversion and controlled-vocabulary validation | Not provided | Unit labels and geographic aliases are supported; there is no complete UDUNITS converter or standard-name-table validator |
 | UTC / TAI / leap-second / custom calendars / calendar=none | Not interpreted | Time interpretation reports unsupported calendars; unknown calendars never silently fall back to Gregorian |
-| Projected and rotated grids, parametric vertical coordinates | Not interpreted as those coordinate systems | Raw arrays remain inspectable where the storage type is supported. Geographic views require usable latitude/longitude coordinates |
+| Rotated grids, other projections, and parametric vertical coordinates | Not interpreted as those coordinate systems | Raw arrays remain inspectable where the storage type is supported. Map and globe views require geographic coordinates or a supported projected Transverse Mercator/UTM grid. Subset discovery and export still require geographic latitude/longitude coordinates |
 | Meshes / UGRID, ragged discrete sampling, general geometries, CF aggregation and gathering | No semantic decoder | Opening underlying NetCDF objects does not establish interpretation of their scientific topology or compression conventions |
 | SGRID, ACDD and other conventions | Outside this CF interpretation contract | Add separately versioned catalogs when corresponding functionality is provided |
 
-**The supported-workflow contract has executable evidence for all 15 registered requirements.**
+**The supported-workflow contract has executable evidence for all 16 registered requirements.**
 Run the verifier to establish PASS/FAIL for a checkout. This does not certify
 arbitrary files or imply support for the excluded features below.
 
@@ -55,10 +56,9 @@ conformance/independent/ioos/.venv/bin/python -m pip install \
   -r conformance/independent/ioos/requirements.txt
 ```
 
-The verifier then executes 34 named Rust checks (20 in
-[cf_conformance.rs](../../../crates/data-source/tests/cf_conformance.rs) and
-fourteen GUI/cache/color/label tests) plus the independent `ioos-json` adapter over 14 generated
-exports: 35 checks in total. The JSON catalog contains every exact command and
+The verifier executes 44 Rust checks covering 51 distinct named tests, plus
+the independent `ioos-json` adapter over 14 generated exports: 45 checks in
+total. The JSON catalog contains every exact command and
 implementation link. Tests create deterministic local fixtures and include
 classic NetCDF, NetCDF-4 and CDF-5 where relevant. A passing test is evidence
 for its assertions, not proof of every clause in the referenced CF chapter.
@@ -76,6 +76,12 @@ for its assertions, not proof of every clause in the referenced CF chapter.
 | Calendar policy | [cf/time.rs](../../../crates/data-source/src/cf/time.rs) | `cf_calendar_date_filters_support_model_dates_and_reject_unknown_calendars` |
 | Group scope | [cf/mod.rs](../../../crates/data-source/src/cf/mod.rs) | `cf_references_obey_group_scope_and_explicit_paths` |
 | Geographic units | [geolocation.rs](../../../crates/data-source/src/geolocation.rs) | `cf_geographic_unit_aliases_do_not_turn_rotated_axes_into_geographic_axes` |
+| Projected grid mapping | [crs.rs](../../../crates/data-source/src/crs.rs), [geolocation.rs](../../../crates/data-source/src/geolocation.rs) | `cf_projected_grid_mapping_geolocates_transverse_mercator_axes` |
+| Projected map loading | [geospatial.rs](../../../crates/h5jive/src/core/geospatial.rs) | `app::views::world_map::data::tests::projected_utm_grid_geolocates_derives_footprints_and_aggregates_on_map` |
+| Projected axis units and CF datum rejection | [geolocation.rs](../../../crates/data-source/src/geolocation.rs) | `cf_projected_geolocation_normalizes_units_and_rejects_unsupported_crs` |
+| WKT datum and unit rejection | [crs.rs](../../../crates/data-source/src/crs.rs) | `crs::tests::rejects_non_wgs84_datums_and_non_metre_degree_wkt` |
+| Date-line flat-map fit | [geospatial.rs](../../../crates/h5jive/src/core/geospatial.rs) | `core::geospatial::cell_tests::flat_map_fit_keeps_dateline_samples_and_footprints_visible` |
+| Close-up globe detail coverage | [globe/mod.rs](../../../crates/h5jive/src/app/views/globe/mod.rs) | `app::views::globe::centering_tests::close_zoom_texture_mesh_covers_the_entire_detail_window` |
 | Model-calendar export | [subset/](../../../crates/data-source/src/subset/) | `cf_native_and_series_exports_exclude_vector_missing_values_and_keep_model_calendar` |
 | Physical export representation | [subset/](../../../crates/data-source/src/subset/) | `cf_all_subset_exports_write_physical_values_and_compatible_metadata` |
 | CF-1.13 declaration and generated metadata | [subset/](../../../crates/data-source/src/subset/) | `cf_exports_declare_cf_1_13_and_required_coordinate_metadata` |
@@ -128,8 +134,10 @@ layouts produce explicit errors before publication. Uncopied regular-axis bounds
 references are omitted. These are export capability limits, not silently dangling
 references. Mosaics replace source ancillary links with their generated count
 field and omit source CRS/cell-measure/formula/bounds relationships that no longer
-describe the new grid. This does not add a CRS transformation or quality-flag
-aggregation method.
+describe the new grid. This does not add a CRS transformation to subset export or
+quality-flag aggregation; map and globe geolocation converts supported projected
+grids to geographic coordinates for display, while subset discovery and export
+still require geographic latitude/longitude coordinates.
 
 New exact tests supplement the table above:
 
@@ -139,6 +147,8 @@ New exact tests supplement the table above:
 - `cf_exports_keep_group_references_local`
 - `cf_exports_drop_placeholder_standard_names`
 - `cf_generic_dimension_coordinates_take_precedence_over_dipl_fallback`
+- `cf_projected_grid_mapping_geolocates_transverse_mercator_axes`
+- `app::views::world_map::data::tests::projected_utm_grid_geolocates_derives_footprints_and_aggregates_on_map`
 - `core::cf_conformance::tests::cf_gui_consumers_preserve_valid_decoded_fill_collisions`
 - `core::cf_conformance::tests::cf_gui_consumers_preserve_adjacent_64_bit_integer_masks`
 - `core::cf_conformance::tests::cf_geographic_aggregation_keeps_averages_equal_to_stored_fill`
@@ -170,3 +180,5 @@ the conformance report.
 
 Useful future GUI changes require separate discussion. This evidence work adds
 no GUI controls or appearance changes.
+
+Projection accuracy uses pinned `proj4rs = 0.3.1` with Poder/Engsager, without native PROJ or datum shifts. The hashed [PROJ 9.8.1 reference coordinates](reference/tmerc-proj-9.8.1.csv) test both directions independently, including high latitudes, nonzero origins/offsets and wide meridian offsets. Bounds, dimension-identity, global-fit and background-alignment regressions are registered in the same catalog. These reference samples establish the asserted tolerances at those samples, not universal CRS certification.

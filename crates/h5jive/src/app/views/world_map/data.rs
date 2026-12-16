@@ -2,7 +2,7 @@ use super::super::super::*;
 
 #[cfg(test)]
 mod tests {
-    use super::super::geospatial_point_budget;
+    use super::super::{geospatial_point_budget, geospatial_source_points};
     use super::*;
     use h5jive_data::{
         export_subset, inspect_subset_product_with_rules, MosaicMethod, MosaicSampling,
@@ -248,6 +248,27 @@ mod tests {
         assert_eq!(
             geospatial_point_budget(30_000, 4.0, 8.0, 100_000_000, 1_000_000),
             1_000_000
+        );
+    }
+
+    #[test]
+    fn point_total_uses_only_the_displayed_spatial_planes() {
+        assert_eq!(geospatial_source_points(&[1563, 1743], None), 1563 * 1743);
+        assert_eq!(
+            geospatial_source_points(&[284, 1563, 1743], Some(142)),
+            1563 * 1743
+        );
+        assert_eq!(
+            geospatial_source_points(&[284, 1563, 1743], None),
+            284 * 1563 * 1743
+        );
+        assert_eq!(
+            geospatial_source_points(&[4, 100, 200, 284], Some(1)),
+            100 * 200
+        );
+        assert_eq!(
+            geospatial_source_points(&[4, 100, 200, 284], None),
+            4 * 100 * 200
         );
     }
 
@@ -549,6 +570,385 @@ mod tests {
             assert_eq!(map.points.len(), 135, "channel {channel}");
             assert!(map.points.iter().any(|point| point.footprint.is_some()));
         }
+    }
+
+    #[test]
+    fn projected_utm_grid_geolocates_derives_footprints_and_aggregates_on_map() {
+        const WKT: &str = "PROJCS[\"WGS 84 / UTM zone 16N\",GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563,AUTHORITY[\"EPSG\",\"7030\"]],AUTHORITY[\"EPSG\",\"6326\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"4326\"]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"latitude_of_origin\",0],PARAMETER[\"central_meridian\",-87],PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH],AUTHORITY[\"EPSG\",\"32616\"]]";
+        let path = std::env::temp_dir().join(format!(
+            "h5jive-projected-map-{}-{}.h5",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        {
+            use hdf5_metno::types::{FixedAscii, VarLenAscii};
+            let file = hdf5_metno::File::create(&path).unwrap();
+            let easting = file
+                .new_dataset::<f64>()
+                .shape([4])
+                .create("easting")
+                .unwrap();
+            easting
+                .write_raw(&[876_664.71, 876_668.21, 876_671.71, 876_675.21])
+                .unwrap();
+            easting
+                .new_attr::<VarLenAscii>()
+                .create("standard_name")
+                .unwrap()
+                .write_scalar(&VarLenAscii::from_ascii("projection_x_coordinate").unwrap())
+                .unwrap();
+            easting
+                .new_attr::<VarLenAscii>()
+                .create("units")
+                .unwrap()
+                .write_scalar(&VarLenAscii::from_ascii("m").unwrap())
+                .unwrap();
+            let northing = file
+                .new_dataset::<f64>()
+                .shape([3])
+                .create("northing")
+                .unwrap();
+            northing
+                .write_raw(&[997_312.60, 997_309.10, 997_305.60])
+                .unwrap();
+            northing
+                .new_attr::<VarLenAscii>()
+                .create("standard_name")
+                .unwrap()
+                .write_scalar(&VarLenAscii::from_ascii("projection_y_coordinate").unwrap())
+                .unwrap();
+            northing
+                .new_attr::<VarLenAscii>()
+                .create("units")
+                .unwrap()
+                .write_scalar(&VarLenAscii::from_ascii("m").unwrap())
+                .unwrap();
+            let crs = file.new_dataset::<u8>().create("crs").unwrap();
+            crs.new_attr::<FixedAscii<600>>()
+                .create("crs_wkt")
+                .unwrap()
+                .write_scalar(&FixedAscii::<600>::from_ascii(WKT).unwrap())
+                .unwrap();
+            let reflectance = file
+                .new_dataset::<f32>()
+                .shape([2, 3, 4])
+                .create("reflectance")
+                .unwrap();
+            reflectance
+                .write_raw(&(1..=24).map(|value| value as f32).collect::<Vec<_>>())
+                .unwrap();
+            reflectance
+                .new_attr::<VarLenAscii>()
+                .create("grid_mapping")
+                .unwrap()
+                .write_scalar(&VarLenAscii::from_ascii("crs").unwrap())
+                .unwrap();
+            reflectance
+                .new_attr::<VarLenAscii>()
+                .create("coordinates")
+                .unwrap()
+                .write_scalar(&VarLenAscii::from_ascii("northing easting").unwrap())
+                .unwrap();
+        }
+
+        let file = File::open(&path).unwrap();
+        let mut geo = file
+            .geolocation("/reflectance")
+            .unwrap()
+            .expect("projected geolocation");
+        geo.deduce_bounds = true;
+        assert!(geo.is_projected());
+        assert!(geo.latitude.is_empty());
+        assert!(geo.longitude.is_empty());
+        let projected = geo.projected.as_ref().unwrap();
+        assert_eq!(projected.x, "/easting");
+        assert_eq!(projected.y, "/northing");
+        assert_eq!(projected.crs.epsg, Some(32_616));
+        assert!(projected.crs.name.contains("UTM zone 16N"));
+
+        let shape = file.dataset_info("/reflectance").unwrap().shape;
+        let map = load_map_data(&file, "/reflectance", &shape, &geo, Some(0), 0, 1000).unwrap();
+        assert_eq!(map.points.len(), 12);
+        assert!(!map.sampled);
+        assert!(!map.aggregated);
+        let first = &map.points[0];
+        assert!((first.longitude - (-83.574_99)).abs() < 1.0e-4);
+        assert!((first.latitude - 9.0063).abs() < 1.0e-4);
+        assert_eq!(first.value, 1.0);
+        assert_eq!(map.points[11].value, 12.0);
+        assert!(map.points.iter().all(|point| point.footprint.is_some()));
+
+        let aggregated = load_map_data(&file, "/reflectance", &shape, &geo, Some(0), 0, 2).unwrap();
+        assert!(aggregated.sampled);
+        assert!(aggregated.aggregated);
+        assert_eq!(aggregated.points.len(), 2);
+        let mut values = aggregated
+            .points
+            .iter()
+            .map(|point| point.value)
+            .collect::<Vec<_>>();
+        values.sort_by(f64::total_cmp);
+        assert_eq!(values, [4.5, 10.5]);
+        assert!(aggregated
+            .points
+            .iter()
+            .all(|point| point.footprint.is_some()));
+
+        let preview = load_map_preview(&file, "/reflectance", &shape, &geo, Some(0), 0, 2).unwrap();
+        assert!(preview.preview);
+        assert!(preview.sampled);
+        assert!(preview.aggregated);
+        assert_eq!(preview.points.len(), 2);
+        assert!(preview
+            .points
+            .iter()
+            .all(|point| point.special.is_none() && point.footprint.is_some()));
+
+        drop(file);
+        {
+            use hdf5_metno::types::VarLenAscii;
+            let writer = hdf5_metno::File::open_rw(&path).unwrap();
+            let x = writer.dataset("easting").unwrap();
+            let kilometres = x
+                .read_raw::<f64>()
+                .unwrap()
+                .into_iter()
+                .map(|value| value / 1000.0)
+                .collect::<Vec<_>>();
+            x.write_raw(&kilometres).unwrap();
+            x.attr("units")
+                .unwrap()
+                .write_scalar(&VarLenAscii::from_ascii("km").unwrap())
+                .unwrap();
+        }
+        let file = File::open(&path).unwrap();
+        let mut geo = file.geolocation("/reflectance").unwrap().unwrap();
+        geo.deduce_bounds = true;
+        for (budget, expected) in [(1000, &map), (2, &aggregated)] {
+            let converted =
+                load_map_data(&file, "/reflectance", &shape, &geo, Some(0), 0, budget).unwrap();
+            assert_eq!(converted.points.len(), expected.points.len());
+            for (converted, expected) in converted.points.iter().zip(&expected.points) {
+                assert_eq!(converted.longitude, expected.longitude);
+                assert_eq!(converted.latitude, expected.latitude);
+                assert_eq!(converted.footprint, expected.footprint);
+                assert_eq!(converted.value, expected.value);
+            }
+        }
+        drop(file);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    fn projected_bounds_fixture(dimensions: &str, bounds: bool) -> (std::path::PathBuf, File) {
+        use hdf5_metno::types::VarLenAscii;
+        use hdf5_metno::{Dataset, File as H5File};
+        let path = std::env::temp_dir().join(format!(
+            "h5jive-projected-bounds-{}-{}.h5",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fn text(dataset: &Dataset, name: &str, value: &str) {
+            dataset
+                .new_attr::<VarLenAscii>()
+                .create(name)
+                .unwrap()
+                .write_scalar(&VarLenAscii::from_ascii(value).unwrap())
+                .unwrap();
+        }
+        {
+            let file = H5File::create(&path).unwrap();
+            for (name, standard, values, endpoints) in [
+                (
+                    "x",
+                    "projection_x_coordinate",
+                    [500000.0, 500100.0],
+                    [499990.0, 500010.0, 500090.0, 500110.0],
+                ),
+                (
+                    "y",
+                    "projection_y_coordinate",
+                    [0.0, 100.0],
+                    [-10.0, 10.0, 90.0, 110.0],
+                ),
+            ] {
+                let axis = file.new_dataset::<f64>().shape([2]).create(name).unwrap();
+                axis.write_raw(&values).unwrap();
+                text(&axis, "standard_name", standard);
+                text(&axis, "units", "m");
+                if bounds {
+                    let bounds_name = format!("{name}_bounds");
+                    text(&axis, "bounds", &bounds_name);
+                    file.new_dataset::<f64>()
+                        .shape([2, 2])
+                        .create(bounds_name.as_str())
+                        .unwrap()
+                        .write_raw(&endpoints)
+                        .unwrap();
+                }
+            }
+            let crs = file.new_dataset::<u8>().create("crs").unwrap();
+            text(&crs, "grid_mapping_name", "transverse_mercator");
+            for (name, value) in [
+                ("longitude_of_central_meridian", 3.0),
+                ("false_easting", 500000.0),
+                ("scale_factor_at_central_meridian", 0.9996),
+            ] {
+                crs.new_attr::<f64>()
+                    .create(name)
+                    .unwrap()
+                    .write_scalar(&value)
+                    .unwrap();
+            }
+            let data = file
+                .new_dataset::<f64>()
+                .shape([2, 2])
+                .create("data")
+                .unwrap();
+            data.write_raw(&[1., 2., 3., 4.]).unwrap();
+            text(&data, "dimensions", dimensions);
+            text(&data, "coordinates", "x y");
+            text(&data, "grid_mapping", "crs");
+        }
+        let file = File::open(&path).unwrap();
+        (path, file)
+    }
+
+    #[test]
+    fn projected_spatial_orders_and_explicit_gapped_bounds_preserve_locations() {
+        for transpose in [false, true] {
+            let (path, file) =
+                projected_bounds_fixture(if transpose { "x y" } else { "y x" }, true);
+            let mut geo = file.geolocation("/data").unwrap().unwrap();
+            // Even explicitly enabled deduction must never replace declared bounds.
+            geo.deduce_bounds = true;
+            let projected = geo.projected.as_ref().unwrap();
+            let data = load_map_data(&file, "/data", &[2, 2], &geo, None, 0, 4).unwrap();
+            let expected = projected
+                .inverse(
+                    if transpose { 500000. } else { 500100. },
+                    if transpose { 100. } else { 0. },
+                )
+                .unwrap();
+            assert_eq!(data.points[1].value, 2.0);
+            assert!((f64::from(data.points[1].longitude) - expected.0).abs() < 3e-7);
+            assert!((f64::from(data.points[1].latitude) - expected.1).abs() < 1e-8);
+            let expected_corner = projected.inverse(499990., -10.).unwrap();
+            let corner = data.points[0].footprint.unwrap()[0];
+            assert!((f64::from(corner[0]) - expected_corner.0).abs() < 3e-7);
+            assert!((f64::from(corner[1]) - expected_corner.1).abs() < 1e-8);
+            let reduced = load_map_data(&file, "/data", &[2, 2], &geo, None, 0, 1).unwrap();
+            assert!(
+                !reduced.aggregated,
+                "gaps must not become filled grouped cells"
+            );
+            assert_eq!(reduced.points[0].footprint, data.points[0].footprint);
+            let plane = read_map_radiance_plane(&file, "/data", &[2, 2], None, 0).unwrap();
+            let cached =
+                load_map_data_with_radiance(&file, "/data", &[2, 2], &geo, None, 0, 4, &plane)
+                    .unwrap();
+            for (a, b) in data.points.iter().zip(&cached.points) {
+                assert_eq!(
+                    (a.longitude, a.latitude, a.value, a.footprint),
+                    (b.longitude, b.latitude, b.value, b.footprint)
+                );
+            }
+            drop(file);
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+
+    #[test]
+    fn projected_footprint_deduction_requires_explicit_opt_in() {
+        let (path, file) = projected_bounds_fixture("y x", false);
+        let mut geo = file.geolocation("/data").unwrap().unwrap();
+        let points = load_map_data(&file, "/data", &[2, 2], &geo, None, 0, 4).unwrap();
+        assert!(points.points.iter().all(|point| point.footprint.is_none()));
+        geo.deduce_bounds = true;
+        let inferred = load_map_data(&file, "/data", &[2, 2], &geo, None, 0, 4).unwrap();
+        assert!(inferred
+            .points
+            .iter()
+            .all(|point| point.footprint.is_some()));
+        drop(file);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn avuelo_metadata_names_the_wavelength_slice_axis() {
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(
+            "../../../mock_datasets/AVUELO/AV320250228t154201_000_L2A_OE_5988d8f5_RFL_ORT_enhanced_v1.nc",
+        );
+        if !fixture.exists() {
+            return;
+        }
+        let file = File::open(&fixture).unwrap();
+        let dataset = "/reflectance";
+        let shape = file.dataset_info(dataset).unwrap().shape;
+        assert_eq!(shape.len(), 3);
+        let names = file.axis_names(dataset).unwrap();
+        assert_eq!(names, ["wavelength", "northing", "easting"]);
+        let axes = file.coordinate_axes(dataset).unwrap();
+        assert_eq!(axes[0].name, "wavelength");
+        assert_eq!(axes[0].units.as_deref(), Some("nm"));
+
+        let mut controls = GeoViewControls::new(true);
+        let selection = Selection {
+            file: 0,
+            path: dataset.into(),
+        };
+        controls.sync_source(
+            Some((&selection, shape.as_slice())),
+            PinnedDefault::Middle,
+            ScanFilter::Both,
+            0,
+        );
+        assert_eq!(controls.applied.time, Some(shape[0] / 2));
+    }
+
+    #[test]
+    fn avuelo_mock_reflectance_maps_via_projected_utm_crs_when_available() {
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(
+            "../../../mock_datasets/AVUELO/AV320250228t154201_000_L2A_OE_5988d8f5_RFL_ORT_enhanced_v1.nc",
+        );
+        if !fixture.exists() {
+            return;
+        }
+        let file = File::open(&fixture).unwrap();
+        let dataset = "/reflectance";
+        let mut geo = file
+            .geolocation(dataset)
+            .unwrap()
+            .expect("AVUELO projected geolocation");
+        geo.deduce_bounds = true;
+        assert!(geo.is_projected());
+        let projected = geo.projected.as_ref().unwrap();
+        assert_eq!(projected.crs.epsg, Some(32_616));
+        let shape = file.dataset_info(dataset).unwrap().shape;
+        let preview = load_map_preview(&file, dataset, &shape, &geo, Some(0), 0, 2000).unwrap();
+        assert!(preview.preview);
+        assert!(preview.sampled);
+        assert!(preview.aggregated);
+        assert!(!preview.points.is_empty());
+        assert!(preview.points.iter().all(|point| {
+            (-83.60..=-83.50).contains(&point.longitude)
+                && (8.94..=9.02).contains(&point.latitude)
+                && point.footprint.is_some()
+        }));
+        let full = load_map_data(&file, dataset, &shape, &geo, Some(0), 0, 300).unwrap();
+        assert!(full.sampled);
+        assert!(full.aggregated);
+        assert!(!full.points.is_empty());
+        assert!(full.points.iter().all(|point| {
+            (-83.60..=-83.50).contains(&point.longitude)
+                && (8.94..=9.02).contains(&point.latitude)
+                && point.footprint.is_some()
+        }));
     }
 
     #[test]

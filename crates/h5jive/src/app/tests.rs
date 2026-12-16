@@ -778,6 +778,83 @@ fn geospatial_views_start_at_the_middle_of_the_fourth_axis() {
 }
 
 #[test]
+fn geospatial_views_default_to_one_leading_slice() {
+    let selection = Selection {
+        file: 0,
+        path: "/reflectance".into(),
+    };
+    let shape = [284, 1563, 1743];
+    let mut map = GeoViewControls::new(true);
+    let mut globe = GeoViewControls::new(true);
+    map.sync_source(
+        Some((&selection, &shape)),
+        PinnedDefault::Middle,
+        ScanFilter::Both,
+        0,
+    );
+    globe.sync_source(
+        Some((&selection, &shape)),
+        PinnedDefault::Middle,
+        ScanFilter::Both,
+        0,
+    );
+    assert_eq!(map.applied.time, Some(142));
+    assert_eq!(globe.applied.time, Some(142));
+
+    let mut start = GeoViewControls::new(true);
+    start.sync_source(
+        Some((&selection, [284, 1563, 1743].as_slice())),
+        PinnedDefault::Start,
+        ScanFilter::Both,
+        0,
+    );
+    assert_eq!(start.applied.time, Some(0));
+
+    let mut explicit = GeoViewControls::new(true);
+    explicit.sync_source(
+        Some((&selection, [284, 1563, 1743].as_slice())),
+        PinnedDefault::Middle,
+        ScanFilter::Both,
+        7,
+    );
+    assert_eq!(explicit.applied.time, Some(6));
+
+    let mut two_dimensional = GeoViewControls::new(true);
+    two_dimensional.sync_source(
+        Some((&selection, [1563, 1743].as_slice())),
+        PinnedDefault::Middle,
+        ScanFilter::Both,
+        0,
+    );
+    assert_eq!(two_dimensional.applied.time, None);
+}
+
+#[test]
+fn map_viewport_fit_frames_a_small_swath_and_keeps_the_world_at_zoom_one() {
+    let swath = MapViewport::fit([-83.55, 9.0], 0.06, 0.05, 4096.0);
+    assert!((swath.zoom - 2880.0).abs() < 1.0);
+    let origin = [0.0, 0.0];
+    let size = [720.0, 360.0];
+    for (longitude, latitude) in [(-83.58, 8.975), (-83.52, 9.025)] {
+        let projected = swath.project(origin, size, longitude, latitude);
+        assert!((0.0..=size[0]).contains(&projected[0]));
+        assert!((0.0..=size[1]).contains(&projected[1]));
+    }
+    let world = MapViewport::fit([0.0, 0.0], 360.0, 180.0, 4096.0);
+    assert_eq!(world.zoom, 1.0);
+    assert_eq!(world.center, [0.0, 0.0]);
+}
+
+#[test]
+fn geospatial_auto_fit_settings_load_from_dipl() {
+    let settings = test_settings();
+    assert!(settings.map_auto_fit);
+    assert!(settings.globe_auto_fit);
+    assert_eq!(settings.map_max_zoom, 4096.0);
+    assert_eq!(settings.globe_zoom_max, 1024.0);
+}
+
+#[test]
 fn regular_grid_format_options_apply_to_root_level_datasets() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/plugins/spatiotemporal_subset/era5/ERA5_2026_04.nc");
@@ -968,6 +1045,64 @@ fn theme_colors_pop_in_reverse_scope_order() {
                 &mut figure_legend_rect,
             )
         });
+}
+
+#[test]
+fn profile_plot_without_finite_values_closes_its_legend_child() {
+    use dear_app::imgui::{Condition, Context};
+    let mut context = Context::create();
+    context.set_ini_filename(None::<String>).unwrap();
+    context.io_mut().set_display_size([640.0, 480.0]);
+    context.io_mut().set_delta_time(1.0 / 60.0);
+    context
+        .font_atlas()
+        .try_claim_legacy_renderer()
+        .unwrap()
+        .build();
+    let ui = context.frame();
+    let data = ProfileData {
+        x_len: 2,
+        sample_positions: None,
+        min: f64::INFINITY,
+        max: f64::NEG_INFINITY,
+        log_range: None,
+        lines: vec![ProfileLine {
+            index: 0,
+            bins: vec![ProfileBin::default(), ProfileBin::default()],
+        }],
+    };
+    let slice = ProfileSlice::new(&[2], false, PinnedDefault::Start);
+    let settings = test_settings();
+    let mut visibility = ValueVisibility::default();
+    let mut log_scale = false;
+    let mut figure_rect = [0.0; 4];
+    let mut figure_legend_rect = None;
+    ui.window("Empty profile smoke")
+        .size([500.0, 350.0], Condition::Always)
+        .build(|| {
+            draw_profile_plot(
+                &ui,
+                &data,
+                &slice,
+                &["Index".into()],
+                "Temperature (K)",
+                &settings.palette,
+                &std::collections::HashMap::from([(0, "0 (12.5)".into()), (1, "1 (13.5)".into())]),
+                &["Value".into()],
+                settings.display_decimals,
+                1.0,
+                false,
+                true,
+                &mut visibility,
+                &mut log_scale,
+                settings.tutorial_tips,
+                false,
+                true,
+                &mut figure_rect,
+                &mut figure_legend_rect,
+            );
+        });
+    assert!(figure_legend_rect.is_none());
 }
 
 #[test]
