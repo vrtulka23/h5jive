@@ -211,6 +211,7 @@ pub(crate) struct ProfileData {
 }
 
 pub(crate) const PROFILE_OVERVIEW_SAMPLE_BUDGET: usize = 256;
+pub(crate) const PROFILE_MAX_BINS_LIMIT: usize = 65_536;
 
 pub(crate) fn profile_needs_preview(shape: &[usize], slice: &ProfileSlice) -> bool {
     shape[slice.x_axis] > 2048
@@ -363,7 +364,7 @@ pub(crate) fn load_profile_range_with_cancel(
         return Err("Invalid profile source window".into());
     }
     let range_len = range_end - range_start;
-    let bin_count = range_len.min(max_bins.clamp(1, 65536));
+    let bin_count = range_len.min(max_bins.clamp(1, PROFILE_MAX_BINS_LIMIT));
     let indexes = slice.y_axis.map_or_else(
         || Ok(vec![0]),
         |axis| parse_profile_indexes(&slice.y_indexes, shape[axis]),
@@ -595,12 +596,44 @@ impl VolumeSlice {
         }
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum VolumeResolution {
+    Adaptive { preview_limit: usize },
+    Fixed { budget: usize, native_total: u128 },
+}
+
+impl VolumeResolution {
+    pub(crate) fn adaptive(preview_limit: usize) -> Self {
+        Self::Adaptive { preview_limit }
+    }
+
+    pub(crate) fn sample_limit(self) -> usize {
+        match self {
+            Self::Adaptive { preview_limit } => preview_limit,
+            Self::Fixed { budget, .. } => budget,
+        }
+    }
+
+    /// Fixed percentages below native resolution always sample, even when the
+    /// requested region would otherwise fit an exact load.
+    pub(crate) fn forces_sampling(self) -> bool {
+        match self {
+            Self::Adaptive { .. } => false,
+            Self::Fixed {
+                budget,
+                native_total,
+            } => (budget as u128) < native_total,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct VolumeKey {
     pub(crate) version: DatasetVersion,
     pub(crate) file: usize,
     pub(crate) path: String,
     pub(crate) slice: VolumeSlice,
+    pub(crate) resolution: VolumeResolution,
 }
 pub(crate) struct ExactVolumeData {
     pub(crate) values: Vec<f32>,

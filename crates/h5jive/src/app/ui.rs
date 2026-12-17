@@ -298,43 +298,6 @@ pub(super) fn draw_control_surface(
     draw.add_rect(min, max, border).rounding(rounding).build();
 }
 
-/// A passive status badge anchored inside the figure, clear of its right rail.
-pub(super) fn draw_render_badge(
-    ui: &Ui,
-    draw: &DrawListMut<'_>,
-    min: [f32; 2],
-    max: [f32; 2],
-    status: &str,
-    detail: &str,
-    palette: &Palette,
-) {
-    let status_size = ui.calc_text_size(status);
-    let detail_size = ui.calc_text_size(detail);
-    let width = status_size[0].max(detail_size[0]) + 22.0;
-    let height = status_size[1] + detail_size[1] + 19.0;
-    if max[0] - min[0] < width + 24.0 || max[1] - min[1] < height + 24.0 {
-        return;
-    }
-    let left = max[0] - width - 12.0;
-    let top = min[1] + 12.0;
-    let mut background = palette.panel;
-    background[3] = 0.90;
-    draw_control_surface(
-        draw,
-        [left, top],
-        [left + width, top + height],
-        background,
-        palette.border,
-        4.0,
-    );
-    draw.add_text([left + 11.0, top + 7.0], palette.accent, status);
-    draw.add_text(
-        [left + 11.0, top + 10.0 + status_size[1]],
-        palette.text,
-        detail,
-    );
-}
-
 pub(super) fn geo_render_badge(data: &MapData, current: bool) -> (&'static str, String) {
     let status = if !current {
         "Updating"

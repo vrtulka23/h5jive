@@ -201,7 +201,15 @@ impl App {
         let Some(slice) = self.profile.applied_slice.clone() else {
             return;
         };
-        self.poll_profile(selection, shape, &slice);
+        let profile_resolution = match self.profile.resolution.mode {
+            ResolutionMode::Adaptive => ProfileResolution::adaptive(self.settings.profile_max_bins),
+            ResolutionMode::Fixed => ProfileResolution::fixed(fixed_sample_budget(
+                shape[slice.x_axis],
+                self.profile.resolution.percent,
+                PROFILE_MAX_BINS_LIMIT,
+            )),
+        };
+        self.poll_profile(selection, shape, &slice, profile_resolution);
         let wanted = self
             .profile
             .navigation
@@ -285,6 +293,7 @@ impl App {
             &mut log_scale,
             &self.settings,
             self.dataset.numeric_packing.is_some(),
+            &mut self.profile.resolution,
             self.session.pending_export.is_some(),
             &mut figure_rect,
             &mut figure_legend_rect,
@@ -320,6 +329,7 @@ pub(crate) fn draw_profile_plot(
     logarithmic: &mut bool,
     settings: &Settings,
     encoding_supported: bool,
+    resolution: &mut ResolutionState,
     exporting: bool,
     figure_rect: &mut [f32; 4],
     figure_legend_rect: &mut Option<[f32; 4]>,
@@ -353,6 +363,7 @@ pub(crate) fn draw_profile_plot(
                     x_inverted,
                     invert_value_axis,
                     logarithmic_now,
+                    resolution,
                     !exporting,
                     figure_rect,
                 );
@@ -506,6 +517,7 @@ pub(crate) fn draw_profile_canvas(
     x_inverted: bool,
     invert_value_axis: bool,
     logarithmic: bool,
+    resolution: &mut ResolutionState,
     show_render_badge: bool,
     figure_rect: &mut [f32; 4],
 ) {
@@ -582,8 +594,10 @@ pub(crate) fn draw_profile_canvas(
     let x1 = origin[0] + right;
     let y0 = origin[1] + top;
     let y1 = origin[1] + bottom;
+    let captured = resolution_captures_pointer(ui, resolution);
     if show_render_badge {
         ui.set_cursor_screen_pos([x0, y0]);
+        ui.set_next_item_allow_overlap();
         ui.invisible_button_options(
             "##profile_navigation_canvas",
             [x1 - x0, y1 - y0],
@@ -591,12 +605,14 @@ pub(crate) fn draw_profile_canvas(
                 InvisibleButtonMouseButtons::LEFT | InvisibleButtonMouseButtons::RIGHT,
             ),
         );
-        item_tip(
-            ui,
-            settings.tutorial_tips,
-            "Wheel zoom · left-drag pan · right-drag box zoom",
-            "",
-        );
+        if !captured {
+            item_tip(
+                ui,
+                settings.tutorial_tips,
+                "Wheel zoom · drag pan · right-drag box",
+                "",
+            );
+        }
         let mouse = ui.io().mouse_pos();
         let screen_fraction = [
             ((mouse[0] - x0) / (x1 - x0)).clamp(0., 1.) as f64,
@@ -619,7 +635,10 @@ pub(crate) fn draw_profile_canvas(
             settings.profile_max_zoom.min(data.x_len.max(1) as f64),
             settings.profile_max_zoom,
         ];
-        if ui.is_item_hovered() && ui.io().mouse_wheel() != 0. {
+        if captured {
+            navigation.box_start = None;
+        }
+        if !captured && ui.is_item_hovered() && ui.io().mouse_wheel() != 0. {
             navigation.box_start = None;
             navigation.viewport.zoom_at(
                 fraction,
@@ -629,7 +648,7 @@ pub(crate) fn draw_profile_canvas(
                 max_zoom,
             );
         }
-        if ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
+        if !captured && ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
             navigation.box_start = None;
             let delta = ui.io().mouse_delta();
             navigation.viewport.pan([
@@ -637,33 +656,37 @@ pub(crate) fn draw_profile_canvas(
                 delta[1] as f64 / (y1 - y0) as f64 * if invert_value_axis { -1. } else { 1. },
             ]);
         }
-        if ui.is_item_hovered() && ui.is_mouse_clicked(MouseButton::Right) {
+        if !captured && ui.is_item_hovered() && ui.is_mouse_clicked(MouseButton::Right) {
             navigation.box_start = Some((navigation.viewport.at(fraction), mouse));
         }
-        if let Some((start, pixel)) = navigation.box_start {
-            if ui.is_mouse_released(MouseButton::Right) {
-                navigation.box_start = None;
-                if (mouse[0] - pixel[0]).abs() >= settings.profile_box_zoom_min_pixels
-                    && (mouse[1] - pixel[1]).abs() >= settings.profile_box_zoom_min_pixels
-                {
-                    navigation
-                        .viewport
-                        .select(start, navigation.viewport.at(fraction), max_zoom);
+        if !captured {
+            if let Some((start, pixel)) = navigation.box_start {
+                if ui.is_mouse_released(MouseButton::Right) {
+                    navigation.box_start = None;
+                    if (mouse[0] - pixel[0]).abs() >= settings.profile_box_zoom_min_pixels
+                        && (mouse[1] - pixel[1]).abs() >= settings.profile_box_zoom_min_pixels
+                    {
+                        navigation.viewport.select(
+                            start,
+                            navigation.viewport.at(fraction),
+                            max_zoom,
+                        );
+                    }
+                } else if ui.is_mouse_down(MouseButton::Right) {
+                    let draw = ui.get_window_draw_list();
+                    draw.add_rect(
+                        [
+                            pixel[0].min(mouse[0]).max(x0),
+                            pixel[1].min(mouse[1]).max(y0),
+                        ],
+                        [
+                            pixel[0].max(mouse[0]).min(x1),
+                            pixel[1].max(mouse[1]).min(y1),
+                        ],
+                        palette.accent,
+                    )
+                    .build();
                 }
-            } else if ui.is_mouse_down(MouseButton::Right) {
-                let draw = ui.get_window_draw_list();
-                draw.add_rect(
-                    [
-                        pixel[0].min(mouse[0]).max(x0),
-                        pixel[1].min(mouse[1]).max(y0),
-                    ],
-                    [
-                        pixel[0].max(mouse[0]).min(x1),
-                        pixel[1].max(mouse[1]).min(y1),
-                    ],
-                    palette.accent,
-                )
-                .build();
             }
         }
         if navigation.viewport != before {
@@ -817,14 +840,27 @@ pub(crate) fn draw_profile_canvas(
         "Settled"
     };
     if show_render_badge {
-        draw_render_badge(
+        let mut detail = format!("{sample_count} / {} samples/line", data.x_len);
+        if resolution.mode == ResolutionMode::Fixed {
+            let budget =
+                fixed_sample_budget(data.x_len, resolution.percent, PROFILE_MAX_BINS_LIMIT);
+            let effective = effective_fixed_percent(budget, data.x_len);
+            if effective < resolution.percent {
+                detail.push_str(&format!(" · {effective}% effective"));
+            }
+        }
+        draw_resolution_control(
             ui,
             &draw,
+            palette,
             [x0, y0],
             [x1, y1],
             status,
-            &format!("{sample_count} / {} samples/line", data.x_len),
-            palette,
+            &detail,
+            resolution,
+            settings.tutorial_tips,
+            "profile",
+            false,
         );
     }
 }

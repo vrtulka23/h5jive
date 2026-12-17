@@ -368,6 +368,7 @@ impl App {
         selection: &Selection,
         shape: &[usize],
         slice: &ProfileSlice,
+        resolution: ProfileResolution,
     ) {
         let visibility = ValueVisibility {
             encoding: self.workspace.value_visibility.encoding,
@@ -379,6 +380,7 @@ impl App {
             selection: selection.clone(),
             slice: slice.clone(),
             visibility,
+            resolution,
         };
         let same_source = |other: &ProfileKey| {
             other.version == key.version
@@ -386,7 +388,7 @@ impl App {
                 && other.slice == key.slice
                 && other.visibility == key.visibility
         };
-        if self
+        let source_changed = self
             .profile
             .job
             .key()
@@ -400,12 +402,31 @@ impl App {
                 .profile
                 .full_cache
                 .as_ref()
-                .is_some_and(|(cached, _)| !same_source(cached))
-        {
+                .is_some_and(|(cached, _)| !same_source(cached));
+        let resolution_changed = self
+            .profile
+            .job
+            .key()
+            .is_some_and(|active| active.resolution != resolution)
+            || self
+                .profile
+                .cache
+                .as_ref()
+                .is_some_and(|(cached, _)| cached.resolution != resolution)
+            || self
+                .profile
+                .full_cache
+                .as_ref()
+                .is_some_and(|(cached, _)| cached.resolution != resolution);
+        if source_changed {
             self.profile.job.reset();
             self.profile.full_cache = None;
             self.profile.cache = None;
             self.profile.navigation = ProfileNavigation::default();
+        } else if resolution_changed {
+            self.profile.job.reset();
+            self.profile.full_cache = None;
+            self.profile.cache = None;
         }
         while let Some((running, event)) = self
             .profile
@@ -468,7 +489,8 @@ impl App {
         let shape = shape.to_vec();
         let slice = slice.clone();
         let range = key.source_range;
-        let max_bins = self.settings.profile_max_bins;
+        let max_bins = resolution.budget();
+        let preview_total = resolution.preview_total();
         let generation = Arc::clone(&self.workspace.view_load_generation);
         let expected = generation.load(Ordering::Relaxed);
         self.profile.job.start(key, move |job_cancelled, progress| {
@@ -481,7 +503,7 @@ impl App {
                     &shape,
                     &slice,
                     &visibility,
-                    PROFILE_OVERVIEW_SAMPLE_BUDGET,
+                    preview_total,
                     &cancelled,
                 )?;
                 if !progress(Arc::new(data)) {

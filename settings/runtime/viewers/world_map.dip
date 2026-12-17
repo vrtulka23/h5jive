@@ -15,6 +15,10 @@ show_pics bool = true
 
 max_points int = 30000
 
+resolution_mode str = "adaptive"
+
+fixed_resolution_percent int = 100
+
 zoom_detail_factor float = 4.0
 
 point_radius float = 2.0

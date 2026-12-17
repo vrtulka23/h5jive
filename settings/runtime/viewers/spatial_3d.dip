@@ -14,3 +14,7 @@ axis_tick_length float = 7.0
 back_brightness float = 0.45
 
 preview_max_voxels int = 500000
+
+resolution_mode str = "adaptive"
+
+fixed_resolution_percent int = 100

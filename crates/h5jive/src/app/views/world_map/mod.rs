@@ -350,6 +350,45 @@ pub(super) fn geospatial_source_points(shape: &[usize], time: Option<usize>) -> 
 }
 
 impl App {
+    pub(super) fn geo_point_budget(&mut self, native_points: Option<usize>, zoom: f32) -> usize {
+        let Some(native_points) = native_points else {
+            return self
+                .settings
+                .map_max_points
+                .min(self.settings.map_render_max_points);
+        };
+        let policy = (
+            self.geo.resolution.mode,
+            if self.geo.resolution.mode == ResolutionMode::Fixed {
+                self.geo.resolution.percent
+            } else {
+                0
+            },
+        );
+        if self.geo.resolution_policy != Some(policy) {
+            if self.geo.resolution_policy.is_some() {
+                self.geo.map_cache = None;
+                self.geo.map_job.cancel();
+                self.geo.map_load_generation.fetch_add(1, Ordering::Relaxed);
+            }
+            self.geo.resolution_policy = Some(policy);
+        }
+        match self.geo.resolution.mode {
+            ResolutionMode::Adaptive => geospatial_point_budget(
+                self.settings.map_max_points,
+                self.settings.map_zoom_detail_factor,
+                zoom,
+                native_points,
+                self.settings.map_render_max_points,
+            ),
+            ResolutionMode::Fixed => fixed_sample_budget(
+                native_points,
+                self.geo.resolution.percent,
+                self.settings.map_render_max_points,
+            ),
+        }
+    }
+
     pub(super) fn visible_geo_data(
         &self,
         key: Option<&MapKey>,
@@ -515,7 +554,10 @@ impl App {
         let geolocation = source.geolocation.clone();
         let time = options.time;
         let spectral = options.pinned.min(shape[shape.len() - 1] - 1);
-        let preview_points = max_points.min(self.settings.map_max_points);
+        let preview_points = match self.geo.resolution.mode {
+            ResolutionMode::Adaptive => max_points.min(self.settings.map_max_points),
+            ResolutionMode::Fixed => max_points,
+        };
         let plane_key = MapPlaneKey {
             version: key.version,
             file: key.file,
@@ -672,19 +714,10 @@ impl App {
         let has_pixel_bounds = source
             .as_ref()
             .is_some_and(|source| source.has_pixel_bounds);
-        let max_points = if let Some(source) = source.as_ref() {
-            geospatial_point_budget(
-                self.settings.map_max_points,
-                self.settings.map_zoom_detail_factor,
-                self.geo.map_viewport.zoom,
-                geospatial_source_points(&source.shape, options.time),
-                self.settings.map_render_max_points,
-            )
-        } else {
-            self.settings
-                .map_max_points
-                .min(self.settings.map_render_max_points)
-        };
+        let native_points = source
+            .as_ref()
+            .map(|source| geospatial_source_points(&source.shape, options.time));
+        let max_points = self.geo_point_budget(native_points, self.geo.map_viewport.zoom);
         let key = self.ensure_geo_data(source.as_ref(), options, max_points);
         self.try_fit_map_dataset(key.as_ref(), options.scan_filter);
         let available = ui.content_region_avail();
@@ -724,6 +757,8 @@ impl App {
             cursor[0] + (map_area[0] - map_width) * 0.5,
             cursor[1] + (map_area[1] - map_size[1]) * 0.5,
         ];
+        let captured = resolution_captures_pointer(ui, &self.geo.resolution);
+        ui.set_next_item_allow_overlap();
         ui.invisible_button("##map_canvas", map_area);
         let controls_cursor = ui.cursor_screen_pos();
         let mouse = ui.io().mouse_pos();
@@ -731,8 +766,8 @@ impl App {
             && mouse[0] <= cursor[0] + map_area[0]
             && mouse[1] >= cursor[1]
             && mouse[1] <= cursor[1] + map_area[1];
-        let hovered = ui.is_item_hovered() && inside;
-        if hovered && ui.io().mouse_wheel() != 0.0 {
+        let hovered = ui.is_item_hovered() && inside && !captured;
+        if !captured && hovered && ui.io().mouse_wheel() != 0.0 {
             self.geo.map_auto_fit_pending = false;
             let factor = self.settings.map_zoom_factor.powf(ui.io().mouse_wheel());
             self.geo.map_viewport.zoom_at(
@@ -743,7 +778,10 @@ impl App {
                 self.settings.map_max_zoom,
             );
         }
-        if ui.is_item_active() && ui.is_mouse_dragging(dear_app::imgui::MouseButton::Left) {
+        if !captured
+            && ui.is_item_active()
+            && ui.is_mouse_dragging(dear_app::imgui::MouseButton::Left)
+        {
             self.geo.map_auto_fit_pending = false;
             self.geo.map_viewport.pan(map_size, ui.io().mouse_delta());
         }
@@ -994,6 +1032,7 @@ impl App {
             };
             with_seamless_footprint_fills(&draw, filled_footprints, draw_points);
         }
+        let mut render_badge: Option<(&'static str, String)> = None;
         if self.session.pending_export.is_none() {
             if let Some(Ok(data)) = map_data {
                 let current = self
@@ -1001,8 +1040,23 @@ impl App {
                     .map_cache
                     .as_ref()
                     .is_some_and(|(cached, _)| key.as_ref() == Some(cached));
-                let (status, detail) = geo_render_badge(data, current);
-                draw_render_badge(ui, &draw, frame_min, frame_max, status, &detail, palette);
+                let (status, mut detail) = geo_render_badge(data, current);
+                if self.geo.resolution.mode == ResolutionMode::Fixed {
+                    if let Some(native) = native_points.filter(|&native| native > 0) {
+                        let effective = effective_fixed_percent(
+                            fixed_sample_budget(
+                                native,
+                                self.geo.resolution.percent,
+                                self.settings.map_render_max_points,
+                            ),
+                            native,
+                        );
+                        if effective < self.geo.resolution.percent {
+                            detail.push_str(&format!(" · {effective}% effective"));
+                        }
+                    }
+                }
+                render_badge = Some((status, detail));
             }
         }
         let nearest =
@@ -1026,10 +1080,26 @@ impl App {
                 self.geo.selected_site_group.as_deref(),
                 self.geo.selected_pics,
                 palette,
+                !captured,
             )
         } else {
             false
         };
+        if let Some((status, detail)) = render_badge {
+            draw_resolution_control(
+                ui,
+                &ui.get_window_draw_list(),
+                palette,
+                frame_min,
+                frame_max,
+                status,
+                &detail,
+                &mut self.geo.resolution,
+                self.settings.tutorial_tips,
+                "map",
+                exporting,
+            );
+        }
         if map_ok {
             let legend_x = cursor[0] + map_area[0] + legend_gap;
             let legend_origin = if exporting {

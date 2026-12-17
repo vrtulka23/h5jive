@@ -1,8 +1,8 @@
 use super::super::*;
 use super::world_map::{
-    draw_grid_label, format_latitude, format_longitude, geospatial_point_budget,
-    geospatial_source_points, grid_label_colors, with_seamless_footprint_fills,
-    GRID_LABEL_FONT_SIZE, LATITUDE_LABEL_GAP, LONGITUDE_LABEL_GAP,
+    draw_grid_label, format_latitude, format_longitude, geospatial_source_points,
+    grid_label_colors, with_seamless_footprint_fills, GRID_LABEL_FONT_SIZE, LATITUDE_LABEL_GAP,
+    LONGITUDE_LABEL_GAP,
 };
 use super::{coastlines, draw_geo_controls, observation_color, pixel_hover_distance};
 
@@ -688,19 +688,10 @@ impl App {
         let has_bounds = source
             .as_ref()
             .is_some_and(|source| source.has_pixel_bounds);
-        let max_points = if let Some(source) = source.as_ref() {
-            geospatial_point_budget(
-                self.settings.map_max_points,
-                self.settings.map_zoom_detail_factor,
-                self.geo.globe_zoom,
-                geospatial_source_points(&source.shape, options.time),
-                self.settings.map_render_max_points,
-            )
-        } else {
-            self.settings
-                .map_max_points
-                .min(self.settings.map_render_max_points)
-        };
+        let native_points = source
+            .as_ref()
+            .map(|source| geospatial_source_points(&source.shape, options.time));
+        let max_points = self.geo_point_budget(native_points, self.geo.globe_zoom);
         let key = self.ensure_geo_data(source.as_ref(), options, max_points);
         let available = ui.content_region_avail();
         let legend_width = plot_value_panel_width(ui);
@@ -736,18 +727,23 @@ impl App {
         self.session.figure_rect = [cursor[0], cursor[1], area[0], area[1]];
         let center = [cursor[0] + area[0] * 0.5, cursor[1] + area[1] * 0.5];
         let radius = (area[0].min(area[1]) * 0.43 * self.geo.globe_zoom).max(10.0);
+        let captured = resolution_captures_pointer(ui, &self.geo.resolution);
+        ui.set_next_item_allow_overlap();
         ui.invisible_button("##globe_canvas", area);
         let controls_cursor = ui.cursor_screen_pos();
         let mouse = ui.io().mouse_pos();
         let within =
             (mouse[0] - center[0]).powi(2) + (mouse[1] - center[1]).powi(2) <= radius.powi(2);
-        if ui.is_item_hovered() && within && ui.io().mouse_wheel() != 0.0 {
+        if !captured && ui.is_item_hovered() && within && ui.io().mouse_wheel() != 0.0 {
             self.geo.globe_auto_center_pending = false;
             self.geo.globe_zoom = (self.geo.globe_zoom
                 * self.settings.globe_zoom_factor.powf(ui.io().mouse_wheel()))
             .clamp(self.settings.globe_zoom_min, self.settings.globe_zoom_max);
         }
-        if ui.is_item_active() && ui.is_mouse_dragging(dear_app::imgui::MouseButton::Left) {
+        if !captured
+            && ui.is_item_active()
+            && ui.is_mouse_dragging(dear_app::imgui::MouseButton::Left)
+        {
             self.geo.globe_auto_center_pending = false;
             self.geo.globe_rotation = None;
             let d = ui.io().mouse_delta();
@@ -1054,6 +1050,7 @@ impl App {
             };
             with_seamless_footprint_fills(&draw, filled_footprints, draw_points);
         }
+        let mut render_badge: Option<(&'static str, String)> = None;
         if self.session.pending_export.is_none() {
             if let Some(Ok(data)) = map_data {
                 let current = self
@@ -1061,16 +1058,23 @@ impl App {
                     .map_cache
                     .as_ref()
                     .is_some_and(|(cached, _)| key.as_ref() == Some(cached));
-                let (status, detail) = geo_render_badge(data, current);
-                draw_render_badge(
-                    ui,
-                    &draw,
-                    cursor,
-                    [cursor[0] + area[0], cursor[1] + area[1]],
-                    status,
-                    &detail,
-                    palette,
-                );
+                let (status, mut detail) = geo_render_badge(data, current);
+                if self.geo.resolution.mode == ResolutionMode::Fixed {
+                    if let Some(native) = native_points.filter(|&native| native > 0) {
+                        let effective = effective_fixed_percent(
+                            fixed_sample_budget(
+                                native,
+                                self.geo.resolution.percent,
+                                self.settings.map_render_max_points,
+                            ),
+                            native,
+                        );
+                        if effective < self.geo.resolution.percent {
+                            detail.push_str(&format!(" · {effective}% effective"));
+                        }
+                    }
+                }
+                render_badge = Some((status, detail));
             }
         }
         let mut hovered_pics = false;
@@ -1137,7 +1141,7 @@ impl App {
                     .filled(true)
                     .build();
                 let d = (p.point[0] - mouse[0]).powi(2) + (p.point[1] - mouse[1]).powi(2);
-                if ui.is_item_hovered() && d < 100.0 {
+                if !captured && ui.is_item_hovered() && d < 100.0 {
                     hovered_pics = true;
                     show_plain_tip(
                         ui,
@@ -1166,6 +1170,21 @@ impl App {
         drop(draw);
         let nearest =
             nearest.map(|(point, _)| (point.latitude, point.longitude, point.value, point.special));
+        if let Some((status, detail)) = render_badge {
+            draw_resolution_control(
+                ui,
+                &ui.get_window_draw_list(),
+                palette,
+                cursor,
+                [cursor[0] + area[0], cursor[1] + area[1]],
+                status,
+                &detail,
+                &mut self.geo.resolution,
+                self.settings.tutorial_tips,
+                "globe",
+                exporting,
+            );
+        }
         if map_ok {
             let legend_x = cursor[0] + area[0] + legend_gap;
             let legend_origin = if exporting {

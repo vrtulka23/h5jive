@@ -35,6 +35,17 @@ max_bins int = 4096
   ?descr "Maximum first/last/extrema bins per profile line. Zoomed source windows are reread and become native samples when they fit this budget."
   !condition ({.} >= 128 && {.} <= 65536)
 
+resolution_mode str = "adaptive"
+  ?descr "Resolution policy for 1D profiles. Adaptive reads overview samples first and refines after navigation; Fixed keeps a percentage of native bins per line."
+  !options ["adaptive", "fixed"]
+  !labels ["Adaptive", "Fixed"]
+  !setup
+
+fixed_resolution_percent int = 100
+  ?descr "Requested percentage of native samples per profile line when resolution_mode is fixed, capped by the compiled profile bin ceiling."
+  !condition ({.} >= 1 && {.} <= 100)
+  !setup
+
 box_zoom_min_pixels float = 4.0
   ?descr "Minimum right-drag box width and height in logical pixels before applying profile zoom."
   !condition ({.} >= 1 && {.} <= 32)

@@ -301,6 +301,8 @@ pub(super) struct HeatmapState {
     pub(super) slice_footer_height: f32,
     pub(super) log_scale: bool,
     pub(super) colorbar: ColorbarState,
+    pub(super) resolution: ResolutionState,
+    pub(super) resolution_applied: Option<(ResolutionMode, usize)>,
 }
 
 impl HeatmapState {
@@ -308,6 +310,10 @@ impl HeatmapState {
         Self {
             slice_footer_height: 150.0,
             log_scale: settings.heatmap_default_log_scale,
+            resolution: ResolutionState::new(
+                settings.heatmap_resolution_mode,
+                settings.heatmap_fixed_resolution_percent,
+            ),
             ..Self::default()
         }
     }
@@ -324,6 +330,7 @@ pub(super) struct ProfileState {
     pub(super) footer_height: f32,
     pub(super) navigation: ProfileNavigation,
     pub(super) log_scale: bool,
+    pub(super) resolution: ResolutionState,
 }
 
 impl ProfileState {
@@ -331,6 +338,10 @@ impl ProfileState {
         Self {
             footer_height: 170.0,
             log_scale: settings.profile_default_log_scale,
+            resolution: ResolutionState::new(
+                settings.profile_resolution_mode,
+                settings.profile_fixed_resolution_percent,
+            ),
             ..Self::default()
         }
     }
@@ -363,6 +374,8 @@ pub(super) struct VolumeState {
     pub(super) footer_height: f32,
     pub(super) visibility: ValueVisibility,
     pub(super) colorbar: ColorbarState,
+    pub(super) resolution: ResolutionState,
+    pub(super) resolution_policy: Option<(ResolutionMode, usize)>,
 }
 
 impl VolumeState {
@@ -397,6 +410,11 @@ impl VolumeState {
                 ..ValueVisibility::default()
             },
             colorbar: ColorbarState::default(),
+            resolution: ResolutionState::new(
+                settings.volume_resolution_mode,
+                settings.volume_fixed_resolution_percent,
+            ),
+            resolution_policy: None,
         }
     }
 }
@@ -434,6 +452,8 @@ pub(super) struct GeoState {
     pub(super) globe_log_scale: bool,
     pub(super) map_colorbar: ColorbarState,
     pub(super) globe_colorbar: ColorbarState,
+    pub(super) resolution: ResolutionState,
+    pub(super) resolution_policy: Option<(ResolutionMode, usize)>,
 }
 
 impl GeoState {
@@ -480,6 +500,11 @@ impl GeoState {
             globe_log_scale: settings.globe_default_log_scale,
             map_colorbar: ColorbarState::default(),
             globe_colorbar: ColorbarState::default(),
+            resolution: ResolutionState::new(
+                settings.map_resolution_mode,
+                settings.map_fixed_resolution_percent,
+            ),
+            resolution_policy: None,
         }
     }
 }

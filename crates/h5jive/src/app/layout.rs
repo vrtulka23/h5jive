@@ -3260,9 +3260,10 @@ mod dual_view_tests {
         app.workspace.value_visibility.negative = false;
         app.workspace.value_visibility.zero = false;
         let slice = app.profile.applied_slice.clone().unwrap();
+        let resolution = ProfileResolution::adaptive(app.settings.profile_max_bins);
         let deadline = Instant::now() + Duration::from_secs(10);
         while app.profile.full_cache.is_none() {
-            app.poll_profile(&selection, &[8], &slice);
+            app.poll_profile(&selection, &[8], &slice, resolution);
             assert!(Instant::now() < deadline, "profile worker timed out");
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -3279,23 +3280,23 @@ mod dual_view_tests {
             .navigation
             .viewport
             .select([0.25, 0.25], [0.75, 0.75], [8., 100.]);
-        app.poll_profile(&selection, &[8], &slice);
+        app.poll_profile(&selection, &[8], &slice, resolution);
         assert_eq!(app.profile.job.key().unwrap().source_range, [1, 7]);
         app.profile.job.cancel();
-        app.poll_profile(&selection, &[8], &slice);
+        app.poll_profile(&selection, &[8], &slice, resolution);
         assert!(!app.profile.job.is_busy());
         assert!(Arc::ptr_eq(
             &full,
             &app.profile.full_cache.as_ref().unwrap().1
         ));
         app.workspace.value_visibility.positive = true;
-        app.poll_profile(&selection, &[8], &slice);
+        app.poll_profile(&selection, &[8], &slice, resolution);
         assert!(Arc::ptr_eq(
             &full,
             &app.profile.full_cache.as_ref().unwrap().1
         ));
         app.profile.navigation.viewport = ProfileViewport::default();
-        app.poll_profile(&selection, &[8], &slice);
+        app.poll_profile(&selection, &[8], &slice, resolution);
         assert!(Arc::ptr_eq(
             &full,
             app.profile.cache.as_ref().unwrap().1.as_ref().unwrap()
@@ -4520,6 +4521,7 @@ mod dual_view_tests {
                     selection: b.clone(),
                     slice: ProfileSlice::new(&[8], false, PinnedDefault::Start),
                     visibility: ValueVisibility::default(),
+                    resolution: ProfileResolution::adaptive(app.settings.profile_max_bins),
                 },
                 |_, _| Err("stale worker".into()),
             );

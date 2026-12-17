@@ -15,6 +15,10 @@ zoom_factor float = 1.25
 
 max_bins int = 4096
 
+resolution_mode str = "adaptive"
+
+fixed_resolution_percent int = 100
+
 box_zoom_min_pixels float = 4.0
 
 refinement_delay_ms int = 150
