@@ -691,6 +691,14 @@ impl App {
         let native_points = source
             .as_ref()
             .map(|source| geospatial_source_points(&source.shape, options.time));
+        let resolution_limit = native_points.map_or_else(ResolutionLimit::unlimited, |native| {
+            ResolutionLimit::fixed(
+                native as u128,
+                self.settings.map_render_max_points,
+                "points",
+                "map render",
+            )
+        });
         let max_points = self.geo_point_budget(native_points, self.geo.globe_zoom);
         let key = self.ensure_geo_data(source.as_ref(), options, max_points);
         let available = ui.content_region_avail();
@@ -1058,22 +1066,7 @@ impl App {
                     .map_cache
                     .as_ref()
                     .is_some_and(|(cached, _)| key.as_ref() == Some(cached));
-                let (status, mut detail) = geo_render_badge(data, current);
-                if self.geo.resolution.mode == ResolutionMode::Fixed {
-                    if let Some(native) = native_points.filter(|&native| native > 0) {
-                        let effective = effective_fixed_percent(
-                            fixed_sample_budget(
-                                native,
-                                self.geo.resolution.percent,
-                                self.settings.map_render_max_points,
-                            ),
-                            native,
-                        );
-                        if effective < self.geo.resolution.percent {
-                            detail.push_str(&format!(" · {effective}% effective"));
-                        }
-                    }
-                }
+                let (status, detail) = geo_render_badge(data, current);
                 render_badge = Some((status, detail));
             }
         }
@@ -1179,6 +1172,7 @@ impl App {
                 [cursor[0] + area[0], cursor[1] + area[1]],
                 status,
                 &detail,
+                resolution_limit,
                 &mut self.geo.resolution,
                 self.settings.tutorial_tips,
                 "globe",

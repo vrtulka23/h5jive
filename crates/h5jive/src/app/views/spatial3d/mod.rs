@@ -225,6 +225,18 @@ impl App {
         let Some(slice) = self.volume.applied_slice.clone() else {
             return;
         };
+        let native_total = slice.axes.iter().flatten().fold(1u128, |total, &axis| {
+            total.saturating_mul((slice.ranges[axis][1] - slice.ranges[axis][0] + 1) as u128)
+        });
+        let resolution_limit = ResolutionLimit::fixed(
+            native_total,
+            self.settings.volume_preview_max_voxels_limit,
+            "voxels",
+            "3D volume",
+        );
+        self.volume
+            .resolution
+            .apply_fixed_limit(resolution_limit.max_percent);
         let policy = (
             self.volume.resolution.mode,
             if self.volume.resolution.mode == ResolutionMode::Fixed {
@@ -352,9 +364,6 @@ impl App {
                 self.volume.rotation,
             )
         };
-        let native_total = slice.axes.iter().flatten().fold(1u128, |total, &axis| {
-            total.saturating_mul((slice.ranges[axis][1] - slice.ranges[axis][0] + 1) as u128)
-        });
         let resolution = match self.volume.resolution.mode {
             ResolutionMode::Adaptive => {
                 VolumeResolution::adaptive(self.settings.volume_preview_max_voxels)
@@ -575,18 +584,7 @@ impl App {
                 } else {
                     "Native voxel detail"
                 };
-                let mut detail = format!("{} × {} px\n{source}", render_size[0], render_size[1]);
-                if self.volume.resolution.mode == ResolutionMode::Fixed {
-                    let budget = fixed_sample_budget_u128(
-                        native_total,
-                        self.volume.resolution.percent,
-                        self.settings.volume_preview_max_voxels_limit,
-                    );
-                    let effective = effective_fixed_percent_u128(budget, native_total);
-                    if effective < self.volume.resolution.percent {
-                        detail.push_str(&format!("\n{effective}% effective"));
-                    }
-                }
+                let detail = format!("{} × {} px\n{source}", render_size[0], render_size[1]);
                 draw_resolution_control(
                     ui,
                     &ui.get_window_draw_list(),
@@ -595,6 +593,7 @@ impl App {
                     [origin[0] + size[0], origin[1] + size[1]],
                     status,
                     &detail,
+                    resolution_limit,
                     &mut self.volume.resolution,
                     self.settings.tutorial_tips,
                     "volume",

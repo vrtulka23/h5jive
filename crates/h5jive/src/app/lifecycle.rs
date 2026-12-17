@@ -22,10 +22,19 @@ impl App {
         self.refresh_dataset_labels(Some(selection));
         self.dataset.details_key = None;
         self.clear_selected_dataset_views();
+        self.reset_colorbar_ranges();
         self.geo.globe_auto_center_source = None;
         self.geo.globe_rotation = None;
         self.geo.map_auto_fit_source = None;
         self.geo.map_auto_fit_pending = false;
+    }
+
+    /// Return every graphical colorbar to its automatic range after a data change.
+    pub(super) fn reset_colorbar_ranges(&mut self) {
+        self.heatmap.colorbar.reset_to_auto();
+        self.volume.colorbar.reset_to_auto();
+        self.geo.map_colorbar.reset_to_auto();
+        self.geo.globe_colorbar.reset_to_auto();
     }
 
     /// Clear metadata derived from the currently selected file entry.

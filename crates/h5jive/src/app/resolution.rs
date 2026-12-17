@@ -3,8 +3,56 @@ use super::*;
 pub(super) const RESOLUTION_MODE_LABELS: [&str; 2] = ["Adaptive", "Fixed"];
 pub(super) const RESOLUTION_MODE_TIPS: [&str; 2] = [
     "Adaptive resolution follows zoom and uses coarse overview data while detailed data loads.",
-    "Fixed resolution requests a chosen percentage of native resolution at every zoom level.",
+    "Fixed resolution uses a chosen percentage of the full native resolution at every zoom level.",
 ];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ResolutionLimit {
+    pub(super) max_percent: usize,
+    cap: usize,
+    unit: &'static str,
+    ceiling: &'static str,
+}
+
+impl ResolutionLimit {
+    pub(super) fn unlimited() -> Self {
+        Self {
+            max_percent: 100,
+            cap: 0,
+            unit: "",
+            ceiling: "",
+        }
+    }
+
+    pub(super) fn fixed(
+        native: u128,
+        limit: usize,
+        unit: &'static str,
+        ceiling: &'static str,
+    ) -> Self {
+        Self {
+            max_percent: fixed_percent_limit(native, limit),
+            cap: limit,
+            unit,
+            ceiling,
+        }
+    }
+
+    fn cap_note(self) -> Option<String> {
+        if self.max_percent >= 100 {
+            return None;
+        }
+        let cap = if self.max_percent == 0 {
+            "below 1%".to_owned()
+        } else {
+            format!("at {}%", self.max_percent)
+        };
+        Some(format!(
+            "Capped {cap} ({} {}). Lift the compiled {} ceiling to allow 100%.",
+            self.cap, self.unit, self.ceiling,
+        ))
+    }
+}
 
 #[derive(Clone, Debug)]
 pub(super) struct ResolutionState {
@@ -40,7 +88,19 @@ impl ResolutionState {
     pub(super) fn summary(&self) -> String {
         match self.mode {
             ResolutionMode::Adaptive => "Adaptive".to_owned(),
+            ResolutionMode::Fixed if self.percent == 0 => "Fixed <1%".to_owned(),
             ResolutionMode::Fixed => format!("Fixed {}%", self.percent),
+        }
+    }
+
+    pub(super) fn apply_fixed_limit(&mut self, max_percent: usize) {
+        let max_percent = max_percent.min(100);
+        if max_percent == 0 {
+            self.percent = 0;
+            self.slider_draft = 0;
+        } else {
+            self.percent = self.percent.clamp(1, max_percent);
+            self.slider_draft = self.slider_draft.clamp(1, max_percent);
         }
     }
 
@@ -54,6 +114,28 @@ impl ResolutionState {
 
 fn rect_contains(rect: [f32; 4], point: [f32; 2]) -> bool {
     point[0] >= rect[0] && point[0] <= rect[2] && point[1] >= rect[1] && point[1] <= rect[3]
+}
+
+fn wrap_resolution_note(ui: &Ui, text: &str, width: f32) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut current = String::new();
+    for word in text.split_whitespace() {
+        let candidate = if current.is_empty() {
+            word.to_owned()
+        } else {
+            format!("{current} {word}")
+        };
+        if !current.is_empty() && ui.calc_text_size(&candidate)[0] > width {
+            lines.push(std::mem::take(&mut current));
+            current.push_str(word);
+        } else {
+            current = candidate;
+        }
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    lines
 }
 
 /// True when the pointer is over the resolution control (using last frame's
@@ -82,6 +164,7 @@ pub(super) fn draw_resolution_control(
     figure_max: [f32; 2],
     status: &str,
     detail: &str,
+    limit: ResolutionLimit,
     state: &mut ResolutionState,
     tutorial_tips: bool,
     control_id: &str,
@@ -91,9 +174,11 @@ pub(super) fn draw_resolution_control(
         state.reset_rects();
         return false;
     }
+    state.apply_fixed_limit(limit.max_percent);
     let figure_width = figure_max[0] - figure_min[0];
     let figure_height = figure_max[1] - figure_min[1];
     let summary = state.summary();
+    let cap_note = limit.cap_note();
     let status_size = ui.calc_text_size(status);
     let detail_size = ui.calc_text_size(detail);
     let summary_size = ui.calc_text_size(&summary);
@@ -124,14 +209,33 @@ pub(super) fn draw_resolution_control(
     let panel_padding = 10.0;
     let slider_width = 150.0;
     let segmented_width = segmented_toggle_min_width(ui, RESOLUTION_MODE_LABELS);
+    let note_min_width = if cap_note.is_some() { 250.0 } else { 0.0 };
     let panel_width = badge_width
         .max(segmented_width + 2.0 * panel_padding)
-        .max(slider_width + 2.0 * panel_padding);
+        .max(slider_width + 2.0 * panel_padding)
+        .max(note_min_width)
+        .min((figure_width - 24.0).max(badge_width));
+    let note_lines = cap_note.as_deref().map_or_else(Vec::new, |text| {
+        wrap_resolution_note(ui, text, panel_width - 2.0 * panel_padding)
+    });
+    let note_line_height = ui.text_line_height() + 2.0;
     let panel_left = right - panel_width;
     let segmented_y = top + badge_height + 8.0;
     let slider_label_y = segmented_y + PLOT_BUTTON_HEIGHT + 8.0;
     let slider_y = slider_label_y + ui.text_line_height() + 4.0;
-    let panel_bottom = slider_y + ui.frame_height() + 8.0;
+    let slider_height = if limit.max_percent == 0 {
+        ui.text_line_height()
+    } else {
+        ui.frame_height()
+    };
+    let note_top_gap = 8.0;
+    let panel_bottom = slider_y
+        + slider_height
+        + if note_lines.is_empty() {
+            8.0
+        } else {
+            note_top_gap + note_lines.len() as f32 * note_line_height + 8.0
+        };
     let panel_height = panel_bottom - top;
     let expands = state.slider_active || previous_hover || badge_hover;
     let expanded = expands && panel_height + 24.0 <= figure_height;
@@ -188,43 +292,55 @@ pub(super) fn draw_resolution_control(
         draw.add_text(
             [panel_left + panel_padding, slider_label_y],
             palette.text,
-            "Native resolution",
+            "Percentage of native resolution",
         );
-        let mut value = state.slider_draft.clamp(1, 100) as i32;
-        let slider_modified = {
-            let _disabled = ui.begin_disabled_with_cond(state.mode == ResolutionMode::Adaptive);
-            ui.set_cursor_screen_pos([panel_left + panel_padding, slider_y]);
-            ui.set_next_item_width(panel_width - 2.0 * panel_padding);
-            ui.slider_config("##resolution_percent", 1_i32, 100_i32)
-                .try_display_format("%d%%")
-                .expect("percentage slider format is valid")
-                .build(&mut value)
-        };
-        item_tip(
-            ui,
-            tutorial_tips,
-            "Requested percentage of native resolution. Higher values load more detail and may take longer.",
-            "Drag to request a percentage of native resolution; changes apply when released.",
-        );
-        let active = ui.is_item_active();
-        let deactivated = ui.is_item_deactivated() || ui.is_item_deactivated_after_edit();
-        if state.mode == ResolutionMode::Fixed {
-            if active || slider_modified {
-                state.slider_draft = value.clamp(1, 100) as usize;
-                state.slider_active = true;
-            }
-            if deactivated || (state.slider_active && !active) {
-                let committed = value.clamp(1, 100) as usize;
-                state.slider_draft = committed;
-                state.slider_active = false;
-                if committed != state.percent {
-                    state.percent = committed;
-                    changed = true;
-                }
-            }
-        } else {
-            state.slider_draft = state.percent;
+        if limit.max_percent == 0 {
+            draw.add_text([panel_left + panel_padding, slider_y], palette.muted, "<1%");
+            state.slider_draft = 0;
             state.slider_active = false;
+        } else {
+            let max_percent = limit.max_percent as i32;
+            let mut value = state.slider_draft.clamp(1, limit.max_percent) as i32;
+            let slider_modified = {
+                let _disabled = ui.begin_disabled_with_cond(state.mode == ResolutionMode::Adaptive);
+                ui.set_cursor_screen_pos([panel_left + panel_padding, slider_y]);
+                ui.set_next_item_width(panel_width - 2.0 * panel_padding);
+                ui.slider_config("##resolution_percent", 1_i32, max_percent)
+                    .try_display_format("%d%%")
+                    .expect("percentage slider format is valid")
+                    .build(&mut value)
+            };
+            item_tip(
+                ui,
+                tutorial_tips,
+                "Percentage of the full native resolution used by Fixed mode. Higher values load more detail and may take longer.",
+                "Drag to choose a percentage of full native resolution; changes apply when released.",
+            );
+            let active = ui.is_item_active();
+            let deactivated = ui.is_item_deactivated() || ui.is_item_deactivated_after_edit();
+            if state.mode == ResolutionMode::Fixed {
+                if active || slider_modified {
+                    state.slider_draft = value.clamp(1, max_percent) as usize;
+                    state.slider_active = true;
+                }
+                if deactivated || (state.slider_active && !active) {
+                    let committed = value.clamp(1, max_percent) as usize;
+                    state.slider_draft = committed;
+                    state.slider_active = false;
+                    if committed != state.percent {
+                        state.percent = committed;
+                        changed = true;
+                    }
+                }
+            } else {
+                state.slider_draft = state.percent.clamp(1, limit.max_percent);
+                state.slider_active = false;
+            }
+        }
+        let mut note_y = slider_y + slider_height + note_top_gap;
+        for line in &note_lines {
+            draw.add_text([panel_left + panel_padding, note_y], palette.muted, line);
+            note_y += note_line_height;
         }
         state.badge_rect = Some(badge_rect);
         state.panel_rect = Some(panel_rect);
@@ -249,4 +365,40 @@ pub(super) fn draw_resolution_control(
 
     ui.set_cursor_screen_pos(restore_cursor);
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ResolutionLimit, ResolutionState};
+    use crate::core::ResolutionMode;
+
+    #[test]
+    fn fixed_limit_reports_maximum_and_ceiling_note() {
+        let limit = ResolutionLimit::fixed(5_000_000, 2_000_000, "voxels", "3D volume");
+        assert_eq!(limit.max_percent, 40);
+        assert_eq!(
+            limit.cap_note().unwrap(),
+            "Capped at 40% (2000000 voxels). Lift the compiled 3D volume ceiling to allow 100%."
+        );
+        let below_one = ResolutionLimit::fixed(500_000_000, 2_000_000, "voxels", "3D volume");
+        assert_eq!(below_one.max_percent, 0);
+        assert_eq!(
+            below_one.cap_note().unwrap(),
+            "Capped below 1% (2000000 voxels). Lift the compiled 3D volume ceiling to allow 100%."
+        );
+        assert!(ResolutionLimit::unlimited().cap_note().is_none());
+    }
+
+    #[test]
+    fn fixed_percent_is_clamped_to_the_available_limit() {
+        let mut state = ResolutionState::new(ResolutionMode::Fixed, 100);
+        state.apply_fixed_limit(40);
+        assert_eq!(state.percent, 40);
+        assert_eq!(state.summary(), "Fixed 40%");
+        state.apply_fixed_limit(0);
+        assert_eq!(state.percent, 0);
+        assert_eq!(state.summary(), "Fixed <1%");
+        state.apply_fixed_limit(100);
+        assert_eq!(state.percent, 1);
+    }
 }

@@ -388,7 +388,8 @@ follows the zoom-dependent budget above. Fixed requests
 native geolocated samples regardless of zoom, rounded up and bounded by the
 native count and the compiled `map_render_max_points` ceiling (1,000,000). This
 lets a zoomed-out view load finer source detail at the cost of read time; the
-badge reports the effective percentage when the ceiling caps the request.
+fixed slider stops at the highest percentage allowed by the compiled ceiling
+and notes that the ceiling must be lifted to allow 100%.
 Startup defaults come from `viewer.views.world_map.resolution_mode` and
 `viewer.views.world_map.fixed_resolution_percent`, shared by the flat map and
 globe; changing the policy invalidates and reloads the displayed map data.
@@ -424,9 +425,10 @@ The top-right status badge expands on hover to choose **Adaptive** (default) or
 `viewer.views.spatial_3d.fixed_resolution_percent` (1–100, default 100) of the
 full selected volume regardless of zoom, bounded by the native voxel count and
 the compiled 2,000,000-voxel ceiling; a percentage below native forces sampled
-loading even when the exact loader would fit. The badge reports the effective
-percentage when the ceiling caps the request. Sampling keeps the axis-strided
-sample grid and does not change statistics or export data.
+loading even when the exact loader would fit. The fixed slider stops at the
+highest percentage allowed by the compiled ceiling and notes that lifting the
+ceiling is required for 100%. Sampling keeps the axis-strided sample grid and
+does not change statistics or export data.
 
 The 3D hover picker follows the same perspective ray, voxel boundaries, and
 fine-over-coarse layer precedence as rendering. It selects the outermost voxel
@@ -538,7 +540,8 @@ statistics are unchanged. Implementation: `app/labels.rs`,
   **Fixed** resolution. Fixed requests
   `viewer.views.profiles_1d.fixed_resolution_percent` (1–100, default 100) of
   the axis length as display bins regardless of zoom, bounded by the compiled
-  65,536-bin ceiling; the badge reports the effective percentage when capped.
+  65,536-bin ceiling; the fixed slider stops at the highest available
+  percentage and notes that lifting the ceiling is required for 100%.
   Startup defaults come from `viewer.views.profiles_1d.resolution_mode` and
   `fixed_resolution_percent`.
   The visible X window is reread after navigation stops, with one neighboring
@@ -564,8 +567,12 @@ statistics are unchanged. Implementation: `app/labels.rs`,
   Fixed requests `viewer.views.slice_2d.fixed_resolution_percent` (1–100,
   default 100) of the full slice's native cell count as the display-cell
   budget regardless of zoom, bounded by the compiled 1,000,000-cell ceiling.
-  The overview and visible tiles are sampled to that budget, and the badge
-  reports the effective percentage when capped.
+  The overview and visible tiles are sampled to that budget with a
+  budget-driven grid proportional to both native axes, ignoring the adaptive
+  `cell_size` display cap so higher Fixed percentages request more cells even
+  on a small panel. The fixed slider stops at the highest percentage allowed
+  by the compiled ceiling and notes that lifting the ceiling is required for
+  100%.
 - **Volumes (3D):** perspective raycast, native or bounded sampled volume,
   opacity and depth dimming, and special-value visibility independent of the
   ordinary-value opacity.
@@ -636,9 +643,18 @@ automatic range for the selected scale. The handles and
 **Auto** control are interactive-only and are omitted from exported figures,
 which retain the selected fixed range. The behavior defaults to enabled through
 `viewer.views.slice_2d.colorbar_range_drag` and can be disabled to hide the
-handles. Colorbar limits, clamp colors, and logarithmic spacing affect
-presentation only; they do not change source samples, masks, or derived
-statistics. The shared implementation is `app/views/colorbar.rs`.
+handles. Clicking the upper or lower numeric limit beside the colorbar opens a
+transient popover with exact `Vmin` and `Vmax` text fields; **Apply** or Enter
+commits a fixed range, **Auto** restores the automatic range, and Esc or
+clicking outside dismisses it without applying changes. Entered limits must be
+finite with `Vmin` below `Vmax` (and positive on logarithmic scales); invalid
+text is reported inline without changing the range. The popover occupies no
+permanent panel space and stays available when the drag handles are hidden.
+Changing the selected dataset, reloading it, or clearing the selection returns
+every graphical colorbar to **Auto** and discards fixed `Vmin`/`Vmax` values.
+Colorbar limits, clamp colors, and logarithmic spacing affect presentation
+only; they do not change source samples, masks, or derived statistics. The
+shared implementation is `app/views/colorbar.rs`.
 
 ## Figure export
 

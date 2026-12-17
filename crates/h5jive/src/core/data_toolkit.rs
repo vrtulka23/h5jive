@@ -262,6 +262,36 @@ pub(crate) fn sanitize_color_range(
     }
 }
 
+/// Parse exact Vmin/Vmax text entered in the colorbar limit editor.
+///
+/// Rejects unparseable or nonfinite numbers, equal or reversed limits, and
+/// nonpositive limits on logarithmic scales. Unlike [`sanitize_color_range`],
+/// reversed input is an error rather than being silently swapped.
+pub(crate) fn parse_fixed_color_limits(
+    vmin: &str,
+    vmax: &str,
+    logarithmic: bool,
+) -> Result<(f64, f64), &'static str> {
+    let min = vmin
+        .trim()
+        .parse::<f64>()
+        .map_err(|_| "Enter finite numbers.")?;
+    let max = vmax
+        .trim()
+        .parse::<f64>()
+        .map_err(|_| "Enter finite numbers.")?;
+    if !min.is_finite() || !max.is_finite() {
+        return Err("Enter finite numbers.");
+    }
+    if min >= max {
+        return Err("Vmin must be below Vmax.");
+    }
+    if logarithmic && min <= 0.0 {
+        return Err("Log limits must be positive.");
+    }
+    Ok((min, max))
+}
+
 /// Map a data value to the 0..1 colorbar fraction used by every continuous view.
 pub(crate) fn color_fraction(value: f64, range: Option<(f64, f64)>, logarithmic: bool) -> f32 {
     let Some((min, max)) = sanitize_color_range(range, logarithmic) else {
@@ -390,6 +420,54 @@ mod tests {
         assert_eq!(
             sanitize_color_range(Some((20.0, 1.0)), true),
             Some((1.0, 20.0))
+        );
+    }
+
+    #[test]
+    fn exact_color_limit_text_accepts_ordered_finite_numbers() {
+        assert_eq!(
+            parse_fixed_color_limits(" -2.5 ", " 1e3 ", false),
+            Ok((-2.5, 1000.0))
+        );
+        assert_eq!(
+            parse_fixed_color_limits("1e-6", "2.5E-6", true),
+            Ok((1e-6, 2.5e-6))
+        );
+    }
+
+    #[test]
+    fn exact_color_limit_text_rejects_invalid_or_reversed_limits() {
+        assert_eq!(
+            parse_fixed_color_limits("abc", "1", false),
+            Err("Enter finite numbers.")
+        );
+        assert_eq!(
+            parse_fixed_color_limits("", "1", false),
+            Err("Enter finite numbers.")
+        );
+        assert_eq!(
+            parse_fixed_color_limits("NaN", "1", false),
+            Err("Enter finite numbers.")
+        );
+        assert_eq!(
+            parse_fixed_color_limits("0", "inf", false),
+            Err("Enter finite numbers.")
+        );
+        assert_eq!(
+            parse_fixed_color_limits("2", "2", false),
+            Err("Vmin must be below Vmax.")
+        );
+        assert_eq!(
+            parse_fixed_color_limits("3", "2", false),
+            Err("Vmin must be below Vmax.")
+        );
+        assert_eq!(
+            parse_fixed_color_limits("0", "1", true),
+            Err("Log limits must be positive.")
+        );
+        assert_eq!(
+            parse_fixed_color_limits("-1", "1", true),
+            Err("Log limits must be positive.")
         );
     }
 

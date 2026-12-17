@@ -4599,6 +4599,69 @@ mod dual_view_tests {
         assert_eq!(globe.globe_zoom, 2.0);
         assert_eq!(globe.globe_auto_center_source, Some((1, file_b.path)));
     }
+
+    #[test]
+    fn changing_dataset_resets_all_colorbar_ranges_to_auto() {
+        let first = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let second = Selection {
+            file: 0,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let mut app = test_app(Some(first));
+        app.refresh_selected_view();
+        app.heatmap.colorbar.force_fixed_range(20.0, 80.0);
+        app.volume.colorbar.force_fixed_range(20.0, 80.0);
+        app.geo.map_colorbar.force_fixed_range(20.0, 80.0);
+        app.geo.globe_colorbar.force_fixed_range(20.0, 80.0);
+        assert!(!app.heatmap.colorbar.is_auto(&app.settings));
+        assert!(!app.volume.colorbar.is_auto(&app.settings));
+        assert!(!app.geo.map_colorbar.is_auto(&app.settings));
+        assert!(!app.geo.globe_colorbar.is_auto(&app.settings));
+
+        app.session.selection = Some(second);
+        app.refresh_selected_view();
+
+        assert!(app.heatmap.colorbar.is_auto(&app.settings));
+        assert!(app.volume.colorbar.is_auto(&app.settings));
+        assert!(app.geo.map_colorbar.is_auto(&app.settings));
+        assert!(app.geo.globe_colorbar.is_auto(&app.settings));
+    }
+
+    #[test]
+    fn reloading_or_clearing_the_dataset_resets_colorbar_ranges_to_auto() {
+        let selection = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let mut app = test_app(Some(selection));
+        app.refresh_selected_view();
+        app.heatmap.colorbar.force_fixed_range(20.0, 80.0);
+        app.volume.colorbar.force_fixed_range(20.0, 80.0);
+        app.geo.map_colorbar.force_fixed_range(20.0, 80.0);
+        app.geo.globe_colorbar.force_fixed_range(20.0, 80.0);
+
+        app.reload_selected_dataset();
+
+        assert!(app.heatmap.colorbar.is_auto(&app.settings));
+        assert!(app.volume.colorbar.is_auto(&app.settings));
+        assert!(app.geo.map_colorbar.is_auto(&app.settings));
+        assert!(app.geo.globe_colorbar.is_auto(&app.settings));
+
+        app.heatmap.colorbar.force_fixed_range(20.0, 80.0);
+        app.volume.colorbar.force_fixed_range(20.0, 80.0);
+        app.geo.map_colorbar.force_fixed_range(20.0, 80.0);
+        app.geo.globe_colorbar.force_fixed_range(20.0, 80.0);
+
+        app.reset_file_selection();
+
+        assert!(app.heatmap.colorbar.is_auto(&app.settings));
+        assert!(app.volume.colorbar.is_auto(&app.settings));
+        assert!(app.geo.map_colorbar.is_auto(&app.settings));
+        assert!(app.geo.globe_colorbar.is_auto(&app.settings));
+    }
 }
 
 impl App {
@@ -5254,6 +5317,7 @@ impl App {
         self.dataset.axis_names.clear();
         self.dataset.coordinate_controls.clear();
         self.clear_selected_dataset_views();
+        self.reset_colorbar_ranges();
         self.heatmap.overview_cache = None;
         self.heatmap.overview_job.reset();
         self.heatmap.range_cache = None;

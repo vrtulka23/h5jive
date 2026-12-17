@@ -50,7 +50,7 @@ resolution_mode str = "adaptive"
   !setup
 
 fixed_resolution_percent int = 100
-  ?descr "Requested percentage of native cells when resolution_mode is fixed, capped by the compiled slice ceiling."
+  ?descr "Percentage of native cells used in Fixed mode; choices stop at the highest percentage allowed by the compiled slice ceiling."
   !condition ({.} >= 1 && {.} <= 100)
   !setup
 

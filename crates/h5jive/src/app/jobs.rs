@@ -618,6 +618,7 @@ impl App {
             self.heatmap.navigation_at = None;
             self.volume.navigation_at = None;
             self.clear_selected_dataset_views();
+            self.reset_colorbar_ranges();
             self.refresh_dataset_labels(self.dataset.selection_key.clone());
         }
         self.dataset.numeric_packing = self.dataset.selection_key.as_ref().and_then(|selection| {

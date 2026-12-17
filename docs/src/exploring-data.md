@@ -298,9 +298,19 @@ applies immediately when a mode button is clicked and when the slider is
 released, and the displayed data reloads. Adaptive follows zoom and uses coarse
 overview data while finer detail loads. Fixed keeps the requested share of
 native detail regardless of zoom, which can sharpen a zoomed-out view at the
-cost of wait time; the badge reports the effective percentage when a compiled
-resource ceiling caps the request. Initial values come from `resolution_mode`
-and `fixed_resolution_percent` under each view in DIPL.
+cost of wait time. When a compiled resource ceiling caps full native
+resolution, the fixed slider stops at the highest available percentage and the
+expanded control notes that the ceiling must be lifted to allow 100%. Initial
+values come from `resolution_mode` and `fixed_resolution_percent` under each
+view in DIPL.
+
+In the 2D slice, 3D projection, flat map, and globe views, clicking the upper
+or lower numeric limit beside the colorbar opens a compact editor for exact
+**Vmin** and **Vmax** values. **Apply** or Enter commits the fixed display
+range, **Auto** returns to the automatic range, and Esc or clicking outside
+closes the editor without applying changes. This works even when the
+colorbar drag handles are hidden. Changing the selected dataset, reloading it,
+or clearing the selection resets every graphical colorbar to **Auto**.
 
 Choose **Files > Save current view...** to save the displayed view as PNG, JPEG,
 or PDF. The dialog also chooses a background that matches the rendered figure

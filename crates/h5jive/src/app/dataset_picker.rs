@@ -74,7 +74,7 @@ fn popup_list_height(ui: &Ui, rows: usize) -> f32 {
     row_height * rows.clamp(1, COMBO_MAX_VISIBLE_ROWS) as f32
 }
 
-fn place_choice_popup(
+pub(super) fn place_choice_popup(
     ui: &Ui,
     trigger_min: [f32; 2],
     trigger_max: [f32; 2],

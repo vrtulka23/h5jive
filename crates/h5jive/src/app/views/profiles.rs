@@ -201,6 +201,15 @@ impl App {
         let Some(slice) = self.profile.applied_slice.clone() else {
             return;
         };
+        let resolution_limit = ResolutionLimit::fixed(
+            shape[slice.x_axis] as u128,
+            PROFILE_MAX_BINS_LIMIT,
+            "samples/line",
+            "profile-bin",
+        );
+        self.profile
+            .resolution
+            .apply_fixed_limit(resolution_limit.max_percent);
         let profile_resolution = match self.profile.resolution.mode {
             ResolutionMode::Adaptive => ProfileResolution::adaptive(self.settings.profile_max_bins),
             ResolutionMode::Fixed => ProfileResolution::fixed(fixed_sample_budget(
@@ -840,15 +849,13 @@ pub(crate) fn draw_profile_canvas(
         "Settled"
     };
     if show_render_badge {
-        let mut detail = format!("{sample_count} / {} samples/line", data.x_len);
-        if resolution.mode == ResolutionMode::Fixed {
-            let budget =
-                fixed_sample_budget(data.x_len, resolution.percent, PROFILE_MAX_BINS_LIMIT);
-            let effective = effective_fixed_percent(budget, data.x_len);
-            if effective < resolution.percent {
-                detail.push_str(&format!(" · {effective}% effective"));
-            }
-        }
+        let detail = format!("{sample_count} / {} samples/line", data.x_len);
+        let resolution_limit = ResolutionLimit::fixed(
+            data.x_len as u128,
+            PROFILE_MAX_BINS_LIMIT,
+            "samples/line",
+            "profile-bin",
+        );
         draw_resolution_control(
             ui,
             &draw,
@@ -857,6 +864,7 @@ pub(crate) fn draw_profile_canvas(
             [x1, y1],
             status,
             &detail,
+            resolution_limit,
             resolution,
             settings.tutorial_tips,
             "profile",

@@ -1,6 +1,9 @@
 use super::super::*;
 use dear_app::imgui::MouseButton;
 
+const LIMITS_POPUP: &str = "colorbar_limits_popup";
+const LIMITS_POPUP_WIDTH: f32 = 196.0;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum ColorRangeMode {
     Auto,
@@ -11,6 +14,12 @@ pub(super) enum ColorRangeMode {
 enum ColorbarHandle {
     Lower,
     Upper,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ColorbarLimitField {
+    Min,
+    Max,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -28,10 +37,39 @@ pub(crate) struct ResolvedColorRange {
     pub(super) auto_range: Option<(f64, f64)>,
 }
 
+#[derive(Clone, Debug)]
+struct ColorbarLimitsEditor {
+    min: String,
+    max: String,
+    error: Option<String>,
+    anchor_min: [f32; 2],
+    anchor_max: [f32; 2],
+    focus: Option<ColorbarLimitField>,
+}
+
+impl ColorbarLimitsEditor {
+    fn new(
+        range: (f64, f64),
+        anchor_min: [f32; 2],
+        anchor_max: [f32; 2],
+        focus: ColorbarLimitField,
+    ) -> Self {
+        Self {
+            min: format_editable_limit(range.0),
+            max: format_editable_limit(range.1),
+            error: None,
+            anchor_min,
+            anchor_max,
+            focus: Some(focus),
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct ColorbarState {
     mode_override: Option<ColorRangeMode>,
     drag: Option<ColorbarDrag>,
+    limits_editor: Option<ColorbarLimitsEditor>,
 }
 
 impl ColorbarState {
@@ -68,7 +106,7 @@ impl ColorbarState {
         }
     }
 
-    pub(super) fn is_auto(&self, settings: &Settings) -> bool {
+    pub(crate) fn is_auto(&self, settings: &Settings) -> bool {
         matches!(self.selected_mode(settings), ColorRangeMode::Auto)
     }
 
@@ -76,9 +114,47 @@ impl ColorbarState {
         self.drag.is_some()
     }
 
-    fn reset_to_auto(&mut self) {
+    pub(crate) fn reset_to_auto(&mut self) {
         self.mode_override = Some(ColorRangeMode::Auto);
         self.drag = None;
+        self.limits_editor = None;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn force_fixed_range(&mut self, min: f64, max: f64) {
+        self.mode_override = Some(ColorRangeMode::Fixed { min, max });
+    }
+}
+
+fn format_editable_limit(value: f64) -> String {
+    if value == 0.0 {
+        return "0".to_owned();
+    }
+    let magnitude = value.abs();
+    if (1e-4..1e6).contains(&magnitude) {
+        format!("{value}")
+    } else {
+        format!("{value:e}")
+    }
+}
+
+fn limit_field_tip(label: &str, value_units: Option<&str>) -> String {
+    match value_units.filter(|units| !units.trim().is_empty()) {
+        Some(units) => format!("{label} ({units})."),
+        None => format!("{label}."),
+    }
+}
+
+fn apply_limits_editor(editor: &mut ColorbarLimitsEditor, logarithmic: bool) -> Option<(f64, f64)> {
+    match parse_fixed_color_limits(&editor.min, &editor.max, logarithmic) {
+        Ok(range) => {
+            editor.error = None;
+            Some(range)
+        }
+        Err(message) => {
+            editor.error = Some(message.to_owned());
+            None
+        }
     }
 }
 
@@ -283,6 +359,7 @@ pub(crate) fn draw_colorbar(
     let mut drag_active = false;
     if !show_toggle {
         state.drag = None;
+        state.limits_editor = None;
     }
 
     if let Some(range) = local_range.filter(|(min, max)| max > min) {
@@ -332,6 +409,7 @@ pub(crate) fn draw_colorbar(
                 );
             }
             if hovered && ui.is_mouse_clicked(MouseButton::Left) {
+                state.limits_editor = None;
                 state.drag = Some(ColorbarDrag {
                     handle: hovered_handle.unwrap_or(ColorbarHandle::Lower),
                     domain,
@@ -483,13 +561,171 @@ pub(crate) fn draw_colorbar(
     let centers = colorbar_label_centers(bar_top, bar_bottom, label_height, desired);
     let values = [max, midpoint, min];
     let label_x = bar_x + bar_width + 8.0;
-    for (center, value) in centers.into_iter().zip(values) {
+    let mut opened_editor = None;
+    for (index, (center, value)) in centers.into_iter().zip(values).enumerate() {
         let Some(center) = center else { continue };
+        let text = format_value(value, decimals);
+        let label_min = [label_x, center - label_height * 0.5];
+        let editable = match index {
+            0 => show_toggle.then_some(ColorbarLimitField::Max),
+            2 => show_toggle.then_some(ColorbarLimitField::Min),
+            _ => None,
+        };
+        let mut hovered = false;
+        if let Some(field) = editable {
+            let text_size = ui.calc_text_size(&text);
+            let saved_cursor = ui.cursor_screen_pos();
+            let hit_min = [label_min[0] - 2.0, label_min[1] - 1.0];
+            let hit_size = [text_size[0] + 4.0, label_height + 2.0];
+            ui.set_cursor_screen_pos(hit_min);
+            let id = match field {
+                ColorbarLimitField::Min => "##colorbar_edit_min",
+                ColorbarLimitField::Max => "##colorbar_edit_max",
+            };
+            let clicked = ui.invisible_button(id, hit_size);
+            hovered = ui.is_item_hovered();
+            if hovered {
+                ui.set_mouse_cursor(Some(MouseCursor::Hand));
+                item_tip(
+                    ui,
+                    tutorial_tips,
+                    "Click to type exact Vmin and Vmax limits.",
+                    "Click the limit label to open the exact-limits editor.",
+                );
+            }
+            ui.set_cursor_screen_pos(saved_cursor);
+            if clicked {
+                opened_editor = Some(ColorbarLimitsEditor::new(
+                    (min, max),
+                    hit_min,
+                    [hit_min[0] + hit_size[0], hit_min[1] + hit_size[1]],
+                    field,
+                ));
+            }
+        }
         draw.add_text(
-            [label_x, center - label_height * 0.5],
-            text_color,
-            format_value(value, decimals),
+            label_min,
+            if hovered { palette.accent } else { text_color },
+            &text,
         );
+    }
+    if let Some(editor) = opened_editor {
+        state.limits_editor = Some(editor);
+        ui.open_popup(LIMITS_POPUP);
+    }
+    if state.limits_editor.is_some() {
+        let mut commit: Option<Option<(f64, f64)>> = None;
+        // The view content runs inside a flush-padding container; restore the
+        // standard panel inset before the popup window is begun.
+        let _popup_padding = ui.push_style_var(StyleVar::WindowPadding(PANEL_PADDING));
+        if let Some(_popup) = ui.begin_popup_with_flags(
+            LIMITS_POPUP,
+            WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
+        ) {
+            let popup_width = LIMITS_POPUP_WIDTH.min((ui.io().display_size()[0] - 24.0).max(120.0));
+            let style = ui.clone_style();
+            let line_height = ui.text_line_height();
+            let frame_height = ui.frame_height();
+            let spacing = style.item_spacing()[1];
+            let editor = state.limits_editor.as_ref().expect("limits editor is open");
+            let estimated_height = style.window_padding()[1] * 2.0
+                + 2.0 * (line_height + spacing + frame_height + spacing)
+                + if editor.error.is_some() {
+                    line_height + spacing
+                } else {
+                    0.0
+                }
+                + PLOT_BUTTON_HEIGHT;
+            place_choice_popup(
+                ui,
+                editor.anchor_min,
+                editor.anchor_max,
+                popup_width,
+                estimated_height,
+            );
+            let mut submitted = false;
+            let mut auto_clicked = false;
+            if let Some(editor) = state.limits_editor.as_mut() {
+                ui.text("Vmin");
+                if editor.focus == Some(ColorbarLimitField::Min) {
+                    ui.set_keyboard_focus_here();
+                    editor.focus = None;
+                }
+                ui.set_next_item_width(popup_width);
+                submitted |= ui
+                    .input_text("##colorbar_vmin", &mut editor.min)
+                    .auto_select_all(true)
+                    .enter_returns_true(true)
+                    .build();
+                item_tip(
+                    ui,
+                    tutorial_tips,
+                    &limit_field_tip("Lower color limit", value_units),
+                    "Type an exact limit; Enter applies, Esc cancels.",
+                );
+                ui.text("Vmax");
+                if editor.focus == Some(ColorbarLimitField::Max) {
+                    ui.set_keyboard_focus_here();
+                    editor.focus = None;
+                }
+                ui.set_next_item_width(popup_width);
+                submitted |= ui
+                    .input_text("##colorbar_vmax", &mut editor.max)
+                    .auto_select_all(true)
+                    .enter_returns_true(true)
+                    .build();
+                item_tip(
+                    ui,
+                    tutorial_tips,
+                    &limit_field_tip("Upper color limit", value_units),
+                    "Type an exact limit; Enter applies, Esc cancels.",
+                );
+                if let Some(error) = editor.error.as_deref() {
+                    inline_error(ui, palette, error);
+                }
+                let button_width = ((popup_width - CONTROL_INLINE_GAP) * 0.5).max(1.0);
+                if draw_choice_button(ui, "Apply", [button_width, PLOT_BUTTON_HEIGHT], false) {
+                    submitted = true;
+                }
+                ui.same_line_with_spacing(0.0, CONTROL_INLINE_GAP);
+                if draw_choice_button(ui, "Auto", [button_width, PLOT_BUTTON_HEIGHT], !local_fixed)
+                {
+                    auto_clicked = true;
+                }
+            }
+            if auto_clicked {
+                commit = Some(None);
+            } else if submitted {
+                if let Some(editor) = state.limits_editor.as_mut() {
+                    if let Some(range) = apply_limits_editor(editor, logarithmic) {
+                        commit = Some(Some(range));
+                    }
+                }
+            }
+            if let Some(commit) = commit {
+                state.limits_editor = None;
+                state.drag = None;
+                match commit {
+                    Some((min, max)) => {
+                        state.mode_override = Some(ColorRangeMode::Fixed { min, max });
+                        local_range = Some((min, max));
+                        local_fixed = true;
+                    }
+                    None => {
+                        state.reset_to_auto();
+                        local_range = local_auto;
+                        local_fixed = false;
+                    }
+                }
+                resolved.range = local_range;
+                resolved.fixed = local_fixed;
+                range_changed = true;
+                ui.close_current_popup();
+            }
+        }
+        if !ui.is_popup_open(LIMITS_POPUP) {
+            state.limits_editor = None;
+        }
     }
 
     range_changed
@@ -498,7 +734,7 @@ pub(crate) fn draw_colorbar(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dear_app::imgui::{Condition, Context};
+    use dear_app::imgui::{Condition, Context, Key};
 
     fn context() -> Context {
         let mut context = Context::create();
@@ -533,6 +769,7 @@ mod tests {
         {
             let ui = context.frame();
             let _style = apply_gui_style(&ui, settings);
+            let _view_padding = ui.push_style_var(StyleVar::WindowPadding(FLUSH_PADDING));
             ui.window("Colorbar interaction")
                 .position([0.0, 0.0], Condition::Always)
                 .size([300.0, 600.0], Condition::Always)
@@ -868,7 +1105,21 @@ mod tests {
         let fixed = state.resolve(&settings, Some((0.0, 100.0)), false);
         assert!(fixed.fixed);
         assert_eq!(fixed.range, Some((-5.0, 5.0)));
+        state.drag = Some(ColorbarDrag {
+            handle: ColorbarHandle::Lower,
+            domain: (0.0, 100.0),
+            start_mouse_y: 0.0,
+            moved: true,
+        });
+        state.limits_editor = Some(ColorbarLimitsEditor::new(
+            (-5.0, 5.0),
+            [0.0, 0.0],
+            [1.0, 1.0],
+            ColorbarLimitField::Min,
+        ));
         state.reset_to_auto();
+        assert!(state.drag.is_none());
+        assert!(state.limits_editor.is_none());
         let auto = state.resolve(&settings, Some((0.0, 100.0)), false);
         assert!(!auto.fixed);
         assert_eq!(auto.range, Some((0.0, 100.0)));
@@ -885,5 +1136,100 @@ mod tests {
         assert!(short[0].is_some());
         assert!(short[1].is_none());
         assert!(short[2].is_some());
+    }
+
+    #[test]
+    fn editable_limit_text_round_trips_with_scientific_extremes() {
+        for value in [
+            0.0,
+            -12.5,
+            0.0001,
+            0.0000123456,
+            123456.0,
+            1.2345678901234567e-12,
+            9.87654321e20,
+        ] {
+            let text = format_editable_limit(value);
+            let parsed = text.parse::<f64>().unwrap();
+            assert_eq!(parsed, value, "round trip for {text}");
+        }
+        assert!(format_editable_limit(1e-8).contains('e'));
+        assert!(format_editable_limit(1e9).contains('e'));
+    }
+
+    #[test]
+    fn limit_editor_commit_updates_fixed_range_or_reports_error() {
+        let mut editor = ColorbarLimitsEditor::new(
+            (0.0, 100.0),
+            [0.0, 0.0],
+            [1.0, 1.0],
+            ColorbarLimitField::Min,
+        );
+        assert_eq!(editor.min, "0");
+        assert_eq!(editor.max, "100");
+        editor.min = "12.5".into();
+        editor.max = "87.5".into();
+        assert_eq!(apply_limits_editor(&mut editor, false), Some((12.5, 87.5)));
+        assert!(editor.error.is_none());
+        editor.min = "90".into();
+        assert_eq!(apply_limits_editor(&mut editor, false), None);
+        assert_eq!(editor.error.as_deref(), Some("Vmin must be below Vmax."));
+        editor.min = "0".into();
+        assert_eq!(apply_limits_editor(&mut editor, true), None);
+        assert_eq!(
+            editor.error.as_deref(),
+            Some("Log limits must be positive.")
+        );
+    }
+
+    #[test]
+    fn clicking_colorbar_limit_label_opens_exact_limit_editor() {
+        let mut settings = Settings::load().unwrap();
+        settings.heatmap_auto_range = true;
+        settings.colorbar_range_drag = true;
+        let mut context = context();
+        let mut state = ColorbarState::default();
+        let mut logarithmic = false;
+        let origin = [20.0, 20.0];
+        let title_y = origin[1] + COLOR_SCALE_TOGGLE_HEIGHT + COLOR_SCALE_TOGGLE_GAP;
+        let bar_top = title_y + 24.0 + 3.0;
+        let label_click = [origin[0] + 2.0 + 22.0 + 8.0 + 4.0, bar_top];
+
+        draw_test_colorbar(&mut context, &settings, &mut state, &mut logarithmic);
+        context.io_mut().add_mouse_pos_event(label_click);
+        draw_test_colorbar(&mut context, &settings, &mut state, &mut logarithmic);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, true);
+        draw_test_colorbar(&mut context, &settings, &mut state, &mut logarithmic);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, false);
+        let resolved = draw_test_colorbar(&mut context, &settings, &mut state, &mut logarithmic);
+        let editor = state
+            .limits_editor
+            .as_ref()
+            .expect("limit editor should open");
+        assert_eq!(editor.min, "0");
+        assert_eq!(editor.max, "100");
+        assert!(editor.focus.is_none());
+        assert!(!resolved.fixed);
+        assert_eq!(resolved.range, Some((0.0, 100.0)));
+
+        draw_test_colorbar(&mut context, &settings, &mut state, &mut logarithmic);
+        context.io_mut().add_input_characters_utf8("42");
+        draw_test_colorbar(&mut context, &settings, &mut state, &mut logarithmic);
+        assert_eq!(
+            state.limits_editor.as_ref().unwrap().max,
+            "42",
+            "focused Vmax field should accept typed input"
+        );
+        context.io_mut().add_key_event(Key::Enter, true);
+        let resolved = draw_test_colorbar(&mut context, &settings, &mut state, &mut logarithmic);
+        context.io_mut().add_key_event(Key::Enter, false);
+        draw_test_colorbar(&mut context, &settings, &mut state, &mut logarithmic);
+        assert!(state.limits_editor.is_none());
+        assert!(resolved.fixed);
+        assert_eq!(resolved.range, Some((0.0, 42.0)));
     }
 }

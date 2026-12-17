@@ -42,7 +42,7 @@ resolution_mode str = "adaptive"
   !setup
 
 fixed_resolution_percent int = 100
-  ?descr "Requested percentage of native samples per profile line when resolution_mode is fixed, capped by the compiled profile bin ceiling."
+  ?descr "Percentage of native samples per profile line used in Fixed mode; choices stop at the highest percentage allowed by the compiled profile bin ceiling."
   !condition ({.} >= 1 && {.} <= 100)
   !setup
 

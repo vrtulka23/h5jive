@@ -245,6 +245,15 @@ impl App {
         let rows = slice.rows(shape);
         let columns = slice.columns(shape);
         let native_cells = rows.saturating_mul(columns);
+        let resolution_limit = ResolutionLimit::fixed(
+            native_cells as u128,
+            self.settings.slice_max_cells_limit,
+            "cells",
+            "2D slice",
+        );
+        self.heatmap
+            .resolution
+            .apply_fixed_limit(resolution_limit.max_percent);
         let (resolution_mode, max_cells) = match self.heatmap.resolution.mode {
             ResolutionMode::Adaptive => (
                 ResolutionMode::Adaptive,
@@ -344,14 +353,15 @@ impl App {
         }
         let colormap = registered_data_colormap(&self.settings, plot_ctx);
         if native_cells > max_cells {
-            let (_, grid) = heatmap_layout(
+            let grid = heatmap_sample_grid(
+                resolution_mode,
                 rows,
                 columns,
                 [plot_width - 75.0, available[1] - 55.0],
                 self.settings.heatmap_cell_size,
                 max_cells,
             );
-            self.poll_heatmap_overview(selection, shape, &slice, [grid[1], grid[0]]);
+            self.poll_heatmap_overview(selection, shape, &slice, grid);
         }
         let x_name = axis_name(&self.dataset.axis_names, slice.column_axis);
         let y_name = axis_name(&self.dataset.axis_names, row_axis);
@@ -498,7 +508,8 @@ impl App {
                         && visible != [0, rows, 0, columns]
                         && self.heatmap.overview_cache.is_some()
                     {
-                        let (_, grid) = heatmap_layout(
+                        let grid = heatmap_sample_grid(
+                            resolution_mode,
                             visible[1] - visible[0],
                             visible[3] - visible[2],
                             [plot_width - 75.0, available[1] - 55.0],
@@ -510,7 +521,7 @@ impl App {
                             shape,
                             &slice,
                             visible,
-                            [grid[1], grid[0]],
+                            grid,
                             Self::refinement_settled(self.heatmap.navigation_at),
                         );
                     }
@@ -836,7 +847,7 @@ impl App {
                             &slice,
                             visible,
                         );
-                        let (status, mut detail) = if visible_count > max_cells {
+                        let (status, detail) = if visible_count > max_cells {
                             overview.map_or(("Loading", "2D overview".to_owned()), |image| {
                                 (
                                     "Overview",
@@ -872,12 +883,6 @@ impl App {
                                 ("Loading", "native detail".to_owned())
                             }
                         };
-                        if resolution_mode == ResolutionMode::Fixed {
-                            let effective = effective_fixed_percent(max_cells, native_cells);
-                            if effective < self.heatmap.resolution.percent {
-                                detail.push_str(&format!(" · {effective}% effective"));
-                            }
-                        }
                         let (figure_min, figure_max) = plot_rect_corners(
                             plot_ui,
                             [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
@@ -921,6 +926,7 @@ impl App {
                 figure_max,
                 status,
                 &detail,
+                resolution_limit,
                 &mut self.heatmap.resolution,
                 self.settings.tutorial_tips,
                 "heatmap",

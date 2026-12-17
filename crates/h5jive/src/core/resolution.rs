@@ -46,25 +46,58 @@ pub(crate) fn fixed_sample_budget_u128(native: u128, percent: usize, limit: usiz
     requested.min(native).min(limit as u128) as usize
 }
 
-/// The fraction of native resolution represented by a capped sample budget.
-pub(crate) fn effective_fixed_percent(budget: usize, native: usize) -> usize {
-    effective_fixed_percent_u128(budget, native as u128)
+/// Highest whole percentage of native resolution that fits within `limit`.
+///
+/// Returns `100` when the full native sample count fits. When the ceiling is
+/// below native resolution, returns the largest percentage whose rounded-up
+/// fixed sample budget stays within the ceiling; `0` means even 1% is capped.
+pub(crate) fn fixed_percent_limit(native: u128, limit: usize) -> usize {
+    if native == 0 {
+        return 100;
+    }
+    if limit == 0 || native > limit as u128 {
+        return ((limit as u128 * 100) / native).min(100) as usize;
+    }
+    100
 }
 
-/// The fraction of a potentially large native sample count represented by a
-/// capped sample budget.
-pub(crate) fn effective_fixed_percent_u128(budget: usize, native: u128) -> usize {
-    if native == 0 || budget == 0 {
-        return 0;
+/// Distribute a sample budget across a two-dimensional grid.
+///
+/// Returns `[rows, columns]`. The result preserves the native aspect ratio as
+/// closely as the integer grid allows, never exceeds the native shape or
+/// `limit`, and keeps at least one sample on each non-empty axis.
+pub(crate) fn fixed_sample_grid(rows: usize, columns: usize, limit: usize) -> [usize; 2] {
+    if rows == 0 || columns == 0 || limit == 0 {
+        return [0, 0];
     }
-    ((budget as u128 * 100) / native).min(100) as usize
+    let native = (rows as u128).saturating_mul(columns as u128);
+    if native <= limit as u128 {
+        return [rows, columns];
+    }
+    let scale = (limit as f64 / native as f64).sqrt();
+    let ideal_rows = rows as f64 * scale;
+    let ideal_columns = columns as f64 * scale;
+    if ideal_rows < 1.0 {
+        let grid_rows = rows.min(limit);
+        let grid_columns = (limit / grid_rows).clamp(1, columns);
+        return [grid_rows, grid_columns];
+    }
+    if ideal_columns < 1.0 {
+        let grid_columns = columns.min(limit);
+        let grid_rows = (limit / grid_columns).clamp(1, rows);
+        return [grid_rows, grid_columns];
+    }
+    let mut grid_rows = (ideal_rows.floor() as usize).clamp(1, rows).min(limit);
+    let grid_columns = (limit / grid_rows).clamp(1, columns);
+    grid_rows = grid_rows.max((limit / grid_columns).clamp(1, rows));
+    [grid_rows, grid_columns]
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        effective_fixed_percent, effective_fixed_percent_u128, fixed_sample_budget,
-        fixed_sample_budget_u128, ResolutionMode,
+        fixed_percent_limit, fixed_sample_budget, fixed_sample_budget_u128, fixed_sample_grid,
+        ResolutionMode,
     };
 
     #[test]
@@ -108,13 +141,18 @@ mod tests {
     }
 
     #[test]
-    fn effective_percentage_reports_compiled_ceiling_caps() {
-        assert_eq!(effective_fixed_percent(0, 0), 0);
-        assert_eq!(effective_fixed_percent(0, 100), 0);
-        assert_eq!(effective_fixed_percent(50, 100), 50);
-        assert_eq!(effective_fixed_percent(100, 100), 100);
-        assert_eq!(effective_fixed_percent(65_536, 100_000), 65);
-        assert_eq!(effective_fixed_percent(200, 100), 100);
+    fn fixed_percent_limit_never_exceeds_the_compiled_ceiling() {
+        assert_eq!(fixed_percent_limit(0, 2_000_000), 100);
+        assert_eq!(fixed_percent_limit(100, 0), 0);
+        assert_eq!(fixed_percent_limit(2_000_000, 2_000_000), 100);
+        assert_eq!(fixed_percent_limit(2_000_001, 2_000_000), 99);
+        assert_eq!(fixed_percent_limit(3_000_000, 2_000_000), 66);
+        assert_eq!(fixed_percent_limit(200_000_000, 2_000_000), 1);
+        assert_eq!(fixed_percent_limit(200_000_001, 2_000_000), 0);
+        for percent in [1, 10, 50, 66, 99, 100] {
+            let budget = fixed_sample_budget_u128(3_000_000, percent, usize::MAX);
+            assert_eq!(budget <= 2_000_000, percent <= 66);
+        }
     }
 
     #[test]
@@ -125,7 +163,24 @@ mod tests {
             2_000_000
         );
         assert_eq!(fixed_sample_budget_u128(100, 50, 2_000_000), 50);
-        assert_eq!(effective_fixed_percent_u128(2_000_000, 200_000_000), 1);
-        assert_eq!(effective_fixed_percent_u128(2_000_000, u128::MAX), 0);
+    }
+
+    #[test]
+    fn fixed_sample_grid_scales_with_the_budget_and_preserves_aspect() {
+        assert_eq!(fixed_sample_grid(0, 10, 10), [0, 0]);
+        assert_eq!(fixed_sample_grid(1_000, 1_000, 1_000_000), [1_000, 1_000]);
+        assert_eq!(fixed_sample_grid(1_000, 1_000, 250_000), [500, 500]);
+        assert_eq!(fixed_sample_grid(1_000_000, 3, 100_000), [33_333, 3]);
+        assert_eq!(fixed_sample_grid(3, 1_000_000, 100_000), [3, 33_333]);
+
+        let budgets = [200_000, 400_000, 800_000, 1_000_000];
+        let mut previous = 0;
+        for budget in budgets {
+            let [rows, columns] = fixed_sample_grid(2_000, 1_000, budget);
+            let cells = rows * columns;
+            assert!(cells <= budget);
+            assert!(cells > previous);
+            previous = cells;
+        }
     }
 }

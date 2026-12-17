@@ -1,4 +1,5 @@
 use super::super::super::axis_ticks;
+use crate::core::{fixed_sample_grid, ResolutionMode};
 
 pub(crate) fn heatmap_layout(
     rows: usize,
@@ -20,6 +21,23 @@ pub(crate) fn heatmap_layout(
     (canvas, bins)
 }
 
+pub(crate) fn heatmap_sample_grid(
+    mode: ResolutionMode,
+    rows: usize,
+    columns: usize,
+    available: [f32; 2],
+    min_cell: f32,
+    max_cells: usize,
+) -> [usize; 2] {
+    match mode {
+        ResolutionMode::Adaptive => {
+            let (_, grid) = heatmap_layout(rows, columns, available, min_cell, max_cells);
+            [grid[1], grid[0]]
+        }
+        ResolutionMode::Fixed => fixed_sample_grid(rows, columns, max_cells),
+    }
+}
+
 pub(crate) fn heatmap_axis_ticks(start: usize, end: usize, maximum: usize) -> Vec<usize> {
     if end <= start {
         return Vec::new();
@@ -39,4 +57,20 @@ pub(crate) fn heatmap_zoom_limits(current: [f64; 4], full: [f64; 4], factor: f64
     let x = axis(current[0], current[1], full[0], full[1]);
     let y = axis(current[2], current[3], full[2], full[3]);
     [x[0], x[1], y[0], y[1]]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::heatmap_sample_grid;
+    use crate::core::ResolutionMode;
+
+    #[test]
+    fn fixed_heatmap_grid_tracks_the_selected_budget_beyond_cell_size() {
+        let canvas = [700.0, 500.0];
+        let low = heatmap_sample_grid(ResolutionMode::Fixed, 2_000, 1_000, canvas, 2.0, 200_000);
+        let high = heatmap_sample_grid(ResolutionMode::Fixed, 2_000, 1_000, canvas, 2.0, 800_000);
+        assert!(low[0] * low[1] > 190_000);
+        assert!(high[0] * high[1] > 790_000);
+        assert!(high[0] * high[1] > low[0] * low[1]);
+    }
 }
