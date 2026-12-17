@@ -204,7 +204,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .field("min_width", "notice_display.min_width", RustType::F32)
         .generate("compiled_notice_display.rs")?;
     let mut gui_spacing = Config::new("../../settings/build/DIPfile")
-        .rust_struct("crate::app::ui_style::GuiSpacing")
+        .rust_struct("crate::app::shell::ui_style::GuiSpacing")
         .const_name("GUI_SPACING");
     for field in [
         "table_cell_padding_x",

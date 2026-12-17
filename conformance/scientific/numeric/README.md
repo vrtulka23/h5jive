@@ -21,7 +21,7 @@ python3 conformance/verify.py scientific-numeric
 The checks are named Rust integration tests in
 [cf_conformance.rs](../../../crates/data-source/tests/cf_conformance.rs).
 The table-cache regression in
-[table_reads.rs](../../../crates/h5jive/src/app/table_reads.rs) also verifies
+[table_reads.rs](../../../crates/h5jive/src/app/inspector/table_reads.rs) also verifies
 that asynchronous reads retain the backend's explicit missing mask.
 Review their fixtures and assertions along with the implementation references
 in the catalog. A PASS applies only to these seven requirements at the reported

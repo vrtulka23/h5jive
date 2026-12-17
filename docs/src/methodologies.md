@@ -366,7 +366,9 @@ extraction failure reports an error and leaves the bundled texture active.
 Background texture choice affects presentation only and does not change derived
 dataset statistics. The textures use one mip level; the bundled texture covers
 the whole world, and high-resolution regions are drawn only at or above their
-zoom threshold rather than being minified globally. Main implementation:
+zoom threshold rather than being minified globally. Background decoding and
+detail planning live in `rendering/earth.rs`, GPU texture registration in
+`rendering/textures.rs`, and download/cache policy and app lifecycle in
 `app/geo_texture.rs`.
 
 Large geolocated datasets first show a labeled sampled preview and then replace
@@ -445,8 +447,9 @@ sampled; they do not imply native resolution between samples.
 always suppressed while any figure mouse button is down, during wheel zoom,
 while the displayed raster is stale or at reduced screen resolution, and during
 figure export. Picking does not change rendering, source values, masks, or
-statistics. The shared traversal and picker are in `app/volume_raycast.rs`;
-interaction gating and tooltip composition are in `app/views/spatial3d/mod.rs`.
+statistics. The shared traversal and picker are in `rendering/volume.rs`; job,
+cache, and preview coordination are in `app/volume_raycast.rs`; interaction
+gating and tooltip composition are in `app/inspector/views/spatial3d/mod.rs`.
 
 ## Interpolation policy
 
@@ -519,8 +522,9 @@ dimensional analysis, or unit validation. Stored mode still shows declared
 source units alongside its explicit Stored selector. Index-based geometry and
 ticks retain their existing meaning; adding coordinate units does not turn
 index spacing into physical-distance spacing. Samples, masks, and derived
-statistics are unchanged. Implementation: `app/labels.rs`,
-`app/views/colorbar.rs`, `app/views/profiles.rs`, and `app/ui.rs`.
+statistics are unchanged. Implementation: `app/inspector/labels.rs`,
+`app/inspector/views/colorbar.rs`, `app/inspector/views/profiles.rs`, and
+`app/shell/ui.rs`.
 
 ### Data presentation
 
@@ -537,8 +541,8 @@ statistics are unchanged. Implementation: `app/labels.rs`,
   preserves completed caches; Update, a page change, or source invalidation permits
   another request. A native backend read already in progress finishes before its
   cancelled result is discarded. Text memory also depends on individual string sizes.
-  Implementations: `app/table_reads.rs`, `app/views/data.rs`,
-  `app/data_toolkit.rs`, and `app/views/spatial3d/mod.rs`.
+  Implementations: `app/inspector/table_reads.rs`, `app/inspector/views/data.rs`,
+  `app/inspector/data_toolkit.rs`, and `app/inspector/views/spatial3d/mod.rs`.
 - **Profiles (1D):** source samples against an index or coordinate axis, linear
   or logarithmic value scaling, optional top-to-bottom value origin via
   `viewer.views.profiles_1d.invert_value_axis`. All valid finite samples are
@@ -574,7 +578,7 @@ statistics are unchanged. Implementation: `app/labels.rs`,
   Rendered exports retain the current viewport and displayed sample detail.
   Navigation changes neither dataset statistics nor stored/exported arrays.
   Main implementations: `core/profile_view.rs`, `core/model.rs`,
-  `app/jobs.rs`, and `app/views/profiles.rs`.
+  `app/inspector/jobs.rs`, and `app/inspector/views/profiles.rs`.
 - **Slices (2D):** row 0 at the top by default to match table order, native zoom
   tiles after the overview, and optional bottom-left origin via
   `viewer.views.slice_2d.invert_row_axis`. Fill values start hidden while NaN
@@ -608,7 +612,7 @@ statistics are unchanged. Implementation: `app/labels.rs`,
   and globe views while NaN and infinities start visible; the value buttons
   change each class independently. There is no single-color override.
   This presentation change does not affect samples or derived statistics.
-  Color mapping is shared in `app/views/geospatial.rs`.
+  Color mapping is shared in `app/inspector/views/geospatial.rs`.
 
 Continuous color scales use the active data color profile and colormap.
 This includes the value-comparison plugin: both difference and ratio previews
@@ -640,8 +644,8 @@ Override these fields to choose categorical series colors. GUI themes and
 notice colors do not change series or comparison colors. Color choices affect
 presentation only; they do not change samples, comparisons, or statistics.
 Categorical colors do not guarantee distinctness for more than six lines.
-Shared heatmap registration is in `app/views/color.rs`, profile rendering in
-`app/views/profiles.rs`, and profile loading/validation in `app/settings.rs`.
+Shared heatmap registration is in `app/inspector/views/color.rs`, profile rendering in
+`app/inspector/views/profiles.rs`, and profile loading/validation in `app/settings.rs`.
 
 Logarithmic color scales use positive finite values only. Automatic 3D linear
 colors use the central 5–95% of ordinary values so rare extremes do not flatten
@@ -672,7 +676,7 @@ Changing the selected dataset, reloading it, or clearing the selection returns
 every graphical colorbar to **Auto** and discards fixed `Vmin`/`Vmax` values.
 Colorbar limits, clamp colors, and logarithmic spacing affect presentation
 only; they do not change source samples, masks, or derived statistics. The
-shared implementation is `app/views/colorbar.rs`.
+shared implementation is `app/inspector/views/colorbar.rs`.
 
 ## Figure export
 
@@ -687,7 +691,9 @@ background, and whether to include the title. Defaults come from
 `viewer.export.format`, `viewer.export.white_background`, and
 `viewer.export.include_title`. Files are written to
 `viewer.export.figure_directory`, falling back to the system Pictures folder and
-then the home folder.
+then the home folder. Native capture is in `platform/capture.rs`, composition
+and image/PDF encoding in `rendering/figure.rs`, and dialog validation, capture
+timing, notices, and file publication in `app/export.rs`.
 
 ## Interpretation limits
 
@@ -710,10 +716,10 @@ then the home folder.
 | Projected CRS parsing and geolocation | `crates/data-source/src/crs.rs`, `crates/data-source/src/geolocation.rs` |
 | Subset-export provenance metadata | `crates/data-source/src/subset/provenance.rs` |
 | Statistics and sampled approximations | `crates/data-source/src/statistics.rs` |
-| Map footprint and reduced-detail aggregation | `crates/h5jive/src/core/geospatial.rs`, `crates/h5jive/src/app/views/world_map/data.rs` |
-| Shared map/globe figure orchestration and resolution badge | `crates/h5jive/src/app/views/geo_figure.rs` |
-| Colorbar rendering, value badge, and side-legend geometry | `crates/h5jive/src/app/views/colorbar.rs`, `crates/h5jive/src/app/views/figure_layout.rs` |
+| Map footprint and reduced-detail aggregation | `crates/h5jive/src/core/geospatial.rs`, `crates/h5jive/src/app/inspector/views/world_map/data.rs` |
+| Shared map/globe figure orchestration and resolution badge | `crates/h5jive/src/app/inspector/views/geo_figure.rs` |
+| Colorbar rendering, value badge, and side-legend geometry | `crates/h5jive/src/app/inspector/views/colorbar.rs`, `crates/h5jive/src/app/inspector/views/figure_layout.rs` |
 | Adaptive/Fixed resolution policy and point budgets | `crates/h5jive/src/core/resolution.rs`, `crates/h5jive/src/app/resolution.rs` |
-| 3D raycast and volume previews | `crates/h5jive/src/app/volume_raycast.rs` |
-| Export figure composition | `crates/h5jive/src/app/export.rs` and the view-specific figure modules |
+| 3D raycast and volume previews | `crates/h5jive/src/rendering/volume.rs`, `crates/h5jive/src/app/volume_raycast.rs` |
+| Export figure composition | `crates/h5jive/src/rendering/figure.rs`, `crates/h5jive/src/platform/capture.rs`, `crates/h5jive/src/app/export.rs`, and the view-specific figure modules |
 | Runtime defaults and limits | `settings/runtime/` and `settings/build/resource_limits.dip` |

@@ -1,4 +1,5 @@
 use super::*;
+use crate::platform::directories::{system_pictures_directory, user_home_directory};
 use serde::{Deserialize, Serialize};
 
 mod overrides;
@@ -1665,7 +1666,7 @@ impl Settings {
         let file_shortcuts = read_file_shortcuts(&dip, settings_root)?;
         let example_files = read_example_files(&project);
         let example_pairs = read_example_pairs(&project);
-        let home_directory = super::user_home_directory();
+        let home_directory = user_home_directory();
         let earth_background_enabled = values.boolean("views.earth_background.enabled")?;
         let earth_background_path = resolve_configured_file(
             &values.string("views.earth_background.path")?,

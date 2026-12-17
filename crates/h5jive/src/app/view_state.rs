@@ -1,6 +1,12 @@
 //! State groups owned by the application shell.
-use super::update::{InstallOutcome, ReleaseInfo, UpdateCheckRequest, UpdateInstallRequest};
+use super::update::{ReleaseInfo, UpdateCheckRequest, UpdateInstallRequest};
 use super::*;
+use crate::platform::update::InstallOutcome;
+use crate::rendering::{
+    earth::{EarthBackgroundImage, EarthDetailRequest},
+    textures::RegisteredTexture,
+    volume::VolumeRotation,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SectionHelpDetails {
@@ -324,8 +330,8 @@ pub(super) struct VolumeState {
     pub(super) refine_generation: Arc<AtomicU64>,
     pub(super) raster_generation: Arc<AtomicU64>,
     pub(super) navigation_at: Option<Instant>,
-    pub(super) raster: Option<(VolumeRasterKey, RegisteredVolumeRaster)>,
-    pub(super) overview_raster: Option<(VolumeRasterKey, RegisteredVolumeRaster)>,
+    pub(super) raster: Option<(VolumeRasterKey, RegisteredTexture)>,
+    pub(super) overview_raster: Option<(VolumeRasterKey, RegisteredTexture)>,
     pub(super) raster_job: Option<VolumeRasterJob>,
     pub(super) raster_cancelled: Option<VolumeRasterKey>,
     pub(super) draft_slice: Option<VolumeSlice>,
@@ -499,7 +505,7 @@ pub(super) struct PaneState {
     pub(super) table_scroll_to_row: Option<usize>,
     pub(super) find_replace_dialog: Option<FindReplaceDialog>,
     pub(super) region_cache: Vec<(RegionKey, Arc<Result<Region, String>>)>,
-    pub(super) table_reads: super::table_reads::TableReads,
+    pub(super) table_reads: super::inspector::table_reads::TableReads,
     pub(super) coordinates_cache: Option<Result<Vec<CoordinateAxis>, String>>,
     pub(super) coordinate_value_cache: HashMap<(usize, usize), Option<String>>,
     pub(super) value_visibility: ValueVisibility,
@@ -529,7 +535,7 @@ impl PaneState {
             table_scroll_to_row: None,
             find_replace_dialog: None,
             region_cache: Vec::new(),
-            table_reads: super::table_reads::TableReads::default(),
+            table_reads: super::inspector::table_reads::TableReads::default(),
             coordinates_cache: None,
             coordinate_value_cache: HashMap::new(),
             value_visibility: ValueVisibility {

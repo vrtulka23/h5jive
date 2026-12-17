@@ -5,6 +5,8 @@ pub(super) const RESOLUTION_MODE_TIPS: [&str; 2] = [
     "Adaptive resolution follows zoom and uses coarse overview data while detailed data loads.",
     "Fixed resolution uses a chosen percentage of the full native resolution at every zoom level.",
 ];
+const RESOLUTION_PERCENT_LABEL: &str = "Percentage of native resolution";
+const RESOLUTION_PANEL_PADDING: f32 = 10.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ResolutionLimit {
@@ -138,6 +140,22 @@ fn wrap_resolution_note(ui: &Ui, text: &str, width: f32) -> Vec<String> {
     lines
 }
 
+fn resolution_panel_width(
+    badge_width: f32,
+    segmented_width: f32,
+    slider_label_width: f32,
+    slider_width: f32,
+    note_min_width: f32,
+    panel_max_width: f32,
+) -> f32 {
+    badge_width
+        .max(segmented_width + 2.0 * RESOLUTION_PANEL_PADDING)
+        .max(slider_width + 2.0 * RESOLUTION_PANEL_PADDING)
+        .max(slider_label_width + 2.0 * RESOLUTION_PANEL_PADDING)
+        .max(note_min_width)
+        .min(panel_max_width.max(badge_width))
+}
+
 /// True when the pointer is over the resolution control (using last frame's
 /// rectangles) or a slider interaction is still active.
 pub(super) fn resolution_captures_pointer(ui: &Ui, state: &ResolutionState) -> bool {
@@ -208,15 +226,20 @@ pub(super) fn draw_resolution_control(
             .is_some_and(|rect| rect_contains(rect, mouse));
     let badge_hover = rect_contains(badge_rect, mouse);
 
-    let panel_padding = 10.0;
+    let panel_padding = RESOLUTION_PANEL_PADDING;
     let slider_width = 150.0;
     let segmented_width = segmented_toggle_min_width(ui, RESOLUTION_MODE_LABELS);
+    let slider_label_width = ui.calc_text_size(RESOLUTION_PERCENT_LABEL)[0];
     let note_min_width = if cap_note.is_some() { 250.0 } else { 0.0 };
-    let panel_width = badge_width
-        .max(segmented_width + 2.0 * panel_padding)
-        .max(slider_width + 2.0 * panel_padding)
-        .max(note_min_width)
-        .min((figure_width - 2.0 * PLOT_BADGE_INSET).max(badge_width));
+    let panel_max_width = (figure_width - 2.0 * PLOT_BADGE_INSET).max(badge_width);
+    let panel_width = resolution_panel_width(
+        badge_width,
+        segmented_width,
+        slider_label_width,
+        slider_width,
+        note_min_width,
+        panel_max_width,
+    );
     let note_lines = cap_note.as_deref().map_or_else(Vec::new, |text| {
         wrap_resolution_note(ui, text, panel_width - 2.0 * panel_padding)
     });
@@ -294,7 +317,7 @@ pub(super) fn draw_resolution_control(
         draw.add_text(
             [panel_left + panel_padding, slider_label_y],
             palette.text,
-            "Percentage of native resolution",
+            RESOLUTION_PERCENT_LABEL,
         );
         if limit.max_percent == 0 {
             draw.add_text([panel_left + panel_padding, slider_y], palette.muted, "<1%");
@@ -369,8 +392,17 @@ pub(super) fn draw_resolution_control(
 
 #[cfg(test)]
 mod tests {
-    use super::{ResolutionLimit, ResolutionState};
+    use super::{
+        resolution_panel_width, ResolutionLimit, ResolutionState, RESOLUTION_PANEL_PADDING,
+    };
     use crate::core::ResolutionMode;
+
+    #[test]
+    fn resolution_panel_includes_native_percent_label_width() {
+        let label_width = 210.0;
+        let width = resolution_panel_width(170.0, 130.0, label_width, 150.0, 0.0, 500.0);
+        assert_eq!(width, label_width + 2.0 * RESOLUTION_PANEL_PADDING);
+    }
 
     #[test]
     fn fixed_limit_reports_maximum_and_ceiling_note() {

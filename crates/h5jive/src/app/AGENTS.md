@@ -1,23 +1,28 @@
 # App conventions
 
-This directory owns the native Dear ImGui UI, view controls, rendering,
-settings, exports, and background job coordination. `../app.rs` declares the
-application shell and wires these modules together. Cohesive state groups live
-in `view_state.rs` (`SessionState`, `WorkspaceState`, `DatasetState`,
-`HeatmapState`, `ProfileState`, `VolumeState`, `GeoState`); add fields to the
-owning group rather than growing `App`. `MetadataState` owns the metadata editor
-state and its read/write jobs. Read `docs/src/development.md` before
-changing a cross-cutting flow.
+This directory owns the native Dear ImGui UI, session and pane state, settings,
+exports, and background job coordination. Prepared-data rendering lives in
+`../rendering/`, and native operations live in `../platform/`. `../app.rs`
+declares the application root and wires the feature groups together. Cohesive
+state groups live in `view_state.rs` (`SessionState`, `WorkspaceState`,
+`DatasetState`, `HeatmapState`, `ProfileState`, `VolumeState`, `GeoState`); add
+fields to the owning group rather than growing `App`. `MetadataState` owns the
+metadata editor state and its read/write jobs. Read `docs/src/development.md`
+before changing a cross-cutting flow.
 
-1. Keep rendering and interaction in `views/`, `details/`, `layout.rs`, or
-   focused UI helpers. Put GUI-independent data calculations and slice models
-   in `../core/`. Reuse `h5jive-data` for file access. Plugins belong in
-   `../plugins/`, with their own scoped `AGENTS.md`.
+1. Keep UI and interaction in the feature groups: `inspector/` owns views,
+   details, labels, data toolkit, table reads, and pane jobs; `browser/` owns
+   dataset catalog browsing; `shell/` owns layout, menus, shared UI, notices,
+   file pickers, and workspace navigation. Put rendering calculations in
+   `../rendering/`, native operations in `../platform/`, and GUI-independent
+   data calculations and slice models in `../core/`. Reuse `h5jive-data` for
+   file access. Plugins belong in `../plugins/`, with their own scoped
+   `AGENTS.md`.
 2. Keep source and dataset identity explicit as `(file slot, dataset path)`.
    Files A and B come from the same `App.session.files` slots throughout the UI.
    When a file or selection changes, invalidate dependent caches and jobs;
-   follow the existing reset and generation patterns in `layout.rs` and
-   `jobs.rs`.
+   follow the existing reset and generation patterns in `shell/layout.rs` and
+   `inspector/jobs.rs`.
 3. Do costly file reads and refinements outside the frame loop. Start work with
    `BackgroundJob` or `ProgressJob`; they own worker threads, cancellation, and
    stale-result rejection. Do not add raw channel receivers or `try_recv` loops
@@ -40,8 +45,8 @@ changing a cross-cutting flow.
    pass the CIELAB contrast validation in `settings.rs` against the sampled
    active colormap and the other special colors.
    All buttons, including modal popup and dialog buttons, use the global button
-   colors from `ui_style.rs`, applied by `layout.rs`. Reuse the shared spacing
-   roles and text helpers from `ui_style.rs` for panels, compact controls,
+   colors from `shell/ui_style.rs`, applied by `shell/layout.rs`. Reuse the shared spacing
+   roles and text helpers from `shell/ui_style.rs` for panels, compact controls,
    dialog content, empty states, and inline validation. Do not locally override
    `StyleColor::Button`,
    `ButtonHovered`, or `ButtonActive` for popup actions, and do not reintroduce
@@ -55,7 +60,7 @@ changing a cross-cutting flow.
    Help-menu popups use "Help" as their window title; put the specific topic
    title as the first heading inside the dialog rather than duplicating it in
    the window chrome.
-   Help content uses the reusable `ui.rs` helpers: `help_title` for the topic
+   Help content uses the reusable `shell/ui.rs` helpers: `help_title` for the topic
    title, `help_heading` for accent-colored section headings,
    `help_paragraph` for muted wrapped explanation, and `help_code_block` for
    framed copy-ready examples. Label which file each example belongs to and
@@ -82,19 +87,19 @@ changing a cross-cutting flow.
      default UI font and render as `?`.
    - Never add a footer Close/Cancel button or duplicate the title, window
      size, padding, scroll child, or modal-open handling in a help caller.
-   Add a topic in `layout.rs` when adding an inspector view or workspace section.
+   Add a topic in `shell/layout.rs` when adding an inspector view or workspace section.
    Give new interactive controls a short Tutorial tip through `item_tip` in
-   `tutorial_tips.rs`. Preserve the normal tooltip when Tutorial tips are off; use an
+   `shell/tutorial_tips.rs`. Preserve the normal tooltip when Tutorial tips are off; use an
    empty normal text if the control has no existing tooltip. Keep tips focused
    on the action the user can take. Use `item_plain_tip` or `show_plain_tip`
    for other tooltips so their text has the same padding.
    For non-interactive labels or sections that need a brief introduction, use
-   the shared `tutorial_hint` helper in `ui.rs`: a small circled `?` with a
+   the shared `tutorial_hint` helper in `shell/ui.rs`: a small circled `?` with a
    hover-only tooltip, not a clickable Help button. The helper applies the
    Tutorial tips visibility rule.
    Add transient application state notices with `App::show_notice` or the
    shared `NoticeCenter` and route all of them through the top-center status
-   stack in `layout.rs` and `draw_notice_bubble` in `ui.rs`. This covers file
+   stack in `shell/layout.rs` and `draw_notice_bubble` in `shell/ui.rs`. This covers file
    opens, dataset scans and metadata, exports, searches, edits, view jobs, and
    plugin jobs. Derive loading text from active work; do not render separate
    loading, progress, or job-completion text inline. Loading bubbles are

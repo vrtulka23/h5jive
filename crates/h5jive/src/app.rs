@@ -1,60 +1,41 @@
 mod background_job;
-mod data_toolkit;
-mod dataset_browser;
-mod dataset_picker;
-mod details;
+mod browser;
 mod export;
-mod file_drop;
-mod file_path_field;
 mod geo_texture;
-mod jobs;
-mod labels;
-mod layout;
+mod inspector;
 mod lifecycle;
 mod model;
-mod monitor;
 mod mutations;
 #[path = "plugins/mod.rs"]
 mod plugins;
 mod resolution;
 mod settings;
-mod startup_error;
+mod shell;
 mod state;
-mod table_reads;
-mod tutorial_tips;
-mod ui;
-mod ui_style;
 mod update;
 mod value_visibility;
 mod view_state;
-mod views;
-pub(crate) use views::coastlines;
 mod volume_raycast;
 
 use crate::core::*;
 use background_job::*;
-use dataset_browser::*;
-use dataset_picker::*;
+use browser::*;
 use export::*;
-use file_drop::*;
-use file_path_field::*;
 use geo_texture::*;
-use labels::*;
+use inspector::*;
 use model::*;
-use monitor::*;
 use mutations::*;
 use plugins::PluginLoadingTask;
 use resolution::*;
 use settings::*;
-pub(crate) use startup_error::report_startup_error;
+use shell::*;
 use state::*;
-use tutorial_tips::*;
-use ui::*;
-use ui_style::*;
 use value_visibility::*;
 use view_state::*;
-use views::*;
 use volume_raycast::*;
+
+pub(crate) use inspector::views::coastlines;
+pub(crate) use shell::report_startup_error;
 
 use dear_app::{
     imgui::{
@@ -129,10 +110,6 @@ fn present_mode_for_display(forwarded_x11: bool) -> wgpu::PresentMode {
     }
 }
 
-fn volume_camera_distance(scale: [f32; 3]) -> f32 {
-    (scale.iter().sum::<f32>() * 2.0).max(1.0)
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PlotNavAction {
     None,
@@ -141,9 +118,6 @@ enum PlotNavAction {
     ZoomOut,
     ZoomIn,
 }
-
-#[derive(Clone, Copy)]
-struct VolumeRotation([f32; 4]);
 
 #[derive(Clone, Copy)]
 struct GlobeRotation {
@@ -246,7 +220,8 @@ impl Application for App {
     }
 
     fn configure_imgui(&mut self, context: &mut InitContext<'_>) -> Result<(), RunError> {
-        self.display_backend = display_backend_name(context.window(), self.wayland_session);
+        self.display_backend =
+            crate::platform::launch::display_backend_name(context.window(), self.wayland_session);
         context
             .imgui()
             .font_atlas()
@@ -438,7 +413,7 @@ impl FilePickerTarget {
     }
     fn accepts(self, path: &std::path::Path) -> bool {
         if let Self::Input(_) = self {
-            return layout::is_supported_input_file(path);
+            return shell::layout::is_supported_input_file(path);
         }
         match path
             .extension()
@@ -486,9 +461,9 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let (inspect, view_override, inputs) = parse_startup_args(&args)?;
-    let wayland_session = was_wayland_session();
+    let wayland_session = crate::platform::launch::was_wayland_session();
     if !inspect {
-        prefer_xwayland_for_file_drops();
+        crate::platform::launch::prefer_xwayland_for_file_drops();
     }
     let forwarded_x11 = is_forwarded_x11();
     let mut settings = Settings::load()?;
@@ -637,51 +612,6 @@ pub(crate) fn run_update_if_requested(args: &[String]) -> Option<Result<(), Stri
         .then(|| update::run(&args[1..]))
 }
 
-#[cfg(target_os = "linux")]
-fn prefer_xwayland_for_file_drops() {
-    // dear-app constructs winit's event loop internally. Winit 0.30 chooses
-    // Wayland before X11 when both displays are advertised, but its Wayland
-    // backend does not deliver file-drop events.
-    if env::var("DISPLAY").is_ok_and(|display| !display.is_empty())
-        && env::var("H5JIVE_WINDOW_BACKEND").as_deref() != Ok("wayland")
-    {
-        env::remove_var("WAYLAND_DISPLAY");
-        env::remove_var("WAYLAND_SOCKET");
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-fn prefer_xwayland_for_file_drops() {}
-
-#[cfg(target_os = "linux")]
-fn was_wayland_session() -> bool {
-    ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
-        .iter()
-        .any(|name| env::var(name).is_ok_and(|value| !value.is_empty()))
-        || env::var("XDG_SESSION_TYPE").as_deref() == Ok("wayland")
-}
-
-#[cfg(not(target_os = "linux"))]
-fn was_wayland_session() -> bool {
-    false
-}
-
-fn display_backend_name(
-    window: &winit::window::Window,
-    wayland_session: bool,
-) -> Option<&'static str> {
-    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-
-    match window.window_handle().ok()?.as_raw() {
-        RawWindowHandle::AppKit(_) => Some("WindowServer"),
-        RawWindowHandle::Win32(_) => Some("Windows"),
-        RawWindowHandle::Wayland(_) => Some("Wayland"),
-        RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_) if wayland_session => Some("XWayland"),
-        RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_) => Some("X11"),
-        _ => None,
-    }
-}
-
 fn parse_startup_args(
     args: &[String],
 ) -> Result<(bool, Option<ViewMode>, Vec<(PathBuf, Option<String>)>), String> {
@@ -743,23 +673,6 @@ fn parse_input_spec(arg: &str) -> Result<(PathBuf, Option<String>), String> {
     } else {
         Ok((PathBuf::from(arg), None))
     }
-}
-
-fn user_home_directory() -> Option<PathBuf> {
-    let home = if cfg!(windows) {
-        env::var_os("USERPROFILE")
-            .or_else(|| env::var_os("HOME"))
-            .or_else(|| {
-                let drive = env::var_os("HOMEDRIVE")?;
-                let path = env::var_os("HOMEPATH")?;
-                let mut home = PathBuf::from(drive);
-                home.push(path);
-                Some(home.into_os_string())
-            })
-    } else {
-        env::var_os("HOME")
-    };
-    home.map(PathBuf::from).filter(|path| path.is_dir())
 }
 
 fn resolve_startup_selection(

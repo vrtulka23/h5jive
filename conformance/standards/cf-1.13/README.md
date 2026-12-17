@@ -71,17 +71,17 @@ for its assertions, not proof of every clause in the referenced CF chapter.
 | Default fills | [numeric.rs](../../../crates/data-source/src/numeric.rs) | `cf_netcdf_default_fill_and_implicit_limits_respect_storage_precision` |
 | Implicit limits | [numeric.rs](../../../crates/data-source/src/numeric.rs) | `cf_explicit_integer_fill_defines_implicit_range_unless_limits_are_declared` |
 | Exact integer masks | [integer.rs](../../../crates/data-source/src/numeric/integer.rs) | `scientific_integer_masks_keep_adjacent_64_bit_values_distinct` |
-| Geospatial special-value colors | [geospatial.rs](../../../crates/h5jive/src/app/views/geospatial.rs) | `app::views::geospatial::tests::geospatial_observation_colors_preserve_explicit_special_classes` |
+| Geospatial special-value colors | [geospatial.rs](../../../crates/h5jive/src/app/inspector/views/geospatial.rs) | `app::inspector::views::geospatial::tests::geospatial_observation_colors_preserve_explicit_special_classes` |
 | Calendar arithmetic | [cf/time.rs](../../../crates/data-source/src/cf/time.rs) | `cf_calendar_dates_keep_their_calendar_and_reform_rules` |
 | Calendar policy | [cf/time.rs](../../../crates/data-source/src/cf/time.rs) | `cf_calendar_date_filters_support_model_dates_and_reject_unknown_calendars` |
 | Group scope | [cf/mod.rs](../../../crates/data-source/src/cf/mod.rs) | `cf_references_obey_group_scope_and_explicit_paths` |
 | Geographic units | [geolocation.rs](../../../crates/data-source/src/geolocation.rs) | `cf_geographic_unit_aliases_do_not_turn_rotated_axes_into_geographic_axes` |
 | Projected grid mapping | [crs.rs](../../../crates/data-source/src/crs.rs), [geolocation.rs](../../../crates/data-source/src/geolocation.rs) | `cf_projected_grid_mapping_geolocates_transverse_mercator_axes` |
-| Projected map loading | [geospatial.rs](../../../crates/h5jive/src/core/geospatial.rs) | `app::views::world_map::data::tests::projected_utm_grid_geolocates_derives_footprints_and_aggregates_on_map` |
+| Projected map loading | [geospatial.rs](../../../crates/h5jive/src/core/geospatial.rs) | `app::inspector::views::world_map::data::tests::projected_utm_grid_geolocates_derives_footprints_and_aggregates_on_map` |
 | Projected axis units and CF datum rejection | [geolocation.rs](../../../crates/data-source/src/geolocation.rs) | `cf_projected_geolocation_normalizes_units_and_rejects_unsupported_crs` |
 | WKT datum and unit rejection | [crs.rs](../../../crates/data-source/src/crs.rs) | `crs::tests::rejects_non_wgs84_datums_and_non_metre_degree_wkt` |
 | Date-line flat-map fit | [geospatial.rs](../../../crates/h5jive/src/core/geospatial.rs) | `core::geospatial::cell_tests::flat_map_fit_keeps_dateline_samples_and_footprints_visible` |
-| Close-up globe detail coverage | [globe/mod.rs](../../../crates/h5jive/src/app/views/globe/mod.rs) | `app::views::globe::centering_tests::close_zoom_texture_mesh_covers_the_entire_detail_window` |
+| Close-up globe detail coverage | [globe/mod.rs](../../../crates/h5jive/src/app/inspector/views/globe/mod.rs) | `app::inspector::views::globe::centering_tests::close_zoom_texture_mesh_covers_the_entire_detail_window` |
 | Model-calendar export | [subset/](../../../crates/data-source/src/subset/) | `cf_native_and_series_exports_exclude_vector_missing_values_and_keep_model_calendar` |
 | Physical export representation | [subset/](../../../crates/data-source/src/subset/) | `cf_all_subset_exports_write_physical_values_and_compatible_metadata` |
 | CF-1.13 declaration and generated metadata | [subset/](../../../crates/data-source/src/subset/) | `cf_exports_declare_cf_1_13_and_required_coordinate_metadata` |
@@ -148,7 +148,7 @@ New exact tests supplement the table above:
 - `cf_exports_drop_placeholder_standard_names`
 - `cf_generic_dimension_coordinates_take_precedence_over_dipl_fallback`
 - `cf_projected_grid_mapping_geolocates_transverse_mercator_axes`
-- `app::views::world_map::data::tests::projected_utm_grid_geolocates_derives_footprints_and_aggregates_on_map`
+- `app::inspector::views::world_map::data::tests::projected_utm_grid_geolocates_derives_footprints_and_aggregates_on_map`
 - `core::cf_conformance::tests::cf_gui_consumers_preserve_valid_decoded_fill_collisions`
 - `core::cf_conformance::tests::cf_gui_consumers_preserve_adjacent_64_bit_integer_masks`
 - `core::cf_conformance::tests::cf_geographic_aggregation_keeps_averages_equal_to_stored_fill`

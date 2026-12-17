@@ -1,6 +1,12 @@
-//! Exact, screen-space rendering of native volume cells.
+//! App-owned job, cache, and preview coordination for exact volume renders.
 use super::*;
-use dear_app::{ExternalTextureHandle, GpuApi, GpuGeneration};
+use crate::rendering::{
+    textures::{
+        upload_volume_raster as upload_rendered_volume, RegisteredTexture, TextureUploadError,
+    },
+    volume::{pick_volume_voxel, render_exact_volume, VolumeRenderRequest, VolumeVoxelHit},
+};
+use dear_app::GpuApi;
 
 #[derive(Clone, PartialEq)]
 pub(super) struct VolumeRasterKey {
@@ -21,18 +27,41 @@ pub(super) struct VolumeRasterKey {
     pub(super) special_colors: [[f32; 4]; 4],
 }
 
-pub(super) struct RegisteredVolumeRaster {
-    _texture: wgpu::Texture,
-    _view: wgpu::TextureView,
-    _handle: ExternalTextureHandle,
-    pub(super) id: dear_app::imgui::TextureId,
-    generation: GpuGeneration,
-}
-
 pub(super) struct VolumeRasterRequest {
     pub(super) key: VolumeRasterKey,
     pub(super) layers: Vec<Arc<ExactVolumeData>>,
     pub(super) colors: [[f32; 4]; 256],
+}
+
+impl VolumeRasterRequest {
+    fn render_request(&self) -> VolumeRenderRequest {
+        VolumeRenderRequest {
+            layers: self.layers.clone(),
+            layer_slices: self
+                .key
+                .layer_keys
+                .iter()
+                .map(|layer| layer.slice.clone())
+                .collect(),
+            target_slice: self.key.volume.slice.clone(),
+            size: self.key.size,
+            render_size: self.key.render_size,
+            center: self.key.center,
+            scale: self.key.scale,
+            rotation: self.key.rotation,
+            opacity: self.key.opacity,
+            back_brightness: self.key.back_brightness,
+            range: self.key.range,
+            logarithmic: self.key.logarithmic,
+            visibility: self.key.visibility,
+            colors: self.colors,
+            special_colors: self.key.special_colors,
+        }
+    }
+
+    pub(super) fn pick_voxel(&self, screen: [f32; 2], rank: usize) -> Option<VolumeVoxelHit> {
+        pick_volume_voxel(&self.render_request(), screen, rank)
+    }
 }
 
 pub(super) struct VolumeRasterJob {
@@ -74,6 +103,22 @@ fn prefer_wider_overview(
         && overview.rotation == requested.rotation
 }
 
+fn upload_volume_raster(
+    gpu: &mut GpuApi<'_>,
+    key: &VolumeRasterKey,
+    rgba: &[u8],
+) -> Result<RegisteredTexture, String> {
+    upload_rendered_volume(gpu, key.render_size, rgba).map_err(|error| match error {
+        TextureUploadError::InvalidSize => {
+            "the rendered image size did not match the requested size".to_owned()
+        }
+        TextureUploadError::Register => {
+            "the GPU could not register the rendered texture".to_owned()
+        }
+        TextureUploadError::Resolve => "the GPU could not resolve the rendered texture".to_owned(),
+    })
+}
+
 impl App {
     pub(super) fn poll_volume_raster(&mut self, gpu: &mut GpuApi<'_>) {
         if self
@@ -81,7 +126,7 @@ impl App {
             .volume
             .raster
             .as_ref()
-            .is_some_and(|(_, raster)| raster.generation != gpu.generation())
+            .is_some_and(|(_, raster)| raster.generation() != gpu.generation())
         {
             self.pane.volume.raster = None;
         }
@@ -90,7 +135,7 @@ impl App {
             .volume
             .overview_raster
             .as_ref()
-            .is_some_and(|(_, raster)| raster.generation != gpu.generation())
+            .is_some_and(|(_, raster)| raster.generation() != gpu.generation())
         {
             self.pane.volume.overview_raster = None;
         }
@@ -166,11 +211,12 @@ impl App {
             self.pane.volume.raster_job = None;
         }
         let key = request.key.clone();
+        let render_request = request.render_request();
         let generation = GenerationToken::capture(&self.pane.view_load_generation);
         let refinement = GenerationToken::capture(&self.pane.volume.raster_generation);
         let mut job = BackgroundJob::default();
         job.start(key.clone(), move |job_cancelled| {
-            let image = render_exact_volume_with_cancel(&request, &|| {
+            let image = render_exact_volume(&render_request, &|| {
                 job_cancelled() || generation.is_stale() || refinement.is_stale()
             });
             Ok(image)
@@ -242,7 +288,7 @@ impl App {
             .or(overview)
             .or(current)?;
         let (min, max) = volume_preview_rect(cached, key);
-        Some((cached.clone(), raster.id, min, max))
+        Some((cached.clone(), raster.id(), min, max))
     }
 }
 
@@ -262,746 +308,30 @@ fn volume_preview_rect(old: &VolumeRasterKey, new: &VolumeRasterKey) -> ([f32; 2
     (min, max)
 }
 
-fn upload_volume_raster(
-    gpu: &mut GpuApi<'_>,
-    key: &VolumeRasterKey,
-    rgba: &[u8],
-) -> Result<RegisteredVolumeRaster, String> {
-    let [width, height] = key.render_size;
-    if rgba.len() != width as usize * height as usize * 4 {
-        return Err("the rendered image size did not match the requested size".to_owned());
-    }
-    let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
-        label: Some("Exact 3D projection ray cast"),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        // ImGui's legend sends its colors as vertex values. Keep the raster
-        // texture in the same color space so both take the same output path.
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    gpu.queue().write_texture(
-        texture.as_image_copy(),
-        rgba,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(width * 4),
-            rows_per_image: Some(height),
-        },
-        texture.size(),
-    );
-    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-    let handle = gpu
-        .register_external_texture(&view)
-        .map_err(|_| "the GPU could not register the rendered texture".to_owned())?;
-    let id = gpu
-        .resolve_external_texture(handle)
-        .map_err(|_| "the GPU could not resolve the rendered texture".to_owned())?;
-    Ok(RegisteredVolumeRaster {
-        _texture: texture,
-        _view: view,
-        _handle: handle,
-        id,
-        generation: gpu.generation(),
-    })
-}
-
-fn rotate(q: [f32; 4], point: [f32; 3]) -> [f32; 3] {
-    let [w, x, y, z] = q;
-    let cross = |a: [f32; 3], b: [f32; 3]| {
-        [
-            a[1] * b[2] - a[2] * b[1],
-            a[2] * b[0] - a[0] * b[2],
-            a[0] * b[1] - a[1] * b[0],
-        ]
-    };
-    let t = cross([x, y, z], point).map(|value| value * 2.0);
-    let u = cross([x, y, z], t);
-    std::array::from_fn(|axis| point[axis] + w * t[axis] + u[axis])
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct VolumeColorScale {
-    range: Option<(f64, f64)>,
-    logarithmic: bool,
-}
-
-impl VolumeColorScale {
-    pub(super) fn new(range: Option<(f64, f64)>, logarithmic: bool) -> Self {
-        Self {
-            range: sanitize_color_range(range, logarithmic).filter(|(min, max)| max > min),
-            logarithmic,
-        }
-    }
-
-    pub(super) fn fraction(self, value: f64) -> f32 {
-        color_fraction(value, self.range, self.logarithmic)
-    }
-
-    #[cfg(test)]
-    pub(super) fn value(self, fraction: f64) -> Option<f64> {
-        color_value_at_fraction(fraction, self.range, self.logarithmic)
-    }
-}
-
-#[cfg(test)]
-fn render_exact_volume(request: &VolumeRasterRequest) -> Vec<u8> {
-    render_exact_volume_with_cancel(request, &|| false)
-}
-
-fn render_exact_volume_with_cancel(
-    request: &VolumeRasterRequest,
-    cancelled: &(dyn Fn() -> bool + Sync),
-) -> Vec<u8> {
-    let [width, height] = request.key.render_size;
-    let mut image = vec![0; width as usize * height as usize * 4];
-    let special_bounds = visible_special_bounds(request);
-    let workers = thread::available_parallelism()
-        .map_or(1, |n| n.get())
-        .min(8);
-    let rows_per_worker = (height as usize + workers - 1) / workers;
-    let chunk_bytes = rows_per_worker * width as usize * 4;
-    let special_bounds = special_bounds.as_slice();
-    thread::scope(|scope| {
-        for (worker, chunk) in image.chunks_mut(chunk_bytes).enumerate() {
-            scope.spawn(move || {
-                for (row, pixels) in chunk.chunks_mut(width as usize * 4).enumerate() {
-                    if cancelled() {
-                        break;
-                    }
-                    let y = worker * rows_per_worker + row;
-                    for (x, pixel) in pixels.chunks_mut(4).enumerate() {
-                        pixel.copy_from_slice(&raycast_pixel_with_special_search(
-                            request,
-                            (x as f32 + 0.5) * request.key.size[0] as f32 / width as f32,
-                            (y as f32 + 0.5) * request.key.size[1] as f32 / height as f32,
-                            special_bounds,
-                        ));
-                    }
-                }
-            });
-        }
-    });
-    image
-}
-
-fn ray_bounds_interval(
-    bounds: [[f32; 2]; 3],
-    origin: [f32; 3],
-    direction: [f32; 3],
-) -> Option<(f32, f32)> {
-    let mut entry = f32::NEG_INFINITY;
-    let mut exit = f32::INFINITY;
-    for axis in 0..3 {
-        let [low, high] = bounds[axis];
-        if direction[axis].abs() < 1e-9 {
-            if origin[axis] < low || origin[axis] >= high {
-                return None;
-            }
-            continue;
-        }
-        let a = (low - origin[axis]) / direction[axis];
-        let b = (high - origin[axis]) / direction[axis];
-        entry = entry.max(a.min(b));
-        exit = exit.min(a.max(b));
-    }
-    (exit > entry.max(0.0)).then_some((entry.max(0.0), exit))
-}
-
-fn volume_ray_interval(
-    data: &ExactVolumeData,
-    origin: [f32; 3],
-    direction: [f32; 3],
-) -> Option<(f32, f32)> {
-    ray_bounds_interval(data.bounds, origin, direction)
-}
-
-fn visible_special_bounds(request: &VolumeRasterRequest) -> Vec<[[f32; 2]; 3]> {
-    if request.key.opacity >= 1.0 {
-        return Vec::new();
-    }
-    request
-        .layers
-        .iter()
-        .filter_map(|data| {
-            let mut min = [usize::MAX; 3];
-            let mut max = [0; 3];
-            for (offset, &special) in data.specials.iter().enumerate() {
-                let visible = match special {
-                    1 => request.key.visibility.fill,
-                    2 => request.key.visibility.nan,
-                    3 => request.key.visibility.positive_inf,
-                    4 => request.key.visibility.negative_inf,
-                    _ => false,
-                };
-                if visible {
-                    for axis in 0..3 {
-                        let index = (offset / data.strides[axis].max(1)) % data.dimensions[axis];
-                        min[axis] = min[axis].min(index);
-                        max[axis] = max[axis].max(index);
-                    }
-                }
-            }
-            (min[0] != usize::MAX).then(|| {
-                std::array::from_fn(|axis| {
-                    let [low, high] = data.bounds[axis];
-                    let width = (high - low) / data.dimensions[axis] as f32;
-                    [
-                        high - width * (max[axis] + 1) as f32,
-                        high - width * min[axis] as f32,
-                    ]
-                })
-            })
-        })
-        .collect()
-}
-
-fn past_ray_boundary(boundary: f32) -> f32 {
-    // A fixed offset is lost to f32 rounding when zoom makes ray distances
-    // large. Move several representable steps so the next cell is sampled.
-    boundary + (boundary.abs().max(1.0) * f32::EPSILON * 8.0).max(1e-5)
-}
-
-fn volume_camera_ray(
-    center: [f32; 2],
-    scale: [f32; 3],
-    rotation: [f32; 4],
-    screen: [f32; 2],
-) -> ([f32; 3], [f32; 3]) {
-    let inverse = [rotation[0], -rotation[1], -rotation[2], -rotation[3]];
-    let camera_distance = volume_camera_distance(scale);
-    let origin = rotate(inverse, [0.0, 0.0, camera_distance]);
-    let direction = rotate(
-        inverse,
-        [
-            (screen[0] - center[0]) / camera_distance,
-            (center[1] - screen[1]) / camera_distance,
-            -1.0,
-        ],
-    );
-    (
-        std::array::from_fn(|axis| origin[axis] / scale[axis].max(1e-6)),
-        std::array::from_fn(|axis| direction[axis] / scale[axis].max(1e-6)),
-    )
-}
-
-#[derive(Clone, Copy)]
-struct VolumeRayCell {
-    layer: usize,
-    index: [usize; 3],
-    distance: f32,
-}
-
-/// The renderer and hover picker traverse identical cells, finest layer first.
-struct VolumeRay<'a> {
-    layers: &'a [Arc<ExactVolumeData>],
-    origin: [f32; 3],
-    direction: [f32; 3],
-    intervals: [Option<(f32, f32)>; 8],
-    distance: f32,
-    exit: f32,
-    remaining: usize,
-}
-
-impl<'a> VolumeRay<'a> {
-    fn new(layers: &'a [Arc<ExactVolumeData>], origin: [f32; 3], direction: [f32; 3]) -> Self {
-        let mut intervals = [None; 8];
-        for (interval, data) in intervals.iter_mut().zip(layers) {
-            *interval = volume_ray_interval(data, origin, direction);
-        }
-        let entry = intervals
-            .iter()
-            .flatten()
-            .map(|(entry, _)| *entry)
-            .min_by(f32::total_cmp);
-        let exit = intervals
-            .iter()
-            .flatten()
-            .map(|(_, exit)| *exit)
-            .fold(0.0, f32::max);
-        Self {
-            layers,
-            origin,
-            direction,
-            intervals,
-            distance: entry.map_or(exit, past_ray_boundary),
-            exit,
-            remaining: layers
-                .iter()
-                .map(|data| data.dimensions.iter().sum::<usize>() + 3)
-                .sum::<usize>()
-                + 3,
-        }
-    }
-}
-
-impl Iterator for VolumeRay<'_> {
-    type Item = VolumeRayCell;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        while self.remaining > 0 && self.distance < self.exit {
-            self.remaining -= 1;
-            let distance = self.distance;
-            let intervals = &self.intervals[..self.layers.len()];
-            let Some(layer) = intervals.iter().position(|interval| {
-                interval.is_some_and(|(start, end)| distance >= start && distance < end)
-            }) else {
-                let next = intervals
-                    .iter()
-                    .flatten()
-                    .filter_map(|(start, _)| (*start > distance).then_some(*start))
-                    .min_by(f32::total_cmp)?;
-                self.distance = past_ray_boundary(next);
-                continue;
-            };
-            let data = &self.layers[layer];
-            let point = std::array::from_fn::<_, 3, _>(|axis| {
-                self.origin[axis] + self.direction[axis] * distance
-            });
-            let index = std::array::from_fn::<_, 3, _>(|axis| {
-                let [low, high] = data.bounds[axis];
-                (((high - point[axis]) / (high - low) * data.dimensions[axis] as f32).floor()
-                    as isize)
-                    .clamp(0, data.dimensions[axis] as isize - 1) as usize
-            });
-            let mut next = f32::INFINITY;
-            for axis in 0..3 {
-                let step = self.direction[axis];
-                if step.abs() < 1e-9 {
-                    continue;
-                }
-                let [low, high] = data.bounds[axis];
-                let boundary_index = index[axis] + usize::from(step < 0.0);
-                let boundary =
-                    high - (high - low) * boundary_index as f32 / data.dimensions[axis] as f32;
-                let crossing = (boundary - self.origin[axis]) / step;
-                if crossing > distance {
-                    next = next.min(crossing);
-                }
-            }
-            next = next.min(intervals[layer].unwrap().1);
-            for interval in intervals.iter().take(layer).flatten() {
-                if interval.0 > distance {
-                    next = next.min(interval.0);
-                }
-            }
-            self.distance = if next.is_finite() {
-                past_ray_boundary(next)
-            } else {
-                self.exit
-            };
-            return Some(VolumeRayCell {
-                layer,
-                index,
-                distance,
-            });
-        }
-        None
-    }
-}
-
-fn volume_special(code: u8) -> Option<SpecialValue> {
-    match code {
-        1 => Some(SpecialValue::Fill),
-        2 => Some(SpecialValue::Nan),
-        3 => Some(SpecialValue::PositiveInf),
-        4 => Some(SpecialValue::NegativeInf),
-        _ => None,
-    }
-}
-
-fn volume_voxel_color(
-    request: &VolumeRasterRequest,
-    value: f64,
-    special: Option<SpecialValue>,
-    scale: VolumeColorScale,
-) -> [f32; 4] {
-    if let Some(special) = special {
-        request.key.special_colors[match special {
-            SpecialValue::Fill => 0,
-            SpecialValue::Nan => 1,
-            SpecialValue::PositiveInf => 2,
-            SpecialValue::NegativeInf => 3,
-        }]
-    } else {
-        request.colors[(scale.fraction(value) * 255.0).round() as usize]
-    }
-}
-
-pub(super) struct VolumeVoxelHit {
-    pub(super) coordinates: Vec<usize>,
-    pub(super) sampled: bool,
-}
-
-/// Pick the outermost contributing voxel, never the composited ray color.
-pub(super) fn pick_volume_voxel(
-    request: &VolumeRasterRequest,
-    screen: [f32; 2],
-    rank: usize,
-) -> Option<VolumeVoxelHit> {
-    let (origin, direction) = volume_camera_ray(
-        request.key.center,
-        request.key.scale,
-        request.key.rotation,
-        screen,
-    );
-    let scale = VolumeColorScale::new(request.key.range, request.key.logarithmic);
-    for hit in VolumeRay::new(&request.layers, origin, direction) {
-        let data = &request.layers[hit.layer];
-        let offset = (0..3)
-            .map(|axis| hit.index[axis] * data.strides[axis])
-            .sum::<usize>();
-        let value = data.values[offset] as f64;
-        let special = volume_special(data.specials[offset]);
-        let opacity = if special.is_some() {
-            1.0
-        } else {
-            request.key.opacity
-        };
-        if !request.key.visibility.allows_class(value, special)
-            || opacity * volume_voxel_color(request, value, special, scale)[3] <= 0.0
-        {
-            continue;
-        }
-        let source = &request
-            .key
-            .layer_keys
-            .get(hit.layer)
-            .unwrap_or(&request.key.volume)
-            .slice;
-        let mut coordinates = vec![0; rank];
-        if let Some(axis) = source.hidden {
-            coordinates[axis] = source.pinned;
-        }
-        for (slot, axis) in source.axes.iter().enumerate() {
-            if let Some(axis) = axis {
-                let [first, last] = source.ranges[*axis];
-                // The preview loader samples axis_ticks: integer division, including endpoints.
-                let offset = hit.index[slot] as u128 * (last - first) as u128
-                    / data.dimensions[slot].saturating_sub(1).max(1) as u128;
-                coordinates[*axis] = first + offset as usize;
-            }
-        }
-        return Some(VolumeVoxelHit {
-            coordinates,
-            sampled: data.sampled,
-        });
-    }
-    None
-}
-
-#[cfg(test)]
-fn raycast_pixel(request: &VolumeRasterRequest, x: f32, y: f32) -> [u8; 4] {
-    raycast_pixel_with_special_search(request, x, y, &visible_special_bounds(request))
-}
-
-fn raycast_pixel_with_special_search(
-    request: &VolumeRasterRequest,
-    x: f32,
-    y: f32,
-    special_bounds: &[[[f32; 2]; 3]],
-) -> [u8; 4] {
-    let key = &request.key;
-    let camera_distance = volume_camera_distance(key.scale);
-    let (origin, direction) = volume_camera_ray(key.center, key.scale, key.rotation, [x, y]);
-    let search_specials = special_bounds
-        .iter()
-        .any(|&bounds| ray_bounds_interval(bounds, origin, direction).is_some());
-    let mut accumulated = [0.0_f32; 4];
-    let mut found_special = false;
-    let color_scale = VolumeColorScale::new(key.range, key.logarithmic);
-    let depth_shading =
-        DepthShading::new(VolumeRotation(key.rotation), key.back_brightness, key.scale);
-    for hit in VolumeRay::new(&request.layers, origin, direction) {
-        if (!search_specials || found_special) && accumulated[3] >= 0.995 {
-            break;
-        }
-        let data = &request.layers[hit.layer];
-        let index = hit.index;
-        let distance = hit.distance;
-        let offset = (0..3)
-            .map(|axis| index[axis] * data.strides[axis])
-            .sum::<usize>();
-        let value = data.values[offset] as f64;
-        let special = volume_special(data.specials[offset]);
-        if key.visibility.allows_class(value, special) {
-            if special.is_some() && search_specials && !found_special {
-                // Many translucent ordinary cells can otherwise saturate the
-                // ray before it reaches a special cell. Keep their blended
-                // color, but limit their total coverage to the chosen opacity.
-                if accumulated[3] > key.opacity {
-                    let factor = key.opacity / accumulated[3];
-                    for channel in &mut accumulated {
-                        *channel *= factor;
-                    }
-                }
-                found_special = true;
-            }
-            let color = volume_voxel_color(request, value, special, color_scale);
-            // The ray's camera-space z decreases by one unit per step.
-            let color = depth_shading.shade(color, camera_distance - distance);
-            let opacity = if special.is_some() { 1.0 } else { key.opacity };
-            let contribution = (1.0 - accumulated[3]) * color[3] * opacity;
-            for channel in 0..3 {
-                accumulated[channel] += color[channel] * contribution;
-            }
-            accumulated[3] += contribution;
-        }
-    }
-    let alpha = accumulated[3];
-    if alpha > 0.0 {
-        for channel in &mut accumulated[..3] {
-            *channel /= alpha;
-        }
-    }
-    accumulated.map(|channel| (channel.clamp(0.0, 1.0) * 255.0).round() as u8)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rendering::volume::VolumeRotation;
 
-    fn picking_request() -> VolumeRasterRequest {
-        let volume = VolumeKey {
-            version: DatasetVersion::default(),
-            file: 0,
-            path: "/volume".into(),
-            slice: VolumeSlice::new(&[2, 2, 2], false, PinnedDefault::Start),
-            resolution: VolumeResolution::adaptive(500_000),
-        };
-        VolumeRasterRequest {
-            key: VolumeRasterKey {
-                layer_keys: vec![volume.clone()],
-                volume,
-                size: [200, 200],
-                render_size: [200, 200],
-                center: [100.0, 100.0],
-                scale: [100.0; 3],
-                rotation: VolumeRotation::identity().0,
-                opacity: 1.0,
-                back_brightness: 1.0,
-                range: Some((-2.0, 1.0)),
-                logarithmic: false,
-                visibility: ValueVisibility::default(),
-                preset: ColormapPreset::Theme,
-                color_stops: [[1.0; 4]; 3],
-                special_colors: [[1.0; 4]; 4],
-            },
-            layers: vec![Arc::new(ExactVolumeData {
-                values: vec![1.0, -2.0, 1.0, -2.0, 1.0, -2.0, 1.0, -2.0],
-                specials: vec![0; 8],
-                dimensions: [2, 2, 2],
-                strides: [4, 2, 1],
-                bounds: [[-0.5, 0.5]; 3],
-                color_range: Some((-2.0, 1.0)),
-                log_color_range: Some((1.0, 1.0)),
-                sampled: false,
-            })],
-            colors: [[1.0; 4]; 256],
-        }
-    }
-
-    #[test]
-    fn hover_picks_outermost_visible_voxel_and_respects_opacity_and_special_filters() {
-        let mut request = picking_request();
-        let screen = project_rotated(
-            [0.25, 0.25, 0.25],
-            request.key.center,
-            request.key.scale,
-            VolumeRotation(request.key.rotation),
-        )
-        .0;
-        assert_eq!(
-            pick_volume_voxel(&request, screen, 3).unwrap().coordinates,
-            [0, 0, 0]
-        );
-        request.key.opacity = 0.1;
-        assert_eq!(
-            pick_volume_voxel(&request, screen, 3).unwrap().coordinates,
-            [0, 0, 0]
-        );
-        request.key.visibility.positive = false;
-        assert_eq!(
-            pick_volume_voxel(&request, screen, 3).unwrap().coordinates,
-            [0, 0, 1]
-        );
-        Arc::get_mut(&mut request.layers[0]).unwrap().specials[0] = 1;
-        request.key.opacity = 0.0;
-        assert_eq!(
-            pick_volume_voxel(&request, screen, 3).unwrap().coordinates,
-            [0, 0, 0]
-        );
-        request.key.visibility.fill = false;
-        assert!(pick_volume_voxel(&request, screen, 3).is_none());
-        request.key.visibility.fill = true;
-        request.key.special_colors[0][3] = 0.0;
-        assert!(pick_volume_voxel(&request, screen, 3).is_none());
-        assert!(pick_volume_voxel(&request, [1000.0, 1000.0], 3).is_none());
-        // A finer crop replaces coarse data even when the coarse sample is visible.
-        request = picking_request();
-        let mut fine = ExactVolumeData {
-            values: vec![5.0; 4],
-            specials: vec![0; 4],
-            dimensions: [1, 2, 2],
-            strides: [4, 2, 1],
-            bounds: [[0.0, 0.5], [-0.5, 0.5], [-0.5, 0.5]],
-            color_range: Some((5.0, 5.0)),
-            log_color_range: Some((5.0, 5.0)),
-            sampled: false,
-        };
-        Arc::get_mut(&mut request.layers[0]).unwrap().sampled = true;
-        let mut fine_key = request.key.volume.clone();
-        fine_key.slice.ranges[0] = [0, 0];
-        request.key.layer_keys.insert(0, fine_key);
-        fine.specials[0] = 2;
-        request.layers.insert(0, Arc::new(fine));
-        let hit = pick_volume_voxel(&request, screen, 3).unwrap();
-        assert!(!hit.sampled);
-        assert_eq!(hit.coordinates, [0, 0, 0]);
-    }
-
-    #[test]
-    fn hover_picking_tracks_camera_remapping_pins_and_sampled_source_positions() {
-        let mut request = picking_request();
-        request.key.center = [170.0, 80.0];
-        request.key.scale = [80.0, 100.0, 120.0];
-        request.key.rotation = [0.0, 0.0, 1.0, 0.0];
-        let screen = project_rotated(
-            [0.25, 0.25, -0.25],
-            request.key.center,
-            request.key.scale,
-            VolumeRotation(request.key.rotation),
-        )
-        .0;
-        assert_eq!(
-            pick_volume_voxel(&request, screen, 3).unwrap().coordinates,
-            [0, 0, 1]
-        );
-        let slice = VolumeSlice {
-            axes: [Some(2), Some(0), Some(1)],
-            hidden: Some(3),
-            pinned: 7,
-            ranges: vec![[10, 14], [20, 26], [30, 38], [0, 9]],
-        };
-        request.key.volume.slice = slice.clone();
-        request.key.layer_keys[0].slice = slice;
-        Arc::get_mut(&mut request.layers[0]).unwrap().sampled = true;
-        let hit = pick_volume_voxel(&request, screen, 4).unwrap();
-        assert!(hit.sampled);
-        assert_eq!(hit.coordinates, [10, 26, 30, 7]);
-    }
-
-    #[test]
-    fn perspective_ray_passes_through_the_projected_voxel() {
-        let point = [0.17, -0.23, 0.31];
-        let center = [240.0, 180.0];
-        let scale = [90.0, 140.0, 200.0];
-        let rotation = VolumeRotation::from_angles(0.7, -0.4);
-        let screen = project_rotated(point, center, scale, rotation).0;
-        let (origin, direction) = volume_camera_ray(center, scale, rotation.0, screen);
-        let scaled = std::array::from_fn(|axis| point[axis] * scale[axis]);
-        let camera_depth = rotation.transform(scaled)[2];
-        let distance = volume_camera_distance(scale) - camera_depth;
-        for axis in 0..3 {
-            assert!((origin[axis] + direction[axis] * distance - point[axis]).abs() < 1e-5);
-        }
-    }
-
-    #[test]
-    fn refined_voxels_replace_coarse_values_only_inside_their_region() {
-        let fine = Arc::new(ExactVolumeData {
-            values: vec![1.0; 4],
-            specials: vec![0; 4],
-            dimensions: [1, 2, 2],
-            strides: [4, 2, 1],
-            bounds: [[0.0, 0.5], [-0.5, 0.5], [-0.5, 0.5]],
-            color_range: Some((0.0, 1.0)),
-            log_color_range: None,
-            sampled: true,
-        });
-        let coarse = Arc::new(ExactVolumeData {
-            values: vec![0.0; 8],
-            specials: vec![0; 8],
-            dimensions: [2, 2, 2],
-            strides: [4, 2, 1],
-            bounds: [[-0.5, 0.5]; 3],
-            color_range: Some((0.0, 1.0)),
-            log_color_range: None,
-            sampled: true,
-        });
-        let mut request = VolumeRasterRequest {
-            key: VolumeRasterKey {
-                volume: VolumeKey {
-                    version: DatasetVersion::default(),
-                    file: 0,
-                    path: "/volume".into(),
-                    slice: VolumeSlice::new(&[2, 2, 2], false, PinnedDefault::Start),
-                    resolution: VolumeResolution::adaptive(500_000),
-                },
-                layer_keys: Vec::new(),
-                size: [2, 2],
-                render_size: [2, 2],
-                center: [1.0, 1.0],
-                scale: [4.0; 3],
-                rotation: VolumeRotation::identity().0,
-                opacity: 1.0,
-                back_brightness: 1.0,
-                range: Some((0.0, 1.0)),
-                logarithmic: false,
-                visibility: ValueVisibility::default(),
-                preset: ColormapPreset::Theme,
-                color_stops: [[0.0; 4]; 3],
-                special_colors: [[0.0; 4]; 4],
-            },
-            layers: vec![fine, coarse],
-            colors: std::array::from_fn(|index| {
-                if index == 255 {
-                    [1.0, 0.0, 0.0, 1.0]
-                } else {
-                    [0.0, 0.0, 1.0, 1.0]
-                }
-            }),
-        };
-        assert_eq!(raycast_pixel(&request, 1.5, 0.5), [255, 0, 0, 255]);
-        assert_eq!(raycast_pixel(&request, 0.5, 0.5), [0, 0, 255, 255]);
-        Arc::get_mut(&mut request.layers[0]).unwrap().bounds[2] = [0.0, 0.5];
-        request.key.opacity = 0.5;
-        let mixed = raycast_pixel(&request, 1.5, 0.5);
-        assert!(
-            mixed[0] > 0 && mixed[2] > 0,
-            "coarse voxels behind the fine crop must remain visible"
-        );
-        assert_eq!(interactive_raster_size([400, 300], true), [100, 75]);
-        assert_eq!(interactive_raster_size([400, 300], false), [400, 300]);
-        request.key.render_size = [1, 1];
-        assert_eq!(
-            render_exact_volume(&request),
-            raycast_pixel(&request, 1.0, 1.0)
-        );
-    }
-
-    #[test]
-    fn prior_volume_image_follows_pan_and_zoom_while_refining() {
-        let old = VolumeRasterKey {
+    fn raster_key(
+        slice: VolumeSlice,
+        size: [u32; 2],
+        center: [f32; 2],
+        scale: [f32; 3],
+    ) -> VolumeRasterKey {
+        VolumeRasterKey {
             volume: VolumeKey {
                 version: DatasetVersion::default(),
                 file: 0,
                 path: "/volume".into(),
-                slice: VolumeSlice::new(&[8, 8, 8], false, PinnedDefault::Start),
+                slice,
                 resolution: VolumeResolution::adaptive(500_000),
             },
             layer_keys: Vec::new(),
-            size: [400, 300],
-            render_size: [400, 300],
-            center: [200.0, 150.0],
-            scale: [100.0; 3],
+            size,
+            render_size: size,
+            center,
+            scale,
             rotation: VolumeRotation::identity().0,
             opacity: 1.0,
             back_brightness: 1.0,
@@ -1011,7 +341,17 @@ mod tests {
             preset: ColormapPreset::Theme,
             color_stops: [[0.0; 4]; 3],
             special_colors: [[0.0; 4]; 4],
-        };
+        }
+    }
+
+    #[test]
+    fn prior_volume_image_follows_pan_and_zoom_while_refining() {
+        let old = raster_key(
+            VolumeSlice::new(&[8, 8, 8], false, PinnedDefault::Start),
+            [400, 300],
+            [200.0, 150.0],
+            [100.0; 3],
+        );
         let mut new = old.clone();
         new.center = [230.0, 140.0];
         assert_eq!(
@@ -1033,35 +373,14 @@ mod tests {
     #[test]
     fn zooming_out_prefers_a_wider_raster_with_the_full_overview() {
         let full_slice = VolumeSlice::new(&[8, 8, 8], false, PinnedDefault::Start);
-        let overview = VolumeRasterKey {
-            volume: VolumeKey {
-                version: DatasetVersion::default(),
-                file: 0,
-                path: "/volume".into(),
-                slice: full_slice.clone(),
-                resolution: VolumeResolution::adaptive(500_000),
-            },
-            layer_keys: vec![VolumeKey {
-                version: DatasetVersion::default(),
-                file: 0,
-                path: "/volume".into(),
-                slice: full_slice.clone(),
-                resolution: VolumeResolution::adaptive(500_000),
-            }],
-            size: [400, 300],
-            render_size: [400, 300],
-            center: [200.0, 150.0],
-            scale: [100.0; 3],
-            rotation: VolumeRotation::identity().0,
-            opacity: 1.0,
-            back_brightness: 1.0,
-            range: None,
-            logarithmic: false,
-            visibility: ValueVisibility::default(),
-            preset: ColormapPreset::Theme,
-            color_stops: [[0.0; 4]; 3],
-            special_colors: [[0.0; 4]; 4],
-        };
+        let mut overview = raster_key(full_slice.clone(), [400, 300], [200.0, 150.0], [100.0; 3]);
+        overview.layer_keys = vec![VolumeKey {
+            version: DatasetVersion::default(),
+            file: 0,
+            path: "/volume".into(),
+            slice: full_slice.clone(),
+            resolution: VolumeResolution::adaptive(500_000),
+        }];
         let mut cropped = overview.clone();
         cropped.scale = [200.0; 3];
         cropped.volume.slice.ranges[0] = [2, 5];
@@ -1075,280 +394,49 @@ mod tests {
     }
 
     #[test]
-    fn ray_traverses_native_front_and_back_voxels() {
-        let data = Arc::new(ExactVolumeData {
-            values: vec![1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0],
-            specials: vec![0; 8],
-            dimensions: [2, 2, 2],
-            strides: [4, 2, 1],
-            bounds: [[-0.5, 0.5]; 3],
-            color_range: Some((0.0, 1.0)),
-            log_color_range: None,
-            sampled: false,
-        });
-        let mut request = VolumeRasterRequest {
-            key: VolumeRasterKey {
-                volume: VolumeKey {
-                    version: DatasetVersion::default(),
-                    file: 0,
-                    path: String::new(),
-                    slice: VolumeSlice::new(&[2, 2, 2], false, PinnedDefault::Start),
-                    resolution: VolumeResolution::adaptive(500_000),
-                },
-                layer_keys: Vec::new(),
-                size: [2, 2],
-                render_size: [2, 2],
-                center: [1.0, 1.0],
-                scale: [4.0; 3],
-                rotation: VolumeRotation::identity().0,
-                opacity: 1.0,
-                back_brightness: 1.0,
-                range: data.color_range,
-                logarithmic: false,
-                visibility: ValueVisibility::default(),
-                preset: ColormapPreset::Theme,
-                color_stops: [[0.0; 4]; 3],
-                special_colors: [[0.0; 4]; 4],
-            },
-            layers: vec![data],
-            colors: std::array::from_fn(|index| {
-                if index == 255 {
-                    [1.0, 0.0, 0.0, 1.0]
-                } else {
-                    [0.0, 0.0, 1.0, 1.0]
-                }
-            }),
-        };
-        assert_eq!(raycast_pixel(&request, 0.5, 0.5), [255, 0, 0, 255]);
-        request.key.visibility.positive = false;
-        assert_eq!(raycast_pixel(&request, 0.5, 0.5), [0, 0, 255, 255]);
-        Arc::get_mut(&mut request.layers[0]).unwrap().specials[4] = 4;
-        request.key.special_colors[3] = [1.0, 1.0, 0.0, 1.0];
-        request.key.visibility.positive = true;
-        assert_eq!(raycast_pixel(&request, 0.5, 0.5), [255, 255, 0, 255]);
-
-        // Special voxels keep their alpha when ordinary values are translucent.
-        request.key.opacity = 0.5;
-        assert_eq!(raycast_pixel(&request, 0.5, 0.5), [255, 255, 0, 255]);
-        Arc::get_mut(&mut request.layers[0]).unwrap().specials[5] = 2;
-        request.key.special_colors[1] = [1.0, 0.0, 1.0, 1.0];
-        assert_eq!(raycast_pixel(&request, 0.5, 0.5), [255, 255, 0, 255]);
-        Arc::get_mut(&mut request.layers[0]).unwrap().specials[4] = 0;
-        assert_eq!(raycast_pixel(&request, 0.5, 0.5), [255, 0, 128, 255]);
-        request.key.visibility.nan = false;
-        assert_eq!(raycast_pixel(&request, 0.5, 0.5), [255, 0, 0, 128]);
-        request.key.opacity = 0.0;
-        assert_eq!(raycast_pixel(&request, 0.5, 0.5), [0, 0, 0, 0]);
-        request.key.visibility.nan = true;
-        assert_eq!(raycast_pixel(&request, 0.5, 0.5), [255, 0, 255, 255]);
-
-        // Distant ordinary and special voxels dim by the same amount, with
-        // alpha unchanged. The near voxel keeps its full color.
-        request.key.opacity = 1.0;
-        request.key.back_brightness = 0.7;
-        request.colors.fill([1.0, 1.0, 1.0, 1.0]);
-        Arc::get_mut(&mut request.layers[0]).unwrap().specials[5] = 0;
-        assert_eq!(raycast_pixel(&request, 0.5, 0.5), [255, 255, 255, 255]);
-        request.key.visibility.positive = false;
-        assert_eq!(raycast_pixel(&request, 0.5, 0.5), [217, 217, 217, 255]);
-        Arc::get_mut(&mut request.layers[0]).unwrap().specials[5] = 2;
-        request.key.special_colors[1] = [1.0, 1.0, 1.0, 1.0];
-        request.key.visibility.nan = true;
-        assert_eq!(raycast_pixel(&request, 0.5, 0.5), [217, 217, 217, 255]);
+    fn interactive_raster_size_scales_preview_by_quarter() {
+        assert_eq!(interactive_raster_size([400, 300], true), [100, 75]);
+        assert_eq!(interactive_raster_size([400, 300], false), [400, 300]);
     }
 
     #[test]
-    fn special_voxel_is_solid_from_each_axis() {
-        let data = Arc::new(ExactVolumeData {
-            values: vec![f32::NAN],
-            specials: vec![2],
-            dimensions: [1, 1, 1],
-            strides: [1, 1, 1],
-            bounds: [[-0.5, 0.5]; 3],
-            color_range: None,
-            log_color_range: None,
-            sampled: false,
-        });
-        let mut request = VolumeRasterRequest {
-            key: VolumeRasterKey {
-                volume: VolumeKey {
-                    version: DatasetVersion::default(),
-                    file: 0,
-                    path: String::new(),
-                    slice: VolumeSlice::new(&[1, 1, 1], false, PinnedDefault::Start),
-                    resolution: VolumeResolution::adaptive(500_000),
-                },
-                layer_keys: Vec::new(),
-                size: [9, 9],
-                render_size: [9, 9],
-                center: [4.5, 4.5],
-                scale: [4.0; 3],
-                rotation: VolumeRotation::identity().0,
-                opacity: 0.0,
-                back_brightness: 1.0,
-                range: None,
-                logarithmic: false,
-                visibility: ValueVisibility::default(),
-                preset: ColormapPreset::Theme,
-                color_stops: [[0.0; 4]; 3],
-                special_colors: [[1.0, 0.0, 1.0, 1.0]; 4],
-            },
-            layers: vec![data],
-            colors: [[0.0; 4]; 256],
-        };
-        for rotation in [
-            VolumeRotation::identity(),
-            VolumeRotation::from_angles(std::f32::consts::FRAC_PI_2, 0.0),
-            VolumeRotation::from_angles(-std::f32::consts::FRAC_PI_2, 0.0),
-            VolumeRotation::from_angles(0.0, std::f32::consts::FRAC_PI_2),
-            VolumeRotation::from_angles(0.0, -std::f32::consts::FRAC_PI_2),
-        ] {
-            request.key.rotation = rotation.0;
-            assert_eq!(raycast_pixel(&request, 4.5, 4.5), [255, 0, 255, 255]);
-        }
-    }
-
-    #[test]
-    fn distant_special_survives_translucent_ordinary_voxels() {
-        let mut specials = vec![0; 64];
-        specials[60] = 2;
-        let data = Arc::new(ExactVolumeData {
-            values: vec![1.0; 64],
-            specials,
-            dimensions: [1, 1, 64],
-            strides: [64, 64, 1],
-            bounds: [[-0.5, 0.5]; 3],
-            color_range: Some((0.0, 1.0)),
-            log_color_range: None,
-            sampled: false,
-        });
-        let mut request = VolumeRasterRequest {
-            key: VolumeRasterKey {
-                volume: VolumeKey {
-                    version: DatasetVersion::default(),
-                    file: 0,
-                    path: String::new(),
-                    slice: VolumeSlice::new(&[1, 1, 64], false, PinnedDefault::Start),
-                    resolution: VolumeResolution::adaptive(500_000),
-                },
-                layer_keys: Vec::new(),
-                size: [1, 1],
-                render_size: [1, 1],
-                center: [0.5, 0.5],
-                scale: [4.0; 3],
-                rotation: VolumeRotation::identity().0,
-                opacity: 0.1,
-                back_brightness: 1.0,
-                range: data.color_range,
-                logarithmic: false,
-                visibility: ValueVisibility::default(),
-                preset: ColormapPreset::Theme,
-                color_stops: [[0.0; 4]; 3],
-                special_colors: [[1.0, 0.0, 1.0, 1.0]; 4],
-            },
-            layers: vec![data],
-            colors: [[1.0, 1.0, 1.0, 1.0]; 256],
-        };
-        let pixel = raycast_pixel(&request, 0.5, 0.5);
-        assert!(pixel[1] < 128, "special should remain visible: {pixel:?}");
-        assert_eq!(pixel[3], 255);
-        request.key.rotation = VolumeRotation::from_angles(std::f32::consts::FRAC_PI_2, 0.0).0;
-        let special_center = [0.0, 0.0, 0.5 - 60.5 / 64.0];
-        let screen = project_rotated(
-            special_center,
-            request.key.center,
-            request.key.scale,
-            VolumeRotation(request.key.rotation),
-        )
-        .0;
-        let side_pixel = raycast_pixel(&request, screen[0], screen[1]);
-        assert!(
-            side_pixel[1] < 128,
-            "special should remain visible: {side_pixel:?}"
-        );
-        assert_eq!(side_pixel[3], 255);
-        request.key.visibility.nan = false;
-        assert!(visible_special_bounds(&request).is_empty());
-    }
-
-    #[test]
-    fn demo_special_regions_remain_filled_at_zoom_in_axis_views() {
-        let path = std::path::Path::new(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../examples/arrays/space_demo.hdf5"
-        ));
-        let file = File::open(path).unwrap();
-        let shape = [8, 32, 48, 16];
-        let mut slice = VolumeSlice::new(&shape, true, PinnedDefault::Middle);
-        slice.pinned = 4;
-        let data = Arc::new(
-            load_exact_volume(&file, "/observations/time_spectral_cube_4d", &shape, &slice)
-                .unwrap(),
-        );
-        let scale = volume_axis_ratios(&slice, &shape).map(|ratio| 220.0 * 3.3 * ratio);
-        let mut request = VolumeRasterRequest {
-            key: VolumeRasterKey {
-                volume: VolumeKey {
-                    version: DatasetVersion::default(),
-                    file: 0,
-                    path: String::new(),
-                    slice,
-                    resolution: VolumeResolution::adaptive(500_000),
-                },
-                layer_keys: Vec::new(),
-                size: [640, 480],
-                render_size: [640, 480],
-                center: [320.0, 240.0],
-                scale,
-                rotation: VolumeRotation::from_angles(0.5, 0.3).0,
-                opacity: 0.025,
-                back_brightness: 0.45,
-                range: data.color_range,
-                logarithmic: false,
-                visibility: ValueVisibility::default(),
-                preset: ColormapPreset::Theme,
-                color_stops: [[0.0; 4]; 3],
-                special_colors: [
-                    [1.0, 0.5, 0.5, 1.0],
-                    [1.0, 0.0, 1.0, 1.0],
-                    [1.0, 0.6, 0.0, 1.0],
-                    [0.0, 0.3, 1.0, 1.0],
-                ],
-            },
-            layers: vec![data],
-            colors: [[0.3, 0.6, 0.3, 1.0]; 256],
-        };
-        for rotation in [
-            VolumeRotation::from_angles(std::f32::consts::PI, std::f32::consts::PI),
-            VolumeRotation::from_angles(std::f32::consts::FRAC_PI_2, std::f32::consts::PI),
-            VolumeRotation::from_angles(std::f32::consts::PI, -std::f32::consts::FRAC_PI_2),
-        ] {
-            request.key.rotation = rotation.0;
-            for (index, special) in [([18, 34, 10], 3), ([24, 37, 5], 4)] {
-                let center = std::array::from_fn(|axis| {
-                    0.5 - (index[axis] as f32 + 0.5) / request.layers[0].dimensions[axis] as f32
-                });
-                let screen =
-                    project_rotated(center, request.key.center, request.key.scale, rotation).0;
-                let pixel = raycast_pixel(&request, screen[0], screen[1]);
-                assert_eq!(
-                    pixel[3], 255,
-                    "rotation {:?}, special {special}: {pixel:?}",
-                    rotation.0
-                );
-                match special {
-                    3 => assert!(
-                        u16::from(pixel[0]) > u16::from(pixel[2]) * 2,
-                        "+Inf should fill its center: {pixel:?}"
-                    ),
-                    4 => assert!(
-                        u16::from(pixel[2]) > u16::from(pixel[0]) * 2,
-                        "-Inf should fill its center: {pixel:?}"
-                    ),
-                    _ => unreachable!(),
-                }
+    fn render_request_preserves_key_slices_and_resolved_colors() {
+        let full_slice = VolumeSlice::new(&[4, 4, 4], false, PinnedDefault::Start);
+        let mut key = raster_key(full_slice.clone(), [20, 10], [10.0, 5.0], [3.0; 3]);
+        key.layer_keys = vec![VolumeKey {
+            version: DatasetVersion::default(),
+            file: 0,
+            path: "/volume".into(),
+            slice: full_slice.clone(),
+            resolution: VolumeResolution::adaptive(500_000),
+        }];
+        let colors = std::array::from_fn(|index| {
+            if index == 255 {
+                [1.0, 0.0, 0.0, 1.0]
+            } else {
+                [0.0, 0.0, 1.0, 1.0]
             }
-        }
+        });
+        let request = VolumeRasterRequest {
+            key,
+            layers: vec![Arc::new(ExactVolumeData {
+                values: vec![1.0; 8],
+                specials: vec![0; 8],
+                dimensions: [2, 2, 2],
+                strides: [4, 2, 1],
+                bounds: [[-0.5, 0.5]; 3],
+                color_range: Some((0.0, 1.0)),
+                log_color_range: None,
+                sampled: false,
+            })],
+            colors,
+        };
+        let render = request.render_request();
+        assert_eq!(render.layer_slices, vec![full_slice.clone()]);
+        assert_eq!(render.target_slice, full_slice);
+        assert_eq!(render.colors, colors);
+        assert_eq!(render.render_size, [20, 10]);
+        assert_eq!(render.layers.len(), 1);
     }
 
     #[test]
@@ -1442,7 +530,7 @@ mod tests {
                 continuous_color(index as f32 / 255.0, settings.data_colormap(), palette)
             }),
         };
-        let rgba = render_exact_volume(&request);
+        let rgba = render_exact_volume(&request.render_request(), &|| false);
         assert!(rgba.chunks_exact(4).any(|pixel| pixel[3] != 0));
         let distinct: std::collections::HashSet<[u8; 4]> = rgba
             .chunks_exact(4)

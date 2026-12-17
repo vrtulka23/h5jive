@@ -10,8 +10,24 @@
   slice models, value classification, and profile, heatmap, volume, and
   geospatial loading routines. It may use `h5jive-data`, but not the UI or
   plugin layers. Scanners accept cancellation and progress callbacks.
-- `crates/h5jive/src/app/` contains the native UI, view controls,
-  rendering, settings, and background job coordination. Views call the core
+- `crates/h5jive/src/rendering/` owns prepared-data rasterization and picking
+  (`volume.rs`), GPU texture registration and lifetime (`textures.rs`), Earth
+  background decoding and detail preparation (`earth.rs`), and figure
+  composition/encoding (`figure.rs`). It may use `core` and narrow image or GPU
+  APIs, but not `app`, settings, jobs, notices, or widgets.
+- `crates/h5jive/src/platform/` owns native operations with explicit inputs and
+  returned results: console/display integration (`launch.rs`), startup dialogs
+  (`dialogs.rs`), OS directory discovery (`directories.rs`), process counters
+  (`process.rs`), window capture (`capture.rs`), and updater execution
+  (`update.rs`). It must not import `app`, `plugins`, `rendering`, or `core`.
+- `crates/h5jive/src/app/` contains the native UI, session and pane state,
+  settings, notices, and background job coordination. Feature groups keep
+  ownership explicit: `app/inspector/` owns views, details, labels, data
+  toolkit, table reads, and pane jobs; `app/browser/` owns dataset catalog
+  browsing and registration; `app/shell/` owns layout/menus, shared UI,
+  notices, file pickers and drops, resource monitoring, tutorial tips, and
+  startup reporting. Shared mutation admission, loaded-file slots, settings,
+  and `background_job.rs` remain at the common app root. Views call core
   routines to obtain data for display. All long-running work is polled through
   `BackgroundJob` or `ProgressJob`; do not add raw channel polling. The `App`
   shell delegates state to cohesive groups in `app/view_state.rs`: session,
@@ -54,7 +70,7 @@ in **Help → Help for current section**, which opens a popup. Keep controls and
 viewers focused on the task; show loading, errors, and actionable empty states
 where they occur.
 
-`app/ui_style.rs` owns the shared GUI theme and spacing roles, applied once by
+`app/shell/ui_style.rs` owns the shared GUI theme and spacing roles, applied once by
 the app shell. Reuse its panel, compact-control, dialog, tooltip, and table
 spacing instead of repeating numeric insets. The values come from the compiled
 DIPL project in `settings/build/gui_spacing.dip`; edit it and rebuild to change
@@ -68,7 +84,7 @@ Use the shared section titles, muted explanations and empty states, and inline
 validation/error text. These helpers preserve the font and scope their colors
 so neighboring controls keep the global theme. File, Attributes, and Statistics
 reuse `begin_property_table`; specialized coordinate and data tables retain
-their own layouts. Help popups continue through the `ui.rs` help helpers and
+their own layouts. Help popups continue through the `app/shell/ui.rs` help helpers and
 `App::draw_help_popup`. Transient status still belongs in the notice stack.
 
 Plot toolbars use `draw_segmented_toggle`/`draw_choice_button` for non-data
@@ -102,7 +118,7 @@ navigation, encoding, and scale buttons. **Zoom reset** fills one row; the map
 and globe **Center** actions each occupy their own row so both labels fit the
 compact panel.
 `plot_nav_height` accounts for that optional row. Scientific headings wrap to
-the available width; they do not widen the panel. `app/labels.rs` owns dataset
+the available width; they do not widen the panel. `app/inspector/labels.rs` owns dataset
 name/unit text, compact coordinate control labels and their metadata tooltips,
 and the tree metadata cache. `DatasetState.coordinate_controls` is loaded from
 raw axis names before figure units are appended; pane swaps and selection resets
@@ -190,8 +206,9 @@ cargo doc --workspace --no-deps
 ./h5jive.sh --build
 ```
 
-`check-layering.sh` verifies the crate dependency directions and rejects new
-backend imports in the UI or raw channel polling outside the shared job layer.
+`check-layering.sh` verifies crate dependency directions, rendering and platform
+boundaries, backend-import confinement, and rejection of raw channel polling
+outside the shared job layer.
 
 Numeric cache keys include `DatasetVersion` (the file slot's revision and
 Stored/Physical encoding). File opens and completed mutations advance the
@@ -199,7 +216,7 @@ revision, including writes that report a partial failure. Encoding changes
 use the same view-cache invalidation path as selection changes, cancelling
 native tile jobs as well as overviews and refinements.
 
-`app/table_reads.rs` owns pane-local background reads for visible numeric
+`app/inspector/table_reads.rs` owns pane-local background reads for visible numeric
 regions, numeric and textual scalars, text tables, coordinate values, and
 native voxel hover values. Each pane admits one read per category at a time;
 frames request missing keys and poll results without reading dataset values.

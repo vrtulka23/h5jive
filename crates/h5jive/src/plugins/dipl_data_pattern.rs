@@ -1,4 +1,5 @@
 use super::*;
+use crate::platform::directories::user_home_directory;
 use h5jive_data::{
     canonical_path, display_path, extract_dipl_data_pattern, DataPatternAttribute,
     DataPatternDimension, DataPatternFlags, DataPatternGroup, DataPatternOptions, DataPatternType,

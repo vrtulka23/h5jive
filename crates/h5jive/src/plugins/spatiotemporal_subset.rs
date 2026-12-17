@@ -1,6 +1,7 @@
 use super::common::resolve_output_path;
 use super::*;
 use crate::app::coastlines;
+use crate::platform::directories::user_home_directory;
 use h5jive_data::{
     export_subset_with_options, inspect_subset_product_with_rules,
     preview_subset_coverage_with_filter, CoveragePreview, MosaicChannelRange, MosaicLimits,
