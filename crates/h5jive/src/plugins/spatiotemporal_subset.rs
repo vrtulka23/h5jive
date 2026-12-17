@@ -1,3 +1,4 @@
+use super::common::resolve_output_path;
 use super::*;
 use crate::app::coastlines;
 use h5jive_data::{
@@ -228,23 +229,7 @@ fn selected_variables(state: &State) -> Vec<SubsetVariable> {
         .collect()
 }
 fn default_output_path(home: Option<PathBuf>) -> String {
-    home.map(|home| {
-        let pictures = home.join("Pictures");
-        let directory = if pictures.is_dir() { pictures } else { home };
-        display_path(&directory.join("subset.nc"))
-    })
-    .unwrap_or_else(|| "subset.nc".into())
-}
-fn resolve_output_path(output: &str, home: Option<PathBuf>) -> PathBuf {
-    let output = PathBuf::from(output.trim());
-    if output.is_absolute() {
-        canonical_path(&output)
-    } else {
-        match home {
-            Some(home) => canonical_path(&home.join(output)),
-            None => canonical_path(&output),
-        }
-    }
+    super::common::default_output_path(home, Some("Pictures"), "subset.nc")
 }
 #[derive(Debug, PartialEq, Eq)]
 struct MosaicVariableBudget {

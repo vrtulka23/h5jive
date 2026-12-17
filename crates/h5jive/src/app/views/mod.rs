@@ -2,6 +2,7 @@ mod color;
 mod colorbar;
 mod data;
 mod data_edit;
+mod figure_chrome;
 mod figure_layout;
 mod find_replace;
 mod geo_figure;
@@ -18,8 +19,10 @@ use dear_app::imgui::Ui;
 
 pub(super) use color::{continuous_color, registered_data_colormap};
 pub(super) use colorbar::{
-    draw_colorbar, draw_value_badge, ColorbarDrawContext, ColorbarPresentation, ColorbarState,
-    ResolvedColorRange,
+    draw_colorbar, ColorbarDrawContext, ColorbarPresentation, ColorbarState, ResolvedColorRange,
+};
+pub(super) use figure_chrome::{
+    draw_figure_badge_surface, draw_value_badge, figure_badge_rect, FigureBadgeCorner,
 };
 pub(super) use figure_layout::FigureLegendGeometry;
 pub(super) use geospatial::{

@@ -158,16 +158,10 @@ impl App {
         let bounds = key.bounds;
         let shape = shape.to_vec();
         let encoding = key.version.encoding;
-        let generation = Arc::clone(&self.pane.view_load_generation);
-        let expected = generation.load(Ordering::Relaxed);
-        let refinement = Arc::clone(&self.pane.heatmap.refine_generation);
-        let expected_refinement = refinement.load(Ordering::Relaxed);
+        let generation = GenerationToken::capture(&self.pane.view_load_generation);
+        let refinement = GenerationToken::capture(&self.pane.heatmap.refine_generation);
         self.pane.heatmap.tile_job.start(key, move |job_cancelled| {
-            let cancelled = || {
-                job_cancelled()
-                    || generation.load(Ordering::Relaxed) != expected
-                    || refinement.load(Ordering::Relaxed) != expected_refinement
-            };
+            let cancelled = || job_cancelled() || generation.is_stale() || refinement.is_stale();
             if cancelled() {
                 return Err("2D tile work was cancelled".into());
             }
@@ -202,44 +196,36 @@ impl App {
             bounds,
             grid,
         };
-        if self
-            .pane
-            .heatmap
-            .overview_cache
-            .as_ref()
-            .is_some_and(|(cached, _)| cached == &key)
-        {
-            return;
-        }
-        if self.pane.heatmap.overview_job.is_cancelled_for(&key) {
-            return;
-        }
-        self.pane.heatmap.overview_cache = None;
-        if self.pane.heatmap.overview_job.key() == Some(&key) {
-            if let Some(error) = self.pane.heatmap.overview_job.finish_into(
-                &mut self.pane.heatmap.overview_cache,
-                "Overview worker stopped",
-            ) {
+        let key = match request_cached_job(
+            &mut self.pane.heatmap.overview_cache,
+            &mut self.pane.heatmap.overview_job,
+            key,
+            true,
+            "Overview worker stopped",
+        ) {
+            CachedJobDecision::Cached
+            | CachedJobDecision::Waiting { .. }
+            | CachedJobDecision::Cancelled => return,
+            CachedJobDecision::Finished { error: Some(error) } => {
                 self.session
                     .notices
                     .error(format!("Could not load 2D overview: {error}"));
+                return;
             }
-            return;
-        }
-        self.pane.heatmap.overview_job.cancel();
+            CachedJobDecision::Finished { error: None } => return,
+            CachedJobDecision::Start { key, .. } => key,
+        };
         let file_path = self.session.file_paths[selection.file].clone();
         let path = selection.path.clone();
         let shape = shape.to_vec();
         let slice = slice.clone();
         let encoding = key.version.encoding;
-        let generation = Arc::clone(&self.pane.view_load_generation);
-        let expected = generation.load(Ordering::Relaxed);
+        let generation = GenerationToken::capture(&self.pane.view_load_generation);
         self.pane
             .heatmap
             .overview_job
             .start(key, move |job_cancelled| {
-                let cancelled =
-                    || job_cancelled() || generation.load(Ordering::Relaxed) != expected;
+                let cancelled = || job_cancelled() || generation.is_stale();
                 if cancelled() {
                     return Err("2D overview work was cancelled".into());
                 }
@@ -268,57 +254,56 @@ impl App {
             bounds,
             grid,
         };
-        if self
-            .pane
-            .heatmap
-            .view_overview_cache
-            .as_ref()
-            .is_some_and(|(cached, _)| cached == &key)
-        {
-            return;
-        }
-        if self.pane.heatmap.view_overview_job.is_cancelled_for(&key) {
-            return;
-        }
-        self.pane.heatmap.view_overview_cache = None;
-        if self.pane.heatmap.view_overview_job.key() == Some(&key) {
-            if let Some(error) = self.pane.heatmap.view_overview_job.finish_into(
-                &mut self.pane.heatmap.view_overview_cache,
-                "2D view worker stopped",
-            ) {
+        let key = match request_cached_job(
+            &mut self.pane.heatmap.view_overview_cache,
+            &mut self.pane.heatmap.view_overview_job,
+            key,
+            allow_start,
+            "2D view worker stopped",
+        ) {
+            CachedJobDecision::Cached | CachedJobDecision::Cancelled => return,
+            CachedJobDecision::Waiting { cancelled_previous } => {
+                if cancelled_previous {
+                    self.pane
+                        .heatmap
+                        .refine_generation
+                        .fetch_add(1, Ordering::Relaxed);
+                }
+                return;
+            }
+            CachedJobDecision::Finished { error: Some(error) } => {
                 self.session
                     .notices
                     .error(format!("Could not load 2D view: {error}"));
+                return;
             }
-            return;
-        }
-        if self.pane.heatmap.view_overview_job.cancel() {
-            self.pane
-                .heatmap
-                .refine_generation
-                .fetch_add(1, Ordering::Relaxed);
-        }
-        if !allow_start {
-            return;
-        }
+            CachedJobDecision::Finished { error: None } => return,
+            CachedJobDecision::Start {
+                key,
+                cancelled_previous,
+            } => {
+                if cancelled_previous {
+                    self.pane
+                        .heatmap
+                        .refine_generation
+                        .fetch_add(1, Ordering::Relaxed);
+                }
+                key
+            }
+        };
         let file_path = self.session.file_paths[selection.file].clone();
         let path = selection.path.clone();
         let shape = shape.to_vec();
         let slice = slice.clone();
         let encoding = key.version.encoding;
-        let generation = Arc::clone(&self.pane.view_load_generation);
-        let expected = generation.load(Ordering::Relaxed);
-        let refinement = Arc::clone(&self.pane.heatmap.refine_generation);
-        let expected_refinement = refinement.load(Ordering::Relaxed);
+        let generation = GenerationToken::capture(&self.pane.view_load_generation);
+        let refinement = GenerationToken::capture(&self.pane.heatmap.refine_generation);
         self.pane
             .heatmap
             .view_overview_job
             .start(key, move |job_cancelled| {
-                let cancelled = || {
-                    job_cancelled()
-                        || generation.load(Ordering::Relaxed) != expected
-                        || refinement.load(Ordering::Relaxed) != expected_refinement
-                };
+                let cancelled =
+                    || job_cancelled() || generation.is_stale() || refinement.is_stale();
                 if cancelled() {
                     return Err("2D view work was cancelled".into());
                 }
@@ -346,46 +331,36 @@ impl App {
             path: selection.path.clone(),
             slice: slice.clone(),
         };
-        if self
-            .pane
-            .heatmap
-            .range_cache
-            .as_ref()
-            .is_some_and(|(cached, _)| cached == &key)
-        {
-            return;
-        }
-        if self.pane.heatmap.range_job.is_cancelled_for(&key) {
-            return;
-        }
-        self.pane.heatmap.range_cache = None;
-        if self.pane.heatmap.range_job.key() == Some(&key) {
-            if let Some(error) = self
-                .pane
-                .heatmap
-                .range_job
-                .finish_into(&mut self.pane.heatmap.range_cache, "Range worker stopped")
-            {
+        let key = match request_cached_job(
+            &mut self.pane.heatmap.range_cache,
+            &mut self.pane.heatmap.range_job,
+            key,
+            true,
+            "Range worker stopped",
+        ) {
+            CachedJobDecision::Cached
+            | CachedJobDecision::Waiting { .. }
+            | CachedJobDecision::Cancelled => return,
+            CachedJobDecision::Finished { error: Some(error) } => {
                 self.session
                     .notices
                     .error(format!("Could not scan 2D range: {error}"));
+                return;
             }
-            return;
-        }
-        self.pane.heatmap.range_job.cancel();
+            CachedJobDecision::Finished { error: None } => return,
+            CachedJobDecision::Start { key, .. } => key,
+        };
         let file_path = self.session.file_paths[selection.file].clone();
         let path = selection.path.clone();
         let shape = shape.to_vec();
         let slice = slice.clone();
         let encoding = key.version.encoding;
-        let generation = Arc::clone(&self.pane.view_load_generation);
-        let expected = generation.load(Ordering::Relaxed);
+        let generation = GenerationToken::capture(&self.pane.view_load_generation);
         self.pane
             .heatmap
             .range_job
             .start(key, move |job_cancelled| {
-                let cancelled =
-                    || job_cancelled() || generation.load(Ordering::Relaxed) != expected;
+                let cancelled = || job_cancelled() || generation.is_stale();
                 if cancelled() {
                     return Err("2D range work was cancelled".into());
                 }
@@ -536,14 +511,12 @@ impl App {
         let range = key.source_range;
         let max_bins = resolution.budget();
         let preview_total = resolution.preview_total();
-        let generation = Arc::clone(&self.pane.view_load_generation);
-        let expected = generation.load(Ordering::Relaxed);
+        let generation = GenerationToken::capture(&self.pane.view_load_generation);
         self.pane
             .profile
             .job
             .start(key, move |job_cancelled, progress| {
-                let cancelled =
-                    || job_cancelled() || generation.load(Ordering::Relaxed) != expected;
+                let cancelled = || job_cancelled() || generation.is_stale();
                 let file = open_dataset_reader(&file_path)?;
                 if range == [0, shape[slice.x_axis]] && profile_needs_preview(&shape, &slice) {
                     let data = load_profile_preview_with_cancel(
@@ -670,12 +643,6 @@ impl App {
             self.reset_colorbar_ranges();
             self.refresh_dataset_labels(self.pane.selection_key.clone());
         }
-        self.pane.numeric_packing = self.pane.selection_key.as_ref().and_then(|selection| {
-            self.session.files[selection.file]
-                .numeric_packing(&selection.path)
-                .ok()
-                .flatten()
-        });
         let selected_shape = self.session.selection.as_ref().and_then(|selection| {
             let entry = find_entry(&self.session.files[selection.file].tree, &selection.path)?;
             match &entry.kind {

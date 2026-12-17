@@ -2,6 +2,7 @@
 //! Add a plugin to `PLUGINS`, give it a DIPL schema and settings file, and
 //! render it through `PluginContext`. A plugin can return a core Selection to
 //! open any of the existing inspector views for that dataset.
+mod common;
 mod dataset_manipulation;
 mod dipl_data_pattern;
 mod path_comparison;

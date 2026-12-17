@@ -1962,7 +1962,7 @@ fn render_value_node_named(
     }
 }
 
-fn flag_names(flags: &DataPatternFlags) -> Vec<&'static str> {
+pub(crate) fn flag_names(flags: &DataPatternFlags) -> Vec<&'static str> {
     [
         ("optional", flags.optional),
         ("required", flags.required),
@@ -2116,6 +2116,14 @@ pub(crate) fn join_path(parent: &str, name: &str) -> String {
         format!("/{}", encode_name(name))
     } else {
         format!("{parent}.{}", encode_name(name))
+    }
+}
+
+pub(crate) fn hdf5_path(parent: &str, name: &str) -> String {
+    if parent == "/" {
+        format!("/{name}")
+    } else {
+        format!("{parent}/{name}")
     }
 }
 

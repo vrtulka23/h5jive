@@ -524,6 +524,21 @@ statistics are unchanged. Implementation: `app/labels.rs`,
 
 ### Data presentation
 
+- **Tables and exact hover values:** numeric regions, scalar values, text tables,
+  coordinate labels, and native voxel hover values are read on background workers
+  and cached per pane. Missing table regions show `--` until available; coordinate
+  labels temporarily show source indexes. No sampling, interpolation, or aggregation
+  is introduced by background loading, and statistics are unchanged. Physical/Stored
+  encoding and explicit missing masks survive caching. Runtime settings
+  `viewer.data.region_cache_entries` defaults to 4 (1–64),
+  `viewer.data.table_text_value_limit` to 100000 (1–4000000), and
+  `viewer.data.coordinate_cache_entries` to 8192 (1–4000000). Text datasets exceeding
+  the value limit report an error rather than showing a truncated dataset. Cancellation
+  preserves completed caches; Update, a page change, or source invalidation permits
+  another request. A native backend read already in progress finishes before its
+  cancelled result is discarded. Text memory also depends on individual string sizes.
+  Implementations: `app/table_reads.rs`, `app/views/data.rs`,
+  `app/data_toolkit.rs`, and `app/views/spatial3d/mod.rs`.
 - **Profiles (1D):** source samples against an index or coordinate axis, linear
   or logarithmic value scaling, optional top-to-bottom value origin via
   `viewer.views.profiles_1d.invert_value_axis`. All valid finite samples are

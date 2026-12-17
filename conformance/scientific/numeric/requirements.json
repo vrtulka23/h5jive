@@ -36,10 +36,12 @@
       "status": "implemented",
       "implementation": [
         "crates/data-source/src/lib.rs",
-        "crates/data-source/src/statistics.rs"
+        "crates/data-source/src/statistics.rs",
+        "crates/h5jive/src/app/table_reads.rs"
       ],
       "checks": [
-        "mask-collision"
+        "mask-collision",
+        "table-mask-collision"
       ]
     },
     {
@@ -288,6 +290,26 @@
       ],
       "test_files": [
         "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "table-mask-collision",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::table_reads::tests::table_regions_load_asynchronously_and_preserve_decoded_fill_collisions",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::table_reads::tests::table_regions_load_asynchronously_and_preserve_decoded_fill_collisions"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/table_reads.rs"
       ]
     }
   ]

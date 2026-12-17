@@ -166,16 +166,12 @@ impl App {
             self.pane.volume.raster_job = None;
         }
         let key = request.key.clone();
-        let generation = Arc::clone(&self.pane.view_load_generation);
-        let expected = generation.load(Ordering::Relaxed);
-        let refinement = Arc::clone(&self.pane.volume.raster_generation);
-        let expected_refinement = refinement.load(Ordering::Relaxed);
+        let generation = GenerationToken::capture(&self.pane.view_load_generation);
+        let refinement = GenerationToken::capture(&self.pane.volume.raster_generation);
         let mut job = BackgroundJob::default();
         job.start(key.clone(), move |job_cancelled| {
             let image = render_exact_volume_with_cancel(&request, &|| {
-                job_cancelled()
-                    || generation.load(Ordering::Relaxed) != expected
-                    || refinement.load(Ordering::Relaxed) != expected_refinement
+                job_cancelled() || generation.is_stale() || refinement.is_stale()
             });
             Ok(image)
         });

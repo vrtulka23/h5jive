@@ -199,6 +199,22 @@ revision, including writes that report a partial failure. Encoding changes
 use the same view-cache invalidation path as selection changes, cancelling
 native tile jobs as well as overviews and refinements.
 
+`app/table_reads.rs` owns pane-local background reads for visible numeric
+regions, numeric and textual scalars, text tables, coordinate values, and
+native voxel hover values. Each pane admits one read per category at a time;
+frames request missing keys and poll results without reading dataset values.
+The jobs participate in shared loading notices, cancellation, redraw scheduling,
+and mutation invalidation, including the inactive pane. Cancellation retains
+completed caches and suppresses retries for the cancelled requests until an
+explicit table Update, page change, or source reset. Text limits and coordinate
+cache budgets are runtime DIP settings.
+
+Writable HDF5 opens retain backend file locking. Lock conflicts produce an
+actionable error; the application never retries a write with locking disabled.
+File identity checks include hard links on Unix and Windows. Copy preflight
+and attribute restoration walk group graphs iteratively, visiting each object
+identity once so cyclic and shared hard links do not cause recursion overflow.
+
 `app/mutations.rs` owns shared write admission, reader suspension, reopening,
 and completion. Cell, bulk, and metadata jobs reuse `FileMutation`; Plugin Lab
 submits `PluginMutationRequest` values to the app-owned write job. Plugins

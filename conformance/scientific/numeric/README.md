@@ -7,7 +7,7 @@ required invariants with direct code and test links:
 | ID | Invariant | Check |
 | --- | --- | --- |
 | SCI-NUM-001 | Explicit validity limits and all declared missing markers apply in stored space before unpacking and statistics | `numeric-validity` |
-| SCI-NUM-002 | A valid decoded value equal to a stored fill marker remains valid in the CF region API and statistics | `mask-collision` |
+| SCI-NUM-002 | A valid decoded value equal to a stored fill marker remains valid in the CF region API, statistics, and cached table regions | `mask-collision`, `table-mask-collision` |
 | SCI-NUM-003 | Native and combined-series exports exclude vector missing markers and explicit out-of-range values | `export-markers` |
 | SCI-NUM-004 | CF regions and statistics distinguish adjacent 64-bit integer markers and validity bounds | `integer-mask` |
 | SCI-NUM-005 | All three subset modes write physical values and compatible numeric metadata | `physical-exports` |
@@ -20,6 +20,9 @@ python3 conformance/verify.py scientific-numeric
 
 The checks are named Rust integration tests in
 [cf_conformance.rs](../../../crates/data-source/tests/cf_conformance.rs).
+The table-cache regression in
+[table_reads.rs](../../../crates/h5jive/src/app/table_reads.rs) also verifies
+that asynchronous reads retain the backend's explicit missing mask.
 Review their fixtures and assertions along with the implementation references
 in the catalog. A PASS applies only to these seven requirements at the reported
 revision. It does not cover all GUI renderers, arbitrary-precision numeric

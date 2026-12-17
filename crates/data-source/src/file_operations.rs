@@ -64,18 +64,10 @@ impl WritableFile {
                     thread::sleep(READ_HANDLE_RETRY_DELAY);
                 }
                 Err(err) if is_file_lock_conflict(&err) => {
-                    match H5File::with_options()
-                        .with_fapl(|fapl| fapl.file_locking(false))
-                        .open_rw(path)
-                    {
-                        Ok(file) => return Ok(Self { file, _lock: lock }),
-                        Err(lock_free_error) => {
-                            return Err(DataError(format!(
-                                "Cannot open {} for writing without HDF5 file locking: {lock_free_error}. Close any other program using the file and retry.",
-                                display_path(path)
-                            )))
-                        }
-                    }
+                    return Err(DataError(format!(
+                        "Cannot open {} for writing because it is locked or still open for reading: {err}. Close other readers and retry.",
+                        display_path(path)
+                    )));
                 }
                 Err(err) => {
                     return Err(DataError(format!(
@@ -108,10 +100,13 @@ pub fn same_file(left: &Path, right: &Path) -> bool {
     if left == right {
         return true;
     }
-    std::fs::canonicalize(left)
-        .ok()
-        .zip(std::fs::canonicalize(right).ok())
-        .is_some_and(|(left, right)| left == right)
+    // Canonical paths resolve symlinks, but only filesystem identities also
+    // recognize different hard links to the same file (on Unix and Windows).
+    same_file::is_same_file(left, right).unwrap_or(false)
+        || std::fs::canonicalize(left)
+            .ok()
+            .zip(std::fs::canonicalize(right).ok())
+            .is_some_and(|(left, right)| left == right)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,38 +148,50 @@ fn validate_attribute_references(
 }
 
 fn validate_group_copy_attributes(group: &Group, object_path: &str) -> Result<()> {
-    validate_attribute_references(
-        group.attr_names().map_err(error)?,
-        |name| group.attr(name),
-        object_path,
-    )?;
-    for (name, link) in group
-        .links(IndexType::Name, IterationOrder::Increasing)
-        .map_err(error)?
-    {
-        if link.link_type != LinkType::Hard {
+    let mut pending = vec![(group.clone(), object_path.to_owned())];
+    let mut visited = Vec::new();
+    // HDF5 groups form a graph, including cycles. Walk iteratively and inspect
+    // each physical group once, regardless of the hard-link paths reaching it.
+    while let Some((group, object_path)) = pending.pop() {
+        let info = group.loc_info().map_err(error)?;
+        let identity = (info.fileno, info.token);
+        if visited.contains(&identity) {
             continue;
         }
-        let child_path = if object_path == "/" {
-            format!("/{name}")
-        } else {
-            format!("{object_path}/{name}")
-        };
-        let info = group.loc_info_by_name(&name).map_err(error)?;
-        match info.loc_type {
-            LocationType::Group => {
-                let child = group.group(&name).map_err(error)?;
-                validate_group_copy_attributes(&child, &child_path)?;
+        visited.push(identity);
+        validate_attribute_references(
+            group.attr_names().map_err(error)?,
+            |name| group.attr(name),
+            &object_path,
+        )?;
+        for (name, link) in group
+            .links(IndexType::Name, IterationOrder::Increasing)
+            .map_err(error)?
+        {
+            if link.link_type != LinkType::Hard {
+                continue;
             }
-            LocationType::Dataset => {
-                let child = group.dataset(&name).map_err(error)?;
-                validate_attribute_references(
-                    child.attr_names().map_err(error)?,
-                    |attribute| child.attr(attribute),
-                    &child_path,
-                )?;
+            let child_path = if object_path == "/" {
+                format!("/{name}")
+            } else {
+                format!("{object_path}/{name}")
+            };
+            let info = group.loc_info_by_name(&name).map_err(error)?;
+            match info.loc_type {
+                LocationType::Group => {
+                    let child = group.group(&name).map_err(error)?;
+                    pending.push((child, child_path));
+                }
+                LocationType::Dataset => {
+                    let child = group.dataset(&name).map_err(error)?;
+                    validate_attribute_references(
+                        child.attr_names().map_err(error)?,
+                        |attribute| child.attr(attribute),
+                        &child_path,
+                    )?;
+                }
+                _ => {}
             }
-            _ => {}
         }
     }
     Ok(())
@@ -341,26 +348,40 @@ fn h5_type_has_vlen_data(dtype_id: hdf5_metno_sys::h5i::hid_t) -> bool {
 }
 
 fn copy_h5_attribute_tree(source: &Group, destination: &Group) -> Result<()> {
-    copy_h5_attributes(source, destination)?;
-    for (name, link) in source
-        .links(IndexType::Name, IterationOrder::Increasing)
-        .map_err(error)?
-    {
-        if link.link_type != LinkType::Hard {
+    let mut pending = vec![(source.clone(), destination.clone())];
+    let mut visited = Vec::new();
+    while let Some((source, destination)) = pending.pop() {
+        let info = source.loc_info().map_err(error)?;
+        let identity = (info.fileno, info.token);
+        if visited.contains(&identity) {
             continue;
         }
-        let source_info = source.loc_info_by_name(&name).map_err(error)?;
-        if source_info.loc_type == LocationType::Group {
-            let source_group = source.group(&name).map_err(error)?;
-            let destination_group = destination.group(&name).map_err(error)?;
-            copy_h5_attribute_tree(&source_group, &destination_group)?;
-        } else {
-            let destination_info = destination.loc_info_by_name(&name).map_err(error)?;
-            let source_object = source.open_by_token(source_info.token).map_err(error)?;
-            let destination_object = destination
-                .open_by_token(destination_info.token)
-                .map_err(error)?;
-            copy_h5_attributes(&source_object, &destination_object)?;
+        visited.push(identity);
+        copy_h5_attributes(&source, &destination)?;
+        for (name, link) in source
+            .links(IndexType::Name, IterationOrder::Increasing)
+            .map_err(error)?
+        {
+            if link.link_type != LinkType::Hard {
+                continue;
+            }
+            let source_info = source.loc_info_by_name(&name).map_err(error)?;
+            if source_info.loc_type == LocationType::Group {
+                let source_group = source.group(&name).map_err(error)?;
+                let destination_group = destination.group(&name).map_err(error)?;
+                pending.push((source_group, destination_group));
+            } else {
+                let destination_info = destination.loc_info_by_name(&name).map_err(error)?;
+                let source_object = source.open_by_token(source_info.token).map_err(error)?;
+                let destination_object = destination
+                    .open_by_token(destination_info.token)
+                    .map_err(error)?;
+                let identity = (source_info.fileno, source_info.token);
+                if !visited.contains(&identity) {
+                    visited.push(identity);
+                    copy_h5_attributes(&source_object, &destination_object)?;
+                }
+            }
         }
     }
     Ok(())

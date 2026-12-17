@@ -1292,6 +1292,7 @@ dependencies = [
  "netcdf-reader",
  "netcdf-sys",
  "proj4rs",
+ "same-file",
  "sha2",
  "twox-hash",
 ]

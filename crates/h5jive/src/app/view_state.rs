@@ -277,10 +277,10 @@ impl HeatmapState {
     pub(super) fn new(settings: &Settings) -> Self {
         Self {
             slice_footer_height: 150.0,
-            log_scale: settings.heatmap_default_log_scale,
+            log_scale: settings.view_defaults.heatmap_log_scale,
             resolution: ResolutionState::new(
-                settings.heatmap_resolution_mode,
-                settings.heatmap_fixed_resolution_percent,
+                settings.view_defaults.heatmap_resolution.mode,
+                settings.view_defaults.heatmap_resolution.fixed_percent,
             ),
             ..Self::default()
         }
@@ -305,10 +305,10 @@ impl ProfileState {
     pub(super) fn new(settings: &Settings) -> Self {
         Self {
             footer_height: 170.0,
-            log_scale: settings.profile_default_log_scale,
+            log_scale: settings.view_defaults.profile_log_scale,
             resolution: ResolutionState::new(
-                settings.profile_resolution_mode,
-                settings.profile_fixed_resolution_percent,
+                settings.view_defaults.profile_resolution.mode,
+                settings.view_defaults.profile_resolution.fixed_percent,
             ),
             ..Self::default()
         }
@@ -362,9 +362,9 @@ impl VolumeState {
             raster_cancelled: None,
             draft_slice: None,
             applied_slice: None,
-            draft_opacity: settings.volume_default_opacity,
-            opacity: settings.volume_default_opacity,
-            log_scale: settings.volume_default_log_scale,
+            draft_opacity: settings.view_defaults.volume_opacity,
+            opacity: settings.view_defaults.volume_opacity,
+            log_scale: settings.view_defaults.volume_log_scale,
             projection: Some(VolumeProjection::Isometric),
             axis_corner: [0.5; 3],
             rotation: VolumeRotation::from_angles(0.65, 0.45),
@@ -379,8 +379,8 @@ impl VolumeState {
             },
             colorbar: ColorbarState::default(),
             resolution: ResolutionState::new(
-                settings.volume_resolution_mode,
-                settings.volume_fixed_resolution_percent,
+                settings.view_defaults.volume_resolution.mode,
+                settings.view_defaults.volume_resolution.fixed_percent,
             ),
             resolution_policy: None,
         }
@@ -438,11 +438,11 @@ impl GeoState {
             },
             map_controls: GeoViewControls::new(
                 settings.map_show_pics,
-                settings.map_default_opacity,
+                settings.view_defaults.map_opacity,
             ),
             globe_controls: GeoViewControls::new(
                 settings.map_show_pics,
-                settings.globe_default_opacity,
+                settings.view_defaults.globe_opacity,
             ),
             selected_pics: 0,
             selected_site_group: None,
@@ -464,13 +464,13 @@ impl GeoState {
             globe_rotation: None,
             map_auto_fit_source: None,
             map_auto_fit_pending: false,
-            map_log_scale: settings.map_default_log_scale,
-            globe_log_scale: settings.globe_default_log_scale,
+            map_log_scale: settings.view_defaults.map_log_scale,
+            globe_log_scale: settings.view_defaults.globe_log_scale,
             map_colorbar: ColorbarState::default(),
             globe_colorbar: ColorbarState::default(),
             resolution: ResolutionState::new(
-                settings.map_resolution_mode,
-                settings.map_fixed_resolution_percent,
+                settings.view_defaults.map_resolution.mode,
+                settings.view_defaults.map_resolution.fixed_percent,
             ),
             resolution_policy: None,
         }
@@ -499,6 +499,7 @@ pub(super) struct PaneState {
     pub(super) table_scroll_to_row: Option<usize>,
     pub(super) find_replace_dialog: Option<FindReplaceDialog>,
     pub(super) region_cache: Vec<(RegionKey, Arc<Result<Region, String>>)>,
+    pub(super) table_reads: super::table_reads::TableReads,
     pub(super) coordinates_cache: Option<Result<Vec<CoordinateAxis>, String>>,
     pub(super) coordinate_value_cache: HashMap<(usize, usize), Option<String>>,
     pub(super) value_visibility: ValueVisibility,
@@ -528,6 +529,7 @@ impl PaneState {
             table_scroll_to_row: None,
             find_replace_dialog: None,
             region_cache: Vec::new(),
+            table_reads: super::table_reads::TableReads::default(),
             coordinates_cache: None,
             coordinate_value_cache: HashMap::new(),
             value_visibility: ValueVisibility {
@@ -571,12 +573,17 @@ impl PaneViewState {
     }
 
     pub(super) fn jobs_busy(&self) -> bool {
-        self.pane.heatmap.overview_job.is_busy()
+        self.pane.table_reads.is_busy()
+            || self.pane.heatmap.overview_job.is_busy()
             || self.pane.heatmap.view_overview_job.is_busy()
             || self.pane.profile.job.is_busy()
             || self.pane.volume.raster_job.is_some()
             || self.pane.geo.map_job.is_busy()
             || self.pane.geo.earth_background_job.is_busy()
+    }
+
+    pub(super) fn table_reads_busy(&self) -> bool {
+        self.pane.table_reads.is_busy()
     }
 
     pub(super) fn globe_rotating(&self) -> bool {

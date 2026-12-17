@@ -133,48 +133,21 @@ impl App {
                 .coordinate_value_cache
                 .contains_key(&(axis, index))
         }) {
-            if self.pane.coordinate_value_cache.len() + count > 8192 {
-                self.pane.coordinate_value_cache.clear();
-            }
-            let rank = match self.session.files[selection.file].dataset_info(&variable) {
-                Ok(info) => info.shape.len(),
-                Err(error) => {
-                    self.show_notice(
-                        NoticeKind::Error,
-                        format!("Could not inspect coordinate variable {variable}: {error}"),
-                    );
-                    1
-                }
-            };
-            let values = if rank == 2 {
-                self.session.files[selection.file].masked_region(
-                    &variable,
-                    &[0, start],
-                    &[1, count],
-                )
-            } else {
-                self.session.files[selection.file].masked_region(&variable, &[start], &[count])
-            };
-            if let Err(error) = &values {
-                self.show_notice(
-                    NoticeKind::Error,
-                    format!("Could not read coordinate values from {variable}: {error}"),
-                );
-            }
-            for offset in 0..count {
-                let value = values.as_ref().ok().and_then(|region| {
-                    region.data.get(offset).map(|&value| {
-                        if region.is_missing(offset) {
-                            "Fill".to_owned()
-                        } else {
-                            format_value(value, self.settings.display_decimals)
-                        }
-                    })
-                });
-                self.pane
-                    .coordinate_value_cache
-                    .insert((axis, start + offset), value);
-            }
+            let first_missing = (start..start + count)
+                .find(|index| {
+                    !self
+                        .pane
+                        .coordinate_value_cache
+                        .contains_key(&(axis, *index))
+                })
+                .unwrap_or(start);
+            self.request_coordinate_values(
+                selection,
+                variable,
+                axis,
+                first_missing,
+                start + count - first_missing,
+            );
         }
         (start..start + count)
             .map(|index| {

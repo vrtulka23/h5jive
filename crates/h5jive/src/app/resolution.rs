@@ -187,17 +187,17 @@ pub(super) fn draw_resolution_control(
     let badge_width = status_size[0].max(detail_size[0]).max(summary_size[0]) + padding * 2.0;
     let badge_height =
         7.0 + status_size[1] + line_gap + detail_size[1] + line_gap + summary_size[1] + 7.0;
-    if figure_width < badge_width + 2.0 * PLOT_BADGE_INSET
-        || figure_height < badge_height + 2.0 * PLOT_BADGE_INSET
-    {
+    let Some((badge_min, badge_max)) = figure_badge_rect(
+        figure_min,
+        figure_max,
+        [badge_width, badge_height],
+        FigureBadgeCorner::TopRight,
+    ) else {
         state.reset_rects();
         return false;
-    }
-
-    let right = figure_max[0] - PLOT_BADGE_INSET;
-    let top = figure_min[1] + PLOT_BADGE_INSET;
-    let badge_min = [right - badge_width, top];
-    let badge_max = [right, top + badge_height];
+    };
+    let right = badge_max[0];
+    let top = badge_min[1];
     let badge_rect = [badge_min[0], badge_min[1], badge_max[0], badge_max[1]];
     let mouse = ui.io().mouse_pos();
     let previous_hover = state
@@ -347,16 +347,7 @@ pub(super) fn draw_resolution_control(
         state.badge_rect = Some(badge_rect);
         state.panel_rect = Some(panel_rect);
     } else {
-        let mut background = palette.panel;
-        background[3] = PLOT_BADGE_ALPHA;
-        draw_control_surface(
-            draw,
-            badge_min,
-            badge_max,
-            background,
-            palette.border,
-            PLOT_BADGE_ROUNDING,
-        );
+        draw_figure_badge_surface(draw, palette, badge_min, badge_max);
         state.badge_rect = Some(badge_rect);
         state.panel_rect = None;
     }

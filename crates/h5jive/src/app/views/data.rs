@@ -288,12 +288,16 @@ impl App {
             ui.table_next_row();
             ui.table_next_column();
             if numeric {
-                let values = match self.session.files[selection.file].masked_region_with_encoding(
-                    &selection.path,
-                    &[],
-                    &[],
-                    self.pane.value_visibility.encoding,
-                ) {
+                let Some(values) = self.cached_region(&RegionKey {
+                    version: self.dataset_version(selection.file),
+                    file: selection.file,
+                    path: selection.path.clone(),
+                    start: Vec::new(),
+                    count: Vec::new(),
+                }) else {
+                    return;
+                };
+                let values = match values.as_ref() {
                     Ok(values) => values,
                     Err(error) => {
                         inline_error(
@@ -322,8 +326,11 @@ impl App {
                     width,
                 );
             } else {
-                let value = match self.session.files[selection.file].scalar_text(&selection.path) {
-                    Ok(value) => value,
+                let Some(values) = self.cached_text_values(selection, true) else {
+                    return;
+                };
+                let value = match values.as_ref() {
+                    Ok(values) => values.first().map_or("", String::as_str),
                     Err(error) => {
                         inline_error(
                             ui,
@@ -337,7 +344,7 @@ impl App {
                 self.draw_editable_cell(
                     ui,
                     key,
-                    EditableCellValue::Text(&value),
+                    EditableCellValue::Text(value),
                     decimals,
                     &palette,
                     width,
@@ -351,8 +358,10 @@ impl App {
             ui.text("Empty text dataset");
             return;
         }
-        let values = match self.session.files[selection.file].text_values(&selection.path, 100_000)
-        {
+        let Some(values) = self.cached_text_values(selection, false) else {
+            return;
+        };
+        let values = match values.as_ref() {
             Ok(values) => values,
             Err(error) => {
                 inline_error(
@@ -503,6 +512,7 @@ impl App {
                         self.dataset.cell_editor = None;
                     }
                     self.pane.region_cache.clear();
+                    self.pane.table_reads.reset();
                     self.pane.heatmap.cache = None;
                     if self.pane.view == ViewMode::Slice2d {
                         self.pane.heatmap.tiles.clear();
@@ -622,42 +632,6 @@ impl App {
             slice.pinned[axis] = index as usize;
         }
     }
-    pub(crate) fn cached_region(&mut self, key: &RegionKey) -> Arc<Result<Region, String>> {
-        if !self
-            .pane
-            .region_cache
-            .iter()
-            .any(|(cached, _)| cached == key)
-        {
-            let result = self.session.files[key.file]
-                .masked_region_with_encoding(
-                    &key.path,
-                    &key.start,
-                    &key.count,
-                    key.version.encoding,
-                )
-                .map_err(|err| err.to_string());
-            if let Err(error) = &result {
-                self.show_notice(
-                    NoticeKind::Error,
-                    format!("Could not read table data: {error}"),
-                );
-            }
-            if self.pane.region_cache.len() >= self.settings.region_cache_entries {
-                let _ = self.pane.region_cache.remove(0);
-            }
-            self.pane.region_cache.push((key.clone(), Arc::new(result)));
-        }
-        Arc::clone(
-            &self
-                .pane
-                .region_cache
-                .iter()
-                .find(|(cached, _)| cached == key)
-                .unwrap()
-                .1,
-        )
-    }
     pub(crate) fn draw_value_table(&mut self, ui: &Ui, selection: &Selection, shape: &[usize]) {
         let Some(slice) = self.pane.applied_table.clone() else {
             return;
@@ -683,6 +657,7 @@ impl App {
             if ui.small_button("Previous columns") {
                 self.pane.table_column_page = self.pane.table_column_page.saturating_sub(1);
                 self.pane.region_cache.clear();
+                self.pane.table_reads.reset();
             }
             item_tip(
                 ui,
@@ -700,6 +675,7 @@ impl App {
             if ui.small_button("Next columns") {
                 self.pane.table_column_page = (self.pane.table_column_page + 1).min(pages - 1);
                 self.pane.region_cache.clear();
+                self.pane.table_reads.reset();
             }
             item_tip(
                 ui,
@@ -829,8 +805,8 @@ impl App {
                     for column in 0..page_columns {
                         if ui.table_set_column_index(column + 1) {
                             let actual_column = column_start + column;
-                            match region.as_ref() {
-                                Ok(region) => {
+                            match region.as_deref() {
+                                Some(Ok(region)) => {
                                     let index = slice.region_offset(
                                         &region.shape,
                                         row,
@@ -858,7 +834,8 @@ impl App {
                                         );
                                     }
                                 }
-                                Err(err) => ui.text(err),
+                                Some(Err(err)) => ui.text(err),
+                                None => ui.text_disabled("--"),
                             }
                         }
                     }

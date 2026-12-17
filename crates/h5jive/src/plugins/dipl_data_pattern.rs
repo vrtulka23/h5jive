@@ -147,14 +147,14 @@ fn append_group_entry(
     });
     for child in &group.groups {
         append_group_entry(
-            &hdf5_join(object_path, &child.name),
+            &hdf5_path(object_path, &child.name),
             &join_path(comparison_path, &child.name),
             &child.group,
             entries,
         );
     }
     for dataset in &group.datasets {
-        let dataset_path = hdf5_join(object_path, &dataset.name);
+        let dataset_path = hdf5_path(object_path, &dataset.name);
         let dataset_comparison_path = join_path(comparison_path, &dataset.name);
         let mut details = Vec::new();
         append_attributes(&dataset_comparison_path, &dataset.attributes, &mut details);
@@ -298,33 +298,11 @@ fn value_detail(
         Some(values) => format!("{} value(s)", values.len()),
         None => "none".into(),
     };
-    let tags = flag_names(flags);
+    let tags = flag_names(&flags);
     if tags.is_empty() {
         format!("{kind} - {shape} - {payload}")
     } else {
         format!("{kind} - {shape} - {payload} - tags: {}", tags.join(", "))
-    }
-}
-
-fn flag_names(flags: DataPatternFlags) -> Vec<&'static str> {
-    [
-        ("optional", flags.optional),
-        ("required", flags.required),
-        ("allow-extra", flags.allow_extra),
-        ("ignore-value", flags.ignore_value),
-        ("ignore-attributes", flags.ignore_attributes),
-        ("ignore-dimensions", flags.ignore_dimensions),
-    ]
-    .into_iter()
-    .filter_map(|(name, enabled)| enabled.then_some(name))
-    .collect()
-}
-
-fn hdf5_join(parent: &str, name: &str) -> String {
-    if parent == "/" {
-        format!("/{name}")
-    } else {
-        format!("{parent}/{name}")
     }
 }
 
@@ -421,8 +399,7 @@ impl Default for State {
 }
 
 fn default_output_path(home: Option<std::path::PathBuf>) -> String {
-    home.map(|home| display_path(&home.join("data-pattern.dip")))
-        .unwrap_or_else(|| "data-pattern.dip".into())
+    super::common::default_output_path(home, None, "data-pattern.dip")
 }
 
 impl State {
@@ -1039,7 +1016,8 @@ fn draw_controls_panel(ui: &Ui, state: &mut State, context: &mut PluginContext<'
                         if cancelled() {
                             return Err("Data pattern export was cancelled".into());
                         }
-                        let output = canonical_path(Path::new(&output));
+                        let output =
+                            super::common::resolve_output_path(&output, user_home_directory());
                         let source = render_data_pattern(&pattern, &path);
                         std::fs::write(&output, source).map_err(|error| {
                             format!("Could not write {}: {error}", display_path(&output))

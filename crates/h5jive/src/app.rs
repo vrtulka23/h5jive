@@ -20,6 +20,7 @@ mod resolution;
 mod settings;
 mod startup_error;
 mod state;
+mod table_reads;
 mod tutorial_tips;
 mod ui;
 mod ui_style;
@@ -350,6 +351,7 @@ impl Application for App {
                 .as_ref()
                 .is_some_and(|dialog| dialog.search_job.is_busy())
             || self.pane.heatmap.overview_job.is_busy()
+            || self.pane.table_reads.is_busy()
             || self.pane.heatmap.view_overview_job.is_busy()
             || self.pane.profile.job.is_busy()
             || self.pane.volume.raster_job.is_some()

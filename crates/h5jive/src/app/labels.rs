@@ -189,10 +189,12 @@ impl App {
         self.pane.axis_names.clear();
         self.pane.coordinate_controls.clear();
         self.pane.label_metadata = DatasetLabelMetadata::default();
+        self.pane.numeric_packing = None;
         let Some(selection) = selection else {
             return;
         };
         let file = &self.session.files[selection.file];
+        self.pane.numeric_packing = file.numeric_packing(&selection.path).ok().flatten();
         match file.axis_names(&selection.path) {
             Ok(names) => self.pane.axis_names = names,
             Err(error) => self
@@ -415,6 +417,20 @@ mod tests {
             [1.234567890123, 2.0, 3.0]
         );
         app.settings.display_decimals = 10;
+        let region_key = RegionKey {
+            version: app.dataset_version(0),
+            file: 0,
+            path: "/signal".into(),
+            start: vec![0],
+            count: vec![1],
+        };
+        assert!(app.cached_region(&region_key).is_none());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while app.pane.table_reads.is_busy() {
+            assert!(Instant::now() < deadline, "voxel read did not finish");
+            app.poll_table_reads();
+            std::thread::sleep(Duration::from_millis(1));
+        }
         let voxel_text = app
             .volume_voxel_tooltip_text(
                 &Selection {

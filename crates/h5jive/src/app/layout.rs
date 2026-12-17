@@ -1,5 +1,13 @@
 use super::*;
 
+mod file_loading;
+mod file_picker;
+mod file_picker_ui;
+mod help;
+
+use file_loading::FileLoadFlow;
+use file_picker::*;
+
 const DUAL_PANE_ICON_WIDTH: f32 = 26.0;
 const LOADING_BUBBLE_GRACE: Duration = Duration::from_millis(150);
 
@@ -22,6 +30,7 @@ fn file_menu_label(path: &std::path::Path) -> String {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum LoadingCancel {
+    TableReads(usize),
     File(usize),
     Map,
     EarthBackground,
@@ -54,6 +63,8 @@ impl App {
         self.poll_metadata_jobs();
         self.poll_file_open_jobs();
         self.poll_plugin_mutation();
+        self.poll_table_reads();
+        self.with_inactive_view_state(|app| app.poll_table_reads());
         self.workspace
             .dataset_browser
             .poll(&self.settings.dataset_sources, &mut self.session.notices);
@@ -1207,6 +1218,32 @@ impl App {
 
     fn loading_bubbles(&self) -> Vec<LoadingBubble> {
         let mut bubbles = Vec::new();
+        let active = self
+            .workspace
+            .dual_view
+            .as_ref()
+            .map_or(0, |dual| dual.active);
+        if self.pane.table_reads.is_busy() {
+            bubbles.push(LoadingBubble {
+                id: format!("table-reads-{active}"),
+                label: "Loading table values and coordinate labels".into(),
+                cancel: Some(LoadingCancel::TableReads(active)),
+            });
+        }
+        if self
+            .workspace
+            .dual_view
+            .as_ref()
+            .and_then(|dual| dual.inactive.as_ref())
+            .is_some_and(PaneViewState::table_reads_busy)
+        {
+            let other = 1 - active;
+            bubbles.push(LoadingBubble {
+                id: format!("table-reads-{other}"),
+                label: "Loading other pane's table values and coordinate labels".into(),
+                cancel: Some(LoadingCancel::TableReads(other)),
+            });
+        }
         for (slot, job) in self.session.file_open_jobs.iter().enumerate() {
             if job.is_busy() {
                 bubbles.push(LoadingBubble {
@@ -1408,6 +1445,18 @@ impl App {
 
     fn cancel_loading(&mut self, cancel: &LoadingCancel) {
         match cancel {
+            LoadingCancel::TableReads(pane) => {
+                let active = self
+                    .workspace
+                    .dual_view
+                    .as_ref()
+                    .map_or(0, |dual| dual.active);
+                if *pane == active {
+                    self.pane.table_reads.cancel();
+                } else {
+                    self.with_inactive_view_state(|app| app.pane.table_reads.cancel());
+                }
+            }
             LoadingCancel::File(slot) => {
                 if !self.session.file_open_jobs[*slot].cancel() {
                     return;
@@ -1698,506 +1747,6 @@ impl App {
             }
             WorkspaceMode::DataInspector => {}
         });
-    }
-    fn current_help_topic(&self) -> (&'static str, &'static str) {
-        match self.workspace.workspace_mode {
-            WorkspaceMode::DatasetBrowser => (
-                "Dataset browser",
-                "Browse products indexed from the dataset sources configured in DIPL. Drag the divider to resize both panels and double-click a product to open it in the selected file slot.",
-            ),
-            WorkspaceMode::PluginLab => self.workspace.plugins.help_topic(&self.settings),
-            WorkspaceMode::DataInspector => match self.pane.view {
-                ViewMode::Spatial3d => (
-                    "3D projection",
-                    "Preview a numeric dataset as a 3D volume.",
-                ),
-                ViewMode::Slice2d => (
-                    "2D slice",
-                    "Inspect a numeric dataset as a 2D heatmap.",
-                ),
-                ViewMode::Profiles1d => (
-                    "1D profiles",
-                    "Plot numeric values along one selected dataset dimension.",
-                ),
-                ViewMode::WorldMap => (
-                    "World map",
-                    "Display geolocated observations on a flat world map.",
-                ),
-                ViewMode::Globe => (
-                    "Globe",
-                    "Display geolocated observations on a rotatable globe.",
-                ),
-                ViewMode::Data => (
-                    "Data",
-                    "Inspect and edit the selected file entry.",
-                ),
-                ViewMode::Metadata => (
-                    "Metadata",
-                    "Inspect and edit attributes for the selected file, group, or dataset.",
-                ),
-            },
-        }
-    }
-
-    fn open_section_help(&mut self) {
-        let topic = self.current_help_topic();
-        let details = match self.workspace.workspace_mode {
-            WorkspaceMode::DatasetBrowser => Some(SectionHelpDetails::Browser),
-            WorkspaceMode::DataInspector => Some(SectionHelpDetails::Inspector(self.pane.view)),
-            WorkspaceMode::PluginLab => self
-                .workspace
-                .plugins
-                .help_plugin_key(&self.settings)
-                .map(SectionHelpDetails::Plugin),
-        };
-        self.workspace.section_help_topic = Some(topic);
-        self.workspace.section_help_details = details;
-        self.workspace.show_section_help = true;
-    }
-
-    fn draw_help_popup<F>(
-        &mut self,
-        ui: &Ui,
-        popup: &str,
-        content_id: &str,
-        show: bool,
-        title: &str,
-        content: F,
-    ) where
-        F: FnOnce(&Ui, &Palette),
-    {
-        if show {
-            ui.open_popup(popup);
-        }
-        let palette = self.settings.palette.clone();
-        let mut open = true;
-        if let Some(_popup) = ui.begin_modal_popup_config(popup).opened(&mut open).begin() {
-            ui.set_window_size_with_cond([720.0, 560.0], Condition::Always);
-            help_title(ui, &palette, title);
-            ui.separator();
-            let _padding = dialog_padding(ui);
-            ui.child_window(content_id)
-                .size([0.0, 0.0])
-                .child_flags(ChildFlags::ALWAYS_USE_WINDOW_PADDING)
-                .build(ui, || content(ui, &palette));
-        };
-    }
-
-    fn draw_help_dialogs(&mut self, ui: &Ui) {
-        const SECTION_HELP_POPUP: &str = "Help###section_help";
-        let show_section_help = std::mem::take(&mut self.workspace.show_section_help);
-        let (title, help) = self
-            .workspace
-            .section_help_topic
-            .unwrap_or_else(|| self.current_help_topic());
-        let details = self.workspace.section_help_details;
-        self.draw_help_popup(
-            ui,
-            SECTION_HELP_POPUP,
-            "section_help_content",
-            show_section_help,
-            title,
-            |ui, palette| {
-                help_heading(ui, palette, "Overview");
-                help_paragraph(ui, palette, help);
-                match details {
-                    Some(SectionHelpDetails::Browser) => {
-                        draw_browser_help_details(ui, palette);
-                    }
-                    Some(SectionHelpDetails::Inspector(view)) => {
-                        draw_inspector_help_details(view, ui, palette);
-                    }
-                    Some(SectionHelpDetails::Plugin(plugin)) => {
-                        plugins::draw_help_details(plugin, ui, palette);
-                    }
-                    None => {}
-                }
-            },
-        );
-        self.draw_dataset_registration_help(ui);
-        self.draw_dip_override_help(ui);
-        self.draw_appearance_help(ui);
-        self.draw_about_dialog(ui);
-    }
-
-    fn draw_dataset_registration_help(&mut self, ui: &Ui) {
-        const POPUP: &str = "Help###dataset_registration_help";
-        const SOURCE_EXAMPLE: &str = r#"dataset_sources[my_data] : dataset_source
-  name = "My data"
-  root = "/data/my_data"
-  format link = {?dataset_formats[era5_single_levels]}
-  tags = "local, example"
-  path_fields = "date,time,index"
-  product_regex = (
-    "^"
-    "(?P<year>[0-9]{4})(?P<month>[0-9]{2})(?P<day>[0-9]{2})"
-    "T(?P<hour>[0-9]{2})(?P<minute>[0-9]{2})(?P<second>[0-9]{2})"
-    "_(?P<index>[0-9]+)"
-    "[.]nc$"
-  )"#;
-        const DIPFILE_EXAMPLE: &str = "overrides[]\n  file = \"overrides.dip\"\n\ncode[]\n  file = \"dataset/sources/my_data.dip\"";
-        let show = std::mem::take(&mut self.workspace.show_dataset_registration_help);
-        self.draw_help_popup(
-            ui,
-            POPUP,
-            "dataset_registration_help_content",
-            show,
-            "Register a Dataset Browser source",
-            |ui, palette| {
-                help_heading(ui, palette, "Overview");
-                help_paragraph(
-                    ui,
-                    palette,
-                    "Registration uses two different files: a source file that describes your data, and DIPfile, which loads that source.",
-                );
-
-                help_heading(ui, palette, "1. Create the source file");
-                ui.text("settings/user/dataset/sources/my_data.dip");
-                help_paragraph(
-                    ui,
-                    palette,
-                    "This file contains only the dataset_sources[...] definition. name sets the Browser label, root is the data directory, format link selects an existing format, and product_regex matches paths below root. Use forward slashes on Windows.",
-                );
-                help_code_block(
-                    ui,
-                    palette,
-                    "dataset_registration_source_example",
-                    SOURCE_EXAMPLE,
-                );
-
-                help_heading(ui, palette, "Choose available metadata");
-                help_paragraph(
-                    ui,
-                    palette,
-                    "path_fields selects date, time, orbit, and index search fields and columns. Use auto to infer named captures, or list a combination in date,time,orbit,index order. Use index for a sequence-only collection or none for filename/path search alone. Explicit fields need matching captures: year for date, hour for time, orbit, or index. Finer date/time components are optional. The example matches 20261130T083015_0009.nc.",
-                );
-                help_paragraph(
-                    ui,
-                    palette,
-                    "Parenthesized adjacent quoted strings let you split the regex into logical directory, date, time, identifier, and suffix fragments. DIPL joins them without adding whitespace, so (?x) is unnecessary. Literal spaces and # keep their normal regex meaning. Single-line strings and existing file-format definitions still work.",
-                );
-
-                help_heading(ui, palette, "2. Register the source in the DIPfile");
-                ui.text("settings/user/DIPfile");
-                help_paragraph(
-                    ui,
-                    palette,
-                    "DIPfile contains imports only: overrides[] and code[]. Do not paste dataset_sources[...] here. Keep existing entries and add one code[] block for each file that should be loaded. Paths are relative to DIPfile.",
-                );
-                help_code_block(
-                    ui,
-                    palette,
-                    "dataset_registration_dipfile_example",
-                    DIPFILE_EXAMPLE,
-                );
-
-                help_heading(ui, palette, "3. Load the source");
-                help_paragraph(
-                    ui,
-                    palette,
-                    "Restart H5Jive, select My data in Dataset Browser, then click Refresh index.",
-                );
-
-                help_heading(ui, palette, "Custom format");
-                help_paragraph(
-                    ui,
-                    palette,
-                    "If no bundled format fits, create settings/user/dataset/formats/my_format.dip using the dataset_format schema. Register that file with another code[] entry in DIPfile, then use format link = {?dataset_formats[my_format]} in the source.",
-                );
-
-                help_heading(ui, palette, "Schema help");
-                help_code_block(
-                    ui,
-                    palette,
-                    "dataset_registration_schema_example",
-                    "h5jive --settings-help 'dataset_sources[my_data].product_regex'",
-                );
-            },
-        );
-    }
-
-    fn draw_dip_override_help(&mut self, ui: &Ui) {
-        const POPUP: &str = "Help###dip_override_help";
-        let show = std::mem::take(&mut self.workspace.show_dip_override_help);
-        self.draw_help_popup(
-            ui,
-            POPUP,
-            "dip_override_help_content",
-            show,
-            "Override a bundled setting",
-            |ui, palette| {
-                help_heading(ui, palette, "Overview");
-                help_paragraph(
-                    ui,
-                    palette,
-                    "Edit settings/user/overrides.dip. This file changes existing runtime values only; it does not load files or define datasets. Do not edit the release-owned settings/runtime/ files.",
-                );
-
-                help_heading(ui, palette, "Point a bundled source at your data");
-                help_code_block(
-                    ui,
-                    palette,
-                    "dip_override_source_root_example",
-                    "dataset_sources[s5p].root = \"/path/to/products\"",
-                );
-
-                help_heading(ui, palette, "Hide a bundled source");
-                help_paragraph(ui, palette,
-                    "Fresh installs include an enabled = true switch for every bundled source. Change the existing switch to false to hide that source. The starter file also includes a commented root-path example.");
-                help_code_block(
-                    ui,
-                    palette,
-                    "dip_override_hide_source_example",
-                    "dataset_sources[gridmet].enabled = false",
-                );
-
-                help_heading(ui, palette, "Choose source search fields");
-                help_code_block(
-                    ui, palette, "dip_override_source_fields_example",
-                    "dataset_sources[gome].path_fields = \"date,orbit\"",
-                );
-                help_paragraph(ui, palette,
-                    "This shows date and orbit searches and columns. Use auto to infer all available captures, or select any combination in date,time,orbit,index order. The source regex must capture each explicitly requested field.");
-
-                help_heading(ui, palette, "Choose appearances and guidance");
-                help_code_block(
-                    ui,
-                    palette,
-                    "dip_override_viewer_example",
-                    "viewer.appearance.profile = \"light\"\nviewer.data_colors.profile = \"cividis_accessible\"\nviewer.application.tutorial_tips = false",
-                );
-                help_paragraph(
-                    ui,
-                    palette,
-                    "GUI colors and data colors are independent. To create new profiles or override individual appearance colors, see Help -> Appearances... .",
-                );
-
-                help_heading(ui, palette, "Add file shortcuts");
-                help_paragraph(
-                    ui,
-                    palette,
-                    "Files > File shortcuts is filled from map entries under viewer.application.file_shortcuts. Each entry needs a unique DIPL key and a file path. label is the menu text; when omitted or blank, the DIPL key is shown instead.",
-                );
-                ui.text("settings/user/overrides.dip");
-                help_code_block(
-                    ui,
-                    palette,
-                    "dip_override_file_shortcut_example",
-                    "viewer.application.file_shortcuts[example_product]\n  label = \"Example product\"\n  path = \"/data/example_product.h5\"",
-                );
-                help_paragraph(
-                    ui,
-                    palette,
-                    "Shortcut paths may be absolute or relative to settings/runtime/. Save, restart H5Jive, and use Files > File shortcuts. Missing files stay listed but are disabled until they become available again. Recent files is updated automatically and is not configured in overrides.dip.",
-                );
-
-                help_paragraph(
-                    ui,
-                    palette,
-                    "Use the source ID shown in Dataset Browser. Source roots in this file resolve from settings/runtime/; an absolute path is usually clearer. Use forward slashes on Windows, such as D:/satellite/S5P. Save, restart H5Jive, then refresh the source index. The installer preserves settings/user/.",
-                );
-                help_paragraph(
-                    ui,
-                    palette,
-                    "For a new source or format, use Help -> Register datasets in DIPL... instead of overrides.dip.",
-                );
-
-                help_heading(ui, palette, "Schema help");
-                help_code_block(
-                    ui,
-                    palette,
-                    "dip_override_schema_example",
-                    "h5jive --settings-help 'dataset_sources[s5p].root'",
-                );
-            },
-        );
-    }
-
-    fn draw_appearance_help(&mut self, ui: &Ui) {
-        const POPUP: &str = "Help###appearance_help";
-        let show = std::mem::take(&mut self.workspace.show_appearance_help);
-        self.draw_help_popup(
-            ui,
-            POPUP,
-            "appearance_help_content",
-            show,
-            "GUI and data appearances",
-            |ui, palette| {
-                help_heading(ui, palette, "Overview");
-                help_paragraph(
-                    ui,
-                    palette,
-                    "Appearance has two independent categories. GUI colors control backgrounds, panels, text, borders, accents, comparison status, and notices. Data colors control continuous colormaps and the NaN, +Inf, -Inf, and fill colors used by data views. Select either category from Appearance; the choice is saved in settings/user/overrides.dip and restored on the next start.",
-                );
-                help_paragraph(
-                    ui,
-                    palette,
-                    "Bundled profiles live in settings/runtime/themes/ and settings/runtime/data_colors/. Do not edit settings/runtime/: it is replaced on upgrade. Put overrides and new profiles under settings/user/.",
-                );
-
-                help_heading(ui, palette, "Override a bundled appearance");
-                ui.text("settings/user/overrides.dip");
-                help_code_block(
-                    ui,
-                    palette,
-                    "appearance_help_override_example",
-                    "viewer.appearance.profile = \"light\"\nviewer.data_colors.profile = \"cividis_accessible\"\nthemes[light].accent = \"#C45C12\"\ndata_color_profiles[cividis_accessible].nan = \"#FF2AD4\"",
-                );
-                help_paragraph(
-                    ui,
-                    palette,
-                    "The first two lines choose whole profiles. The last two lines change individual fields in those profiles. Use the schema help commands below to find field names.",
-                );
-                help_paragraph(
-                    ui,
-                    palette,
-                    "Data special colors are validated at startup against 256 samples of the selected colormap and against each other. min_special_chroma (30 by default) also excludes grey, white, black, and near-neutral colors. Invalid overrides report an error instead of being accepted.",
-                );
-
-                help_heading(ui, palette, "Add a GUI appearance profile");
-                help_paragraph(
-                    ui,
-                    palette,
-                    "Copy a bundled profile from settings/runtime/themes/, give it a new key, and edit the colors. Use schemas/appearance.dip for fields and defaults. Keep the bundled runtime files unchanged.",
-                );
-                ui.text("settings/user/themes/my_theme.dip");
-                help_code_block(
-                    ui,
-                    palette,
-                    "appearance_help_gui_profile_example",
-                    "themes[my_theme] : appearance_profile\n  base = \"dark\"\n  rounding = 3.0\n  background = \"#111512\"\n  panel = \"#171F1B\"\n  text = \"#E6E8DF\"\n  border = \"#435148\"\n  table_row_alt = \"#151A16\"\n  muted = \"#929B91\"\n  accent = \"#B35A12\"\n  notice_info = \"#4E9BFF\"\n  notice_success = \"#5BD67D\"\n  notice_warning = \"#F4B13D\"\n  notice_error = \"#F16060\"\n  heatmap_low = \"#267C9A\"\n  heatmap_mid = \"#24C7D8\"\n  heatmap_high = \"#F3DD62\"\n  nan = \"#FF00D4\"\n  positive_inf = \"#FF9800\"\n  negative_inf = \"#125BFF\"\n  fill = \"#F2B49E\"",
-                );
-                help_paragraph(
-                    ui,
-                    palette,
-                    "Register the file in settings/user/DIPfile, restart H5Jive, then choose the profile from Appearance > GUI colors.",
-                );
-                ui.text("settings/user/DIPfile");
-                help_code_block(
-                    ui,
-                    palette,
-                    "appearance_help_gui_register_example",
-                    "code[]\n  file = \"themes/my_theme.dip\"",
-                );
-                help_paragraph(
-                    ui,
-                    palette,
-                    "GUI profiles use status_same for matching comparison results (green by default) and status_different for differences (red by default). The active data colormap and special colors come only from the selected data color profile.",
-                );
-
-                help_heading(ui, palette, "Add a data color profile");
-                ui.text("settings/user/data_colors/my_data_colors.dip");
-                help_code_block(
-                    ui,
-                    palette,
-                    "appearance_help_data_profile_example",
-                    "data_color_profiles[my_data_colors] : data_color_profile\n  colormap = \"viridis\"\n  nan = \"#FF00D4\"\n  positive_inf = \"#FF9800\"\n  negative_inf = \"#125BFF\"\n  fill = \"#FFB3A1\"",
-                );
-                help_paragraph(
-                    ui,
-                    palette,
-                    "colormap must be viridis, plasma, cividis, rdbu, spectral, or greys. Register the file in settings/user/DIPfile, restart, then choose it from Appearance > Data colors. Cividis is the colorblind-safe option.",
-                );
-                ui.text("settings/user/DIPfile");
-                help_code_block(
-                    ui,
-                    palette,
-                    "appearance_help_data_register_example",
-                    "code[]\n  file = \"data_colors/my_data_colors.dip\"",
-                );
-
-                help_heading(ui, palette, "Schema help");
-                help_code_block(
-                    ui,
-                    palette,
-                    "appearance_help_schema_example",
-                    "h5jive --settings-help 'themes[h5jive].accent'\nh5jive --settings-help 'data_color_profiles[viridis_high_contrast].nan'\nh5jive --settings-help 'viewer.data_colors.profile'",
-                );
-                help_paragraph(
-                    ui,
-                    palette,
-                    "The Appearance menu saves color profile selections, the downloaded high-resolution Earth background path, and its enabled switch to settings/user/overrides.dip. It does not rewrite profile definitions. Restart H5Jive after editing DIPL files.",
-                );
-            },
-        );
-    }
-
-    fn draw_about_dialog(&mut self, ui: &Ui) {
-        const POPUP: &str = "H5Jive###about";
-        let show = std::mem::take(&mut self.workspace.show_about);
-        self.draw_help_popup(
-            ui,
-            POPUP,
-            "about_help_content",
-            show,
-            "About H5Jive",
-            |ui, palette| {
-                help_heading(ui, palette, "Overview");
-                help_paragraph(
-                    ui,
-                    palette,
-                    &format!(
-                        "H5Jive v{} - Dig into your data.",
-                        env!("CARGO_PKG_VERSION")
-                    ),
-                );
-                help_paragraph(
-                    ui,
-                    palette,
-                    "Author and maintainer: Ondrej Pêgo Jaura. Licensed under MIT.",
-                );
-
-                help_heading(ui, palette, "Project links");
-                help_paragraph(
-                    ui,
-                    palette,
-                    "Open the project page, source repository, user guide, or issue tracker:",
-                );
-                help_link(
-                    ui,
-                    palette,
-                    "Website: https://vrtulka23.github.io/h5jive/",
-                    "https://vrtulka23.github.io/h5jive/",
-                );
-                help_link(
-                    ui,
-                    palette,
-                    "GitHub: https://github.com/vrtulka23/h5jive",
-                    "https://github.com/vrtulka23/h5jive",
-                );
-                help_link(
-                    ui,
-                    palette,
-                    "Documentation: https://vrtulka23.github.io/h5jive/guide/",
-                    "https://vrtulka23.github.io/h5jive/guide/",
-                );
-                help_link(
-                    ui,
-                    palette,
-                    "Issues: https://github.com/vrtulka23/h5jive/issues",
-                    "https://github.com/vrtulka23/h5jive/issues",
-                );
-
-                help_heading(ui, palette, "Contributing");
-                help_paragraph(
-                    ui,
-                    palette,
-                    "Contributions are welcome: bug reports, dataset-format examples, documentation fixes, and focused Plugin Lab tools. If a dataset layout or workflow is missing, please open an issue. Useful reports include the H5Jive version, operating system, steps to reproduce, and a small sample or format reference when available. Code and plugin pull requests are welcome too.",
-                );
-                help_link(
-                    ui,
-                    palette,
-                    "Open a new issue: https://github.com/vrtulka23/h5jive/issues/new",
-                    "https://github.com/vrtulka23/h5jive/issues/new",
-                );
-                help_link(
-                    ui,
-                    palette,
-                    "Contributor guide: https://vrtulka23.github.io/h5jive/guide/plugin-lab.html",
-                    "https://vrtulka23.github.io/h5jive/guide/plugin-lab.html",
-                );
-            },
-        );
     }
     pub(super) fn draw_view_selector(&mut self, ui: &Ui) {
         let available = ui.content_region_avail()[0];
@@ -2642,192 +2191,6 @@ impl App {
     }
 }
 
-fn make_file_picker_state(
-    target: FilePickerTarget,
-    directory: PathBuf,
-    filename: String,
-    show_hidden_files: bool,
-) -> FilePickerState {
-    let mut state = FilePickerState {
-        target,
-        needs_open: true,
-        directory: directory.clone(),
-        filename,
-        entries: Vec::new(),
-        selected: None,
-        pending_delete: None,
-        error: None,
-        creating_folder: false,
-        new_folder_name: String::new(),
-    };
-    match std::fs::read_dir(&directory) {
-        Ok(entries) => {
-            for entry in entries {
-                match entry {
-                    Ok(entry) => {
-                        let name = entry.file_name();
-                        if !show_hidden_files && name.to_string_lossy().starts_with('.') {
-                            continue;
-                        }
-                        let path = entry.path();
-                        let is_directory = path.is_dir();
-                        if !is_directory && (!path.is_file() || !target.accepts(&path)) {
-                            continue;
-                        }
-                        state.entries.push(FilePickerEntry {
-                            path,
-                            label: name.to_string_lossy().into_owned(),
-                            is_directory,
-                        });
-                    }
-                    Err(error) => state.error = Some(error.to_string()),
-                }
-            }
-            state.entries.sort_by(|left, right| {
-                right
-                    .is_directory
-                    .cmp(&left.is_directory)
-                    .then_with(|| left.label.to_lowercase().cmp(&right.label.to_lowercase()))
-            });
-            if let Some(parent) = directory
-                .parent()
-                .filter(|path| !path.as_os_str().is_empty())
-            {
-                state.entries.insert(
-                    0,
-                    FilePickerEntry {
-                        path: parent.to_path_buf(),
-                        label: "..".to_owned(),
-                        is_directory: true,
-                    },
-                );
-            }
-        }
-        Err(error) => state.error = Some(error.to_string()),
-    }
-    state
-}
-
-fn file_picker_directory(
-    current: &std::path::Path,
-    home: Option<PathBuf>,
-    cwd: Option<PathBuf>,
-) -> PathBuf {
-    let usable_directory =
-        |path: &std::path::Path| path.is_absolute() && path.parent().is_some() && path.is_dir();
-    if usable_directory(current) {
-        return current.to_path_buf();
-    }
-    if let Some(parent) = current.parent().filter(|parent| usable_directory(parent)) {
-        return parent.to_path_buf();
-    }
-    home.filter(|path| path.is_dir())
-        .or_else(|| cwd.filter(|path| path.is_dir()))
-        .unwrap_or_else(|| PathBuf::from("."))
-}
-
-fn create_file_picker_folder(directory: &std::path::Path, name: &str) -> Result<PathBuf, String> {
-    let name = name.trim();
-    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\']) {
-        return Err("Enter a folder name without path separators".into());
-    }
-    let path = directory.join(name);
-    std::fs::create_dir(&path).map_err(|error| format!("Could not create folder: {error}"))?;
-    Ok(path)
-}
-
-fn dual_pane_dataset_path(selection: Option<&Selection>, file_slot: usize) -> Option<&str> {
-    selection
-        .filter(|selection| selection.file == file_slot)
-        .map(|selection| selection.path.as_str())
-}
-
-fn draw_dual_pane_file_icon(ui: &Ui, label: &str, color: [f32; 4], lines: usize) {
-    let line_height = ui.text_line_height();
-    let line_gap = ui.clone_style().item_spacing()[1];
-    let lines = lines.max(1);
-    let row_height = line_height * lines as f32 + line_gap * (lines - 1) as f32;
-    ui.dummy([DUAL_PANE_ICON_WIDTH, row_height]);
-    let min = ui.item_rect_min();
-    let max = ui.item_rect_max();
-    let icon_height = (row_height - 2.0).max(line_height);
-    let icon_width = (icon_height * 0.68).clamp(16.0, DUAL_PANE_ICON_WIDTH - 4.0);
-    let center = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5];
-    let origin = [center[0] - icon_width * 0.5, center[1] - icon_height * 0.5];
-    let p = |x: f32, y: f32| [origin[0] + x, origin[1] + y];
-    let draw = ui.get_window_draw_list();
-    let fold = (icon_width * 0.3).min(6.0);
-    let page = vec![
-        p(0.0, 0.0),
-        p(icon_width - fold, 0.0),
-        p(icon_width, fold),
-        p(icon_width, icon_height),
-        p(0.0, icon_height),
-    ];
-    draw.add_polyline(
-        page.clone(),
-        [color[0], color[1], color[2], color[3] * 0.14],
-    )
-    .filled(true)
-    .build();
-    draw.add_triangle(
-        p(icon_width - fold, 0.0),
-        p(icon_width - fold, fold),
-        p(icon_width, fold),
-        [color[0], color[1], color[2], color[3] * 0.24],
-    )
-    .filled(true)
-    .build();
-    draw.add_polyline(page, color)
-        .closed(true)
-        .thickness(1.5)
-        .build();
-    draw.add_line(p(icon_width - fold, 0.0), p(icon_width - fold, fold), color)
-        .thickness(1.0)
-        .build();
-    draw.add_line(p(icon_width - fold, fold), p(icon_width, fold), color)
-        .thickness(1.0)
-        .build();
-    let label_size = ui.calc_text_size(label);
-    draw.add_text(
-        [
-            center[0] - label_size[0] * 0.5,
-            center[1] - label_size[1] * 0.5,
-        ],
-        color,
-        label,
-    );
-}
-
-fn delete_file_picker_selection(
-    picker: &FilePickerState,
-    path: &std::path::Path,
-    loaded: &[PathBuf],
-    loading: &[Option<PathBuf>; 2],
-) -> Result<(), String> {
-    if picker.pending_delete.as_deref() != Some(path)
-        || picker.selected.as_deref() != Some(path)
-        || !picker
-            .entries
-            .iter()
-            .any(|entry| entry.path == path && !entry.is_directory)
-    {
-        return Err("Select a file in the current folder before deleting it".into());
-    }
-    if loaded.iter().any(|current| same_file(current, path))
-        || loading
-            .iter()
-            .flatten()
-            .any(|current| same_file(current, path))
-    {
-        return Err("Close this file in H5Jive before deleting it".into());
-    }
-    if !path.is_file() {
-        return Err("The selected file is no longer available; refresh the folder".into());
-    }
-    std::fs::remove_file(path).map_err(|error| format!("Could not delete file: {error}"))
-}
-
 pub(super) fn is_supported_input_file(path: &std::path::Path) -> bool {
     matches!(
         path.extension()
@@ -2836,138 +2199,6 @@ pub(super) fn is_supported_input_file(path: &std::path::Path) -> bool {
             .as_deref(),
         Some("nc" | "nc3" | "nc4" | "cdf" | "netcdf" | "h5" | "hdf5" | "hdf" | "he5" | "diph5")
     )
-}
-
-fn draw_browser_help_details(ui: &Ui, palette: &Palette) {
-    help_heading(ui, palette, "Date and time searches");
-    help_paragraph(
-        ui, palette,
-        "In the Date field, keep YYYY/MM/DD and replace any unknown or unrestricted digit with *. For example, 2026/**/** selects the whole year; ****/07/** selects July in every year. Each * stands for one digit.",
-    );
-    help_code_block(
-        ui,
-        palette,
-        "browser_date_search_examples",
-        "2026/07/15\n2026/**/**\n2026/07/**\n****/07/**\n****/07/** - ****/08/**",
-    );
-    help_paragraph(
-        ui, palette,
-        "In the Time field, use HH:MM:SS with the same wildcard rules. 08:**:** selects the whole 08 hour; **:30:** selects minute 30 in every hour. Times use the clock/time zone recorded in the path, without conversion.",
-    );
-    help_code_block(
-        ui,
-        palette,
-        "browser_time_search_examples",
-        "08:30:15\n08:**:**\n**:30:**\n08:30:** - 10:15:**\n**:30:** - **:40:**",
-    );
-    help_heading(ui, palette, "Ranges, orbit, and index searches");
-    help_paragraph(
-        ui, palette,
-        "Separate start and stop with - (or ..). Both ends are included. Wildcards in the same positions at both ends stay unrestricted: ****/07/** - ****/08/** selects all of July and August in every year; **:30:** - **:40:** selects minutes 30 through 40 in every hour. Wildcards at only the start or stop expand that boundary to its earliest or latest value. Reversed ranges are invalid; time ranges do not wrap across midnight.",
-    );
-    help_paragraph(
-        ui, palette,
-        "Use ..stop or start.. for an open range. Date and time filters combine independently, so a month plus 08:**:** selects that hour on every matching day. Empty fields include everything. A product with partial metadata matches if its known components allow a match; missing components are not treated as zeros. Only the source's enabled fields affect the search.",
-    );
-    help_paragraph(
-        ui, palette,
-        "In the Orbit or Index field, a single number is a prefix search. Leading zeros are optional. Use start-stop for an inclusive numeric range, or repeat the same number at both ends for an exact match.",
-    );
-    help_code_block(
-        ui,
-        palette,
-        "browser_identifier_search_examples",
-        "100-200\n100-100\n..200\n100..",
-    );
-}
-
-fn draw_inspector_help_details(view: ViewMode, ui: &Ui, palette: &Palette) {
-    match view {
-        ViewMode::Data => {
-            help_heading(ui, palette, "Editing");
-            help_paragraph(
-                ui,
-                palette,
-                "Select a group or dataset in the file tree. Numeric HDF5 and NetCDF-4 cells can be edited directly: click a cell, type a value, and press Enter to stage it. Type Fill (or fill) to use the dataset's _FillValue, or NaN, +Inf, or -Inf for floating-point datasets. Use Apply or Discard in the bar between the table and slice controls; staged edits stay attached to their dataset coordinates while you change slices.",
-            );
-            help_heading(ui, palette, "Views and statistics");
-            help_paragraph(
-                ui,
-                palette,
-                "The File tab summarizes the opened container, including its name, directory, format, and on-disk size. Numeric datasets can open in the 2D slice, 1D profiles, 3D projection, or geospatial views when the required dimensions or coordinates are available. Statistics exclude fill and nonfinite values; large-dataset quartiles and outlier counts may use a bounded sample and are marked approximate. The Statistics tab also reports HDF5 storage layouts and filter pipelines. The Distribution tab reuses the same one-pass analysis, so its histogram and box plot are ready as soon as statistics finish; large-dataset histograms are estimated from the same sample. HDF5 compression and checksums are configured per dataset, usually per chunk, rather than for the whole file.",
-            );
-        }
-        ViewMode::Slice2d => {
-            help_heading(ui, palette, "Dimensions and navigation");
-            help_paragraph(
-                ui,
-                palette,
-                "Choose two dimensions for the heatmap and pin an index for each remaining dimension. Pan and zoom to inspect cells; large datasets are loaded in bounded regions. Use the range, colormap, and value-visibility controls to focus the numeric range and special values.",
-            );
-            help_heading(ui, palette, "Color range");
-            help_paragraph(
-                ui,
-                palette,
-                "Drag the upper or lower handle on the colorbar to set a fixed display range. The colormap stretches between the handles so features inside the range gain contrast; values outside clamp to the endpoint colors. Click Auto to restore the automatic range. Switching Linear/Log resets the fixed limits for the new scale. Set viewer.views.slice_2d.colorbar_range_drag to false to disable the handles.",
-            );
-        }
-        ViewMode::Profiles1d => {
-            help_heading(ui, palette, "Dimensions and loading");
-            help_paragraph(
-                ui,
-                palette,
-                "Choose the profile dimension and pin the remaining dimensions to select one line through the dataset. Profiles show valid finite values independently of other views' value filters; Log uses positive values. Long profiles first show a sampled Overview, followed by an extrema-preserving Envelope or native Settled samples.",
-            );
-            help_heading(ui, palette, "Navigation");
-            help_paragraph(ui, palette, "Scroll over the graph to zoom at the pointer. Drag with the left mouse button to pan; drag with the right button to select a zoom rectangle. Both axes stay inside the full domain. Zoom reset restores the whole graph. After navigation stops, the visible source window reloads with finer detail; zoom does not change statistics or stored data.");
-        }
-        ViewMode::Spatial3d => {
-            help_heading(ui, palette, "Volume and navigation");
-            help_paragraph(
-                ui,
-                palette,
-                "Choose the displayed dimensions and pin any remaining dimensions to select a volume. Use the projection, rotation, zoom, and range controls to focus it; large volumes use a bounded preview before higher detail is available.",
-            );
-            help_heading(ui, palette, "Color range");
-            help_paragraph(
-                ui,
-                palette,
-                "Drag the upper or lower handle on the colorbar to set a fixed display range. The colormap stretches between the handles so features inside the range gain contrast; values outside clamp to the endpoint colors. Click Auto to restore the automatic range. Switching Linear/Log resets the fixed limits for the new scale.",
-            );
-        }
-        ViewMode::WorldMap | ViewMode::Globe => {
-            help_heading(ui, palette, "Coordinates and navigation");
-            help_paragraph(
-                ui,
-                palette,
-                if view == ViewMode::Globe {
-                    "Select a dataset with usable latitude and longitude coordinates. Drag to rotate the globe and use the zoom controls to inspect coverage; the center control turns the globe toward the selected dataset."
-                } else {
-                    "Select a dataset with usable latitude and longitude coordinates. Use the map controls to pan, zoom, choose a time or spectral selection, and adjust value visibility."
-                },
-            );
-            help_heading(ui, palette, "Color range");
-            help_paragraph(
-                ui,
-                palette,
-                "Drag the upper or lower handle on the colorbar to set a fixed display range. The colormap stretches between the handles so features inside the range gain contrast; values outside clamp to the endpoint colors. Click Auto to restore the automatic range. Switching Linear/Log resets the fixed limits for the new scale.",
-            );
-        }
-        ViewMode::Metadata => {
-            help_heading(ui, palette, "Editing attributes");
-            help_paragraph(
-                ui,
-                palette,
-                "A pencil marks an editable attribute and a lock marks a read-only attribute; hover over the icon for the reason. NetCDF internal HDF5 attributes, including DIMENSION_LIST, are visible but read-only. Select or create an attribute, enter its value, and click Apply attribute. Numeric arrays use [value, value, ...] syntax; text arrays use [\"text\", \"text\"] with backslash escapes. Applying _FillValue or missing_value also updates the marker and replaces stored cells equal to the previous marker; missing_value replacements map positionally and need the same number of markers.",
-            );
-            help_heading(ui, palette, "Validation and deletion");
-            help_paragraph(
-                ui,
-                palette,
-                "NetCDF coordinates, bounds, grid_mapping, and axis are validated when applied. scale_factor, add_offset, and calendar remain read-only until dedicated editors exist. Deleting an attribute requires confirmation and removes only that attribute, not dataset values. The file is reopened and dependent views are refreshed.",
-            );
-        }
-    }
 }
 
 #[cfg(test)]
@@ -3220,6 +2451,46 @@ mod dual_view_tests {
 
     fn test_app(selection: Option<Selection>) -> App {
         test_app_with_file_count(selection, 2)
+    }
+
+    #[test]
+    fn table_read_loading_and_cancellation_follow_each_dual_pane() {
+        let selection = Selection {
+            file: 0,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let mut app = test_app(Some(selection));
+        app.set_dual_view(true);
+        app.sync_dual_inactive();
+        let active = app.workspace.dual_view.as_ref().unwrap().active;
+        let gate = Arc::new(std::sync::Barrier::new(3));
+        let key = RegionKey {
+            version: app.dataset_version(0),
+            file: 0,
+            path: "/observations/time_curve_1d".into(),
+            start: vec![0],
+            count: vec![1],
+        };
+        app.start_blocked_table_read_for_test(key.clone(), Arc::clone(&gate));
+        app.with_inactive_view_state(|app| {
+            app.start_blocked_table_read_for_test(key, Arc::clone(&gate));
+        });
+        let bubbles = app.loading_bubbles();
+        for pane in 0..2 {
+            assert!(bubbles
+                .iter()
+                .any(|bubble| bubble.cancel == Some(LoadingCancel::TableReads(pane))));
+        }
+        app.cancel_loading(&LoadingCancel::TableReads(1 - active));
+        assert!(app.pane.table_reads.is_busy());
+        app.with_inactive_view_state(|app| {
+            assert!(!app.pane.table_reads.is_busy());
+            assert_eq!(app.pane.region_cache.len(), 1);
+        });
+        app.cancel_loading(&LoadingCancel::TableReads(active));
+        assert!(!app.pane.table_reads.is_busy());
+        assert_eq!(app.pane.region_cache.len(), 1);
+        gate.wait();
     }
 
     fn test_app_with_file_count(selection: Option<Selection>, file_count: usize) -> App {
@@ -4703,287 +3974,6 @@ impl App {
             }
         }
     }
-    fn open_file_picker(&mut self, slot: usize) {
-        self.open_file_picker_for(
-            FilePickerTarget::Input(slot),
-            self.session.file_path_inputs[slot].clone(),
-        );
-    }
-
-    pub(super) fn open_file_picker_for(&mut self, target: FilePickerTarget, current: String) {
-        let current = PathBuf::from(current.trim());
-        let directory = file_picker_directory(
-            &current,
-            user_home_directory(),
-            std::env::current_dir().ok(),
-        );
-        let filename = if current.is_dir() {
-            String::new()
-        } else {
-            current
-                .file_name()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        };
-        self.session.file_picker = Some(make_file_picker_state(
-            target,
-            directory,
-            filename,
-            self.settings.show_hidden_files,
-        ));
-    }
-
-    fn draw_file_picker(&mut self, ui: &Ui) {
-        const POPUP: &str = "File picker###file_picker";
-        let Some(picker) = self.session.file_picker.as_mut() else {
-            return;
-        };
-        if picker.needs_open {
-            ui.open_popup(POPUP);
-            picker.needs_open = false;
-        }
-        let mut opened = true;
-        let mut navigate = None;
-        let mut chosen = None;
-        if let Some(_popup) = ui
-            .begin_modal_popup_config(POPUP)
-            .opened(&mut opened)
-            .begin()
-        {
-            ui.set_window_size_with_cond([640.0, 520.0], Condition::FirstUseEver);
-            ui.text(picker.target.title());
-            ui.separator();
-            let icon_button_size = ui.frame_height() + 6.0;
-            if draw_dialog_button(ui, "##file_picker_refresh", [icon_button_size; 2]) {
-                navigate = Some(picker.directory.clone());
-            }
-            draw_file_picker_refresh_icon(ui, &self.settings.palette);
-            item_tip(
-                ui,
-                self.settings.tutorial_tips,
-                "Refresh current folder",
-                "Rescan this folder if a file was added outside H5Jive.",
-            );
-            ui.same_line_with_spacing(0.0, PANEL_GAP);
-            if draw_dialog_button(ui, "##file_picker_new_folder", [icon_button_size; 2]) {
-                picker.creating_folder = !picker.creating_folder;
-                picker.error = None;
-            }
-            draw_file_picker_new_folder_icon(ui, &self.settings.palette);
-            item_tip(
-                ui,
-                self.settings.tutorial_tips,
-                "Create a folder",
-                "Create a new folder here and open it in the picker.",
-            );
-            let selected_file = picker.selected.as_ref().filter(|path| {
-                picker
-                    .entries
-                    .iter()
-                    .any(|entry| &entry.path == *path && !entry.is_directory)
-            });
-            ui.same_line_with_spacing(0.0, PANEL_GAP);
-            let _delete_disabled = ui.begin_disabled_with_cond(selected_file.is_none());
-            if draw_dialog_button(ui, "##file_picker_delete", [icon_button_size; 2]) {
-                picker.pending_delete = selected_file.cloned();
-                picker.error = None;
-            }
-            draw_file_picker_delete_icon(ui, &self.settings.palette, selected_file.is_some());
-            drop(_delete_disabled);
-            item_tip(
-                ui,
-                self.settings.tutorial_tips,
-                "Delete the selected file",
-                "Select a file in the list, then confirm its deletion. Folders cannot be deleted here.",
-            );
-            let path_text = display_path(&picker.directory);
-            let path_width = ui.calc_text_size(&path_text)[0];
-            let delete_right = ui.item_rect_max()[0];
-            let content_right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
-            if path_width <= content_right - delete_right - PANEL_GAP {
-                ui.same_line_with_spacing(0.0, PANEL_GAP);
-                ui.align_text_to_frame_padding();
-                ui.text_wrapped(&path_text);
-            } else {
-                ui.text_wrapped(&path_text);
-            }
-            if picker.creating_folder {
-                ui.set_next_item_width((ui.content_region_avail()[0] - 150.0).max(120.0));
-                ui.input_text("##file_picker_folder_name", &mut picker.new_folder_name)
-                    .build();
-                ui.same_line();
-                if draw_dialog_button(ui, "Create##file_picker_folder", [0.0, 0.0]) {
-                    match create_file_picker_folder(&picker.directory, &picker.new_folder_name) {
-                        Ok(path) => navigate = Some(path),
-                        Err(error) => picker.error = Some(error),
-                    }
-                }
-                ui.same_line();
-                if draw_dialog_button(ui, "Cancel##file_picker_folder", [0.0, 0.0]) {
-                    picker.creating_folder = false;
-                    picker.new_folder_name.clear();
-                    picker.error = None;
-                }
-            }
-            if let Some(path) = picker.pending_delete.clone() {
-                ui.separator();
-                ui.text_wrapped(format!("Permanently delete {}?", display_path(&path)));
-                if draw_dialog_button(ui, "Delete file##file_picker_confirm_delete", [0.0, 0.0]) {
-                    match delete_file_picker_selection(
-                        picker,
-                        &path,
-                        &self.session.file_paths,
-                        &std::array::from_fn(|slot| {
-                            self.session.file_open_jobs[slot].key().cloned()
-                        }),
-                    ) {
-                        Ok(()) => {
-                            if path
-                                .file_name()
-                                .is_some_and(|name| name == picker.filename.as_str())
-                            {
-                                picker.filename.clear();
-                            }
-                            navigate = Some(picker.directory.clone());
-                        }
-                        Err(error) => picker.error = Some(error),
-                    }
-                    picker.pending_delete = None;
-                }
-                ui.same_line();
-                if draw_dialog_button(ui, "Keep file##file_picker_cancel_delete", [0.0, 0.0]) {
-                    picker.pending_delete = None;
-                }
-            }
-            if let Some(error) = &picker.error {
-                ui.text_wrapped(error);
-            }
-            ui.separator();
-            ui.child_window("##file_picker_entries")
-                .size([
-                    0.0,
-                    if picker.target.is_save() {
-                        -120.0
-                    } else {
-                        -42.0
-                    },
-                ])
-                .build(ui, || {
-                    for entry in &picker.entries {
-                        let selected = picker.selected.as_ref() == Some(&entry.path);
-                        let icon_position = ui.cursor_screen_pos();
-                        ui.dummy([17.0, ui.text_line_height()]);
-                        draw_file_picker_icon(
-                            ui,
-                            icon_position,
-                            entry.is_directory,
-                            &self.settings.palette,
-                        );
-                        ui.same_line_with_spacing(0.0, 3.0);
-                        let clicked = ui
-                            .selectable_config(&entry.label)
-                            .selected(selected)
-                            .build();
-                        let hovered = ui.is_item_hovered();
-                        item_tip(
-                            ui,
-                            self.settings.tutorial_tips,
-                            "",
-                            if entry.is_directory {
-                                "Click to highlight; double-click to open this folder."
-                            } else {
-                                "Click to highlight; double-click to open this file."
-                            },
-                        );
-                        if clicked {
-                            picker.selected = Some(entry.path.clone());
-                            picker.pending_delete = None;
-                            picker.error = None;
-                        }
-                        if hovered && ui.is_mouse_double_clicked(dear_app::imgui::MouseButton::Left)
-                        {
-                            if entry.is_directory {
-                                navigate = Some(entry.path.clone());
-                            } else {
-                                if picker.target.is_save() {
-                                    picker.filename = entry.label.clone();
-                                } else {
-                                    chosen = Some((picker.target, entry.path.clone()));
-                                    ui.close_current_popup();
-                                }
-                            }
-                        }
-                    }
-                });
-            if picker.target.is_save() {
-                ui.separator();
-                ui.text("File name");
-                ui.set_next_item_width(ui.content_region_avail()[0].max(120.0));
-                ui.input_text("##picker_save_name", &mut picker.filename)
-                    .build();
-                if draw_dialog_button(ui, "Use path", [0.0, 0.0]) {
-                    let name = picker.filename.trim();
-                    if name.is_empty()
-                        || name == "."
-                        || name == ".."
-                        || name.contains('/')
-                        || name.contains('\\')
-                    {
-                        picker.error = Some("Enter a filename without folder separators".into());
-                    } else {
-                        let path = picker.directory.join(name);
-                        if picker.target.accepts(&path) {
-                            chosen = Some((picker.target, path));
-                            ui.close_current_popup();
-                        } else {
-                            picker.error =
-                                Some("Choose a filename with the expected extension".into());
-                        }
-                    }
-                }
-            }
-        } else if !ui.is_popup_open(POPUP) {
-            picker.needs_open = true;
-        }
-        if let Some(directory) = navigate {
-            let mut next = make_file_picker_state(
-                picker.target,
-                directory,
-                picker.filename.clone(),
-                self.settings.show_hidden_files,
-            );
-            next.needs_open = false;
-            self.session.file_picker = Some(next);
-        } else if let Some((target, path)) = chosen {
-            self.session.file_picker = None;
-            match target {
-                FilePickerTarget::Input(slot) => {
-                    self.session.file_path_inputs[slot] = display_path(&path);
-                    self.load_file_slot(slot);
-                }
-                FilePickerTarget::ViewExport => {
-                    if let Some(dialog) = self.session.export_dialog.as_mut() {
-                        dialog.path = display_path(&path);
-                    }
-                }
-                FilePickerTarget::ManipulationOutput => self
-                    .workspace
-                    .plugins
-                    .set_picker_path(target, display_path(&path)),
-                FilePickerTarget::SubsetOutput => self
-                    .workspace
-                    .plugins
-                    .set_picker_path(target, display_path(&path)),
-                FilePickerTarget::DataPatternInput | FilePickerTarget::DataPatternOutput => self
-                    .workspace
-                    .plugins
-                    .set_picker_path(target, display_path(&path)),
-            }
-        } else if !opened {
-            self.session.file_picker = None;
-        }
-    }
-
     pub(super) fn open_dropped_file(&mut self, slot: usize, path: PathBuf) {
         let path = canonical_path(&path);
         self.session.file_path_inputs[slot] = display_path(&path);
@@ -5054,43 +4044,7 @@ impl App {
     }
 
     fn load_file_slot(&mut self, slot: usize) {
-        if self.file_mutation_busy()
-            || self
-                .dataset
-                .pending_cell_edits
-                .keys()
-                .any(|key| key.file == slot)
-        {
-            self.show_notice(NoticeKind::Warning, "Apply or discard pending edits and wait for file writes before opening another file.");
-            return;
-        }
-        let path = self.session.file_path_inputs[slot].trim();
-        if path.is_empty() {
-            self.show_notice(
-                NoticeKind::Warning,
-                format!(
-                    "Enter a path for input file {}.",
-                    if slot == 0 { "A" } else { "B" }
-                ),
-            );
-            return;
-        }
-        if slot == 1 && self.session.files.is_empty() {
-            self.show_notice(
-                NoticeKind::Warning,
-                "Load input file A before input file B.",
-            );
-            return;
-        }
-        let path = canonical_path(std::path::Path::new(path));
-        let worker_path = path.clone();
-        let options = OpenOptions {
-            max_depth: self.settings.tree_max_depth,
-            max_objects: self.settings.tree_max_objects,
-        };
-        self.session.file_open_jobs[slot].start(path, move |_| {
-            File::open_with_options(&worker_path, options).map_err(|error| error.to_string())
-        });
+        FileLoadFlow::start_load(self, slot);
     }
 
     fn poll_file_open_jobs(&mut self) {
@@ -5126,389 +4080,10 @@ impl App {
     }
 
     fn finish_file_load(&mut self, slot: usize, path: PathBuf, file: File, different_file: bool) {
-        self.session.file_revisions[slot] = self.session.file_revisions[slot].wrapping_add(1);
-        let path = canonical_path(&path);
-        if slot < self.session.files.len() {
-            self.session.files[slot] = file;
-            self.session.file_paths[slot] = path;
-        } else {
-            self.session.files.push(file);
-            self.session.file_paths.push(path);
-        }
-        self.session.file_path_inputs[slot] = display_path(&self.session.file_paths[slot]);
-        self.dataset.tree_label_cache.clear();
-        self.dataset
-            .tree_geolocation_cache
-            .retain(|(file, _), _| *file != slot);
-        self.workspace.plugins.invalidate();
-        if self
-            .workspace
-            .dual_view
-            .as_ref()
-            .is_some_and(|dual| dual.mode == DualViewMode::Mirror)
-        {
-            self.finish_mirror_file_load(slot, different_file);
-            return;
-        }
-        if different_file {
-            if let Some(dual) = self.workspace.dual_view.as_mut() {
-                dual.selections[slot] = None;
-            }
-            self.workspace.dual_selections[slot] = None;
-        }
-        let dual_active = self.workspace.dual_view.as_ref().map(|dual| dual.active);
-        if let Some(active) = dual_active {
-            if slot != active {
-                if different_file {
-                    if let Some(dual) = self.workspace.dual_view.as_mut() {
-                        dual.inactive = None;
-                    }
-                    self.workspace.dual_views[slot] = Some(ViewMode::Data);
-                } else {
-                    // Reopening the same path can change its contents or schema.
-                    // Preserve the pane's camera, but discard derived data.
-                    let selection = self
-                        .workspace
-                        .dual_view
-                        .as_ref()
-                        .and_then(|dual| dual.selections[slot].clone())
-                        .filter(|selection| {
-                            find_entry(&self.session.files[slot].tree, &selection.path).is_some()
-                        });
-                    if let Some(dual) = self.workspace.dual_view.as_mut() {
-                        dual.selections[slot] = selection.clone();
-                        if let Some(inactive) = dual.inactive.as_mut() {
-                            inactive.selection = selection.clone();
-                        }
-                    }
-                    self.workspace.dual_selections[slot] = selection.clone();
-                    let active_selection =
-                        std::mem::replace(&mut self.session.selection, selection);
-                    self.with_inactive_view_state(|app| {
-                        app.pane.selection_key = None;
-                        app.clear_selection_details();
-                        app.clear_selected_dataset_views();
-                        if let Some(dialog) = app.pane.find_replace_dialog.take() {
-                            dialog.cancel.store(true, Ordering::Relaxed);
-                        }
-                        app.refresh_selected_view();
-                    });
-                    self.session.selection = active_selection;
-                }
-                self.sync_dual_inactive();
-                return;
-            }
-            let keep_selection = self
-                .session
-                .selection
-                .as_ref()
-                .is_some_and(|selection| selection.file != slot);
-            if different_file || !keep_selection {
-                let other = 1 - slot;
-                let preserved = self.workspace.dual_view.as_mut().map(|dual| {
-                    let selection = dual.selections[other].clone();
-                    let inactive = dual.inactive.take();
-                    (selection, inactive)
-                });
-                self.reset_file_selection();
-                if let Some((selection, inactive)) = preserved {
-                    if let Some(dual) = self.workspace.dual_view.as_mut() {
-                        dual.selections[other] = selection;
-                        dual.inactive = inactive;
-                    }
-                }
-            }
-            if different_file {
-                self.switch_view(ViewMode::Data);
-                self.workspace.dual_views[active] = Some(ViewMode::Data);
-            }
-            return;
-        }
-        let keep_selection = self
-            .session
-            .selection
-            .as_ref()
-            .is_some_and(|selection| selection.file != slot);
-        if !keep_selection {
-            self.reset_file_selection();
-        }
-        if different_file {
-            self.switch_view(ViewMode::Data);
-        }
-    }
-
-    fn finish_mirror_file_load(&mut self, slot: usize, different_file: bool) {
-        let Some((active, mirror_file)) = self
-            .workspace
-            .dual_view
-            .as_ref()
-            .map(|dual| (dual.active, dual.mirror_file))
-        else {
-            return;
-        };
-        if different_file {
-            self.workspace.mirror_selections[slot] = [None, None];
-            if slot != mirror_file {
-                return;
-            }
-            self.reset_file_selection();
-            self.workspace.mirror_selections[slot] = [None, None];
-            self.switch_view(ViewMode::Data);
-            self.workspace.dual_views = [Some(ViewMode::Data); 2];
-            self.session.tree_tab_request = Some(slot);
-            return;
-        }
-
-        let mut selections = self.workspace.mirror_selections[slot].clone();
-        for selection in &mut selections {
-            if selection.as_ref().is_some_and(|selection| {
-                find_entry(&self.session.files[slot].tree, &selection.path).is_none()
-            }) {
-                *selection = None;
-            }
-        }
-        self.workspace.mirror_selections[slot] = selections.clone();
-        if slot != mirror_file {
-            return;
-        }
-        self.workspace.dual_selections = selections.clone();
-        if let Some(dual) = self.workspace.dual_view.as_mut() {
-            dual.selections = selections.clone();
-        }
-        let previous_selection = self.session.selection.clone();
-        self.session.selection = selections[active].clone();
-        if previous_selection != self.session.selection {
-            self.refresh_selection();
-        }
-        let inactive_selection = selections[1 - active].clone();
-        let mut inactive = self
-            .workspace
-            .dual_view
-            .as_mut()
-            .and_then(|dual| dual.inactive.take());
-        if let Some(state) = inactive.as_mut() {
-            state.selection = inactive_selection;
-            state.swap_with_app(self);
-            self.pane.selection_key = None;
-            self.clear_selection_details();
-            self.clear_selected_dataset_views();
-            if let Some(dialog) = self.pane.find_replace_dialog.take() {
-                dialog.cancel.store(true, Ordering::Relaxed);
-            }
-            self.refresh_selected_view();
-            state.swap_with_app(self);
-        }
-        if let Some(dual) = self.workspace.dual_view.as_mut() {
-            dual.inactive = inactive;
-        }
-        self.sync_dual_inactive();
+        FileLoadFlow::finish(self, slot, path, file, different_file);
     }
 
     pub(crate) fn reset_file_selection(&mut self) {
-        self.metadata.load_job.reset();
-        self.metadata.snapshot = None;
-        self.metadata.selection = None;
-        self.metadata.selected_attribute = None;
-        self.metadata.creating_attribute = false;
-        self.metadata.editor_height = 0.0;
-        self.metadata.pending_delete = None;
-        self.session.selection = None;
-        self.pane.selection_key = None;
-        self.dataset.details_key = None;
-        self.clear_selection_details();
-        self.dataset.tree_geolocation_cache.clear();
-        self.dataset.tree_label_cache.clear();
-        self.pane.label_metadata = DatasetLabelMetadata::default();
-        self.pane.axis_names.clear();
-        self.pane.coordinate_controls.clear();
-        self.clear_selected_dataset_views();
-        self.reset_colorbar_ranges();
-        self.pane.heatmap.overview_cache = None;
-        self.pane.heatmap.overview_job.reset();
-        self.pane.heatmap.range_cache = None;
-        self.pane.heatmap.tick_view = None;
-        self.pane.heatmap.range_job.reset();
-        self.pane.volume.draft_slice = None;
-        self.pane.volume.applied_slice = None;
-        self.pane.geo.map_controls = GeoViewControls::new(
-            self.settings.map_show_pics,
-            self.settings.map_default_opacity,
-        );
-        self.pane.geo.globe_controls = GeoViewControls::new(
-            self.settings.map_show_pics,
-            self.settings.globe_default_opacity,
-        );
-        self.pane.geo.map_viewport = MapViewport::default();
-        self.pane.geo.globe_auto_center_source = None;
-        self.pane.geo.globe_auto_center_pending = false;
-        self.pane.geo.globe_rotation = None;
-        self.pane.heatmap.draft_slice = None;
-        self.pane.heatmap.applied_slice = None;
-        self.pane.draft_table = None;
-        self.pane.applied_table = None;
-        self.pane.profile.draft_slice = None;
-        self.pane.profile.applied_slice = None;
-        if let Some(dual) = self.workspace.dual_view.as_mut() {
-            if dual.mode == DualViewMode::Mirror {
-                self.workspace.mirror_selections[dual.mirror_file] = [None, None];
-            }
-            dual.inactive = None;
-            dual.selections = [None, None];
-        }
-    }
-}
-
-fn draw_file_picker_refresh_icon(ui: &Ui, palette: &Palette) {
-    let min = ui.item_rect_min();
-    let max = ui.item_rect_max();
-    let center = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5];
-    let radius = (max[0] - min[0]).min(max[1] - min[1]) * 0.31;
-    // A clockwise, nearly complete ring with its arrowhead at the upper right.
-    let start = 0.8_f32;
-    let end = 5.95_f32;
-    let point = |angle: f32| {
-        [
-            center[0] + radius * angle.cos(),
-            center[1] + radius * angle.sin(),
-        ]
-    };
-    let points = (0..=24)
-        .map(|index| point(start + (end - start) * index as f32 / 24.0))
-        .collect();
-    let draw = ui.get_window_draw_list();
-    draw.add_polyline(points, palette.text)
-        .thickness(1.9)
-        .build();
-    let tip = point(end);
-    let tangent = [-end.sin(), end.cos()];
-    let back = [tip[0] - tangent[0] * 5.0, tip[1] - tangent[1] * 5.0];
-    let side = [-tangent[1] * 3.2, tangent[0] * 3.2];
-    for wing in [
-        [back[0] + side[0], back[1] + side[1]],
-        [back[0] - side[0], back[1] - side[1]],
-    ] {
-        draw.add_line(wing, tip, palette.text)
-            .thickness(1.9)
-            .build();
-    }
-}
-
-fn draw_file_picker_new_folder_icon(ui: &Ui, palette: &Palette) {
-    let min = ui.item_rect_min();
-    let max = ui.item_rect_max();
-    let center = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5];
-    let draw = ui.get_window_draw_list();
-    draw.add_rect(
-        [center[0] - 8.0, center[1] - 3.0],
-        [center[0] + 8.0, center[1] + 6.0],
-        palette.text,
-    )
-    .rounding(2.0)
-    .thickness(1.5)
-    .build();
-    draw.add_line(
-        [center[0] - 7.0, center[1] - 4.0],
-        [center[0] - 1.0, center[1] - 4.0],
-        palette.text,
-    )
-    .thickness(1.5)
-    .build();
-    draw.add_line(
-        [center[0] + 4.0, center[1] - 7.0],
-        [center[0] + 4.0, center[1] + 1.0],
-        palette.text,
-    )
-    .thickness(1.7)
-    .build();
-    draw.add_line(
-        [center[0], center[1] - 3.0],
-        [center[0] + 8.0, center[1] - 3.0],
-        palette.text,
-    )
-    .thickness(1.7)
-    .build();
-}
-
-fn draw_file_picker_delete_icon(ui: &Ui, palette: &Palette, enabled: bool) {
-    let min = ui.item_rect_min();
-    let max = ui.item_rect_max();
-    let center = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5];
-    let color = if enabled { palette.text } else { palette.muted };
-    let draw = ui.get_window_draw_list();
-    draw.add_line(
-        [center[0] - 7.0, center[1] - 6.0],
-        [center[0] + 7.0, center[1] - 6.0],
-        color,
-    )
-    .thickness(1.7)
-    .build();
-    draw.add_line(
-        [center[0] - 2.5, center[1] - 6.0],
-        [center[0] - 2.5, center[1] - 8.0],
-        color,
-    )
-    .thickness(1.7)
-    .build();
-    draw.add_line(
-        [center[0] + 2.5, center[1] - 6.0],
-        [center[0] + 2.5, center[1] - 8.0],
-        color,
-    )
-    .thickness(1.7)
-    .build();
-    draw.add_rect(
-        [center[0] - 6.0, center[1] - 5.0],
-        [center[0] + 6.0, center[1] + 6.0],
-        color,
-    )
-    .rounding(1.5)
-    .thickness(1.7)
-    .build();
-    draw.add_line(
-        [center[0] - 3.0, center[1] - 2.0],
-        [center[0] - 3.0, center[1] + 3.0],
-        color,
-    )
-    .thickness(1.5)
-    .build();
-    draw.add_line(
-        [center[0], center[1] - 2.0],
-        [center[0], center[1] + 3.0],
-        color,
-    )
-    .thickness(1.5)
-    .build();
-    draw.add_line(
-        [center[0] + 3.0, center[1] - 2.0],
-        [center[0] + 3.0, center[1] + 3.0],
-        color,
-    )
-    .thickness(1.5)
-    .build();
-}
-
-fn draw_file_picker_icon(ui: &Ui, position: [f32; 2], is_directory: bool, palette: &Palette) {
-    let draw = ui.get_window_draw_list();
-    let [x, y] = position;
-    if is_directory {
-        draw.add_rect([x + 1.0, y + 6.0], [x + 15.0, y + 14.0], palette.accent)
-            .filled(true)
-            .rounding(2.0)
-            .build();
-        draw.add_rect([x + 2.0, y + 3.0], [x + 8.0, y + 8.0], palette.accent)
-            .filled(true)
-            .rounding(1.5)
-            .build();
-    } else {
-        draw.add_rect([x + 4.0, y + 2.0], [x + 13.0, y + 15.0], palette.muted)
-            .rounding(1.0)
-            .thickness(1.2)
-            .build();
-        draw.add_line([x + 6.0, y + 7.0], [x + 11.0, y + 7.0], palette.muted)
-            .thickness(1.0)
-            .build();
-        draw.add_line([x + 6.0, y + 10.0], [x + 11.0, y + 10.0], palette.muted)
-            .thickness(1.0)
-            .build();
+        FileLoadFlow::reset_selection(self);
     }
 }

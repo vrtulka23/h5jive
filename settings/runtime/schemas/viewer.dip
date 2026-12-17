@@ -157,6 +157,14 @@ data
   region_cache_entries int = 4
     !condition ({.} >= 1 && {.} <= 64)
 
+  table_text_value_limit int = 100000
+    ?descr "Maximum number of text values read and cached for a dataset table."
+    !condition ({.} >= 1 && {.} <= 4000000)
+
+  coordinate_cache_entries int = 8192
+    ?descr "Maximum number of coordinate labels cached per inspector pane."
+    !condition ({.} >= 1 && {.} <= 4000000)
+
 labels
   show_value_units bool = true
     ?descr "Show available dataset units beside value labels, numeric hover values, and colorbars, including exported figures."

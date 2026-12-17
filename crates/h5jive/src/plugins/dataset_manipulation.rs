@@ -3,7 +3,6 @@ use h5jive_data::{
     dataset_path_parts, execute_dataset_operation, AxisRange, DatasetOperation as Operation,
     DatasetOperationRequest, DatasetOutputTarget,
 };
-use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Destination {
@@ -585,7 +584,11 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
             let destination_file = match state.destination {
                 Destination::A => context.file_paths.first().cloned(),
                 Destination::B => context.file_paths.get(1).cloned(),
-                Destination::NewFile => Some(PathBuf::from(state.new_file.trim())),
+                Destination::NewFile => {
+                    let path = state.new_file.trim();
+                    (!path.is_empty())
+                        .then(|| super::common::resolve_output_path(path, user_home_directory()))
+                }
             };
             let spec = ranges.and_then(|ranges| {
                 let destination_file = destination_file.ok_or("Load file B to save there")?;

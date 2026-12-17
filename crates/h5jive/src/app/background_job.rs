@@ -5,6 +5,26 @@ use std::sync::{
     Arc,
 };
 
+/// Captured generation used by workers to reject results after a view reset.
+#[derive(Clone)]
+pub(super) struct GenerationToken {
+    generation: Arc<AtomicU64>,
+    expected: u64,
+}
+
+impl GenerationToken {
+    pub(super) fn capture(generation: &Arc<AtomicU64>) -> Self {
+        Self {
+            generation: Arc::clone(generation),
+            expected: generation.load(Ordering::Relaxed),
+        }
+    }
+
+    pub(super) fn is_stale(&self) -> bool {
+        self.generation.load(Ordering::Relaxed) != self.expected
+    }
+}
+
 struct JobSlot<K, M> {
     active: Option<(K, Receiver<M>)>,
     generation: Arc<AtomicU64>,
@@ -226,20 +246,53 @@ impl<K: Send + Clone + 'static, T: Send + 'static> BackgroundJob<K, T> {
         };
         Some((key, result))
     }
+}
 
-    /// Poll a keyed result job and store its outcome in the view's cache.
-    pub(super) fn finish_into(
-        &mut self,
-        cache: &mut Option<(K, Result<T, String>)>,
-        disconnected: &str,
-    ) -> Option<String>
-    where
-        K: Clone,
-    {
-        let (key, result) = self.poll(disconnected)?;
-        let notice = result.as_ref().err().cloned();
-        *cache = Some((key, result));
-        notice
+/// Outcome of requesting a cached keyed job for the current view input.
+pub(super) enum CachedJobDecision<K> {
+    Cached,
+    Waiting { cancelled_previous: bool },
+    Cancelled,
+    Start { key: K, cancelled_previous: bool },
+    Finished { error: Option<String> },
+}
+
+/// Apply the common cache-check, cancellation, and stale-result lifecycle for a keyed job.
+pub(super) fn request_cached_job<K, T>(
+    cache: &mut Option<(K, Result<T, String>)>,
+    job: &mut BackgroundJob<K, T>,
+    key: K,
+    allow_start: bool,
+    disconnected: &str,
+) -> CachedJobDecision<K>
+where
+    K: Send + Clone + PartialEq + 'static,
+    T: Send + 'static,
+{
+    if cache.as_ref().is_some_and(|(cached, _)| cached == &key) {
+        return CachedJobDecision::Cached;
+    }
+    if job.is_cancelled_for(&key) {
+        return CachedJobDecision::Cancelled;
+    }
+    *cache = None;
+    if job.key() == Some(&key) {
+        if let Some((running, result)) = job.poll(disconnected) {
+            let error = result.as_ref().err().cloned();
+            *cache = Some((running, result));
+            return CachedJobDecision::Finished { error };
+        }
+        return CachedJobDecision::Waiting {
+            cancelled_previous: false,
+        };
+    }
+    let cancelled_previous = job.cancel();
+    if !allow_start {
+        return CachedJobDecision::Waiting { cancelled_previous };
+    }
+    CachedJobDecision::Start {
+        key,
+        cancelled_previous,
     }
 }
 
@@ -303,5 +356,35 @@ mod tests {
         assert!(jobs.is_cancelled_for(&1));
         jobs.reset();
         assert!(!jobs.is_cancelled_for(&1));
+    }
+
+    #[test]
+    fn generation_token_detects_view_resets() {
+        let generation = Arc::new(AtomicU64::new(4));
+        let token = GenerationToken::capture(&generation);
+        assert!(!token.is_stale());
+        generation.fetch_add(1, Ordering::Relaxed);
+        assert!(token.is_stale());
+    }
+
+    #[test]
+    fn cached_job_request_honours_cache_and_previous_cancellation() {
+        let mut cache = Some((1usize, Ok(10usize)));
+        let mut job = BackgroundJob::<usize, usize>::default();
+        assert!(matches!(
+            request_cached_job(&mut cache, &mut job, 1, true, "worker stopped"),
+            CachedJobDecision::Cached
+        ));
+
+        job.start(2, |_| Ok(20));
+        let decision = request_cached_job(&mut cache, &mut job, 3, false, "worker stopped");
+        assert!(matches!(
+            decision,
+            CachedJobDecision::Waiting {
+                cancelled_previous: true
+            }
+        ));
+        assert!(cache.is_none());
+        assert!(job.is_cancelled_for(&2));
     }
 }

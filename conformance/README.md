@@ -9,7 +9,7 @@ The [guide](../docs/src/conformance.md) gives a shorter overview.
 | Catalog | Scope | Current coverage |
 | --- | --- | --- |
 | [CF 1.13 interpretation](standards/cf-1.13/README.md) | Workflows H5Jive actually provides, with explicit supported / partial / unsupported coverage | All 16 registered requirements have evidence, including independent checking of 14 exports with the pinned IOOS `cf:1.12` suite. Universal CF coverage is not the product goal |
-| [HDF5 backend 1](standards/hdf5-backend-1/README.md) | Groups, links, supported datatypes, layouts/filters, typed attributes, guarded mutations, dimension scales, and copy safety | 11 scoped requirements with 12 named Rust checks and a 7-fixture independent HDF Group tool check. Not universal HDF5 validation |
+| [HDF5 backend 1](standards/hdf5-backend-1/README.md) | Groups, links, supported datatypes, layouts/filters, typed attributes, guarded mutations, dimension scales, and copy safety | 11 scoped requirements with 16 named Rust checks and a 7-fixture independent HDF Group tool check. Not universal HDF5 validation |
 | [NetCDF model 1](standards/netcdf-model-1/README.md) | Classic/64-bit offset/CDF-5/NetCDF-4 containers, classic and enhanced model reads, user-defined type boundaries, metadata edits, fill/packing, and copy guard | 8 scoped requirements with 8 named Rust checks and a 9-fixture independent Unidata tool check. Not general NetCDF validation |
 | [Scientific numeric contract 1](scientific/numeric/README.md) | Missing markers, validity, exact integer masks, default fills, and physical export encoding | Implemented within the stated scope; execute checks to verify a revision |
 | [Reproducible export provenance](scientific/reproducibility/README.md) | H5Jive subset-export version, revision, timestamp, selection, source hashes, and mode-specific settings | 5 scoped requirements with named Rust checks and an independent real-product provenance check. Not arbitrary source-metadata validation |
@@ -55,7 +55,7 @@ skipped grouped-file check whose upstream implementation does not test
 out-of-group references. These limits are documented in the
 [CF coverage report](standards/cf-1.13/README.md#independent-ioos-checker).
 
-`verify.py hdf5-backend-1` executes 12 named Rust checks plus the `hdf5-json`
+`verify.py hdf5-backend-1` executes 16 named Rust checks plus the `hdf5-json`
 adapter over seven generated fixtures. The adapter uses `h5dump`, `h5ls`,
 `h5repack`, and `h5diff` to verify links, datatypes, layouts and filters,
 attributes, dimension scales, mutations, copying, and the NetCDF-4 boundary,

@@ -748,8 +748,8 @@ fn geospatial_views_start_at_the_middle_of_the_fourth_axis() {
         path: "/radiance".into(),
     };
     let shape = [1, 219, 3, 1024];
-    let mut map = GeoViewControls::new(true, test_settings().map_default_opacity);
-    let mut globe = GeoViewControls::new(true, test_settings().globe_default_opacity);
+    let mut map = GeoViewControls::new(true, test_settings().view_defaults.map_opacity);
+    let mut globe = GeoViewControls::new(true, test_settings().view_defaults.globe_opacity);
     for controls in [&map, &globe] {
         assert_eq!(controls.applied.opacity, 0.8);
         assert_eq!(controls.applied.pixel_style, 2);
@@ -1615,7 +1615,7 @@ fn profile_overview_samples_real_positions_for_each_line() {
 #[test]
 fn dipl_theme_collection_provides_distinct_profiles() {
     let settings = test_settings();
-    assert_eq!(settings.volume_default_opacity, 1.0);
+    assert_eq!(settings.view_defaults.volume_opacity, 1.0);
     assert_eq!(settings.volume_max_zoom, 32.0);
     assert_eq!(settings.volume_back_brightness, 0.45);
     assert_eq!(

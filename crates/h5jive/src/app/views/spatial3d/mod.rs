@@ -153,10 +153,8 @@ impl App {
             let slice = load_key.slice.clone();
             let resolution = load_key.resolution;
             let encoding = load_key.version.encoding;
-            let generation = Arc::clone(&self.pane.view_load_generation);
-            let expected = generation.load(Ordering::Relaxed);
-            let refinement = Arc::clone(&self.pane.volume.refine_generation);
-            let expected_refinement = refinement.load(Ordering::Relaxed);
+            let generation = GenerationToken::capture(&self.pane.view_load_generation);
+            let refinement = GenerationToken::capture(&self.pane.volume.refine_generation);
             let is_overview = load_key == &overview_key;
             self.pane
                 .volume
@@ -164,9 +162,8 @@ impl App {
                 .start(load_key.clone(), move |job_cancelled| {
                     let cancelled = || {
                         job_cancelled()
-                            || generation.load(Ordering::Relaxed) != expected
-                            || !is_overview
-                                && refinement.load(Ordering::Relaxed) != expected_refinement
+                            || generation.is_stale()
+                            || !is_overview && refinement.is_stale()
                     };
                     if cancelled() {
                         return Err("3D volume work was cancelled".into());
@@ -198,7 +195,7 @@ impl App {
             path: selection.path.clone(),
             start: hit.coordinates.clone(),
             count: vec![1; hit.coordinates.len()],
-        });
+        })?;
         let region = region.as_ref().as_ref().ok()?;
         let value = *region.data.first()?;
         let special = SpecialValue::from_region(region, 0);

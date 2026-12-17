@@ -46,6 +46,7 @@ impl App {
         self.dataset.attributes_cache = None;
         self.pane.coordinates_cache = None;
         self.pane.coordinate_value_cache.clear();
+        self.pane.table_reads.reset();
     }
 
     /// Invalidate data derived from the selected numeric dataset, including in-flight work.
@@ -54,6 +55,7 @@ impl App {
             .view_load_generation
             .fetch_add(1, Ordering::Relaxed);
         self.pane.region_cache.clear();
+        self.pane.table_reads.reset();
         self.pane.heatmap.cache = None;
         self.pane.heatmap.tiles.clear();
         self.pane.heatmap.tile_job.reset();

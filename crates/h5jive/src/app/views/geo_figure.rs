@@ -471,17 +471,14 @@ impl App {
             .as_ref()
             .filter(|(cached, _)| cached == &plane_key)
             .map(|(_, plane)| Arc::clone(plane));
-        let generation = Arc::clone(&self.pane.geo.map_load_generation);
-        let expected_generation = generation.load(Ordering::Relaxed);
+        let generation = GenerationToken::capture(&self.pane.geo.map_load_generation);
         let encoding = key.version.encoding;
         self.pane
             .geo
             .map_job
             .start(key.clone(), move |job_cancelled, progress| {
                 (|| {
-                    let cancelled = || {
-                        job_cancelled() || generation.load(Ordering::Relaxed) != expected_generation
-                    };
+                    let cancelled = || job_cancelled() || generation.is_stale();
                     if cancelled() {
                         return Err("Map request cancelled".into());
                     }
@@ -743,6 +740,22 @@ pub(super) fn geo_figure_render_badge(
         .as_ref()
         .is_some_and(|(cached, _)| key.is_some_and(|key| cached == key));
     Some(geo_render_badge(data, current))
+}
+
+fn geo_render_badge(data: &MapData, current: bool) -> (&'static str, String) {
+    let status = if !current {
+        "Updating"
+    } else if data.preview {
+        "Preview"
+    } else if data.aggregated {
+        "Aggregated"
+    } else if data.sampled {
+        "Sampled"
+    } else {
+        "Native"
+    };
+    let unit = if data.aggregated { "cells" } else { "points" };
+    (status, format!("{} {unit}", data.points.len()))
 }
 
 #[allow(clippy::too_many_arguments)]
