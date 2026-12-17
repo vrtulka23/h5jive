@@ -1137,6 +1137,27 @@ fn bounded_count(
     Ok(check_compiled_limit(path, values.count(path)?, max)?)
 }
 
+fn resolution_mode(
+    values: &ViewerValues<'_>,
+    path: &str,
+) -> Result<ResolutionMode, Box<dyn std::error::Error>> {
+    let key = values.string(path)?;
+    ResolutionMode::from_key(&key)
+        .ok_or_else(|| format!("viewer.{path} must be adaptive or fixed").into())
+}
+
+fn resolution_percent(
+    values: &ViewerValues<'_>,
+    path: &str,
+) -> Result<usize, Box<dyn std::error::Error>> {
+    let value = values.count(path)?;
+    if (1..=100).contains(&value) {
+        Ok(value)
+    } else {
+        Err(format!("viewer.{path} must be between 1 and 100").into())
+    }
+}
+
 impl ViewerValues<'_> {
     fn string(&self, path: &str) -> Result<String, Box<dyn std::error::Error>> {
         Ok(self.0.node(&format!("viewer.{path}"))?.as_string()?)
@@ -1249,6 +1270,9 @@ pub(super) struct Settings {
     pub(super) heatmap_value_max: f64,
     pub(super) colorbar_range_drag: bool,
     pub(super) heatmap_max_cells: usize,
+    pub(super) heatmap_resolution_mode: ResolutionMode,
+    pub(super) heatmap_fixed_resolution_percent: usize,
+    pub(super) slice_max_cells_limit: usize,
     pub(super) distribution_min_width: f32,
     pub(super) distribution_min_height: f32,
     pub(super) distribution_x_tick_spacing: f32,
@@ -1258,6 +1282,8 @@ pub(super) struct Settings {
     pub(super) profile_max_zoom: f64,
     pub(super) profile_zoom_factor: f64,
     pub(super) profile_max_bins: usize,
+    pub(super) profile_resolution_mode: ResolutionMode,
+    pub(super) profile_fixed_resolution_percent: usize,
     pub(super) profile_box_zoom_min_pixels: f32,
     pub(super) profile_refinement_delay: Duration,
     pub(super) volume_default_opacity: f32,
@@ -1268,8 +1294,13 @@ pub(super) struct Settings {
     pub(super) volume_max_zoom: f32,
     pub(super) volume_back_brightness: f32,
     pub(super) volume_preview_max_voxels: usize,
+    pub(super) volume_preview_max_voxels_limit: usize,
+    pub(super) volume_resolution_mode: ResolutionMode,
+    pub(super) volume_fixed_resolution_percent: usize,
     pub(super) map_max_points: usize,
     pub(super) map_render_max_points: usize,
+    pub(super) map_resolution_mode: ResolutionMode,
+    pub(super) map_fixed_resolution_percent: usize,
     pub(super) map_default_log_scale: bool,
     pub(super) map_default_opacity: f32,
     pub(super) map_auto_fit: bool,
@@ -1852,6 +1883,12 @@ impl Settings {
                 "views.slice_2d.max_cells",
                 compiled_limits::RESOURCE_LIMITS.slice_max_cells,
             )?,
+            heatmap_resolution_mode: resolution_mode(&values, "views.slice_2d.resolution_mode")?,
+            heatmap_fixed_resolution_percent: resolution_percent(
+                &values,
+                "views.slice_2d.fixed_resolution_percent",
+            )?,
+            slice_max_cells_limit: compiled_limits::RESOURCE_LIMITS.slice_max_cells,
             distribution_min_width: values.pixels("views.profiles_1d.min_width")?,
             distribution_min_height: values.pixels("views.profiles_1d.min_height")?,
             distribution_x_tick_spacing: values.pixels("views.profiles_1d.x_tick_spacing")?,
@@ -1861,6 +1898,11 @@ impl Settings {
             profile_max_zoom: f64::from(values.fraction("views.profiles_1d.max_zoom")?),
             profile_zoom_factor: f64::from(values.fraction("views.profiles_1d.zoom_factor")?),
             profile_max_bins: values.count("views.profiles_1d.max_bins")?,
+            profile_resolution_mode: resolution_mode(&values, "views.profiles_1d.resolution_mode")?,
+            profile_fixed_resolution_percent: resolution_percent(
+                &values,
+                "views.profiles_1d.fixed_resolution_percent",
+            )?,
             profile_box_zoom_min_pixels: values
                 .fraction("views.profiles_1d.box_zoom_min_pixels")?,
             profile_refinement_delay: Duration::from_millis(
@@ -1878,8 +1920,20 @@ impl Settings {
                 "views.spatial_3d.preview_max_voxels",
                 compiled_limits::RESOURCE_LIMITS.volume_preview_max_voxels,
             )?,
+            volume_preview_max_voxels_limit: compiled_limits::RESOURCE_LIMITS
+                .volume_preview_max_voxels,
+            volume_resolution_mode: resolution_mode(&values, "views.spatial_3d.resolution_mode")?,
+            volume_fixed_resolution_percent: resolution_percent(
+                &values,
+                "views.spatial_3d.fixed_resolution_percent",
+            )?,
             map_max_points: values.count("views.world_map.max_points")?,
             map_render_max_points: compiled_limits::RESOURCE_LIMITS.map_render_max_points,
+            map_resolution_mode: resolution_mode(&values, "views.world_map.resolution_mode")?,
+            map_fixed_resolution_percent: resolution_percent(
+                &values,
+                "views.world_map.fixed_resolution_percent",
+            )?,
             map_default_log_scale: values.boolean("views.world_map.default_log_scale")?,
             map_default_opacity: values.fraction("views.world_map.default_opacity")?,
             map_auto_fit: values.boolean("views.world_map.auto_fit")?,
@@ -2171,7 +2225,7 @@ mod settings_tests {
         load_project_with_user_resources, read_example_files, read_example_pairs,
         read_file_shortcuts, read_recent_files_cache, recent_files_cache_path,
         remember_recent_file, resolve_configured_file, resolve_export_directory,
-        user_settings_directory, write_recent_files_cache, Settings, ViewerValues,
+        user_settings_directory, write_recent_files_cache, ResolutionMode, Settings, ViewerValues,
     };
     use dear_app::wgpu;
     use scinumtools3::Project;
@@ -2182,6 +2236,19 @@ mod settings_tests {
         let settings = Settings::load().unwrap();
         assert!(!settings.profile_invert_value_axis);
         assert!(settings.heatmap_invert_row_axis);
+    }
+
+    #[test]
+    fn view_resolution_defaults_are_loaded_from_dipl() {
+        let settings = Settings::load().unwrap();
+        assert_eq!(settings.heatmap_resolution_mode, ResolutionMode::Adaptive);
+        assert_eq!(settings.heatmap_fixed_resolution_percent, 100);
+        assert_eq!(settings.profile_resolution_mode, ResolutionMode::Adaptive);
+        assert_eq!(settings.profile_fixed_resolution_percent, 100);
+        assert_eq!(settings.volume_resolution_mode, ResolutionMode::Adaptive);
+        assert_eq!(settings.volume_fixed_resolution_percent, 100);
+        assert_eq!(settings.map_resolution_mode, ResolutionMode::Adaptive);
+        assert_eq!(settings.map_fixed_resolution_percent, 100);
     }
 
     #[test]

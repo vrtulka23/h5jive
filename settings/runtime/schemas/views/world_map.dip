@@ -36,6 +36,17 @@ max_points int = 30000
   !condition ({.} >= 1000 && {.} <= 2000000)
   ?performance_impact "Higher limits retain more swath samples and increase map draw time."
 
+resolution_mode str = "adaptive"
+  ?descr "Resolution policy for map and globe sampling. Adaptive raises detail with zoom; Fixed requests a percentage of native resolution regardless of zoom."
+  !options ["adaptive", "fixed"]
+  !labels ["Adaptive", "Fixed"]
+  !setup
+
+fixed_resolution_percent int = 100
+  ?descr "Requested percentage of native geolocated samples when resolution_mode is fixed, capped by the compiled render ceiling."
+  !condition ({.} >= 1 && {.} <= 100)
+  !setup
+
 zoom_detail_factor float = 4.0
   ?descr "Multiplier for geolocated display cells each time map or globe zoom doubles."
   !condition ({.} >= 1 && {.} <= 8)

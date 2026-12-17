@@ -290,6 +290,18 @@ its legend. They act immediately. **Zoom reset** restores the initial plot limit
 camera position and orientation. The map and globe also provide **Center** to
 refit the selected dataset extent.
 
+Each graphical view (profiles, 2D slice, 3D projection, flat map, and globe)
+shows a status badge in its upper-right corner. Hovering the badge expands a
+control that switches between **Adaptive** (default) and **Fixed** resolution
+and sets a fixed percentage of native resolution from 1% to 100%; the choice
+applies immediately when a mode button is clicked and when the slider is
+released, and the displayed data reloads. Adaptive follows zoom and uses coarse
+overview data while finer detail loads. Fixed keeps the requested share of
+native detail regardless of zoom, which can sharpen a zoomed-out view at the
+cost of wait time; the badge reports the effective percentage when a compiled
+resource ceiling caps the request. Initial values come from `resolution_mode`
+and `fixed_resolution_percent` under each view in DIPL.
+
 Choose **Files > Save current view...** to save the displayed view as PNG, JPEG,
 or PDF. The dialog also chooses a background that matches the rendered figure
 or is white, and whether to include the title. These defaults come from

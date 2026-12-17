@@ -186,12 +186,12 @@ mod tests {
                 3
             );
         }
-        let volume = load_volume_data_with_cancel(
+        let volume = load_volume_data_with_resolution_and_cancel(
             file,
             "/v",
             &shape,
             &VolumeSlice::new(&shape, false, PinnedDefault::Start),
-            100,
+            VolumeResolution::adaptive(100),
             ValueEncoding::Physical,
             &|| false,
         )

@@ -380,6 +380,20 @@ default) sets the whole-world display budget; `zoom_detail_factor` (4 by default
 controls its growth as zoom doubles. Point-budget totals follow the spatial
 plane of the displayed slice rather than every unselected leading-axis slice.
 Both settings apply to map and globe.
+Each map and globe figure carries a status badge in its upper-right corner.
+Hovering the badge expands a control that switches between **Adaptive** and
+**Fixed** resolution and sets the fixed percentage. Adaptive is the default and
+follows the zoom-dependent budget above. Fixed requests
+`viewer.views.world_map.fixed_resolution_percent` (1–100, default 100) of the
+native geolocated samples regardless of zoom, rounded up and bounded by the
+native count and the compiled `map_render_max_points` ceiling (1,000,000). This
+lets a zoomed-out view load finer source detail at the cost of read time; the
+badge reports the effective percentage when the ceiling caps the request.
+Startup defaults come from `viewer.views.world_map.resolution_mode` and
+`viewer.views.world_map.fixed_resolution_percent`, shared by the flat map and
+globe; changing the policy invalidates and reloads the displayed map data.
+Fixed-resolution display cells use the same arithmetic-mean aggregation as
+adaptive cells.
 Display aggregation changes the preview values, not source statistics or subset
 export methods. The map cache stores decoded source planes up to 4,000,000
 cells and is invalidated when the file changes. Main implementation:
@@ -404,6 +418,15 @@ is capped at 4,000,000 values; the exact loader and sampled preview therefore
 reject selected planes above that size. The sampled preview reads only the
 selected source planes and keeps only the bounded sample grid, so it does not
 change statistics or export data.
+
+The top-right status badge expands on hover to choose **Adaptive** (default) or
+**Fixed** resolution. Fixed requests
+`viewer.views.spatial_3d.fixed_resolution_percent` (1–100, default 100) of the
+full selected volume regardless of zoom, bounded by the native voxel count and
+the compiled 2,000,000-voxel ceiling; a percentage below native forces sampled
+loading even when the exact loader would fit. The badge reports the effective
+percentage when the ceiling caps the request. Sampling keeps the axis-strided
+sample grid and does not change statistics or export data.
 
 The 3D hover picker follows the same perspective ray, voxel boundaries, and
 fine-over-coarse layer precedence as rendering. It selects the outermost voxel
@@ -432,6 +455,8 @@ In particular:
   new stored samples.
 - 2D slices and 3D volumes may load a sampled overview before native-resolution
   tiles or voxels; the final view identifies when a preview is still in use.
+- Adaptive and Fixed resolution policies choose sampling density and aggregation
+  only; neither interpolates scientific values.
 - Gridded mosaics accumulate overlapping source samples and leave uncovered
   cells as NaN. They do not fill gaps by interpolation.
 - Map and globe reduced-detail cells use arithmetic means for display, not
@@ -509,6 +534,13 @@ statistics are unchanged. Implementation: `app/labels.rs`,
   source positions across the selected lines. The complete scan preserves
   first, last, minimum, and maximum values in each display bin, rather than
   averaging; **Envelope** identifies binned display, **Settled** native samples.
+  The plot badge expands on hover to switch between **Adaptive** (default) and
+  **Fixed** resolution. Fixed requests
+  `viewer.views.profiles_1d.fixed_resolution_percent` (1–100, default 100) of
+  the axis length as display bins regardless of zoom, bounded by the compiled
+  65,536-bin ceiling; the badge reports the effective percentage when capped.
+  Startup defaults come from `viewer.views.profiles_1d.resolution_mode` and
+  `fixed_resolution_percent`.
   The visible X window is reread after navigation stops, with one neighboring
   source sample on either side for line continuity. Global Y limits remain
   fixed to the complete scan. Under `viewer.views.profiles_1d`, defaults are
@@ -526,7 +558,14 @@ statistics are unchanged. Implementation: `app/labels.rs`,
   tiles after the overview, and optional bottom-left origin via
   `viewer.views.slice_2d.invert_row_axis`. Fill values start hidden while NaN
   and infinities start visible; the value buttons change each class
-  independently as a presentation filter.
+  independently as a presentation filter. The top-right badge expands on hover
+  to choose **Adaptive** (default) or **Fixed** resolution. Adaptive keeps the
+  overview and zoom-tile behavior under `max_cells`.
+  Fixed requests `viewer.views.slice_2d.fixed_resolution_percent` (1–100,
+  default 100) of the full slice's native cell count as the display-cell
+  budget regardless of zoom, bounded by the compiled 1,000,000-cell ceiling.
+  The overview and visible tiles are sampled to that budget, and the badge
+  reports the effective percentage when capped.
 - **Volumes (3D):** perspective raycast, native or bounded sampled volume,
   opacity and depth dimming, and special-value visibility independent of the
   ordinary-value opacity.
@@ -638,6 +677,7 @@ then the home folder.
 | Subset-export provenance metadata | `crates/data-source/src/subset/provenance.rs` |
 | Statistics and sampled approximations | `crates/data-source/src/statistics.rs` |
 | Map footprint and reduced-detail aggregation | `crates/h5jive/src/core/geospatial.rs`, `crates/h5jive/src/app/views/world_map/data.rs` |
+| Adaptive/Fixed resolution policy and point budgets | `crates/h5jive/src/core/resolution.rs`, `crates/h5jive/src/app/resolution.rs` |
 | 3D raycast and volume previews | `crates/h5jive/src/app/volume_raycast.rs` |
 | Export figure composition | `crates/h5jive/src/app/export.rs` and the view-specific figure modules |
 | Runtime defaults and limits | `settings/runtime/` and `settings/build/resource_limits.dip` |

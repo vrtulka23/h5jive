@@ -157,6 +157,7 @@ impl App {
         limits: [f64; 4],
         range: (f64, f64),
         logarithmic: bool,
+        captured: bool,
     ) {
         for (key, image) in &self.heatmap.tiles {
             let [r0, r1, c0, c1] = key.bounds;
@@ -182,7 +183,7 @@ impl App {
                 );
             }
         }
-        if plot_ui.is_plot_hovered() {
+        if !captured && plot_ui.is_plot_hovered() {
             let mouse = plot_ui.plot_mouse_position_axes(XAxis::X1, YAxis::Y1);
             if mouse.x >= 0.0 && mouse.y >= 0.0 && mouse.y < rows as f64 {
                 let column = mouse.x.floor() as usize;
@@ -243,8 +244,44 @@ impl App {
         }
         let rows = slice.rows(shape);
         let columns = slice.columns(shape);
-        let max_cells = self.settings.heatmap_max_cells;
-        let large_plane = rows.saturating_mul(columns) > max_cells;
+        let native_cells = rows.saturating_mul(columns);
+        let (resolution_mode, max_cells) = match self.heatmap.resolution.mode {
+            ResolutionMode::Adaptive => (
+                ResolutionMode::Adaptive,
+                self.settings
+                    .heatmap_max_cells
+                    .min(self.settings.slice_max_cells_limit),
+            ),
+            ResolutionMode::Fixed => (
+                ResolutionMode::Fixed,
+                fixed_sample_budget(
+                    native_cells,
+                    self.heatmap.resolution.percent,
+                    self.settings.slice_max_cells_limit,
+                ),
+            ),
+        };
+        let resolution_policy = (resolution_mode, max_cells);
+        if self.heatmap.resolution_applied != Some(resolution_policy) {
+            if self.heatmap.resolution_applied.is_some() {
+                self.heatmap.cache = None;
+                self.heatmap.tiles.clear();
+                self.heatmap.tile_job.cancel();
+                self.heatmap.overview_cache = None;
+                self.heatmap.overview_job.cancel();
+                self.heatmap.view_overview_cache = None;
+                self.heatmap.view_overview_job.cancel();
+                self.heatmap.range_cache = None;
+                self.heatmap.range_job.cancel();
+                self.heatmap.nav_override = None;
+                self.heatmap
+                    .refine_generation
+                    .fetch_add(1, Ordering::Relaxed);
+            }
+            self.heatmap.resolution_applied = Some(resolution_policy);
+        }
+        let captured = resolution_captures_pointer(ui, &self.heatmap.resolution);
+        let large_plane = native_cells > max_cells;
         let automatic = self.heatmap.colorbar.is_auto(&self.settings);
         if large_plane {
             self.heatmap.range_job.cancel();
@@ -306,7 +343,7 @@ impl App {
             return;
         }
         let colormap = registered_data_colormap(&self.settings, plot_ctx);
-        if rows.saturating_mul(columns) > max_cells {
+        if native_cells > max_cells {
             let (_, grid) = heatmap_layout(
                 rows,
                 columns,
@@ -323,16 +360,23 @@ impl App {
             .is_some_and(|axes| coordinate_is_descending(axes.get(slice.column_axis)));
         let passive_axis_flags =
             AxisFlags::NO_MENUS | AxisFlags::NO_HIGHLIGHT | AxisFlags::NO_SIDE_SWITCH;
+        let interaction_flags = if captured {
+            AxisFlags::LOCK
+        } else {
+            AxisFlags::NONE
+        };
         let x_flags = if x_inverted {
             AxisFlags::INVERT
         } else {
             AxisFlags::NONE
-        } | passive_axis_flags;
+        } | passive_axis_flags
+            | interaction_flags;
         let y_flags = if self.settings.heatmap_invert_row_axis {
             AxisFlags::INVERT
         } else {
             AxisFlags::NONE
-        } | passive_axis_flags;
+        } | passive_axis_flags
+            | interaction_flags;
         let tick_key = HeatmapRangeKey {
             version: self.dataset_version(selection.file),
             file: selection.file,
@@ -381,6 +425,7 @@ impl App {
             .filter(|(key, _)| key == &tick_key)
             .map(|(_, limits)| *limits);
         let mut plot_frame_bottom = None;
+        let mut render_badge: Option<(&'static str, String, [f32; 2], [f32; 2])> = None;
         let draw_plot = || {
             plot_ui.with_plot_setup(
                 &title,
@@ -522,7 +567,7 @@ impl App {
                                 self.workspace.value_visibility,
                                 &self.settings.palette,
                             );
-                            if plot_ui.is_plot_hovered() {
+                            if !captured && plot_ui.is_plot_hovered() {
                                 let mouse = plot_ui.plot_mouse_position_axes(XAxis::X1, YAxis::Y1);
                                 if mouse.x >= 0.0
                                     && mouse.x < columns as f64
@@ -596,6 +641,7 @@ impl App {
                                 [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
                                 display_range.unwrap_or((0.0, 1.0)),
                                 log_scale,
+                                captured,
                             );
                             if let Some(Err(error)) = tile {
                                 let (text_pos, _) = plot_rect_corners(
@@ -698,7 +744,7 @@ impl App {
                                         }
                                     }
                                 }
-                                if plot_ui.is_plot_hovered() {
+                                if !captured && plot_ui.is_plot_hovered() {
                                     let mouse =
                                         plot_ui.plot_mouse_position_axes(XAxis::X1, YAxis::Y1);
                                     if mouse.x >= c0 as f64
@@ -778,6 +824,7 @@ impl App {
                             [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
                             display_range.unwrap_or((0.0, 1.0)),
                             log_scale,
+                            captured,
                         );
                     }
                     if visible_count > 0 && self.session.pending_export.is_none() {
@@ -789,7 +836,7 @@ impl App {
                             &slice,
                             visible,
                         );
-                        let (status, detail) = if visible_count > max_cells {
+                        let (status, mut detail) = if visible_count > max_cells {
                             overview.map_or(("Loading", "2D overview".to_owned()), |image| {
                                 (
                                     "Overview",
@@ -825,19 +872,17 @@ impl App {
                                 ("Loading", "native detail".to_owned())
                             }
                         };
+                        if resolution_mode == ResolutionMode::Fixed {
+                            let effective = effective_fixed_percent(max_cells, native_cells);
+                            if effective < self.heatmap.resolution.percent {
+                                detail.push_str(&format!(" · {effective}% effective"));
+                            }
+                        }
                         let (figure_min, figure_max) = plot_rect_corners(
                             plot_ui,
                             [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
                         );
-                        draw_render_badge(
-                            ui,
-                            &ui.get_window_draw_list(),
-                            figure_min,
-                            figure_max,
-                            status,
-                            &detail,
-                            &self.settings.palette,
-                        );
+                        render_badge = Some((status, detail, figure_min, figure_max));
                     }
 
                     self.session.figure_rect = [
@@ -867,6 +912,21 @@ impl App {
             resolved.range = provisional;
         }
         let exporting = self.session.pending_export.is_some();
+        if let Some((status, detail, figure_min, figure_max)) = render_badge {
+            draw_resolution_control(
+                ui,
+                &ui.get_window_draw_list(),
+                &self.settings.palette,
+                figure_min,
+                figure_max,
+                status,
+                &detail,
+                &mut self.heatmap.resolution,
+                self.settings.tutorial_tips,
+                "heatmap",
+                exporting,
+            );
+        }
         let legend_top = origin[1] + plot_nav_height(encoding_supported, false);
         let legend_height =
             (plot_frame_bottom.unwrap_or(panel_origin[1] + available[1]) - legend_top).max(1.0);

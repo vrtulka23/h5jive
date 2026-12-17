@@ -11,6 +11,7 @@ pub(super) fn draw_pics_overlay(
     selected_group: Option<&str>,
     selected: usize,
     palette: &Palette,
+    hover_enabled: bool,
 ) -> bool {
     let mouse = ui.io().mouse_pos();
     let inside = mouse[0] >= clip_origin[0]
@@ -55,7 +56,7 @@ pub(super) fn draw_pics_overlay(
         draw.add_circle(center, if emphasized { 5.0 } else { 3.5 }, palette.accent)
             .filled(true)
             .build();
-        if inside {
+        if inside && hover_enabled {
             let distance = (center[0] - mouse[0]).powi(2) + (center[1] - mouse[1]).powi(2);
             if nearest.is_none_or(|(_, previous)| distance < previous) {
                 nearest = Some((index, distance));
@@ -138,6 +139,7 @@ mod tests {
                     None,
                     4,
                     &settings.palette,
+                    true,
                 );
             });
     }

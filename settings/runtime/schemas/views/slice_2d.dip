@@ -43,6 +43,17 @@ max_cells int = 65536
   ?descr "Sampled cells displayed in the overview, up to the compiled resource limit."
   !condition ({.} >= 256)
 
+resolution_mode str = "adaptive"
+  ?descr "Resolution policy for 2D slices. Adaptive shows a coarse overview while zoomed out; Fixed requests a percentage of native cells regardless of zoom."
+  !options ["adaptive", "fixed"]
+  !labels ["Adaptive", "Fixed"]
+  !setup
+
+fixed_resolution_percent int = 100
+  ?descr "Requested percentage of native cells when resolution_mode is fixed, capped by the compiled slice ceiling."
+  !condition ({.} >= 1 && {.} <= 100)
+  !setup
+
 legend_width int = 112
   ?descr "Legacy compatibility setting; fixed figure panels now use compiled gui_spacing.plot_value_panel_width."
   !condition ({.} >= 60 && {.} <= 300)

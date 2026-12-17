@@ -16,6 +16,7 @@ mod monitor;
 mod mutations;
 #[path = "plugins/mod.rs"]
 mod plugins;
+mod resolution;
 mod settings;
 mod startup_error;
 mod state;
@@ -42,6 +43,7 @@ use model::*;
 use monitor::*;
 use mutations::*;
 use plugins::PluginLoadingTask;
+use resolution::*;
 use settings::*;
 pub(crate) use startup_error::report_startup_error;
 use state::*;
@@ -158,6 +160,40 @@ struct ProfileKey {
     selection: Selection,
     slice: ProfileSlice,
     visibility: ValueVisibility,
+    resolution: ProfileResolution,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ProfileResolution {
+    mode: ResolutionMode,
+    budget: usize,
+}
+
+impl ProfileResolution {
+    fn adaptive(max_bins: usize) -> Self {
+        Self {
+            mode: ResolutionMode::Adaptive,
+            budget: max_bins.max(1),
+        }
+    }
+
+    fn fixed(budget: usize) -> Self {
+        Self {
+            mode: ResolutionMode::Fixed,
+            budget: budget.max(1),
+        }
+    }
+
+    fn budget(self) -> usize {
+        self.budget
+    }
+
+    fn preview_total(self) -> usize {
+        match self.mode {
+            ResolutionMode::Adaptive => PROFILE_OVERVIEW_SAMPLE_BUDGET,
+            ResolutionMode::Fixed => self.budget.min(PROFILE_OVERVIEW_SAMPLE_BUDGET),
+        }
+    }
 }
 
 struct App {

@@ -59,6 +59,7 @@ fn raster_has_full_overview(
         layer.version == selected.volume.version
             && layer.file == selected.volume.file
             && layer.path == selected.volume.path
+            && layer.resolution == selected.volume.resolution
             && &layer.slice == full_slice
     })
 }
@@ -204,7 +205,8 @@ impl App {
                 && cached.volume.path == key.volume.path
                 && cached.volume.slice.axes == key.volume.slice.axes
                 && cached.volume.slice.hidden == key.volume.slice.hidden
-                && cached.volume.slice.pinned == key.volume.slice.pinned;
+                && cached.volume.slice.pinned == key.volume.slice.pinned
+                && cached.volume.resolution == key.volume.resolution;
             compatible
         };
         let covers = |cached: &VolumeRasterKey| {
@@ -767,6 +769,7 @@ mod tests {
             file: 0,
             path: "/volume".into(),
             slice: VolumeSlice::new(&[2, 2, 2], false, PinnedDefault::Start),
+            resolution: VolumeResolution::adaptive(500_000),
         };
         VolumeRasterRequest {
             key: VolumeRasterKey {
@@ -935,6 +938,7 @@ mod tests {
                     file: 0,
                     path: "/volume".into(),
                     slice: VolumeSlice::new(&[2, 2, 2], false, PinnedDefault::Start),
+                    resolution: VolumeResolution::adaptive(500_000),
                 },
                 layer_keys: Vec::new(),
                 size: [2, 2],
@@ -986,6 +990,7 @@ mod tests {
                 file: 0,
                 path: "/volume".into(),
                 slice: VolumeSlice::new(&[8, 8, 8], false, PinnedDefault::Start),
+                resolution: VolumeResolution::adaptive(500_000),
             },
             layer_keys: Vec::new(),
             size: [400, 300],
@@ -1029,12 +1034,14 @@ mod tests {
                 file: 0,
                 path: "/volume".into(),
                 slice: full_slice.clone(),
+                resolution: VolumeResolution::adaptive(500_000),
             },
             layer_keys: vec![VolumeKey {
                 version: DatasetVersion::default(),
                 file: 0,
                 path: "/volume".into(),
                 slice: full_slice.clone(),
+                resolution: VolumeResolution::adaptive(500_000),
             }],
             size: [400, 300],
             render_size: [400, 300],
@@ -1081,6 +1088,7 @@ mod tests {
                     file: 0,
                     path: String::new(),
                     slice: VolumeSlice::new(&[2, 2, 2], false, PinnedDefault::Start),
+                    resolution: VolumeResolution::adaptive(500_000),
                 },
                 layer_keys: Vec::new(),
                 size: [2, 2],
@@ -1163,6 +1171,7 @@ mod tests {
                     file: 0,
                     path: String::new(),
                     slice: VolumeSlice::new(&[1, 1, 1], false, PinnedDefault::Start),
+                    resolution: VolumeResolution::adaptive(500_000),
                 },
                 layer_keys: Vec::new(),
                 size: [9, 9],
@@ -1215,6 +1224,7 @@ mod tests {
                     file: 0,
                     path: String::new(),
                     slice: VolumeSlice::new(&[1, 1, 64], false, PinnedDefault::Start),
+                    resolution: VolumeResolution::adaptive(500_000),
                 },
                 layer_keys: Vec::new(),
                 size: [1, 1],
@@ -1278,6 +1288,7 @@ mod tests {
                     file: 0,
                     path: String::new(),
                     slice,
+                    resolution: VolumeResolution::adaptive(500_000),
                 },
                 layer_keys: Vec::new(),
                 size: [640, 480],
@@ -1390,6 +1401,7 @@ mod tests {
                 file: 0,
                 path: String::new(),
                 slice,
+                resolution: VolumeResolution::adaptive(500_000),
             },
             layer_keys: Vec::new(),
             size: [480, 360],

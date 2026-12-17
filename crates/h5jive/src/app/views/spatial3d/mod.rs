@@ -15,6 +15,7 @@ fn volume_keys_compatible(cached: &VolumeKey, selected: &VolumeKey) -> bool {
         && cached.slice.axes == selected.slice.axes
         && cached.slice.hidden == selected.slice.hidden
         && cached.slice.pinned == selected.slice.pinned
+        && cached.resolution == selected.resolution
 }
 
 fn volume_cell_size(data: &ExactVolumeData) -> f64 {
@@ -43,6 +44,7 @@ impl App {
             file: key.file,
             path: key.path.clone(),
             slice: self.volume.applied_slice.as_ref().unwrap().clone(),
+            resolution: key.resolution,
         };
         if let Some((working, data)) = self
             .volume
@@ -139,7 +141,7 @@ impl App {
             let dataset_path = load_key.path.clone();
             let shape = shape.to_vec();
             let slice = load_key.slice.clone();
-            let preview_limit = self.settings.volume_preview_max_voxels;
+            let resolution = load_key.resolution;
             let encoding = load_key.version.encoding;
             let generation = Arc::clone(&self.workspace.view_load_generation);
             let expected = generation.load(Ordering::Relaxed);
@@ -159,12 +161,12 @@ impl App {
                         return Err("3D volume work was cancelled".into());
                     }
                     open_dataset_reader(&path).and_then(|file| {
-                        load_volume_data_with_cancel(
+                        load_volume_data_with_resolution_and_cancel(
                             &file,
                             &dataset_path,
                             &shape,
                             &slice,
-                            preview_limit,
+                            resolution,
                             encoding,
                             &cancelled,
                         )
@@ -223,6 +225,32 @@ impl App {
         let Some(slice) = self.volume.applied_slice.clone() else {
             return;
         };
+        let policy = (
+            self.volume.resolution.mode,
+            if self.volume.resolution.mode == ResolutionMode::Fixed {
+                self.volume.resolution.percent
+            } else {
+                0
+            },
+        );
+        if self.volume.resolution_policy != Some(policy) {
+            if self.volume.resolution_policy.is_some() {
+                self.volume.cache = None;
+                self.volume.overview_cache = None;
+                self.volume.refined_cache.clear();
+                self.volume.job.reset();
+                self.volume.raster = None;
+                self.volume.overview_raster = None;
+                self.cancel_volume_raster();
+                self.volume
+                    .refine_generation
+                    .fetch_add(1, Ordering::Relaxed);
+                self.volume
+                    .raster_generation
+                    .fetch_add(1, Ordering::Relaxed);
+            }
+            self.volume.resolution_policy = Some(policy);
+        }
         let previous_camera = (self.volume.zoom, self.volume.pan, self.volume.rotation.0);
         let available = ui.content_region_avail();
         let legend_width = plot_value_panel_width(ui);
@@ -240,6 +268,8 @@ impl App {
         self.session.figure_rect = [origin[0], origin[1], size[0], size[1]];
         let encoding_supported = self.dataset.numeric_packing.is_some();
         self.volume.visibility.encoding = self.workspace.value_visibility.encoding;
+        let captured = resolution_captures_pointer(ui, &self.volume.resolution);
+        ui.set_next_item_allow_overlap();
         ui.invisible_button_options(
             "##volume_orbit",
             size,
@@ -249,11 +279,12 @@ impl App {
                     | InvisibleButtonMouseButtons::MIDDLE,
             ),
         );
-        let hovered = ui.is_item_hovered();
+        let hovered = ui.is_item_hovered() && !captured;
         let hover_idle = self.settings.volume_hover_tooltip
             && volume_hover_is_idle(ui, hovered, self.session.pending_export.is_some());
         let base_center = [origin[0] + size[0] * 0.5, origin[1] + size[1] * 0.5];
-        let panning = ui.is_item_active()
+        let panning = !captured
+            && ui.is_item_active()
             && (ui.is_mouse_dragging(MouseButton::Right)
                 || ui.is_mouse_dragging(MouseButton::Middle)
                 || ui.io().key_shift() && ui.is_mouse_dragging(MouseButton::Left));
@@ -267,7 +298,7 @@ impl App {
             base_center[0] + self.volume.pan[0],
             base_center[1] + self.volume.pan[1],
         ];
-        if !panning && ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
+        if !captured && !panning && ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
             let current = ui.mouse_pos();
             let delta = ui.io().mouse_delta();
             let previous = [current[0] - delta[0], current[1] - delta[1]];
@@ -321,11 +352,28 @@ impl App {
                 self.volume.rotation,
             )
         };
+        let native_total = slice.axes.iter().flatten().fold(1u128, |total, &axis| {
+            total.saturating_mul((slice.ranges[axis][1] - slice.ranges[axis][0] + 1) as u128)
+        });
+        let resolution = match self.volume.resolution.mode {
+            ResolutionMode::Adaptive => {
+                VolumeResolution::adaptive(self.settings.volume_preview_max_voxels)
+            }
+            ResolutionMode::Fixed => VolumeResolution::Fixed {
+                budget: fixed_sample_budget_u128(
+                    native_total,
+                    self.volume.resolution.percent,
+                    self.settings.volume_preview_max_voxels_limit,
+                ),
+                native_total,
+            },
+        };
         let key = VolumeKey {
             version: self.dataset_version(selection.file),
             file: selection.file,
             path: selection.path.clone(),
             slice: request_slice,
+            resolution,
         };
         self.poll_volume(
             &key,
@@ -517,57 +565,43 @@ impl App {
             self.settings.volume_axis_label_gap,
             self.settings.volume_axis_tick_length,
         );
+        drop(clip);
+        // The legend toggle submits an ImGui widget that acquires its own draw list.
+        drop(draw);
         if self.session.pending_export.is_none() {
             if let Some((status, render_size, source_sampled)) = render_status {
-                let detail = format!("{} × {} px", render_size[0], render_size[1]);
                 let source = if source_sampled {
                     "Sampled voxel detail"
                 } else {
                     "Native voxel detail"
                 };
-                let status_size = ui.calc_text_size(status);
-                let detail_size = ui.calc_text_size(&detail);
-                let source_size = ui.calc_text_size(source);
-                let badge_width =
-                    (status_size[0] + detail_size[0] + 29.0).max(source_size[0] + 20.0);
-                let badge_height = status_size[1] + source_size[1] + 17.0;
-                if badge_width + 24.0 <= size[0] && badge_height + 24.0 <= size[1] {
-                    let badge_min = [origin[0] + size[0] - badge_width - 12.0, origin[1] + 12.0];
-                    let badge_max = [badge_min[0] + badge_width, badge_min[1] + badge_height];
-                    let mut background = self.settings.palette.panel;
-                    background[3] = 1.0;
-                    draw_control_surface(
-                        &draw,
-                        badge_min,
-                        badge_max,
-                        background,
-                        self.settings.palette.border,
-                        4.0,
+                let mut detail = format!("{} × {} px\n{source}", render_size[0], render_size[1]);
+                if self.volume.resolution.mode == ResolutionMode::Fixed {
+                    let budget = fixed_sample_budget_u128(
+                        native_total,
+                        self.volume.resolution.percent,
+                        self.settings.volume_preview_max_voxels_limit,
                     );
-                    let text_y = badge_min[1] + 5.0;
-                    draw.add_text(
-                        [badge_min[0] + 10.0, text_y],
-                        self.settings.palette.accent,
-                        status,
-                    );
-                    draw.add_text(
-                        [badge_min[0] + 19.0 + status_size[0], text_y],
-                        self.settings.palette.text,
-                        detail,
-                    );
-                    let mut source_color = self.settings.palette.text;
-                    source_color[3] *= 0.7;
-                    draw.add_text(
-                        [badge_min[0] + 10.0, text_y + status_size[1] + 3.0],
-                        source_color,
-                        source,
-                    );
+                    let effective = effective_fixed_percent_u128(budget, native_total);
+                    if effective < self.volume.resolution.percent {
+                        detail.push_str(&format!("\n{effective}% effective"));
+                    }
                 }
+                draw_resolution_control(
+                    ui,
+                    &ui.get_window_draw_list(),
+                    &self.settings.palette,
+                    origin,
+                    [origin[0] + size[0], origin[1] + size[1]],
+                    status,
+                    &detail,
+                    &mut self.volume.resolution,
+                    self.settings.tutorial_tips,
+                    "volume",
+                    false,
+                );
             }
         }
-        drop(clip);
-        // The legend toggle submits an ImGui widget that acquires its own draw list.
-        drop(draw);
         if let Some(hit) = hover_hit {
             if let Some(text) = self.volume_voxel_tooltip_text(selection, &hit) {
                 show_plain_tip(ui, &text);
