@@ -2,7 +2,9 @@ mod color;
 mod colorbar;
 mod data;
 mod data_edit;
+mod figure_layout;
 mod find_replace;
+mod geo_figure;
 mod geospatial;
 mod globe;
 mod metadata;
@@ -15,7 +17,11 @@ use crate::core::tick_coordinate;
 use dear_app::imgui::Ui;
 
 pub(super) use color::{continuous_color, registered_data_colormap};
-pub(super) use colorbar::{draw_colorbar, ColorbarState, ResolvedColorRange};
+pub(super) use colorbar::{
+    draw_colorbar, draw_value_badge, ColorbarDrawContext, ColorbarPresentation, ColorbarState,
+    ResolvedColorRange,
+};
+pub(super) use figure_layout::FigureLegendGeometry;
 pub(super) use geospatial::{
     draw_geo_controls, draw_geo_point, geo_controls_height, geo_point_stride, observation_color,
     pixel_hover_distance, DENSE_GEO_POINT_THRESHOLD,
@@ -25,7 +31,8 @@ pub(crate) use world_map::coastlines;
 #[cfg(test)]
 pub(super) use profiles::draw_profile_plot;
 pub(super) use profiles::ProfileNavigation;
-pub(super) use slice2d::*;
+#[cfg(test)]
+pub(super) use slice2d::{heatmap_axis_ticks, heatmap_zoom_limits};
 #[cfg(test)]
 pub(super) use spatial3d::project_rotated;
 pub(super) use spatial3d::DepthShading;

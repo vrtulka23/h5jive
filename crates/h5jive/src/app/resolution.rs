@@ -182,18 +182,20 @@ pub(super) fn draw_resolution_control(
     let status_size = ui.calc_text_size(status);
     let detail_size = ui.calc_text_size(detail);
     let summary_size = ui.calc_text_size(&summary);
-    let padding = 11.0;
-    let line_gap = 3.0;
+    let padding = PLOT_BADGE_PADDING;
+    let line_gap = PLOT_BADGE_LINE_GAP;
     let badge_width = status_size[0].max(detail_size[0]).max(summary_size[0]) + padding * 2.0;
     let badge_height =
         7.0 + status_size[1] + line_gap + detail_size[1] + line_gap + summary_size[1] + 7.0;
-    if figure_width < badge_width + 24.0 || figure_height < badge_height + 24.0 {
+    if figure_width < badge_width + 2.0 * PLOT_BADGE_INSET
+        || figure_height < badge_height + 2.0 * PLOT_BADGE_INSET
+    {
         state.reset_rects();
         return false;
     }
 
-    let right = figure_max[0] - 12.0;
-    let top = figure_min[1] + 12.0;
+    let right = figure_max[0] - PLOT_BADGE_INSET;
+    let top = figure_min[1] + PLOT_BADGE_INSET;
     let badge_min = [right - badge_width, top];
     let badge_max = [right, top + badge_height];
     let badge_rect = [badge_min[0], badge_min[1], badge_max[0], badge_max[1]];
@@ -214,7 +216,7 @@ pub(super) fn draw_resolution_control(
         .max(segmented_width + 2.0 * panel_padding)
         .max(slider_width + 2.0 * panel_padding)
         .max(note_min_width)
-        .min((figure_width - 24.0).max(badge_width));
+        .min((figure_width - 2.0 * PLOT_BADGE_INSET).max(badge_width));
     let note_lines = cap_note.as_deref().map_or_else(Vec::new, |text| {
         wrap_resolution_note(ui, text, panel_width - 2.0 * panel_padding)
     });
@@ -238,7 +240,7 @@ pub(super) fn draw_resolution_control(
         };
     let panel_height = panel_bottom - top;
     let expands = state.slider_active || previous_hover || badge_hover;
-    let expanded = expands && panel_height + 24.0 <= figure_height;
+    let expanded = expands && panel_height + 2.0 * PLOT_BADGE_INSET <= figure_height;
 
     let restore_cursor = ui.cursor_screen_pos();
     let mut changed = false;
@@ -252,7 +254,7 @@ pub(super) fn draw_resolution_control(
             [right, panel_bottom],
             background,
             palette.border,
-            4.0,
+            PLOT_BADGE_ROUNDING,
         );
         let separator_y = top + badge_height + 4.0;
         let mut separator = palette.border;
@@ -346,8 +348,15 @@ pub(super) fn draw_resolution_control(
         state.panel_rect = Some(panel_rect);
     } else {
         let mut background = palette.panel;
-        background[3] = 0.90;
-        draw_control_surface(draw, badge_min, badge_max, background, palette.border, 4.0);
+        background[3] = PLOT_BADGE_ALPHA;
+        draw_control_surface(
+            draw,
+            badge_min,
+            badge_max,
+            background,
+            palette.border,
+            PLOT_BADGE_ROUNDING,
+        );
         state.badge_rect = Some(badge_rect);
         state.panel_rect = None;
     }

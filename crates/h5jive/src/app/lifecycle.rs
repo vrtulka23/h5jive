@@ -4,7 +4,7 @@ impl App {
     pub(super) fn dataset_version(&self, file: usize) -> DatasetVersion {
         DatasetVersion {
             revision: self.session.file_revisions[file],
-            encoding: self.workspace.value_visibility.encoding,
+            encoding: self.pane.value_visibility.encoding,
         }
     }
 
@@ -23,18 +23,18 @@ impl App {
         self.dataset.details_key = None;
         self.clear_selected_dataset_views();
         self.reset_colorbar_ranges();
-        self.geo.globe_auto_center_source = None;
-        self.geo.globe_rotation = None;
-        self.geo.map_auto_fit_source = None;
-        self.geo.map_auto_fit_pending = false;
+        self.pane.geo.globe_auto_center_source = None;
+        self.pane.geo.globe_rotation = None;
+        self.pane.geo.map_auto_fit_source = None;
+        self.pane.geo.map_auto_fit_pending = false;
     }
 
     /// Return every graphical colorbar to its automatic range after a data change.
     pub(super) fn reset_colorbar_ranges(&mut self) {
-        self.heatmap.colorbar.reset_to_auto();
-        self.volume.colorbar.reset_to_auto();
-        self.geo.map_colorbar.reset_to_auto();
-        self.geo.globe_colorbar.reset_to_auto();
+        self.pane.heatmap.colorbar.reset_to_auto();
+        self.pane.volume.colorbar.reset_to_auto();
+        self.pane.geo.map_colorbar.reset_to_auto();
+        self.pane.geo.globe_colorbar.reset_to_auto();
     }
 
     /// Clear metadata derived from the currently selected file entry.
@@ -44,42 +44,45 @@ impl App {
         self.dataset.statistics_job.reset();
         self.dataset.distribution_cache = None;
         self.dataset.attributes_cache = None;
-        self.dataset.coordinates_cache = None;
-        self.dataset.coordinate_value_cache.clear();
+        self.pane.coordinates_cache = None;
+        self.pane.coordinate_value_cache.clear();
     }
 
     /// Invalidate data derived from the selected numeric dataset, including in-flight work.
     pub(super) fn clear_selected_dataset_views(&mut self) {
-        self.workspace
+        self.pane
             .view_load_generation
             .fetch_add(1, Ordering::Relaxed);
-        self.dataset.region_cache.clear();
-        self.heatmap.cache = None;
-        self.heatmap.tiles.clear();
-        self.heatmap.tile_job.reset();
-        self.heatmap.overview_cache = None;
-        self.heatmap.overview_job.reset();
-        self.heatmap.view_overview_cache = None;
-        self.heatmap.view_overview_job.reset();
-        self.heatmap.range_cache = None;
-        self.heatmap.tick_view = None;
-        self.heatmap.range_job.reset();
-        self.profile.cache = None;
-        self.profile.full_cache = None;
-        self.profile.job.reset();
-        self.profile.navigation = ProfileNavigation::default();
-        self.volume.cache = None;
-        self.volume.overview_cache = None;
-        self.volume.refined_cache.clear();
-        self.volume.job.reset();
-        self.volume.raster = None;
-        self.volume.overview_raster = None;
-        self.volume.raster_job = None;
-        self.volume.raster_cancelled = None;
-        self.geo.map_cache = None;
-        self.geo.map_job.reset();
-        self.geo.map_plane = None;
-        self.geo.map_load_generation.fetch_add(1, Ordering::Relaxed);
-        self.geo.map_auto_fit_pending = false;
+        self.pane.region_cache.clear();
+        self.pane.heatmap.cache = None;
+        self.pane.heatmap.tiles.clear();
+        self.pane.heatmap.tile_job.reset();
+        self.pane.heatmap.overview_cache = None;
+        self.pane.heatmap.overview_job.reset();
+        self.pane.heatmap.view_overview_cache = None;
+        self.pane.heatmap.view_overview_job.reset();
+        self.pane.heatmap.range_cache = None;
+        self.pane.heatmap.tick_view = None;
+        self.pane.heatmap.range_job.reset();
+        self.pane.profile.cache = None;
+        self.pane.profile.full_cache = None;
+        self.pane.profile.job.reset();
+        self.pane.profile.navigation = ProfileNavigation::default();
+        self.pane.volume.cache = None;
+        self.pane.volume.overview_cache = None;
+        self.pane.volume.refined_cache.clear();
+        self.pane.volume.job.reset();
+        self.pane.volume.raster = None;
+        self.pane.volume.overview_raster = None;
+        self.pane.volume.raster_job = None;
+        self.pane.volume.raster_cancelled = None;
+        self.pane.geo.map_cache = None;
+        self.pane.geo.map_job.reset();
+        self.pane.geo.map_plane = None;
+        self.pane
+            .geo
+            .map_load_generation
+            .fetch_add(1, Ordering::Relaxed);
+        self.pane.geo.map_auto_fit_pending = false;
     }
 }

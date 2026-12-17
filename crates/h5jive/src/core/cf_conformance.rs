@@ -216,18 +216,11 @@ mod tests {
         };
         for batch_limit in [1, 4096] {
             // World and globe share this loader and its value classifications.
-            let map = load_map_data_with_batch_limit_with_encoding(
-                file,
-                "/v",
-                &shape,
-                &geo,
-                Some(0),
-                0,
-                4,
-                batch_limit,
-                ValueEncoding::Physical,
-            )
-            .unwrap();
+            let request = MapLoadRequest::new("/v", &shape, &geo, 4)
+                .time(Some(0))
+                .batch_limit(batch_limit)
+                .encoding(ValueEncoding::Physical);
+            let map = load_map_data(file, &request).unwrap();
             assert_eq!(
                 map.points
                     .iter()
@@ -395,17 +388,10 @@ mod tests {
             deduce_bounds: false,
             default_time: 0,
         };
-        let map = load_map_data_with_encoding(
-            &file,
-            "/v",
-            &[1, 2, 2],
-            &geo,
-            Some(0),
-            0,
-            1,
-            ValueEncoding::Physical,
-        )
-        .unwrap();
+        let request = MapLoadRequest::new("/v", &[1, 2, 2], &geo, 1)
+            .time(Some(0))
+            .encoding(ValueEncoding::Physical);
+        let map = load_map_data(&file, &request).unwrap();
         assert!(map.aggregated);
         assert!(!map.points.is_empty() && map.points.len() < 4);
         assert!(map

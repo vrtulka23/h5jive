@@ -1146,230 +1146,128 @@ fn batch_row(batch: &Region, row: usize, width: usize) -> Region {
     }
 }
 
+const DEFAULT_MAP_BATCH_LIMIT: usize = 250_000;
+
+/// Inputs and options for loading a geospatial map slice.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct MapLoadRequest<'a> {
+    path: &'a str,
+    shape: &'a [usize],
+    geolocation: &'a Geolocation,
+    time: Option<usize>,
+    spectral: usize,
+    max_points: usize,
+    batch_limit: usize,
+    radiance: Option<&'a Region>,
+    preview: bool,
+    encoding: h5jive_data::ValueEncoding,
+}
+
+impl<'a> MapLoadRequest<'a> {
+    pub(crate) fn new(
+        path: &'a str,
+        shape: &'a [usize],
+        geolocation: &'a Geolocation,
+        max_points: usize,
+    ) -> Self {
+        Self {
+            path,
+            shape,
+            geolocation,
+            time: None,
+            spectral: 0,
+            max_points,
+            batch_limit: DEFAULT_MAP_BATCH_LIMIT,
+            radiance: None,
+            preview: false,
+            encoding: h5jive_data::ValueEncoding::Stored,
+        }
+    }
+
+    pub(crate) fn time(mut self, time: Option<usize>) -> Self {
+        self.time = time;
+        self
+    }
+
+    pub(crate) fn spectral(mut self, spectral: usize) -> Self {
+        self.spectral = spectral;
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn batch_limit(mut self, batch_limit: usize) -> Self {
+        self.batch_limit = batch_limit;
+        self
+    }
+
+    pub(crate) fn radiance(mut self, radiance: &'a Region) -> Self {
+        self.radiance = Some(radiance);
+        self
+    }
+
+    pub(crate) fn preview(mut self, preview: bool) -> Self {
+        self.preview = preview;
+        self
+    }
+
+    pub(crate) fn encoding(mut self, encoding: h5jive_data::ValueEncoding) -> Self {
+        self.encoding = encoding;
+        self
+    }
+}
+
+/// Inputs for reading a full radiance plane used as a map value source.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct MapRadianceRequest<'a> {
+    path: &'a str,
+    shape: &'a [usize],
+    time: Option<usize>,
+    spectral: usize,
+    encoding: h5jive_data::ValueEncoding,
+}
+
+impl<'a> MapRadianceRequest<'a> {
+    pub(crate) fn new(
+        path: &'a str,
+        shape: &'a [usize],
+        time: Option<usize>,
+        spectral: usize,
+    ) -> Self {
+        Self {
+            path,
+            shape,
+            time,
+            spectral,
+            encoding: h5jive_data::ValueEncoding::Stored,
+        }
+    }
+
+    pub(crate) fn encoding(mut self, encoding: h5jive_data::ValueEncoding) -> Self {
+        self.encoding = encoding;
+        self
+    }
+}
+
 /// Read the selected spectral plane with a point budget shared across times.
-#[cfg(test)]
-pub(crate) fn load_map_data(
-    file: &File,
-    path: &str,
-    shape: &[usize],
-    geolocation: &Geolocation,
-    time: Option<usize>,
-    spectral: usize,
-    max_points: usize,
-) -> Result<MapData, String> {
-    load_map_data_with_encoding(
-        file,
-        path,
-        shape,
-        geolocation,
-        time,
-        spectral,
-        max_points,
-        h5jive_data::ValueEncoding::Stored,
-    )
+pub(crate) fn load_map_data(file: &File, request: &MapLoadRequest<'_>) -> Result<MapData, String> {
+    if let Some(projected) = request.geolocation.projected.as_ref() {
+        return load_projected_map_data_inner(file, request, projected);
+    }
+    load_map_data_inner(file, request)
 }
 
-pub(crate) fn load_map_data_with_encoding(
-    file: &File,
-    path: &str,
-    shape: &[usize],
-    geolocation: &Geolocation,
-    time: Option<usize>,
-    spectral: usize,
-    max_points: usize,
-    encoding: h5jive_data::ValueEncoding,
-) -> Result<MapData, String> {
-    load_map_data_with_batch_limit_with_encoding(
-        file,
-        path,
-        shape,
-        geolocation,
-        time,
-        spectral,
-        max_points,
-        250_000,
-        encoding,
-    )
-}
-
-#[cfg(test)]
-pub(crate) fn load_map_data_with_batch_limit(
-    file: &File,
-    path: &str,
-    shape: &[usize],
-    geolocation: &Geolocation,
-    time: Option<usize>,
-    spectral: usize,
-    max_points: usize,
-    batch_limit: usize,
-) -> Result<MapData, String> {
-    load_map_data_with_batch_limit_with_encoding(
-        file,
-        path,
-        shape,
-        geolocation,
-        time,
-        spectral,
-        max_points,
-        batch_limit,
-        h5jive_data::ValueEncoding::Stored,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn load_map_data_with_batch_limit_with_encoding(
-    file: &File,
-    path: &str,
-    shape: &[usize],
-    geolocation: &Geolocation,
-    time: Option<usize>,
-    spectral: usize,
-    max_points: usize,
-    batch_limit: usize,
-    encoding: h5jive_data::ValueEncoding,
-) -> Result<MapData, String> {
-    load_map_data_inner(
-        file,
-        path,
-        shape,
-        geolocation,
-        time,
-        spectral,
-        max_points,
-        batch_limit,
-        None,
-        false,
-        encoding,
-    )
-}
-
-#[cfg(test)]
-pub(crate) fn load_map_preview(
-    file: &File,
-    path: &str,
-    shape: &[usize],
-    geolocation: &Geolocation,
-    time: Option<usize>,
-    spectral: usize,
-    max_points: usize,
-) -> Result<MapData, String> {
-    load_map_preview_with_encoding(
-        file,
-        path,
-        shape,
-        geolocation,
-        time,
-        spectral,
-        max_points,
-        h5jive_data::ValueEncoding::Stored,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn load_map_preview_with_encoding(
-    file: &File,
-    path: &str,
-    shape: &[usize],
-    geolocation: &Geolocation,
-    time: Option<usize>,
-    spectral: usize,
-    max_points: usize,
-    encoding: h5jive_data::ValueEncoding,
-) -> Result<MapData, String> {
-    load_map_data_inner(
-        file,
-        path,
-        shape,
-        geolocation,
-        time,
-        spectral,
-        max_points,
-        250_000,
-        None,
-        true,
-        encoding,
-    )
-}
-
-#[cfg(test)]
-pub(crate) fn load_map_data_with_radiance(
-    file: &File,
-    path: &str,
-    shape: &[usize],
-    geolocation: &Geolocation,
-    time: Option<usize>,
-    spectral: usize,
-    max_points: usize,
-    radiance: &Region,
-) -> Result<MapData, String> {
-    load_map_data_with_radiance_and_encoding(
-        file,
-        path,
-        shape,
-        geolocation,
-        time,
-        spectral,
-        max_points,
-        radiance,
-        h5jive_data::ValueEncoding::Stored,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn load_map_data_with_radiance_and_encoding(
-    file: &File,
-    path: &str,
-    shape: &[usize],
-    geolocation: &Geolocation,
-    time: Option<usize>,
-    spectral: usize,
-    max_points: usize,
-    radiance: &Region,
-    encoding: h5jive_data::ValueEncoding,
-) -> Result<MapData, String> {
-    load_map_data_inner(
-        file,
-        path,
-        shape,
-        geolocation,
-        time,
-        spectral,
-        max_points,
-        250_000,
-        Some(radiance),
-        false,
-        encoding,
-    )
-}
-
-#[cfg(test)]
 pub(crate) fn read_map_radiance_plane(
     file: &File,
-    path: &str,
-    shape: &[usize],
-    time: Option<usize>,
-    spectral: usize,
+    request: &MapRadianceRequest<'_>,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<Region, String> {
-    read_map_radiance_plane_with_cancel(
-        file,
+    let MapRadianceRequest {
         path,
         shape,
         time,
         spectral,
-        h5jive_data::ValueEncoding::Stored,
-        &|| false,
-    )
-}
-
-pub(crate) fn read_map_radiance_plane_with_cancel(
-    file: &File,
-    path: &str,
-    shape: &[usize],
-    time: Option<usize>,
-    spectral: usize,
-    encoding: h5jive_data::ValueEncoding,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<Region, String> {
+        encoding,
+    } = *request;
     let (rows, width) = if shape.len() >= 3 {
         (shape[1], shape[2])
     } else {
@@ -1388,21 +1286,23 @@ pub(crate) fn read_map_radiance_plane_with_cancel(
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 fn load_projected_map_data_inner(
     file: &File,
-    path: &str,
-    shape: &[usize],
-    geolocation: &Geolocation,
+    request: &MapLoadRequest<'_>,
     projected: &ProjectedGeolocation,
-    time: Option<usize>,
-    spectral: usize,
-    max_points: usize,
-    batch_limit: usize,
-    radiance: Option<&Region>,
-    preview: bool,
-    encoding: h5jive_data::ValueEncoding,
 ) -> Result<MapData, String> {
+    let MapLoadRequest {
+        path,
+        shape,
+        geolocation,
+        time,
+        spectral,
+        max_points,
+        batch_limit,
+        radiance,
+        preview,
+        encoding,
+    } = *request;
     if shape.iter().any(|&size| size == 0) {
         return Err("Empty dataset".into());
     }
@@ -1664,35 +1564,19 @@ fn load_projected_map_data_inner(
     })
 }
 
-fn load_map_data_inner(
-    file: &File,
-    path: &str,
-    shape: &[usize],
-    geolocation: &Geolocation,
-    time: Option<usize>,
-    spectral: usize,
-    max_points: usize,
-    batch_limit: usize,
-    radiance: Option<&Region>,
-    preview: bool,
-    encoding: h5jive_data::ValueEncoding,
-) -> Result<MapData, String> {
-    if let Some(projected) = &geolocation.projected {
-        return load_projected_map_data_inner(
-            file,
-            path,
-            shape,
-            geolocation,
-            projected,
-            time,
-            spectral,
-            max_points,
-            batch_limit,
-            radiance,
-            preview,
-            encoding,
-        );
-    }
+fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapData, String> {
+    let MapLoadRequest {
+        path,
+        shape,
+        geolocation,
+        time,
+        spectral,
+        max_points,
+        batch_limit,
+        radiance,
+        preview,
+        encoding,
+    } = *request;
     if shape.iter().any(|&size| size == 0) {
         return Err("Empty dataset".into());
     }

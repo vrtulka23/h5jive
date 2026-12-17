@@ -274,7 +274,7 @@ impl App {
                             let label = format!("{} {title}", if selected { "->" } else { "  " });
                             if ui.menu_item(&label) {
                                 match self.settings.set_active_profile(index) {
-                                    Ok(()) => self.heatmap.cache = None,
+                                    Ok(()) => self.pane.heatmap.cache = None,
                                     Err(error) => self.show_notice(
                                         NoticeKind::Error,
                                         format!("Could not save appearance: {error}"),
@@ -299,7 +299,7 @@ impl App {
                             );
                             if ui.menu_item(&label) {
                                 match self.settings.set_data_color_profile(index) {
-                                    Ok(()) => self.heatmap.cache = None,
+                                    Ok(()) => self.pane.heatmap.cache = None,
                                     Err(error) => self.show_notice(
                                         NoticeKind::Error,
                                         format!("Could not save data colors: {error}"),
@@ -605,7 +605,7 @@ impl App {
             return;
         }
         if self.workspace.workspace_mode == WorkspaceMode::DatasetBrowser {
-            self.session.view_rect = [0.0; 4];
+            self.pane.view_rect = [0.0; 4];
             self.draw_dataset_browser(ui, menu_height, panel_height, flags);
             self.draw_help_dialogs(ui);
             self.draw_earth_background_download_dialog(ui);
@@ -615,7 +615,7 @@ impl App {
             return;
         }
         if self.workspace.workspace_mode != WorkspaceMode::DataInspector {
-            self.session.view_rect = [0.0; 4];
+            self.pane.view_rect = [0.0; 4];
             self.draw_workspace_placeholder(
                 ui,
                 plot_ui,
@@ -899,7 +899,7 @@ impl App {
                 .min(self.settings.sidebar_max_width)
                 .max(self.settings.sidebar_min_width),
         ) + self.settings.splitter_width;
-        self.session.view_rect = [side, menu_height, (size[0] - side).max(1.0), panel_height];
+        self.pane.view_rect = [side, menu_height, (size[0] - side).max(1.0), panel_height];
         ui.window("###viewing_window")
             .position([side, menu_height], Condition::Always)
             .size([(size[0] - side).max(1.0), panel_height], Condition::Always)
@@ -932,29 +932,29 @@ impl App {
     }
 
     fn draw_view_body(&mut self, ui: &Ui, plot_ui: &PlotUi<'_>, plot_ctx: &PlotContext) {
-        self.session.figure_rect = [0.0; 4];
-        self.session.figure_legend_rect = None;
-        if self.workspace.view == ViewMode::Spatial3d {
+        self.pane.figure_rect = [0.0; 4];
+        self.pane.figure_legend_rect = None;
+        if self.pane.view == ViewMode::Spatial3d {
             self.draw_volume_view(ui, plot_ui);
             return;
         }
-        if self.workspace.view == ViewMode::Profiles1d {
+        if self.pane.view == ViewMode::Profiles1d {
             self.draw_profile_view(ui);
             return;
         }
-        if self.workspace.view == ViewMode::WorldMap {
+        if self.pane.view == ViewMode::WorldMap {
             self.draw_world_map_view(ui);
             return;
         }
-        if self.workspace.view == ViewMode::Globe {
+        if self.pane.view == ViewMode::Globe {
             self.draw_globe_view(ui);
             return;
         }
-        if self.workspace.view == ViewMode::Metadata {
+        if self.pane.view == ViewMode::Metadata {
             self.draw_metadata_view(ui);
             return;
         }
-        if !matches!(self.workspace.view, ViewMode::Data | ViewMode::Slice2d) {
+        if !matches!(self.pane.view, ViewMode::Data | ViewMode::Slice2d) {
             self.draw_view_placeholder(ui);
             return;
         }
@@ -1216,7 +1216,7 @@ impl App {
                 });
             }
         }
-        if self.geo.map_job.is_busy() {
+        if self.pane.geo.map_job.is_busy() {
             if let Some(label) = self.map_loading_label() {
                 bubbles.push(LoadingBubble {
                     id: "map".to_owned(),
@@ -1225,7 +1225,7 @@ impl App {
                 });
             }
         }
-        if self.geo.earth_background_job.is_busy() {
+        if self.pane.geo.earth_background_job.is_busy() {
             bubbles.push(LoadingBubble {
                 id: "earth-background".to_owned(),
                 label: "Loading high-resolution Earth background detail".to_owned(),
@@ -1239,7 +1239,7 @@ impl App {
                 cancel: Some(LoadingCancel::EarthBackgroundDownload),
             });
         }
-        if self.heatmap.tile_job.is_busy() {
+        if self.pane.heatmap.tile_job.is_busy() {
             if let Some(label) = self.heatmap_tile_loading_label() {
                 bubbles.push(LoadingBubble {
                     id: "heatmap-tile".to_owned(),
@@ -1248,28 +1248,28 @@ impl App {
                 });
             }
         }
-        if self.heatmap.overview_job.is_busy() {
+        if self.pane.heatmap.overview_job.is_busy() {
             bubbles.push(LoadingBubble {
                 id: "heatmap-overview".to_owned(),
                 label: "Loading 2D image".to_owned(),
                 cancel: Some(LoadingCancel::HeatmapOverview),
             });
         }
-        if self.heatmap.view_overview_job.is_busy() {
+        if self.pane.heatmap.view_overview_job.is_busy() {
             bubbles.push(LoadingBubble {
                 id: "heatmap-view-overview".to_owned(),
                 label: "Loading 2D overview".to_owned(),
                 cancel: Some(LoadingCancel::HeatmapViewOverview),
             });
         }
-        if self.heatmap.range_job.is_busy() {
+        if self.pane.heatmap.range_job.is_busy() {
             bubbles.push(LoadingBubble {
                 id: "heatmap-range".to_owned(),
                 label: "Loading 2D range".to_owned(),
                 cancel: Some(LoadingCancel::HeatmapRange),
             });
         }
-        if self.volume.job.is_busy() {
+        if self.pane.volume.job.is_busy() {
             if let Some(label) = self.volume_loading_label() {
                 bubbles.push(LoadingBubble {
                     id: "volume".to_owned(),
@@ -1278,7 +1278,7 @@ impl App {
                 });
             }
         }
-        if self.volume.raster_job.is_some() {
+        if self.pane.volume.raster_job.is_some() {
             if let Some(label) = self.volume_raster_loading_label() {
                 bubbles.push(LoadingBubble {
                     id: "volume-raster".to_owned(),
@@ -1287,8 +1287,8 @@ impl App {
                 });
             }
         }
-        if self.profile.job.is_busy() {
-            let has_overview = self.profile.cache.as_ref().is_some_and(|(_, result)| {
+        if self.pane.profile.job.is_busy() {
+            let has_overview = self.pane.profile.cache.as_ref().is_some_and(|(_, result)| {
                 result
                     .as_ref()
                     .is_ok_and(|data| data.sample_positions.is_some())
@@ -1319,7 +1319,7 @@ impl App {
             });
         }
         if self
-            .dataset
+            .pane
             .find_replace_dialog
             .as_ref()
             .is_some_and(|dialog| dialog.search_job.is_busy())
@@ -1422,34 +1422,34 @@ impl App {
                 }
             }
             LoadingCancel::Map => {
-                self.geo.map_job.cancel();
+                self.pane.geo.map_job.cancel();
             }
             LoadingCancel::EarthBackground => {
-                self.geo.earth_background_job.cancel();
+                self.pane.geo.earth_background_job.cancel();
             }
             LoadingCancel::EarthBackgroundDownload => {
                 self.workspace.earth_background_download_job.cancel();
             }
             LoadingCancel::HeatmapTile => {
-                self.heatmap.tile_job.cancel();
+                self.pane.heatmap.tile_job.cancel();
             }
             LoadingCancel::HeatmapOverview => {
-                self.heatmap.overview_job.cancel();
+                self.pane.heatmap.overview_job.cancel();
             }
             LoadingCancel::HeatmapViewOverview => {
-                self.heatmap.view_overview_job.cancel();
+                self.pane.heatmap.view_overview_job.cancel();
             }
             LoadingCancel::HeatmapRange => {
-                self.heatmap.range_job.cancel();
+                self.pane.heatmap.range_job.cancel();
             }
             LoadingCancel::Volume => {
-                self.volume.job.cancel();
+                self.pane.volume.job.cancel();
             }
             LoadingCancel::VolumeRaster => {
                 self.cancel_volume_raster();
             }
             LoadingCancel::Profile => {
-                self.profile.job.cancel();
+                self.pane.profile.job.cancel();
             }
             LoadingCancel::Statistics => {
                 self.dataset.statistics_job.cancel();
@@ -1458,7 +1458,7 @@ impl App {
                 self.metadata.load_job.cancel();
             }
             LoadingCancel::FindMatches => {
-                if let Some(dialog) = self.dataset.find_replace_dialog.as_mut() {
+                if let Some(dialog) = self.pane.find_replace_dialog.as_mut() {
                     dialog.cancel.store(true, Ordering::Relaxed);
                     dialog.search_job.cancel();
                 }
@@ -1525,14 +1525,15 @@ impl App {
     }
 
     fn heatmap_tile_loading_label(&self) -> Option<&'static str> {
-        let working = self.heatmap.tile_job.key()?;
+        let working = self.pane.heatmap.tile_job.key()?;
         let previous = self
+            .pane
             .heatmap
             .cache
             .as_ref()
             .filter(|(_, result)| result.is_ok())
             .map(|(key, _)| key)
-            .or_else(|| self.heatmap.tiles.last().map(|(key, _)| key));
+            .or_else(|| self.pane.heatmap.tiles.last().map(|(key, _)| key));
         let Some(previous) = previous.filter(|previous| {
             previous.file == working.file
                 && previous.path == working.path
@@ -1540,6 +1541,7 @@ impl App {
         }) else {
             return Some(
                 if self
+                    .pane
                     .heatmap
                     .overview_cache
                     .as_ref()
@@ -1566,8 +1568,8 @@ impl App {
     }
 
     fn volume_loading_label(&self) -> Option<&'static str> {
-        let working = self.volume.job.key()?;
-        let Some((previous, Ok(_))) = self.volume.cache.as_ref().filter(|(key, _)| {
+        let working = self.pane.volume.job.key()?;
+        let Some((previous, Ok(_))) = self.pane.volume.cache.as_ref().filter(|(key, _)| {
             key.file == working.file
                 && key.path == working.path
                 && key.slice.axes == working.slice.axes
@@ -1584,8 +1586,8 @@ impl App {
     }
 
     fn volume_raster_loading_label(&self) -> Option<&'static str> {
-        let working = self.volume.raster_job.as_ref()?.job.key()?;
-        let Some((previous, _)) = self.volume.raster.as_ref().filter(|(key, _)| {
+        let working = self.pane.volume.raster_job.as_ref()?.job.key()?;
+        let Some((previous, _)) = self.pane.volume.raster.as_ref().filter(|(key, _)| {
             key.volume.file == working.volume.file && key.volume.path == working.volume.path
         }) else {
             return Some("3D render");
@@ -1606,8 +1608,8 @@ impl App {
     }
 
     fn map_loading_label(&self) -> Option<&'static str> {
-        let working = self.geo.map_job.key()?;
-        let Some((previous, Ok(_))) = self.geo.map_cache.as_ref().filter(|(key, _)| {
+        let working = self.pane.geo.map_job.key()?;
+        let Some((previous, Ok(_))) = self.pane.geo.map_cache.as_ref().filter(|(key, _)| {
             key.file == working.file
                 && key.path == working.path
                 && key.time == working.time
@@ -1704,7 +1706,7 @@ impl App {
                 "Browse products indexed from the dataset sources configured in DIPL. Drag the divider to resize both panels and double-click a product to open it in the selected file slot.",
             ),
             WorkspaceMode::PluginLab => self.workspace.plugins.help_topic(&self.settings),
-            WorkspaceMode::DataInspector => match self.workspace.view {
+            WorkspaceMode::DataInspector => match self.pane.view {
                 ViewMode::Spatial3d => (
                     "3D projection",
                     "Preview a numeric dataset as a 3D volume.",
@@ -1741,9 +1743,7 @@ impl App {
         let topic = self.current_help_topic();
         let details = match self.workspace.workspace_mode {
             WorkspaceMode::DatasetBrowser => Some(SectionHelpDetails::Browser),
-            WorkspaceMode::DataInspector => {
-                Some(SectionHelpDetails::Inspector(self.workspace.view))
-            }
+            WorkspaceMode::DataInspector => Some(SectionHelpDetails::Inspector(self.pane.view)),
             WorkspaceMode::PluginLab => self
                 .workspace
                 .plugins
@@ -2248,7 +2248,7 @@ impl App {
                 mode,
                 min,
                 max,
-                self.workspace.view == mode,
+                self.pane.view == mode,
                 hovered && enabled,
                 &self.settings.palette,
             );
@@ -2511,9 +2511,9 @@ impl App {
             self.workspace.mirror_file = dual.mirror_file;
         }
         self.workspace.dual_selections = dual.selections;
-        self.workspace.dual_views[active] = Some(self.workspace.view);
+        self.workspace.dual_views[active] = Some(self.pane.view);
         if let Some(inactive) = dual.inactive {
-            self.workspace.dual_views[1 - active] = Some(inactive.view);
+            self.workspace.dual_views[1 - active] = Some(inactive.view());
         }
         if let Some(selection) = self.session.selection.clone() {
             let pane = if mode == DualViewMode::Mirror {
@@ -2528,12 +2528,12 @@ impl App {
     fn open_split_view(&mut self) {
         let mut selections = self.workspace.dual_selections.clone();
         let mut views = [
-            self.workspace.dual_views[0].unwrap_or(self.workspace.view),
-            self.workspace.dual_views[1].unwrap_or(self.workspace.view),
+            self.workspace.dual_views[0].unwrap_or(self.pane.view),
+            self.workspace.dual_views[1].unwrap_or(self.pane.view),
         ];
         let active = self.session.selection.as_ref().map_or_else(
             || {
-                if let Some(pane) = (0..2).find(|pane| views[*pane] == self.workspace.view) {
+                if let Some(pane) = (0..2).find(|pane| views[*pane] == self.pane.view) {
                     return pane;
                 }
                 if selections[0].is_some() {
@@ -2550,7 +2550,7 @@ impl App {
             selections[active] = Some(selection.clone());
         }
         if self.session.selection.is_some() {
-            views[active] = self.workspace.view;
+            views[active] = self.pane.view;
         }
         self.workspace.dual_views = views.map(Some);
         self.workspace.dual_view = Some(DualViewState {
@@ -2576,8 +2576,8 @@ impl App {
             .unwrap_or_else(|| self.workspace.mirror_file.min(file_count.saturating_sub(1)));
         let active = 0;
         let mut views = [
-            self.workspace.dual_views[0].unwrap_or(self.workspace.view),
-            self.workspace.dual_views[1].unwrap_or(self.workspace.view),
+            self.workspace.dual_views[0].unwrap_or(self.pane.view),
+            self.workspace.dual_views[1].unwrap_or(self.pane.view),
         ];
         if let Some(selection) = self.session.selection.clone().filter(|selection| {
             selection.file == mirror_file
@@ -2587,7 +2587,7 @@ impl App {
                     .get(selection.file)
                     .is_some_and(|file| find_entry(&file.tree, &selection.path).is_some())
         }) {
-            views[active] = self.workspace.view;
+            views[active] = self.pane.view;
             if self.workspace.mirror_selections[mirror_file][0].is_none()
                 && self.workspace.mirror_selections[mirror_file][1].is_none()
             {
@@ -2618,7 +2618,7 @@ impl App {
     }
 
     pub(super) fn draw_view_placeholder(&self, ui: &Ui) {
-        ui.text(self.workspace.view.description());
+        ui.text(self.pane.view.description());
         ui.spacing();
         match &self.session.selection {
             Some(selection) => {
@@ -3232,13 +3232,10 @@ mod dual_view_tests {
         let settings = Settings::load().unwrap();
         App {
             session: SessionState::new(files, &inputs, selection),
-            workspace: WorkspaceState::new(&settings, None),
+            workspace: WorkspaceState::new(&settings),
             dataset: DatasetState::new(),
             metadata: MetadataState::default(),
-            heatmap: HeatmapState::new(&settings),
-            profile: ProfileState::new(&settings),
-            volume: VolumeState::new(&settings),
-            geo: GeoState::new(&settings),
+            pane: PaneState::new(&settings, settings.default_view),
             resource_monitor: ResourceMonitor::new(),
             gpu_initialized: Arc::new(AtomicBool::new(false)),
             wayland_session: false,
@@ -3256,18 +3253,18 @@ mod dual_view_tests {
         };
         let mut app = test_app(Some(selection.clone()));
         app.refresh_selected_view();
-        app.workspace.value_visibility.positive = false;
-        app.workspace.value_visibility.negative = false;
-        app.workspace.value_visibility.zero = false;
-        let slice = app.profile.applied_slice.clone().unwrap();
+        app.pane.value_visibility.positive = false;
+        app.pane.value_visibility.negative = false;
+        app.pane.value_visibility.zero = false;
+        let slice = app.pane.profile.applied_slice.clone().unwrap();
         let resolution = ProfileResolution::adaptive(app.settings.profile_max_bins);
         let deadline = Instant::now() + Duration::from_secs(10);
-        while app.profile.full_cache.is_none() {
+        while app.pane.profile.full_cache.is_none() {
             app.poll_profile(&selection, &[8], &slice, resolution);
             assert!(Instant::now() < deadline, "profile worker timed out");
             std::thread::sleep(Duration::from_millis(1));
         }
-        let full = Arc::clone(&app.profile.full_cache.as_ref().unwrap().1);
+        let full = Arc::clone(&app.pane.profile.full_cache.as_ref().unwrap().1);
         assert_eq!(
             full.lines[0]
                 .bins
@@ -3276,30 +3273,31 @@ mod dual_view_tests {
                 .sum::<usize>(),
             8
         );
-        app.profile
+        app.pane
+            .profile
             .navigation
             .viewport
             .select([0.25, 0.25], [0.75, 0.75], [8., 100.]);
         app.poll_profile(&selection, &[8], &slice, resolution);
-        assert_eq!(app.profile.job.key().unwrap().source_range, [1, 7]);
-        app.profile.job.cancel();
+        assert_eq!(app.pane.profile.job.key().unwrap().source_range, [1, 7]);
+        app.pane.profile.job.cancel();
         app.poll_profile(&selection, &[8], &slice, resolution);
-        assert!(!app.profile.job.is_busy());
+        assert!(!app.pane.profile.job.is_busy());
         assert!(Arc::ptr_eq(
             &full,
-            &app.profile.full_cache.as_ref().unwrap().1
+            &app.pane.profile.full_cache.as_ref().unwrap().1
         ));
-        app.workspace.value_visibility.positive = true;
+        app.pane.value_visibility.positive = true;
         app.poll_profile(&selection, &[8], &slice, resolution);
         assert!(Arc::ptr_eq(
             &full,
-            &app.profile.full_cache.as_ref().unwrap().1
+            &app.pane.profile.full_cache.as_ref().unwrap().1
         ));
-        app.profile.navigation.viewport = ProfileViewport::default();
+        app.pane.profile.navigation.viewport = ProfileViewport::default();
         app.poll_profile(&selection, &[8], &slice, resolution);
         assert!(Arc::ptr_eq(
             &full,
-            app.profile.cache.as_ref().unwrap().1.as_ref().unwrap()
+            app.pane.profile.cache.as_ref().unwrap().1.as_ref().unwrap()
         ));
     }
 
@@ -3310,7 +3308,7 @@ mod dual_view_tests {
             path: "/observations/swath_2d".into(),
         };
         let mut app = test_app(Some(selection.clone()));
-        app.workspace.value_visibility.encoding = h5jive_data::ValueEncoding::Stored;
+        app.pane.value_visibility.encoding = h5jive_data::ValueEncoding::Stored;
         let key = HeatmapKey {
             version: app.dataset_version(0),
             file: 0,
@@ -3318,26 +3316,26 @@ mod dual_view_tests {
             slice: TableSlice::new(&[2, 2], PinnedDefault::Start),
             bounds: [0, 2, 0, 2],
         };
-        app.heatmap.tile_job.start(key.clone(), |cancelled| {
+        app.pane.heatmap.tile_job.start(key.clone(), |cancelled| {
             while !cancelled() {
                 std::thread::sleep(Duration::from_millis(1));
             }
             Err("old encoding cancelled".into())
         });
-        app.heatmap.cache = Some((key.clone(), Err("old cached result".into())));
-        app.workspace.value_visibility.encoding = h5jive_data::ValueEncoding::Physical;
+        app.pane.heatmap.cache = Some((key.clone(), Err("old cached result".into())));
+        app.pane.value_visibility.encoding = h5jive_data::ValueEncoding::Physical;
         app.invalidate_value_encoding_caches();
-        assert!(!app.heatmap.tile_job.is_busy());
-        assert!(app.heatmap.cache.is_none());
-        assert!(app.heatmap.tiles.is_empty());
-        assert!(app.heatmap.tick_view.is_none());
+        assert!(!app.pane.heatmap.tile_job.is_busy());
+        assert!(app.pane.heatmap.cache.is_none());
+        assert!(app.pane.heatmap.tiles.is_empty());
+        assert!(app.pane.heatmap.tick_view.is_none());
         let next = HeatmapKey {
             version: app.dataset_version(0),
             ..key.clone()
         };
         assert_ne!(key, next);
         app.poll_heatmap_tile(next, &[2, 2], 0.0, false);
-        assert!(app.heatmap.cache.is_none());
+        assert!(app.pane.heatmap.cache.is_none());
         assert!(!app
             .session
             .notices
@@ -3834,16 +3832,16 @@ mod dual_view_tests {
             path: "/observations/swath_2d".into(),
         };
         let mut app = test_app(Some(file_a));
-        app.workspace.view = ViewMode::Data;
+        app.pane.view = ViewMode::Data;
         app.set_view_layout(Some(DualViewMode::Mirror));
 
         app.switch_view(ViewMode::Profiles1d);
         app.activate_dual_pane(1);
-        assert_eq!(app.workspace.view, ViewMode::Data);
+        assert_eq!(app.pane.view, ViewMode::Data);
         app.switch_view(ViewMode::Slice2d);
         app.activate_dual_pane(0);
 
-        assert_eq!(app.workspace.view, ViewMode::Profiles1d);
+        assert_eq!(app.pane.view, ViewMode::Profiles1d);
         assert_eq!(
             app.workspace.dual_views,
             [Some(ViewMode::Profiles1d), Some(ViewMode::Slice2d)]
@@ -3947,7 +3945,7 @@ mod dual_view_tests {
         assert!(pane_width < min_two_pane_width);
 
         app.set_view_layout(Some(DualViewMode::Mirror));
-        app.session.view_rect = [0.0, 0.0, pane_width, 500.0];
+        app.pane.view_rect = [0.0, 0.0, pane_width, 500.0];
         assert!(app.view_layout_wide_enough(window_width));
 
         app.set_view_layout(Some(DualViewMode::Split));
@@ -4069,18 +4067,18 @@ mod dual_view_tests {
             path: "/observations/swath_2d".into(),
         };
         let mut app = test_app(Some(file_a));
-        app.workspace.view = ViewMode::Data;
+        app.pane.view = ViewMode::Data;
         app.set_dual_view(true);
 
         app.switch_view(ViewMode::Profiles1d);
         app.activate_dual_pane(1);
-        assert_eq!(app.workspace.view, ViewMode::Data);
+        assert_eq!(app.pane.view, ViewMode::Data);
         app.switch_view(ViewMode::Slice2d);
 
         app.activate_dual_pane(0);
-        assert_eq!(app.workspace.view, ViewMode::Profiles1d);
+        assert_eq!(app.pane.view, ViewMode::Profiles1d);
         app.activate_dual_pane(1);
-        assert_eq!(app.workspace.view, ViewMode::Slice2d);
+        assert_eq!(app.pane.view, ViewMode::Slice2d);
         assert_eq!(
             app.workspace.dual_views,
             [Some(ViewMode::Profiles1d), Some(ViewMode::Slice2d)]
@@ -4094,7 +4092,7 @@ mod dual_view_tests {
             path: "/observations/swath_2d".into(),
         };
         let mut app = test_app(Some(file_a));
-        app.workspace.view = ViewMode::Data;
+        app.pane.view = ViewMode::Data;
         app.set_dual_view(true);
         app.switch_view(ViewMode::Profiles1d);
         app.activate_dual_pane(1);
@@ -4104,9 +4102,9 @@ mod dual_view_tests {
         app.set_dual_view(true);
 
         app.activate_dual_pane(0);
-        assert_eq!(app.workspace.view, ViewMode::Profiles1d);
+        assert_eq!(app.pane.view, ViewMode::Profiles1d);
         app.activate_dual_pane(1);
-        assert_eq!(app.workspace.view, ViewMode::Slice2d);
+        assert_eq!(app.pane.view, ViewMode::Slice2d);
     }
 
     #[test]
@@ -4117,14 +4115,14 @@ mod dual_view_tests {
         };
         let mut app = test_app(Some(file_a.clone()));
         app.set_dual_view(true);
-        app.dataset.find_replace_dialog = Some(test_find_dialog(file_a.clone()));
+        app.pane.find_replace_dialog = Some(test_find_dialog(file_a.clone()));
 
         assert!(app
-            .with_inactive_view_state(|app| app.dataset.find_replace_dialog.is_none())
+            .with_inactive_view_state(|app| app.pane.find_replace_dialog.is_none())
             .unwrap());
 
         app.set_dual_active(1);
-        assert!(app.dataset.find_replace_dialog.is_none());
+        assert!(app.pane.find_replace_dialog.is_none());
         assert_eq!(
             app.workspace
                 .dual_view
@@ -4132,14 +4130,14 @@ mod dual_view_tests {
                 .unwrap()
                 .inactive
                 .as_ref()
-                .and_then(|pane| pane.find_replace_dialog.as_ref())
+                .and_then(|pane| pane.state().find_replace_dialog.as_ref())
                 .map(|dialog| dialog.selection.clone()),
             Some(file_a.clone())
         );
 
         app.set_dual_active(0);
         assert_eq!(
-            app.dataset
+            app.pane
                 .find_replace_dialog
                 .as_ref()
                 .map(|dialog| dialog.selection.clone()),
@@ -4160,7 +4158,7 @@ mod dual_view_tests {
             path: "/observations/time_curve_1d".into(),
         };
         let mut app = test_app(Some(file_a.clone()));
-        app.workspace.view = ViewMode::Data;
+        app.pane.view = ViewMode::Data;
         app.set_dual_view(true);
         app.workspace.dual_view.as_mut().unwrap().selections[1] = Some(file_b);
         app.workspace.dual_views[1] = Some(ViewMode::Data);
@@ -4198,14 +4196,14 @@ mod dual_view_tests {
         let dual = app.workspace.dual_view.as_ref().unwrap();
         assert_eq!(dual.active, 1);
         assert_eq!(
-            app.dataset
+            app.pane
                 .find_replace_dialog
                 .as_ref()
                 .map(|dialog| dialog.selection.file),
             Some(1)
         );
         assert!(draw(&mut context, &mut app));
-        assert!(app.dataset.find_replace_dialog.is_some());
+        assert!(app.pane.find_replace_dialog.is_some());
     }
 
     #[test]
@@ -4252,7 +4250,7 @@ mod dual_view_tests {
         );
 
         app.workspace.workspace_mode = WorkspaceMode::DataInspector;
-        app.workspace.view = ViewMode::Data;
+        app.pane.view = ViewMode::Data;
         assert_ne!(app.current_help_topic(), plugin_topic);
         assert_eq!(app.workspace.section_help_topic, Some(plugin_topic));
         assert_eq!(
@@ -4320,9 +4318,9 @@ mod dual_view_tests {
         let dual = app.workspace.dual_view.as_ref().unwrap();
         assert_eq!(dual.selections[0], Some(file_a));
         assert_eq!(dual.selections[1], None);
-        assert_eq!(app.workspace.view, ViewMode::Profiles1d);
+        assert_eq!(app.pane.view, ViewMode::Profiles1d);
         assert_eq!(
-            dual.inactive.as_ref().map(|pane| pane.view),
+            dual.inactive.as_ref().map(|pane| pane.view()),
             Some(ViewMode::Data)
         );
     }
@@ -4334,7 +4332,7 @@ mod dual_view_tests {
             path: "/observations/swath_2d".into(),
         };
         let mut app = test_app_with_file_count(Some(file_a.clone()), 1);
-        app.workspace.view = ViewMode::Data;
+        app.pane.view = ViewMode::Data;
         app.set_dual_view(true);
         app.switch_view(ViewMode::Profiles1d);
         app.set_dual_active(1);
@@ -4350,12 +4348,12 @@ mod dual_view_tests {
         assert_eq!(dual.selections[0], Some(file_a.clone()));
         let inactive = dual.inactive.as_ref().unwrap();
         assert_eq!(inactive.selection, Some(file_a.clone()));
-        assert_eq!(inactive.view, ViewMode::Profiles1d);
-        assert_eq!(app.workspace.view, ViewMode::Data);
+        assert_eq!(inactive.view(), ViewMode::Profiles1d);
+        assert_eq!(app.pane.view, ViewMode::Data);
 
         app.activate_dual_pane(0);
         assert_eq!(app.session.selection, Some(file_a));
-        assert_eq!(app.workspace.view, ViewMode::Profiles1d);
+        assert_eq!(app.pane.view, ViewMode::Profiles1d);
     }
 
     #[test]
@@ -4426,10 +4424,10 @@ mod dual_view_tests {
         app.set_dual_active(1);
         app.session.selection = Some(file_b.clone());
         app.switch_view(ViewMode::Globe);
-        app.geo.globe_yaw = 1.25;
-        app.geo.globe_pitch = 0.5;
-        app.geo.globe_zoom = 2.0;
-        app.geo.globe_auto_center_source = Some((1, file_b.path.clone()));
+        app.pane.geo.globe_yaw = 1.25;
+        app.pane.geo.globe_pitch = 0.5;
+        app.pane.geo.globe_zoom = 2.0;
+        app.pane.geo.globe_auto_center_source = Some((1, file_b.path.clone()));
 
         let file_a_path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/plugins/value_comparison/value_demo_b.hdf5");
@@ -4437,11 +4435,14 @@ mod dual_view_tests {
         app.finish_file_load(0, file_a_path, file_a, true);
         app.sync_dual_inactive();
 
-        assert_eq!(app.workspace.view, ViewMode::Globe);
-        assert_eq!(app.geo.globe_yaw, 1.25);
-        assert_eq!(app.geo.globe_pitch, 0.5);
-        assert_eq!(app.geo.globe_zoom, 2.0);
-        assert_eq!(app.geo.globe_auto_center_source, Some((1, file_b.path)));
+        assert_eq!(app.pane.view, ViewMode::Globe);
+        assert_eq!(app.pane.geo.globe_yaw, 1.25);
+        assert_eq!(app.pane.geo.globe_pitch, 0.5);
+        assert_eq!(app.pane.geo.globe_zoom, 2.0);
+        assert_eq!(
+            app.pane.geo.globe_auto_center_source,
+            Some((1, file_b.path))
+        );
     }
 
     #[test]
@@ -4459,10 +4460,10 @@ mod dual_view_tests {
         app.set_dual_active(1);
         app.session.selection = Some(file_b.clone());
         app.switch_view(ViewMode::Globe);
-        app.geo.globe_yaw = 1.25;
-        app.geo.globe_pitch = 0.5;
-        app.geo.globe_zoom = 2.0;
-        app.geo.globe_auto_center_source = Some((1, file_b.path.clone()));
+        app.pane.geo.globe_yaw = 1.25;
+        app.pane.geo.globe_pitch = 0.5;
+        app.pane.geo.globe_zoom = 2.0;
+        app.pane.geo.globe_auto_center_source = Some((1, file_b.path.clone()));
 
         let file_a_path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/plugins/value_comparison/value_demo_b.hdf5");
@@ -4509,12 +4510,12 @@ mod dual_view_tests {
             count: vec![1],
         };
         app.with_inactive_view_state(|app| {
-            app.dataset
+            app.pane
                 .region_cache
                 .push((key, Arc::new(Err("stale".into()))));
-            app.dataset.coordinates_cache = Some(Err("stale".into()));
-            app.dataset.find_replace_dialog = Some(test_find_dialog(b.clone()));
-            app.profile.job.start(
+            app.pane.coordinates_cache = Some(Err("stale".into()));
+            app.pane.find_replace_dialog = Some(test_find_dialog(b.clone()));
+            app.pane.profile.job.start(
                 ProfileKey {
                     source_range: [0, 8],
                     version: DatasetVersion::default(),
@@ -4525,9 +4526,9 @@ mod dual_view_tests {
                 },
                 |_, _| Err("stale worker".into()),
             );
-            app.geo.globe_yaw = 1.25;
-            app.geo.globe_pitch = 0.5;
-            app.geo.globe_zoom = 2.0;
+            app.pane.geo.globe_yaw = 1.25;
+            app.pane.geo.globe_pitch = 0.5;
+            app.pane.geo.globe_zoom = 2.0;
         });
         let path = app.session.file_paths[1].clone();
         let file = File::open(&path).unwrap();
@@ -4535,17 +4536,21 @@ mod dual_view_tests {
         assert_eq!(app.session.selection, Some(a));
         assert_eq!(app.workspace.dual_view.as_ref().unwrap().active, 0);
         app.with_inactive_view_state(|app| {
-            assert!(app.dataset.region_cache.is_empty());
+            assert!(app.pane.region_cache.is_empty());
             assert!(app
-                .dataset
+                .pane
                 .coordinates_cache
                 .as_ref()
                 .is_none_or(Result::is_ok));
-            assert!(app.dataset.find_replace_dialog.is_none());
-            assert!(!app.profile.job.is_busy());
-            assert_eq!(app.dataset.selection_key, Some(b));
+            assert!(app.pane.find_replace_dialog.is_none());
+            assert!(!app.pane.profile.job.is_busy());
+            assert_eq!(app.pane.selection_key, Some(b));
             assert_eq!(
-                (app.geo.globe_yaw, app.geo.globe_pitch, app.geo.globe_zoom),
+                (
+                    app.pane.geo.globe_yaw,
+                    app.pane.geo.globe_pitch,
+                    app.pane.geo.globe_zoom
+                ),
                 (1.25, 0.5, 2.0)
             );
         });
@@ -4612,22 +4617,22 @@ mod dual_view_tests {
         };
         let mut app = test_app(Some(first));
         app.refresh_selected_view();
-        app.heatmap.colorbar.force_fixed_range(20.0, 80.0);
-        app.volume.colorbar.force_fixed_range(20.0, 80.0);
-        app.geo.map_colorbar.force_fixed_range(20.0, 80.0);
-        app.geo.globe_colorbar.force_fixed_range(20.0, 80.0);
-        assert!(!app.heatmap.colorbar.is_auto(&app.settings));
-        assert!(!app.volume.colorbar.is_auto(&app.settings));
-        assert!(!app.geo.map_colorbar.is_auto(&app.settings));
-        assert!(!app.geo.globe_colorbar.is_auto(&app.settings));
+        app.pane.heatmap.colorbar.force_fixed_range(20.0, 80.0);
+        app.pane.volume.colorbar.force_fixed_range(20.0, 80.0);
+        app.pane.geo.map_colorbar.force_fixed_range(20.0, 80.0);
+        app.pane.geo.globe_colorbar.force_fixed_range(20.0, 80.0);
+        assert!(!app.pane.heatmap.colorbar.is_auto(&app.settings));
+        assert!(!app.pane.volume.colorbar.is_auto(&app.settings));
+        assert!(!app.pane.geo.map_colorbar.is_auto(&app.settings));
+        assert!(!app.pane.geo.globe_colorbar.is_auto(&app.settings));
 
         app.session.selection = Some(second);
         app.refresh_selected_view();
 
-        assert!(app.heatmap.colorbar.is_auto(&app.settings));
-        assert!(app.volume.colorbar.is_auto(&app.settings));
-        assert!(app.geo.map_colorbar.is_auto(&app.settings));
-        assert!(app.geo.globe_colorbar.is_auto(&app.settings));
+        assert!(app.pane.heatmap.colorbar.is_auto(&app.settings));
+        assert!(app.pane.volume.colorbar.is_auto(&app.settings));
+        assert!(app.pane.geo.map_colorbar.is_auto(&app.settings));
+        assert!(app.pane.geo.globe_colorbar.is_auto(&app.settings));
     }
 
     #[test]
@@ -4638,29 +4643,29 @@ mod dual_view_tests {
         };
         let mut app = test_app(Some(selection));
         app.refresh_selected_view();
-        app.heatmap.colorbar.force_fixed_range(20.0, 80.0);
-        app.volume.colorbar.force_fixed_range(20.0, 80.0);
-        app.geo.map_colorbar.force_fixed_range(20.0, 80.0);
-        app.geo.globe_colorbar.force_fixed_range(20.0, 80.0);
+        app.pane.heatmap.colorbar.force_fixed_range(20.0, 80.0);
+        app.pane.volume.colorbar.force_fixed_range(20.0, 80.0);
+        app.pane.geo.map_colorbar.force_fixed_range(20.0, 80.0);
+        app.pane.geo.globe_colorbar.force_fixed_range(20.0, 80.0);
 
         app.reload_selected_dataset();
 
-        assert!(app.heatmap.colorbar.is_auto(&app.settings));
-        assert!(app.volume.colorbar.is_auto(&app.settings));
-        assert!(app.geo.map_colorbar.is_auto(&app.settings));
-        assert!(app.geo.globe_colorbar.is_auto(&app.settings));
+        assert!(app.pane.heatmap.colorbar.is_auto(&app.settings));
+        assert!(app.pane.volume.colorbar.is_auto(&app.settings));
+        assert!(app.pane.geo.map_colorbar.is_auto(&app.settings));
+        assert!(app.pane.geo.globe_colorbar.is_auto(&app.settings));
 
-        app.heatmap.colorbar.force_fixed_range(20.0, 80.0);
-        app.volume.colorbar.force_fixed_range(20.0, 80.0);
-        app.geo.map_colorbar.force_fixed_range(20.0, 80.0);
-        app.geo.globe_colorbar.force_fixed_range(20.0, 80.0);
+        app.pane.heatmap.colorbar.force_fixed_range(20.0, 80.0);
+        app.pane.volume.colorbar.force_fixed_range(20.0, 80.0);
+        app.pane.geo.map_colorbar.force_fixed_range(20.0, 80.0);
+        app.pane.geo.globe_colorbar.force_fixed_range(20.0, 80.0);
 
         app.reset_file_selection();
 
-        assert!(app.heatmap.colorbar.is_auto(&app.settings));
-        assert!(app.volume.colorbar.is_auto(&app.settings));
-        assert!(app.geo.map_colorbar.is_auto(&app.settings));
-        assert!(app.geo.globe_colorbar.is_auto(&app.settings));
+        assert!(app.pane.heatmap.colorbar.is_auto(&app.settings));
+        assert!(app.pane.volume.colorbar.is_auto(&app.settings));
+        assert!(app.pane.geo.map_colorbar.is_auto(&app.settings));
+        assert!(app.pane.geo.globe_colorbar.is_auto(&app.settings));
     }
 }
 
@@ -5180,10 +5185,10 @@ impl App {
                     let active_selection =
                         std::mem::replace(&mut self.session.selection, selection);
                     self.with_inactive_view_state(|app| {
-                        app.dataset.selection_key = None;
+                        app.pane.selection_key = None;
                         app.clear_selection_details();
                         app.clear_selected_dataset_views();
-                        if let Some(dialog) = app.dataset.find_replace_dialog.take() {
+                        if let Some(dialog) = app.pane.find_replace_dialog.take() {
                             dialog.cancel.store(true, Ordering::Relaxed);
                         }
                         app.refresh_selected_view();
@@ -5284,10 +5289,10 @@ impl App {
         if let Some(state) = inactive.as_mut() {
             state.selection = inactive_selection;
             state.swap_with_app(self);
-            self.dataset.selection_key = None;
+            self.pane.selection_key = None;
             self.clear_selection_details();
             self.clear_selected_dataset_views();
-            if let Some(dialog) = self.dataset.find_replace_dialog.take() {
+            if let Some(dialog) = self.pane.find_replace_dialog.take() {
                 dialog.cancel.store(true, Ordering::Relaxed);
             }
             self.refresh_selected_view();
@@ -5308,41 +5313,41 @@ impl App {
         self.metadata.editor_height = 0.0;
         self.metadata.pending_delete = None;
         self.session.selection = None;
-        self.dataset.selection_key = None;
+        self.pane.selection_key = None;
         self.dataset.details_key = None;
         self.clear_selection_details();
         self.dataset.tree_geolocation_cache.clear();
         self.dataset.tree_label_cache.clear();
-        self.dataset.label_metadata = DatasetLabelMetadata::default();
-        self.dataset.axis_names.clear();
-        self.dataset.coordinate_controls.clear();
+        self.pane.label_metadata = DatasetLabelMetadata::default();
+        self.pane.axis_names.clear();
+        self.pane.coordinate_controls.clear();
         self.clear_selected_dataset_views();
         self.reset_colorbar_ranges();
-        self.heatmap.overview_cache = None;
-        self.heatmap.overview_job.reset();
-        self.heatmap.range_cache = None;
-        self.heatmap.tick_view = None;
-        self.heatmap.range_job.reset();
-        self.volume.draft_slice = None;
-        self.volume.applied_slice = None;
-        self.geo.map_controls = GeoViewControls::new(
+        self.pane.heatmap.overview_cache = None;
+        self.pane.heatmap.overview_job.reset();
+        self.pane.heatmap.range_cache = None;
+        self.pane.heatmap.tick_view = None;
+        self.pane.heatmap.range_job.reset();
+        self.pane.volume.draft_slice = None;
+        self.pane.volume.applied_slice = None;
+        self.pane.geo.map_controls = GeoViewControls::new(
             self.settings.map_show_pics,
             self.settings.map_default_opacity,
         );
-        self.geo.globe_controls = GeoViewControls::new(
+        self.pane.geo.globe_controls = GeoViewControls::new(
             self.settings.map_show_pics,
             self.settings.globe_default_opacity,
         );
-        self.geo.map_viewport = MapViewport::default();
-        self.geo.globe_auto_center_source = None;
-        self.geo.globe_auto_center_pending = false;
-        self.geo.globe_rotation = None;
-        self.heatmap.draft_slice = None;
-        self.heatmap.applied_slice = None;
-        self.dataset.draft_table = None;
-        self.dataset.applied_table = None;
-        self.profile.draft_slice = None;
-        self.profile.applied_slice = None;
+        self.pane.geo.map_viewport = MapViewport::default();
+        self.pane.geo.globe_auto_center_source = None;
+        self.pane.geo.globe_auto_center_pending = false;
+        self.pane.geo.globe_rotation = None;
+        self.pane.heatmap.draft_slice = None;
+        self.pane.heatmap.applied_slice = None;
+        self.pane.draft_table = None;
+        self.pane.applied_table = None;
+        self.pane.profile.draft_slice = None;
+        self.pane.profile.applied_slice = None;
         if let Some(dual) = self.workspace.dual_view.as_mut() {
             if dual.mode == DualViewMode::Mirror {
                 self.workspace.mirror_selections[dual.mirror_file] = [None, None];

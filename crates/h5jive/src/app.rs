@@ -201,10 +201,7 @@ struct App {
     workspace: WorkspaceState,
     dataset: DatasetState,
     metadata: MetadataState,
-    heatmap: HeatmapState,
-    profile: ProfileState,
-    volume: VolumeState,
-    geo: GeoState,
+    pane: PaneState,
     settings: Settings,
     resource_monitor: ResourceMonitor,
     gpu_initialized: Arc<AtomicBool>,
@@ -296,7 +293,7 @@ impl Application for App {
         if self.workspace.dual_view.is_some() {
             let _ = self.with_inactive_view_state(|app| app.ensure_earth_texture(frame.gpu()));
         }
-        if self.workspace.view == ViewMode::Spatial3d {
+        if self.pane.view == ViewMode::Spatial3d {
             self.poll_volume_raster(frame.gpu());
         }
         let inactive_spatial = self
@@ -304,7 +301,7 @@ impl Application for App {
             .dual_view
             .as_ref()
             .and_then(|dual| dual.inactive.as_ref())
-            .is_some_and(|pane| pane.view == ViewMode::Spatial3d);
+            .is_some_and(|pane| pane.view() == ViewMode::Spatial3d);
         if inactive_spatial {
             let _ = self.with_inactive_view_state(|app| app.poll_volume_raster(frame.gpu()));
         }
@@ -319,8 +316,8 @@ impl Application for App {
             .dual_view
             .as_ref()
             .and_then(|dual| dual.inactive.as_ref())
-            .is_some_and(|pane| pane.view == ViewMode::Globe && pane.globe_rotating());
-        if (self.workspace.view == ViewMode::Globe && self.geo.globe_rotation.is_some())
+            .is_some_and(|pane| pane.view() == ViewMode::Globe && pane.globe_rotating());
+        if (self.pane.view == ViewMode::Globe && self.pane.geo.globe_rotation.is_some())
             || inactive_globe_rotating
         {
             self.request_periodic_redraw(frame, Duration::from_millis(16));
@@ -348,16 +345,16 @@ impl Application for App {
                 .iter()
                 .any(BackgroundJob::is_busy)
             || self
-                .dataset
+                .pane
                 .find_replace_dialog
                 .as_ref()
                 .is_some_and(|dialog| dialog.search_job.is_busy())
-            || self.heatmap.overview_job.is_busy()
-            || self.heatmap.view_overview_job.is_busy()
-            || self.profile.job.is_busy()
-            || self.volume.raster_job.is_some()
-            || self.geo.map_job.is_busy()
-            || self.geo.earth_background_job.is_busy()
+            || self.pane.heatmap.overview_job.is_busy()
+            || self.pane.heatmap.view_overview_job.is_busy()
+            || self.pane.profile.job.is_busy()
+            || self.pane.volume.raster_job.is_some()
+            || self.pane.geo.map_job.is_busy()
+            || self.pane.geo.earth_background_job.is_busy()
             || self.workspace.earth_background_download_job.is_busy()
             || self.workspace.updater.check_job.is_busy()
             || self.workspace.updater.install_job.is_busy()
@@ -373,17 +370,21 @@ impl Application for App {
             .map(|state| state.navigation_deadlines(self.settings.profile_refinement_delay))
             .into_iter()
             .flatten();
-        for deadline in [self.heatmap.navigation_at, self.volume.navigation_at]
-            .into_iter()
-            .flatten()
-            .map(|activity| activity + REFINEMENT_IDLE)
-            .chain(
-                self.profile
-                    .navigation
-                    .changed_at
-                    .map(|activity| activity + self.settings.profile_refinement_delay),
-            )
-            .chain(inactive_navigation)
+        for deadline in [
+            self.pane.heatmap.navigation_at,
+            self.pane.volume.navigation_at,
+        ]
+        .into_iter()
+        .flatten()
+        .map(|activity| activity + REFINEMENT_IDLE)
+        .chain(
+            self.pane
+                .profile
+                .navigation
+                .changed_at
+                .map(|activity| activity + self.settings.profile_refinement_delay),
+        )
+        .chain(inactive_navigation)
         {
             if deadline > Instant::now() {
                 let _ = frame.wake_handle().request_redraw_at(deadline);
@@ -548,15 +549,14 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             env::var_os("H5JIVE_GL_RETRY").is_some(),
         ),
     );
+    let workspace = WorkspaceState::new(&settings);
+    let pane = PaneState::new(&settings, view_override.unwrap_or(settings.default_view));
     let app = App {
         session: SessionState::new(files, &inputs, selection),
-        workspace: WorkspaceState::new(&settings, view_override),
+        workspace,
         dataset: DatasetState::new(),
         metadata: MetadataState::default(),
-        heatmap: HeatmapState::new(&settings),
-        profile: ProfileState::new(&settings),
-        volume: VolumeState::new(&settings),
-        geo: GeoState::new(&settings),
+        pane,
         resource_monitor,
         gpu_initialized: Arc::clone(&gpu_initialized),
         wayland_session,

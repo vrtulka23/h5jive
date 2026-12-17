@@ -44,7 +44,7 @@ impl App {
             }
         };
         if shape.is_empty() {
-            if self.workspace.view == ViewMode::Data {
+            if self.pane.view == ViewMode::Data {
                 self.draw_scalar_value(ui, &selection, numeric);
                 self.draw_cell_edit_footer(ui, &selection, false);
             } else {
@@ -57,7 +57,7 @@ impl App {
             return;
         }
         if !numeric {
-            if self.workspace.view == ViewMode::Data {
+            if self.pane.view == ViewMode::Data {
                 self.draw_text_table_with_footer(ui, &selection, &shape);
             } else {
                 empty_state(
@@ -68,13 +68,12 @@ impl App {
             }
             return;
         }
-        if !(1..=4).contains(&shape.len())
-            || self.workspace.view == ViewMode::Slice2d && shape.len() < 2
+        if !(1..=4).contains(&shape.len()) || self.pane.view == ViewMode::Slice2d && shape.len() < 2
         {
             empty_state(
                 ui,
                 &self.settings.palette,
-                if self.workspace.view == ViewMode::Slice2d {
+                if self.pane.view == ViewMode::Slice2d {
                     "Select a 2D, 3D, or 4D numeric dataset for the heatmap."
                 } else {
                     "The data table supports 1D to 4D datasets."
@@ -82,24 +81,24 @@ impl App {
             );
             return;
         }
-        let footer_height = if self.workspace.view == ViewMode::Slice2d {
-            self.heatmap.slice_footer_height
+        let footer_height = if self.pane.view == ViewMode::Slice2d {
+            self.pane.heatmap.slice_footer_height
         } else {
-            self.dataset.table_footer_height
+            self.pane.table_footer_height
         };
         let height =
             (ui.content_region_avail()[1] - footer_height).max(self.settings.panel_min_height);
         let origin = ui.cursor_screen_pos();
-        self.session.view_rect = [origin[0], origin[1], ui.content_region_avail()[0], height];
-        if self.workspace.view == ViewMode::Data {
-            self.session.figure_rect = self.session.view_rect;
+        self.pane.view_rect = [origin[0], origin[1], ui.content_region_avail()[0], height];
+        if self.pane.view == ViewMode::Data {
+            self.pane.figure_rect = self.pane.view_rect;
         }
-        let panel_id = if self.workspace.view == ViewMode::Slice2d {
+        let panel_id = if self.pane.view == ViewMode::Slice2d {
             "heatmap_panel"
         } else {
             "data_table_panel"
         };
-        let panel_flags = if self.workspace.view == ViewMode::Slice2d {
+        let panel_flags = if self.pane.view == ViewMode::Slice2d {
             WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE
         } else {
             WindowFlags::empty()
@@ -108,25 +107,25 @@ impl App {
             .size([0.0, height])
             .flags(panel_flags)
             .build(ui, || {
-                if self.workspace.view == ViewMode::Slice2d {
+                if self.pane.view == ViewMode::Slice2d {
                     self.draw_heatmap(ui, plot_ui, plot_ctx, &selection, &shape);
                 } else {
                     self.draw_value_table(ui, &selection, &shape);
                 }
             });
         let footer_start = ui.cursor_pos_y();
-        if self.workspace.view == ViewMode::Data {
+        if self.pane.view == ViewMode::Data {
             self.draw_cell_edit_footer(ui, &selection, true);
         }
         self.draw_region_controls(ui, &selection, &shape);
-        if self.workspace.view == ViewMode::Data {
+        if self.pane.view == ViewMode::Data {
             self.draw_find_replace_dialog(ui, &selection, &shape);
         }
         let measured = (ui.cursor_pos_y() - footer_start).max(1.0);
-        if self.workspace.view == ViewMode::Slice2d {
-            self.heatmap.slice_footer_height = measured;
+        if self.pane.view == ViewMode::Slice2d {
+            self.pane.heatmap.slice_footer_height = measured;
         } else {
-            self.dataset.table_footer_height = measured;
+            self.pane.table_footer_height = measured;
         }
     }
 
@@ -293,7 +292,7 @@ impl App {
                     &selection.path,
                     &[],
                     &[],
-                    self.workspace.value_visibility.encoding,
+                    self.pane.value_visibility.encoding,
                 ) {
                     Ok(values) => values,
                     Err(error) => {
@@ -445,7 +444,7 @@ impl App {
     fn draw_region_controls(&mut self, ui: &Ui, selection: &Selection, shape: &[usize]) {
         let button_width = control_action_width(ui, &self.settings);
         let encoding_supported =
-            self.workspace.view == ViewMode::Data && self.dataset.numeric_packing.is_some();
+            self.pane.view == ViewMode::Data && self.pane.numeric_packing.is_some();
         let encoding_width = segmented_toggle_min_width(ui, VALUE_ENCODING_LABELS);
         const MIN_CONTROLS_WIDTH: f32 = 230.0;
         let controls = if encoding_supported {
@@ -468,7 +467,7 @@ impl App {
             if encoding_supported {
                 let encoding_changed = draw_value_encoding_toggle(
                     ui,
-                    &mut self.workspace.value_visibility.encoding,
+                    &mut self.pane.value_visibility.encoding,
                     encoding_width,
                     self.settings.tutorial_tips,
                     "value_encoding_table",
@@ -482,30 +481,35 @@ impl App {
                 ui.table_next_column();
             }
             {
-                let pending = if self.workspace.view == ViewMode::Slice2d {
-                    DraftPair::new(&self.heatmap.draft_slice, &mut self.heatmap.applied_slice)
-                        .pending()
+                let pending = if self.pane.view == ViewMode::Slice2d {
+                    DraftPair::new(
+                        &self.pane.heatmap.draft_slice,
+                        &mut self.pane.heatmap.applied_slice,
+                    )
+                    .pending()
                 } else {
-                    DraftPair::new(&self.dataset.draft_table, &mut self.dataset.applied_table)
-                        .pending()
+                    DraftPair::new(&self.pane.draft_table, &mut self.pane.applied_table).pending()
                 };
                 if draw_update_button(ui, &self.settings, pending) {
-                    if self.workspace.view == ViewMode::Slice2d {
-                        DraftPair::new(&self.heatmap.draft_slice, &mut self.heatmap.applied_slice)
-                            .apply();
+                    if self.pane.view == ViewMode::Slice2d {
+                        DraftPair::new(
+                            &self.pane.heatmap.draft_slice,
+                            &mut self.pane.heatmap.applied_slice,
+                        )
+                        .apply();
                     } else {
-                        DraftPair::new(&self.dataset.draft_table, &mut self.dataset.applied_table)
+                        DraftPair::new(&self.pane.draft_table, &mut self.pane.applied_table)
                             .apply();
                         self.dataset.cell_editor = None;
                     }
-                    self.dataset.region_cache.clear();
-                    self.heatmap.cache = None;
-                    if self.workspace.view == ViewMode::Slice2d {
-                        self.heatmap.tiles.clear();
+                    self.pane.region_cache.clear();
+                    self.pane.heatmap.cache = None;
+                    if self.pane.view == ViewMode::Slice2d {
+                        self.pane.heatmap.tiles.clear();
                     }
                 }
             }
-            if self.workspace.view == ViewMode::Data {
+            if self.pane.view == ViewMode::Data {
                 ui.spacing();
                 self.draw_find_replace_action(ui, selection, shape);
             }
@@ -513,24 +517,24 @@ impl App {
     }
     pub(crate) fn draw_dimension_controls(&mut self, ui: &Ui, shape: &[usize]) {
         let tutorial_tips = self.settings.tutorial_tips;
-        let pinned = if self.workspace.view == ViewMode::Slice2d {
-            self.heatmap.draft_slice.as_ref()
+        let pinned = if self.pane.view == ViewMode::Slice2d {
+            self.pane.heatmap.draft_slice.as_ref()
         } else {
-            self.dataset.draft_table.as_ref()
+            self.pane.draft_table.as_ref()
         }
         .map(|draft| draft.pinned.clone());
         let coordinate_labels = pinned
             .as_ref()
             .map(|pinned| self.pinned_coordinate_labels(pinned));
-        let draft = if self.workspace.view == ViewMode::Slice2d {
-            &mut self.heatmap.draft_slice
+        let draft = if self.pane.view == ViewMode::Slice2d {
+            &mut self.pane.heatmap.draft_slice
         } else {
-            &mut self.dataset.draft_table
+            &mut self.pane.draft_table
         };
         let Some(slice) = draft.as_mut() else {
             return;
         };
-        let labels = control_axis_options(&self.dataset.coordinate_controls, shape);
+        let labels = control_axis_options(&self.pane.coordinate_controls, shape);
         let available_width = ui.content_region_avail()[0].max(1.0);
         let column_label = if slice.row_axis.is_none() {
             "Column"
@@ -557,7 +561,7 @@ impl App {
             item_tip(
                 ui,
                 tutorial_tips,
-                control_axis_tip(&self.dataset.coordinate_controls, row),
+                control_axis_tip(&self.pane.coordinate_controls, row),
                 "Choose which dataset dimension runs down the table.",
             );
             if changed {
@@ -581,7 +585,7 @@ impl App {
         item_tip(
             ui,
             tutorial_tips,
-            control_axis_tip(&self.dataset.coordinate_controls, slice.column_axis),
+            control_axis_tip(&self.pane.coordinate_controls, slice.column_axis),
             "Choose which dimension runs across the table.",
         );
         if changed && slice.row_axis == Some(slice.column_axis) {
@@ -597,7 +601,7 @@ impl App {
                     .max(60.0)
                     .min(available_width.max(1.0)),
             );
-            let name = control_axis_name(&self.dataset.coordinate_controls, axis);
+            let name = control_axis_name(&self.pane.coordinate_controls, axis);
             ui.slider(
                 format!(
                     "{name} {}##pinned_axis_{axis}",
@@ -612,7 +616,7 @@ impl App {
             item_tip(
                 ui,
                 tutorial_tips,
-                control_axis_tip(&self.dataset.coordinate_controls, axis),
+                control_axis_tip(&self.pane.coordinate_controls, axis),
                 "Pick the slice index for this other dimension, then click Update.",
             );
             slice.pinned[axis] = index as usize;
@@ -620,7 +624,7 @@ impl App {
     }
     pub(crate) fn cached_region(&mut self, key: &RegionKey) -> Arc<Result<Region, String>> {
         if !self
-            .dataset
+            .pane
             .region_cache
             .iter()
             .any(|(cached, _)| cached == key)
@@ -639,16 +643,14 @@ impl App {
                     format!("Could not read table data: {error}"),
                 );
             }
-            if self.dataset.region_cache.len() >= self.settings.region_cache_entries {
-                let _ = self.dataset.region_cache.remove(0);
+            if self.pane.region_cache.len() >= self.settings.region_cache_entries {
+                let _ = self.pane.region_cache.remove(0);
             }
-            self.dataset
-                .region_cache
-                .push((key.clone(), Arc::new(result)));
+            self.pane.region_cache.push((key.clone(), Arc::new(result)));
         }
         Arc::clone(
             &self
-                .dataset
+                .pane
                 .region_cache
                 .iter()
                 .find(|(cached, _)| cached == key)
@@ -657,7 +659,7 @@ impl App {
         )
     }
     pub(crate) fn draw_value_table(&mut self, ui: &Ui, selection: &Selection, shape: &[usize]) {
-        let Some(slice) = self.dataset.applied_table.clone() else {
+        let Some(slice) = self.pane.applied_table.clone() else {
             return;
         };
         if shape.iter().any(|&size| size == 0) {
@@ -676,11 +678,11 @@ impl App {
         let columns = slice.columns(shape);
         let page_columns_limit = self.settings.table_columns_per_page;
         let pages = columns.div_ceil(page_columns_limit);
-        self.dataset.table_column_page = self.dataset.table_column_page.min(pages - 1);
+        self.pane.table_column_page = self.pane.table_column_page.min(pages - 1);
         if pages > 1 {
             if ui.small_button("Previous columns") {
-                self.dataset.table_column_page = self.dataset.table_column_page.saturating_sub(1);
-                self.dataset.region_cache.clear();
+                self.pane.table_column_page = self.pane.table_column_page.saturating_sub(1);
+                self.pane.region_cache.clear();
             }
             item_tip(
                 ui,
@@ -691,14 +693,13 @@ impl App {
             ui.same_line();
             ui.text(format!(
                 "Columns page {} / {}",
-                self.dataset.table_column_page + 1,
+                self.pane.table_column_page + 1,
                 pages
             ));
             ui.same_line();
             if ui.small_button("Next columns") {
-                self.dataset.table_column_page =
-                    (self.dataset.table_column_page + 1).min(pages - 1);
-                self.dataset.region_cache.clear();
+                self.pane.table_column_page = (self.pane.table_column_page + 1).min(pages - 1);
+                self.pane.region_cache.clear();
             }
             item_tip(
                 ui,
@@ -707,7 +708,7 @@ impl App {
                 "Show the next group of table columns.",
             );
         }
-        let column_start = self.dataset.table_column_page * page_columns_limit;
+        let column_start = self.pane.table_column_page * page_columns_limit;
         let page_columns = (columns - column_start).min(page_columns_limit);
         let axes = self.coordinate_axes_for(selection);
         let row_axis = slice.row_axis.unwrap_or(slice.column_axis);
@@ -772,7 +773,7 @@ impl App {
             outer_size,
             0.0,
         ) {
-            if let Some(row) = self.dataset.table_scroll_to_row.take() {
+            if let Some(row) = self.pane.table_scroll_to_row.take() {
                 ui.set_scroll_y(row as f32 * row_height);
             }
             ui.table_setup_column_fixed_width("Row", TableColumnFlags::NONE, row_width);

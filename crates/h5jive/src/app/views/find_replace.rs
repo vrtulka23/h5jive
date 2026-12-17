@@ -46,8 +46,8 @@ impl App {
         _shape: &[usize],
     ) {
         let width = ui.content_region_avail()[0].max(1.0);
-        let physical_values = self.dataset.numeric_packing.is_some()
-            && self.workspace.value_visibility.encoding == h5jive_data::ValueEncoding::Physical;
+        let physical_values = self.pane.numeric_packing.is_some()
+            && self.pane.value_visibility.encoding == h5jive_data::ValueEncoding::Physical;
         if ui.button_with_size("Find / Replace", [width, ui.frame_height()]) {
             if physical_values {
                 self.show_notice(
@@ -55,17 +55,17 @@ impl App {
                     "Switch to Stored values to search or replace exact stored samples.",
                 );
             } else if self
-                .dataset
+                .pane
                 .find_replace_dialog
                 .as_ref()
                 .is_some_and(|dialog| dialog.selection == *selection)
             {
-                let dialog = self.dataset.find_replace_dialog.as_mut().unwrap();
+                let dialog = self.pane.find_replace_dialog.as_mut().unwrap();
                 dialog.open_requested = true;
                 dialog.preserved = false;
                 dialog.message = None;
             } else {
-                self.dataset.find_replace_dialog = Some(FindReplaceDialog {
+                self.pane.find_replace_dialog = Some(FindReplaceDialog {
                     selection: selection.clone(),
                     open_requested: true,
                     needle: String::new(),
@@ -100,20 +100,20 @@ impl App {
     }
 
     fn start_numeric_search(&mut self) {
-        if self.dataset.numeric_packing.is_some()
-            && self.workspace.value_visibility.encoding == h5jive_data::ValueEncoding::Physical
+        if self.pane.numeric_packing.is_some()
+            && self.pane.value_visibility.encoding == h5jive_data::ValueEncoding::Physical
         {
             self.show_notice(
                 NoticeKind::Info,
                 "Switch to Stored values to search exact stored samples.",
             );
-            if let Some(dialog) = self.dataset.find_replace_dialog.as_mut() {
+            if let Some(dialog) = self.pane.find_replace_dialog.as_mut() {
                 dialog.message =
                     Some("Switch to Stored values to search exact stored samples.".into());
             }
             return;
         }
-        let Some(dialog) = self.dataset.find_replace_dialog.as_mut() else {
+        let Some(dialog) = self.pane.find_replace_dialog.as_mut() else {
             return;
         };
         if dialog.needle.trim().is_empty() {
@@ -156,12 +156,12 @@ impl App {
         selection: &Selection,
         _shape: &[usize],
     ) {
-        let Some(dialog) = self.dataset.find_replace_dialog.as_mut() else {
+        let Some(dialog) = self.pane.find_replace_dialog.as_mut() else {
             return;
         };
         if dialog.selection != *selection {
             dialog.cancel.store(true, Ordering::Relaxed);
-            self.dataset.find_replace_dialog = None;
+            self.pane.find_replace_dialog = None;
             return;
         }
         let mut search_error = None;
@@ -439,12 +439,12 @@ impl App {
         }
         if !open {
             if self
-                .dataset
+                .pane
                 .find_replace_dialog
                 .as_ref()
                 .is_some_and(|dialog| !dialog.preserved)
             {
-                if let Some(dialog) = self.dataset.find_replace_dialog.take() {
+                if let Some(dialog) = self.pane.find_replace_dialog.take() {
                     dialog.cancel.store(true, Ordering::Relaxed);
                 }
             }
@@ -454,16 +454,16 @@ impl App {
             self.start_numeric_search();
         }
         if let Some(coordinates) = navigate {
-            if let Some(slice) = self.dataset.applied_table.as_mut() {
+            if let Some(slice) = self.pane.applied_table.as_mut() {
                 slice.pinned.clone_from(&coordinates);
-                self.dataset.draft_table = Some(slice.clone());
-                self.dataset.table_column_page =
+                self.pane.draft_table = Some(slice.clone());
+                self.pane.table_column_page =
                     coordinates[slice.column_axis] / self.settings.table_columns_per_page;
-                self.dataset.table_scroll_to_row =
+                self.pane.table_scroll_to_row =
                     Some(slice.row_axis.map_or(0, |axis| coordinates[axis]));
-                self.dataset.region_cache.clear();
+                self.pane.region_cache.clear();
             }
-            if let Some(dialog) = self.dataset.find_replace_dialog.as_mut() {
+            if let Some(dialog) = self.pane.find_replace_dialog.as_mut() {
                 dialog.preserved = true;
             }
         }
@@ -473,26 +473,26 @@ impl App {
         if !ui.is_popup_open(&popup)
             && self.dataset.bulk_replace_job.is_none()
             && self
-                .dataset
+                .pane
                 .find_replace_dialog
                 .as_ref()
                 .is_some_and(|dialog| !dialog.open_requested && !dialog.preserved)
         {
-            if let Some(dialog) = self.dataset.find_replace_dialog.take() {
+            if let Some(dialog) = self.pane.find_replace_dialog.take() {
                 dialog.cancel.store(true, Ordering::Relaxed);
             }
         }
     }
 
     fn start_bulk_replace(&mut self, selection: &Selection) {
-        if self.dataset.numeric_packing.is_some()
-            && self.workspace.value_visibility.encoding == h5jive_data::ValueEncoding::Physical
+        if self.pane.numeric_packing.is_some()
+            && self.pane.value_visibility.encoding == h5jive_data::ValueEncoding::Physical
         {
             self.show_notice(
                 NoticeKind::Info,
                 "Switch to Stored values to replace exact stored samples.",
             );
-            if let Some(dialog) = self.dataset.find_replace_dialog.as_mut() {
+            if let Some(dialog) = self.pane.find_replace_dialog.as_mut() {
                 dialog.message =
                     Some("Switch to Stored values to replace exact stored samples.".into());
                 dialog.open_requested = true;
@@ -500,7 +500,7 @@ impl App {
             return;
         }
         let admission = self.file_mutation_admission(Some(selection.file), false);
-        let Some(dialog) = self.dataset.find_replace_dialog.as_mut() else {
+        let Some(dialog) = self.pane.find_replace_dialog.as_mut() else {
             return;
         };
         let Some(Ok(summary)) = &dialog.summary else {
@@ -534,7 +534,7 @@ impl App {
         let mutation = match self.prepare_file_mutation(slot, false, false) {
             Ok(mutation) => mutation,
             Err(error) => {
-                if let Some(dialog) = self.dataset.find_replace_dialog.as_mut() {
+                if let Some(dialog) = self.pane.find_replace_dialog.as_mut() {
                     dialog.message = Some(error);
                     dialog.open_requested = true;
                 }
@@ -558,7 +558,7 @@ impl App {
             }))
         });
         self.dataset.bulk_replace_job = Some(BulkReplaceJob { progress, job });
-        self.dataset.find_replace_dialog = None;
+        self.pane.find_replace_dialog = None;
     }
 
     pub(crate) fn poll_bulk_replace_job(&mut self) {

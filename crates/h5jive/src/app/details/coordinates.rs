@@ -72,7 +72,7 @@ impl App {
             return;
         }
         self.ensure_coordinates_loaded(&selection);
-        match self.dataset.coordinates_cache.as_ref().unwrap() {
+        match self.pane.coordinates_cache.as_ref().unwrap() {
             Ok(axes) if axes.is_empty() => ui.text("Scalar dataset: no dimensions"),
             Ok(axes) => {
                 let style = ui.clone_style();

@@ -1,37 +1,16 @@
 use super::super::*;
-use super::{draw_geo_controls, observation_color, pixel_hover_distance};
+use super::geo_figure::{
+    draw_geo_figure_legend, draw_geo_figure_resolution_badge, draw_geo_figure_status,
+    geo_figure_layout, geo_figure_render_badge, show_geo_nearest_tooltip, GeoFigureData,
+    GeoFigureKind,
+};
+use super::{observation_color, pixel_hover_distance};
 use std::sync::OnceLock;
 
 #[cfg(test)]
 mod data;
 mod pics;
 use pics::draw_pics_overlay;
-
-pub(crate) struct GeoSource {
-    pub(super) selection: Selection,
-    pub(super) shape: Vec<usize>,
-    pub(super) geolocation: Geolocation,
-    pub(super) has_pixel_bounds: bool,
-    pub(super) slice_axis_name: String,
-    pub(super) pinned_axis_name: String,
-    pub(super) slice_axis_tip: String,
-    pub(super) pinned_axis_tip: String,
-}
-
-fn regular_grid_axes(file: &File, shape: &[usize], geolocation: &Geolocation) -> bool {
-    if shape.len() < 2 {
-        return false;
-    }
-    let rows = shape[shape.len() - 2];
-    let columns = shape[shape.len() - 1];
-    file.dataset_info(&geolocation.latitude)
-        .ok()
-        .is_some_and(|info| info.numeric && info.shape == [rows])
-        && file
-            .dataset_info(&geolocation.longitude)
-            .ok()
-            .is_some_and(|info| info.numeric && info.shape == [columns])
-}
 
 pub(crate) fn coastlines() -> &'static Vec<Vec<[f32; 2]>> {
     static LINES: OnceLock<Vec<Vec<[f32; 2]>>> = OnceLock::new();
@@ -322,152 +301,12 @@ fn draw_world_grid_labels(
     });
 }
 
-pub(super) fn geospatial_point_budget(
-    base: usize,
-    zoom_factor: f32,
-    zoom: f32,
-    total: usize,
-    limit: usize,
-) -> usize {
-    let level = zoom.log2().floor().max(0.0) as i32;
-    ((base as f64 * (zoom_factor as f64).powi(level)) as usize)
-        .min(total)
-        .min(limit)
-}
-
-pub(super) fn geospatial_source_points(shape: &[usize], time: Option<usize>) -> usize {
-    let plane = match shape {
-        [rows, columns] => rows.saturating_mul(*columns),
-        [_, rows, columns] | [_, rows, columns, _] => rows.saturating_mul(*columns),
-        _ => return 0,
-    };
-    let slices = if shape.len() >= 3 && time.is_none() {
-        shape[0]
-    } else {
-        1
-    };
-    plane.saturating_mul(slices)
-}
-
 impl App {
-    pub(super) fn geo_point_budget(&mut self, native_points: Option<usize>, zoom: f32) -> usize {
-        let Some(native_points) = native_points else {
-            return self
-                .settings
-                .map_max_points
-                .min(self.settings.map_render_max_points);
-        };
-        self.geo.resolution.apply_fixed_limit(fixed_percent_limit(
-            native_points as u128,
-            self.settings.map_render_max_points,
-        ));
-        let policy = (
-            self.geo.resolution.mode,
-            if self.geo.resolution.mode == ResolutionMode::Fixed {
-                self.geo.resolution.percent
-            } else {
-                0
-            },
-        );
-        if self.geo.resolution_policy != Some(policy) {
-            if self.geo.resolution_policy.is_some() {
-                self.geo.map_cache = None;
-                self.geo.map_job.cancel();
-                self.geo.map_load_generation.fetch_add(1, Ordering::Relaxed);
-            }
-            self.geo.resolution_policy = Some(policy);
-        }
-        match self.geo.resolution.mode {
-            ResolutionMode::Adaptive => geospatial_point_budget(
-                self.settings.map_max_points,
-                self.settings.map_zoom_detail_factor,
-                zoom,
-                native_points,
-                self.settings.map_render_max_points,
-            ),
-            ResolutionMode::Fixed => fixed_sample_budget(
-                native_points,
-                self.geo.resolution.percent,
-                self.settings.map_render_max_points,
-            ),
-        }
-    }
-
-    pub(super) fn visible_geo_data(
-        &self,
-        key: Option<&MapKey>,
-    ) -> Option<&Result<MapData, String>> {
-        let key = key?;
-        let (cached, result) = self.geo.map_cache.as_ref()?;
-        if cached == key {
-            return Some(result);
-        }
-        let request_suspended =
-            self.geo.map_job.is_busy() || self.geo.map_job.is_cancelled_for(key);
-        let loading_same_source = cached.version == key.version
-            && cached.file == key.file
-            && cached.path == key.path
-            && result.is_ok()
-            && request_suspended;
-        loading_same_source.then_some(result)
-    }
-
-    pub(crate) fn selected_geo_source(&mut self) -> Option<GeoSource> {
-        let selection = self.session.selection.clone()?;
-        let entry = find_entry(&self.session.files[selection.file].tree, &selection.path)?;
-        let shape = match &entry.kind {
-            Kind::Dataset {
-                shape,
-                numeric: true,
-            } if matches!(shape.len(), 2..=4) && shape.iter().all(|&size| size > 0) => {
-                shape.clone()
-            }
-            _ => return None,
-        };
-        let cache_key = (selection.file, selection.path.clone());
-        if !self.dataset.tree_geolocation_cache.contains_key(&cache_key) {
-            let result = self.session.files[selection.file]
-                .geolocation_with_rules(&selection.path, &self.settings.dataset_rules);
-            if let Err(error) = &result {
-                self.show_notice(
-                    NoticeKind::Error,
-                    format!("Could not read dataset geolocation: {error}"),
-                );
-            }
-            self.dataset
-                .tree_geolocation_cache
-                .insert(cache_key.clone(), result.ok().flatten());
-        }
-        let geolocation = self
-            .dataset
-            .tree_geolocation_cache
-            .get(&cache_key)
-            .cloned()
-            .flatten()?;
-        let has_pixel_bounds = geolocation.projected.as_ref().is_some_and(|projected| {
-            (projected.x_bounds.is_some() && projected.y_bounds.is_some())
-                || geolocation.deduce_bounds
-        }) || (geolocation.latitude_bounds.is_some()
-            && geolocation.longitude_bounds.is_some())
-            || (geolocation.deduce_bounds
-                && regular_grid_axes(&self.session.files[selection.file], &shape, &geolocation));
-        Some(GeoSource {
-            selection,
-            shape,
-            geolocation,
-            has_pixel_bounds,
-            slice_axis_name: control_axis_name(&self.dataset.coordinate_controls, 0),
-            slice_axis_tip: control_axis_tip(&self.dataset.coordinate_controls, 0).to_owned(),
-            pinned_axis_name: control_axis_name(&self.dataset.coordinate_controls, 3),
-            pinned_axis_tip: control_axis_tip(&self.dataset.coordinate_controls, 3).to_owned(),
-        })
-    }
-
     fn try_fit_map_dataset(&mut self, key: Option<&MapKey>, scan_filter: ScanFilter) {
-        if !self.geo.map_auto_fit_pending {
+        if !self.pane.geo.map_auto_fit_pending {
             return;
         }
-        let (Some(key), Some((cached, result))) = (key, self.geo.map_cache.as_ref()) else {
+        let (Some(key), Some((cached, result))) = (key, self.pane.geo.map_cache.as_ref()) else {
             return;
         };
         if cached != key {
@@ -477,9 +316,9 @@ impl App {
             .as_ref()
             .ok()
             .and_then(|data| geospatial_extent(&data.points, scan_filter));
-        self.geo.map_auto_fit_pending = false;
+        self.pane.geo.map_auto_fit_pending = false;
         if let Some(extent) = extent {
-            self.geo.map_viewport = MapViewport::fit(
+            self.pane.geo.map_viewport = MapViewport::fit(
                 extent.center,
                 extent.longitude_span,
                 extent.latitude_span,
@@ -488,288 +327,40 @@ impl App {
         }
     }
 
-    pub(super) fn ensure_geo_data(
-        &mut self,
-        source: Option<&GeoSource>,
-        options: GeoViewOptions,
-        max_points: usize,
-    ) -> Option<MapKey> {
-        let source = source?;
-        let key = MapKey {
-            version: self.dataset_version(source.selection.file),
-            file: source.selection.file,
-            path: source.selection.path.clone(),
-            time: options.time,
-            spectral: options.pinned,
-            max_points,
-        };
-        let mut completed = false;
-        while let Some((running, event)) = self.geo.map_job.poll("Map worker stopped unexpectedly")
-        {
-            match event {
-                JobEvent::Progress(data) => {
-                    self.geo.map_cache = Some((running, Ok(data)));
-                }
-                JobEvent::Finished(result) => {
-                    match result {
-                        Ok((data, plane)) => {
-                            if let Some(plane) = plane {
-                                self.geo.map_plane = Some((
-                                    MapPlaneKey {
-                                        version: running.version,
-                                        file: running.file,
-                                        path: running.path.clone(),
-                                        time: running.time.unwrap_or(0),
-                                        spectral: running.spectral,
-                                    },
-                                    plane,
-                                ));
-                            }
-                            self.geo.map_cache = Some((running, Ok(data)));
-                        }
-                        Err(error) => {
-                            self.session
-                                .notices
-                                .error(format!("Could not load map data: {error}"));
-                            self.geo.map_cache = Some((running, Err(error)));
-                        }
-                    }
-                    completed = true;
-                }
-            }
-        }
-        if !completed && self.geo.map_job.is_busy() {
-            return Some(key);
-        }
-        if self
-            .geo
-            .map_cache
-            .as_ref()
-            .is_some_and(|(cached, _)| cached == &key)
-        {
-            return Some(key);
-        }
-        if self.geo.map_job.is_cancelled_for(&key) {
-            return Some(key);
-        }
-        let file_path = self.session.file_paths[source.selection.file].clone();
-        let path = source.selection.path.clone();
-        let shape = source.shape.clone();
-        let geolocation = source.geolocation.clone();
-        let time = options.time;
-        let spectral = options.pinned.min(shape[shape.len() - 1] - 1);
-        let preview_points = match self.geo.resolution.mode {
-            ResolutionMode::Adaptive => max_points.min(self.settings.map_max_points),
-            ResolutionMode::Fixed => max_points,
-        };
-        let plane_key = MapPlaneKey {
-            version: key.version,
-            file: key.file,
-            path: key.path.clone(),
-            time: time.unwrap_or(0),
-            spectral: key.spectral,
-        };
-        let cached_plane = self
-            .geo
-            .map_plane
-            .as_ref()
-            .filter(|(cached, _)| cached == &plane_key)
-            .map(|(_, plane)| Arc::clone(plane));
-        let generation = Arc::clone(&self.geo.map_load_generation);
-        let expected_generation = generation.load(Ordering::Relaxed);
-        let encoding = key.version.encoding;
-        self.geo
-            .map_job
-            .start(key.clone(), move |job_cancelled, progress| {
-                (|| {
-                    let cancelled = || {
-                        job_cancelled() || generation.load(Ordering::Relaxed) != expected_generation
-                    };
-                    if cancelled() {
-                        return Err("Map request cancelled".into());
-                    }
-                    let file = open_dataset_reader(&file_path)?;
-                    let (rows, columns) = if shape.len() >= 3 {
-                        (shape[1], shape[2])
-                    } else {
-                        (shape[0], shape[1])
-                    };
-                    let single_time = shape.len() == 2 || shape[0] == 1 || time.is_some();
-                    let cacheable = single_time
-                        && rows
-                            .checked_mul(columns)
-                            .is_some_and(|count| count <= MAX_PLANE_CELLS);
-                    let mut plane = cached_plane;
-                    if cacheable {
-                        let disk_key = MapPlaneCacheKey {
-                            source: &file_path,
-                            dataset: &path,
-                            time: time.unwrap_or(0),
-                            spectral,
-                            rows,
-                            columns,
-                            encoding,
-                        };
-                        if plane.is_none() {
-                            plane = load_map_plane(&disk_key).map(Arc::new);
-                        }
-                    }
-                    if plane.is_none() && single_time && rows.saturating_mul(columns) > 100_000 {
-                        if let Ok(preview) = load_map_preview_with_encoding(
-                            &file,
-                            &path,
-                            &shape,
-                            &geolocation,
-                            time,
-                            spectral,
-                            preview_points,
-                            encoding,
-                        ) {
-                            if !progress(preview) {
-                                return Err("Map request cancelled".into());
-                            }
-                        }
-                    }
-                    if cacheable && plane.is_none() {
-                        let disk_key = MapPlaneCacheKey {
-                            source: &file_path,
-                            dataset: &path,
-                            time: time.unwrap_or(0),
-                            spectral,
-                            rows,
-                            columns,
-                            encoding,
-                        };
-                        let decoded = read_map_radiance_plane_with_cancel(
-                            &file, &path, &shape, time, spectral, encoding, &cancelled,
-                        )?;
-                        if cancelled() {
-                            return Err("Map request cancelled".into());
-                        }
-                        store_map_plane(&disk_key, &decoded);
-                        plane = Some(Arc::new(decoded));
-                    }
-                    if cancelled() {
-                        return Err("Map request cancelled".into());
-                    }
-                    let data = if let Some(decoded) = plane.as_deref() {
-                        load_map_data_with_radiance_and_encoding(
-                            &file,
-                            &path,
-                            &shape,
-                            &geolocation,
-                            time,
-                            spectral,
-                            max_points,
-                            decoded,
-                            encoding,
-                        )?
-                    } else {
-                        load_map_data_with_encoding(
-                            &file,
-                            &path,
-                            &shape,
-                            &geolocation,
-                            time,
-                            spectral,
-                            max_points,
-                            encoding,
-                        )?
-                    };
-                    Ok((data, plane))
-                })()
-            });
-        Some(key)
-    }
-
     pub(crate) fn draw_world_map_view(&mut self, ui: &Ui) {
         let exporting = self.session.pending_export.is_some();
-        self.geo.visibility.encoding = self.workspace.value_visibility.encoding;
-        let source = self.selected_geo_source();
-        let source_id = source
-            .as_ref()
-            .map(|source| (source.selection.file, source.selection.path.clone()));
-        if self.geo.map_auto_fit_source != source_id {
-            self.geo.map_auto_fit_source = source_id;
-            self.geo.map_auto_fit_pending =
-                self.geo.map_auto_fit_source.is_some() && self.settings.map_auto_fit;
-        }
-        let encoding_supported = source.as_ref().is_some_and(|source| {
-            self.session.files[source.selection.file]
-                .numeric_packing(&source.selection.path)
-                .ok()
-                .flatten()
-                .is_some()
-        });
-        self.geo.map_controls.sync_source(
-            source
-                .as_ref()
-                .map(|source| (&source.selection, source.shape.as_slice())),
-            self.settings.map_pinned_default,
-            source
-                .as_ref()
-                .and_then(|source| source.geolocation.scan_direction.as_ref())
-                .map_or(ScanFilter::Both, |scan| scan.default_filter),
-            source
-                .as_ref()
-                .map_or(0, |source| source.geolocation.default_time),
-        );
-        let options = self.geo.map_controls.applied;
-        let has_pixel_bounds = source
-            .as_ref()
-            .is_some_and(|source| source.has_pixel_bounds);
-        let native_points = source
-            .as_ref()
-            .map(|source| geospatial_source_points(&source.shape, options.time));
-        let resolution_limit = native_points.map_or_else(ResolutionLimit::unlimited, |native| {
-            ResolutionLimit::fixed(
-                native as u128,
-                self.settings.map_render_max_points,
-                "points",
-                "map render",
-            )
-        });
-        let max_points = self.geo_point_budget(native_points, self.geo.map_viewport.zoom);
-        let key = self.ensure_geo_data(source.as_ref(), options, max_points);
+        let GeoFigureData {
+            source,
+            options,
+            encoding_supported,
+            resolution_limit,
+            max_points,
+            key,
+        } = self.prepare_geo_figure(GeoFigureKind::Map);
         self.try_fit_map_dataset(key.as_ref(), options.scan_filter);
-        let available = ui.content_region_avail();
-        let legend_width = plot_value_panel_width(ui);
-        let value_label = self.value_label();
-        if available[0] <= legend_width + PANEL_GAP {
-            empty_state(
-                ui,
-                &self.settings.palette,
-                "Enlarge this panel to see the map and its controls.",
-            );
+        let Some(layout) = geo_figure_layout(
+            ui,
+            &self.settings,
+            source.as_ref(),
+            self.pane.geo.map_footer_height,
+            GeoFigureKind::Map,
+        ) else {
             return;
-        }
-        let legend_gap = PANEL_GAP;
-        let controls_height = if self.geo.map_footer_height > 0.0 {
-            self.geo.map_footer_height
-        } else {
-            geo_controls_height(
-                ui,
-                &self.settings,
-                source.as_ref().map_or(0, |source| source.shape.len()),
-                source
-                    .as_ref()
-                    .is_some_and(|source| source.geolocation.scan_direction.is_some()),
-            )
         };
-        let content_start_y = ui.cursor_pos_y();
-        let map_area = [
-            (available[0] - legend_width - legend_gap).max(1.0),
-            (available[1] - controls_height).max(1.0),
-        ];
+        self.pane.view_rect = layout.view_rect();
+        let available = layout.available;
+        let legend_width = layout.legend_width;
+        let value_name = self.value_name();
+        let value_units = self.value_units();
+        let map_area = layout.area;
         let map_width = map_area[0].min(map_area[1] * 2.0);
         let map_size = [map_width, map_width * 0.5];
-        let cursor = ui.cursor_screen_pos();
-        self.session.view_rect = [cursor[0], cursor[1], available[0], map_area[1]];
+        let cursor = layout.cursor;
         let origin = [
             cursor[0] + (map_area[0] - map_width) * 0.5,
             cursor[1] + (map_area[1] - map_size[1]) * 0.5,
         ];
-        let captured = resolution_captures_pointer(ui, &self.geo.resolution);
+        let captured = resolution_captures_pointer(ui, &self.pane.geo.resolution);
         ui.set_next_item_allow_overlap();
         ui.invisible_button("##map_canvas", map_area);
         let controls_cursor = ui.cursor_screen_pos();
@@ -780,9 +371,9 @@ impl App {
             && mouse[1] <= cursor[1] + map_area[1];
         let hovered = ui.is_item_hovered() && inside && !captured;
         if !captured && hovered && ui.io().mouse_wheel() != 0.0 {
-            self.geo.map_auto_fit_pending = false;
+            self.pane.geo.map_auto_fit_pending = false;
             let factor = self.settings.map_zoom_factor.powf(ui.io().mouse_wheel());
-            self.geo.map_viewport.zoom_at(
+            self.pane.geo.map_viewport.zoom_at(
                 origin,
                 map_size,
                 mouse,
@@ -794,10 +385,13 @@ impl App {
             && ui.is_item_active()
             && ui.is_mouse_dragging(dear_app::imgui::MouseButton::Left)
         {
-            self.geo.map_auto_fit_pending = false;
-            self.geo.map_viewport.pan(map_size, ui.io().mouse_delta());
+            self.pane.geo.map_auto_fit_pending = false;
+            self.pane
+                .geo
+                .map_viewport
+                .pan(map_size, ui.io().mouse_delta());
         }
-        let view = self.geo.map_viewport;
+        let view = self.pane.geo.map_viewport;
         let (frame_min, frame_max) = visible_map_rect(origin, map_size, cursor, map_area, view);
         let frame_size = [
             (frame_max[0] - frame_min[0]).max(1.0),
@@ -817,7 +411,7 @@ impl App {
                 self.settings.earth_background_detail_buffer,
             );
         }
-        self.session.figure_rect = [frame_min[0], frame_min[1], frame_size[0], frame_size[1]];
+        self.pane.figure_rect = [frame_min[0], frame_min[1], frame_size[0], frame_size[1]];
         let draw = ui.get_window_draw_list();
         let palette = &self.settings.palette;
         let ocean = palette.panel;
@@ -910,14 +504,15 @@ impl App {
         .build();
         let mut nearest: Option<(&MapPoint, f32)> = None;
         let map_data = self.visible_geo_data(key.as_ref());
-        let mut log_scale = self.geo.map_log_scale;
+        let mut log_scale = self.pane.geo.map_log_scale;
         let map_auto_range = map_data
             .and_then(|result| result.as_ref().ok())
             .and_then(|data| data.ranges.select(log_scale));
-        let mut resolved = self
-            .geo
-            .map_colorbar
-            .resolve(&self.settings, map_auto_range, log_scale);
+        let mut resolved =
+            self.pane
+                .geo
+                .map_colorbar
+                .resolve(&self.settings, map_auto_range, log_scale);
         let range = resolved.range;
         let aggregated = map_data
             .and_then(|result| result.as_ref().ok())
@@ -938,7 +533,12 @@ impl App {
                         if point.special.is_some() != special_pass {
                             continue;
                         }
-                        if !self.geo.visibility.allows_class(point.value, point.special) {
+                        if !self
+                            .pane
+                            .geo
+                            .visibility
+                            .allows_class(point.value, point.special)
+                        {
                             continue;
                         }
                         let p = project(origin, map_size, view, point.longitude, point.latitude);
@@ -1044,18 +644,8 @@ impl App {
             };
             with_seamless_footprint_fills(&draw, filled_footprints, draw_points);
         }
-        let mut render_badge: Option<(&'static str, String)> = None;
-        if self.session.pending_export.is_none() {
-            if let Some(Ok(data)) = map_data {
-                let current = self
-                    .geo
-                    .map_cache
-                    .as_ref()
-                    .is_some_and(|(cached, _)| key.as_ref() == Some(cached));
-                let (status, detail) = geo_render_badge(data, current);
-                render_badge = Some((status, detail));
-            }
-        }
+        let render_badge =
+            geo_figure_render_badge(map_data, key.as_ref(), &self.pane.geo.map_cache, exporting);
         let nearest =
             nearest.map(|(point, _)| (point.latitude, point.longitude, point.value, point.special));
         if self.settings.map_grid_labels {
@@ -1074,141 +664,93 @@ impl App {
                 frame_size,
                 view,
                 &self.settings.pics_sites,
-                self.geo.selected_site_group.as_deref(),
-                self.geo.selected_pics,
+                self.pane.geo.selected_site_group.as_deref(),
+                self.pane.geo.selected_pics,
                 palette,
                 !captured,
             )
         } else {
             false
         };
-        if let Some((status, detail)) = render_badge {
-            draw_resolution_control(
+        if map_ok {
+            draw_value_badge(
                 ui,
-                &ui.get_window_draw_list(),
                 palette,
                 frame_min,
                 frame_max,
-                status,
-                &detail,
-                resolution_limit,
-                &mut self.geo.resolution,
-                self.settings.tutorial_tips,
-                "map",
-                exporting,
+                &value_name,
+                value_units.as_deref(),
             );
         }
+        draw_geo_figure_resolution_badge(
+            ui,
+            palette,
+            frame_min,
+            frame_max,
+            render_badge,
+            resolution_limit,
+            &mut self.pane.geo.resolution,
+            self.settings.tutorial_tips,
+            "map",
+            exporting,
+        );
         if map_ok {
-            let legend_x = cursor[0] + map_area[0] + legend_gap;
-            let legend_origin = if exporting {
-                [legend_x, cursor[1]]
-            } else {
-                [
-                    legend_x,
-                    cursor[1] + plot_nav_height(encoding_supported, true),
-                ]
-            };
-            let legend_size = if exporting {
-                [legend_width, map_area[1]]
-            } else {
-                [
-                    legend_width,
-                    (map_area[1] - plot_nav_height(encoding_supported, true)).max(1.0),
-                ]
-            };
-            export_legend_rect = Some([legend_x, cursor[1], legend_width, map_area[1]]);
-            draw_heatmap_legend(
+            let legend = layout.legend_geometry(encoding_supported, exporting);
+            export_legend_rect = Some(legend.export_rect);
+            draw_geo_figure_legend(
                 ui,
                 "world",
-                legend_origin,
-                legend_size,
-                &value_label,
-                self.dataset
-                    .label_metadata
-                    .units
-                    .as_deref()
-                    .filter(|_| self.settings.show_value_units),
-                &mut self.geo.map_colorbar,
+                legend,
+                value_units.as_deref(),
+                &mut self.pane.geo.map_colorbar,
                 &mut resolved,
                 &mut log_scale,
-                false,
-                self.settings.data_colormap(),
-                palette,
-                self.settings.display_decimals,
-                self.settings.tutorial_tips,
-                !exporting,
-                self.settings.colorbar_range_drag,
+                exporting,
+                &self.settings,
             );
-            if let Some((latitude, longitude, value, special)) = nearest.filter(|_| !hovered_pics) {
-                show_plain_tip(
-                    ui,
-                    &format!(
-                        "Lat {:.3}°, Lon {:.3}°\n{}: {}",
-                        latitude,
-                        longitude,
-                        if aggregated { "Mean value" } else { "Value" },
-                        self.dataset.label_metadata.value_tooltip(
-                            &format_value(value, self.settings.display_decimals),
-                            special,
-                            &self.settings
-                        )
-                    ),
-                );
-            }
-        }
-        if let Some(error) = map_error {
-            inline_error(
+            show_geo_nearest_tooltip(
                 ui,
-                &self.settings.palette,
-                format!("Map unavailable: {error}"),
-            );
-        } else if !map_ok && source.is_none() {
-            empty_state(
-                ui,
-                &self.settings.palette,
-                "Select a geolocated dataset to show observations.",
+                nearest,
+                aggregated,
+                hovered_pics,
+                &self.pane.label_metadata,
+                &self.settings,
             );
         }
-        self.session.figure_legend_rect = export_legend_rect;
-        self.geo.map_log_scale = log_scale;
-        let nav_width = legend_width;
-        let (nav, visibility_changed) = if exporting {
-            (PlotNavAction::None, ValueVisibilityChange::default())
-        } else {
-            draw_visibility_navigation(
-                ui,
-                "world",
-                [cursor[0] + available[0] - nav_width, cursor[1]],
-                nav_width,
-                self.geo.map_viewport.zoom,
-                &mut self.geo.visibility,
-                palette,
-                self.settings.tutorial_tips,
-                Some(source.is_some()),
-                encoding_supported,
-            )
-        };
-        if visibility_changed.encoding_changed {
-            self.workspace.value_visibility.encoding = self.geo.visibility.encoding;
-            self.invalidate_value_encoding_caches();
-        }
-        if visibility_changed.changed {
-            self.profile.cache = None;
-        }
+        draw_geo_figure_status(
+            ui,
+            GeoFigureKind::Map,
+            &self.settings.palette,
+            map_ok,
+            map_error.as_deref(),
+            source.is_some(),
+        );
+        self.pane.figure_legend_rect = export_legend_rect;
+        self.pane.geo.map_log_scale = log_scale;
+        let nav = self.draw_geo_figure_navigation(
+            ui,
+            "world",
+            [cursor[0] + available[0] - legend_width, cursor[1]],
+            legend_width,
+            self.pane.geo.map_viewport.zoom,
+            exporting,
+            source.is_some(),
+            encoding_supported,
+        );
         match nav {
             PlotNavAction::Reset => {
-                self.geo.map_auto_fit_pending = false;
-                self.geo.map_viewport = MapViewport::default();
+                self.pane.geo.map_auto_fit_pending = false;
+                self.pane.geo.map_viewport = MapViewport::default();
             }
             PlotNavAction::Center => {
-                self.geo.map_auto_fit_pending = true;
+                self.pane.geo.map_auto_fit_pending = true;
                 self.try_fit_map_dataset(key.as_ref(), options.scan_filter);
             }
             PlotNavAction::ZoomOut | PlotNavAction::ZoomIn => {
-                self.geo.map_auto_fit_pending = false;
+                self.pane.geo.map_auto_fit_pending = false;
                 let step = if nav == PlotNavAction::ZoomIn { 1 } else { -1 };
                 let center = [origin[0] + map_size[0] * 0.5, origin[1] + map_size[1] * 0.5];
-                self.geo.map_viewport.zoom_at(
+                self.pane.geo.map_viewport.zoom_at(
                     origin,
                     map_size,
                     center,
@@ -1219,53 +761,23 @@ impl App {
             PlotNavAction::None => {}
         }
         ui.set_cursor_screen_pos(controls_cursor);
-        let slice_axis_name = source
-            .as_ref()
-            .map_or("axis 0", |source| source.slice_axis_name.as_str());
-        let pinned_axis_name = source
-            .as_ref()
-            .map_or("axis 3", |source| source.pinned_axis_name.as_str());
-        let changes = draw_geo_controls(
-            ui,
-            "map",
-            &mut self.geo.map_controls,
-            source.as_ref().map(|source| source.shape.as_slice()),
-            slice_axis_name,
-            pinned_axis_name,
-            source.as_ref().map_or(["", ""], |source| {
-                [
-                    source.slice_axis_tip.as_str(),
-                    source.pinned_axis_tip.as_str(),
-                ]
-            }),
-            has_pixel_bounds,
-            source
-                .as_ref()
-                .is_some_and(|source| source.geolocation.scan_direction.is_some()),
-            &mut self.geo.selected_pics,
-            &mut self.geo.selected_site_group,
-            &self.settings,
-        );
-        if changes.site_changed {
-            self.geo.map_auto_fit_pending = false;
+        if self.draw_geo_figure_controls(ui, GeoFigureKind::Map, source.as_ref()) {
+            self.pane.geo.map_auto_fit_pending = false;
             if let Some(site) = self
+                .pane
                 .geo
                 .selected_pics
                 .checked_sub(1)
                 .and_then(|index| self.settings.pics_sites.get(index))
             {
-                self.geo.map_viewport.center = site.center;
-                self.geo.map_viewport.zoom = self.settings.map_site_zoom;
-                self.geo.map_viewport.clamp();
+                self.pane.geo.map_viewport.center = site.center;
+                self.pane.geo.map_viewport.zoom = self.settings.map_site_zoom;
+                self.pane.geo.map_viewport.clamp();
             } else {
-                self.geo.map_viewport = MapViewport::default();
+                self.pane.geo.map_viewport = MapViewport::default();
             }
         }
-        if changes.refresh_data {
-            self.geo.map_job.cancel();
-            self.geo.map_load_generation.fetch_add(1, Ordering::Relaxed);
-        }
         // Use the measured footer on the next frame so controls meet the bottom edge.
-        self.geo.map_footer_height = (ui.cursor_pos_y() - content_start_y - map_area[1]).max(1.0);
+        self.pane.geo.map_footer_height = layout.footer_height(ui);
     }
 }

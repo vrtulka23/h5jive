@@ -112,7 +112,7 @@ impl App {
             .unwrap_or(ExportFormat::Png);
         let filename = format!(
             "h5jive-{stem}-{}.{}",
-            self.workspace.view.key(),
+            self.pane.view.key(),
             format.extension()
         );
         self.session.export_dialog = Some(ExportDialog {
@@ -222,9 +222,9 @@ impl App {
         include_title: bool,
     ) -> Result<PendingExport, String> {
         let selection = self.session.selection.as_ref();
-        let geo_options = match self.workspace.view {
-            ViewMode::WorldMap => Some(self.geo.map_controls.applied),
-            ViewMode::Globe => Some(self.geo.globe_controls.applied),
+        let geo_options = match self.pane.view {
+            ViewMode::WorldMap => Some(self.pane.geo.map_controls.applied),
+            ViewMode::Globe => Some(self.pane.geo.globe_controls.applied),
             _ => None,
         };
         if selection.is_none() && !geo_options.is_some_and(|options| options.show_pics) {
@@ -241,15 +241,15 @@ impl App {
                 display_path(parent)
             ));
         }
-        let figure_rect = self.session.figure_rect;
+        let figure_rect = self.pane.figure_rect;
         if !figure_rect_ready(figure_rect) {
             return Err("The current figure is not ready to export yet. Try again.".into());
         }
-        let legend_rect = self.session.figure_legend_rect;
+        let legend_rect = self.pane.figure_legend_rect;
         if legend_rect.is_some_and(|rect| !figure_rect_ready(rect)) {
             return Err("The figure legend is not ready to export yet. Try again.".into());
         }
-        let title = format!("{} | H5Jive", self.workspace.view.title());
+        let title = format!("{} | H5Jive", self.pane.view.title());
         let mut source = None;
         let mut dataset_path = None;
         let mut details = Vec::new();
@@ -271,21 +271,21 @@ impl App {
         if geo_options.is_some_and(|options| options.show_pics) {
             details.push("PICS site source: runtime DIPL catalog".into());
         }
-        match self.workspace.view {
+        match self.pane.view {
             ViewMode::Slice2d | ViewMode::Data => {
-                let slice = if self.workspace.view == ViewMode::Slice2d {
-                    self.heatmap.applied_slice.as_ref()
+                let slice = if self.pane.view == ViewMode::Slice2d {
+                    self.pane.heatmap.applied_slice.as_ref()
                 } else {
-                    self.dataset.applied_table.as_ref()
+                    self.pane.applied_table.as_ref()
                 };
                 if let Some(slice) = slice {
                     let rows = slice
                         .row_axis
-                        .map(|axis| axis_name(&self.dataset.axis_names, axis))
+                        .map(|axis| axis_name(&self.pane.axis_names, axis))
                         .unwrap_or_else(|| "None".into());
                     let mut summary = format!(
                         "Rows: {rows}; columns: {}",
-                        axis_name(&self.dataset.axis_names, slice.column_axis)
+                        axis_name(&self.pane.axis_names, slice.column_axis)
                     );
                     let pins = slice
                         .pinned
@@ -295,7 +295,7 @@ impl App {
                             Some(*axis) != slice.row_axis && *axis != slice.column_axis
                         })
                         .map(|(axis, index)| {
-                            format!("{}={index}", axis_name(&self.dataset.axis_names, axis))
+                            format!("{}={index}", axis_name(&self.pane.axis_names, axis))
                         })
                         .collect::<Vec<_>>();
                     if !pins.is_empty() {
@@ -305,15 +305,15 @@ impl App {
                 }
             }
             ViewMode::Profiles1d => {
-                if let Some(slice) = &self.profile.applied_slice {
+                if let Some(slice) = &self.pane.profile.applied_slice {
                     let mut summary = format!(
                         "Profile: {}",
-                        axis_name(&self.dataset.axis_names, slice.x_axis)
+                        axis_name(&self.pane.axis_names, slice.x_axis)
                     );
                     if let Some(axis) = slice.y_axis {
                         summary.push_str(&format!(
                             "; compare across {}: {}",
-                            axis_name(&self.dataset.axis_names, axis),
+                            axis_name(&self.pane.axis_names, axis),
                             slice.y_indexes
                         ));
                     }
@@ -323,7 +323,7 @@ impl App {
                         .enumerate()
                         .filter(|(axis, _)| *axis != slice.x_axis && Some(*axis) != slice.y_axis)
                         .map(|(axis, index)| {
-                            format!("{}={index}", axis_name(&self.dataset.axis_names, axis))
+                            format!("{}={index}", axis_name(&self.pane.axis_names, axis))
                         })
                         .collect::<Vec<_>>();
                     if !pins.is_empty() {
@@ -344,18 +344,18 @@ impl App {
                 ));
             }
             ViewMode::Spatial3d => {
-                if let Some(slice) = &self.volume.applied_slice {
+                if let Some(slice) = &self.pane.volume.applied_slice {
                     let axes = slice
                         .axes
                         .iter()
                         .flatten()
-                        .map(|&axis| axis_name(&self.dataset.axis_names, axis))
+                        .map(|&axis| axis_name(&self.pane.axis_names, axis))
                         .collect::<Vec<_>>();
                     let mut summary = format!("Axes: {}", axes.join(", "));
                     if let Some(hidden) = slice.hidden {
                         summary.push_str(&format!(
                             "; pinned: {}={}",
-                            axis_name(&self.dataset.axis_names, hidden),
+                            axis_name(&self.pane.axis_names, hidden),
                             slice.pinned
                         ));
                     }

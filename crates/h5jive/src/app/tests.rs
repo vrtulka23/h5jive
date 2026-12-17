@@ -8,9 +8,9 @@ use super::{
     redraw_interval_for_display, redraw_mode_for_display, resolve_startup_selection,
     scan_heatmap_range, scan_heatmap_ranges, settings_help, uses_parent_console,
     validate_data_color_profile, AppNotice, AttributeValue, ColormapPreset, File, GeoViewControls,
-    MapViewport, NoticeCenter, NoticeKind, PinnedDefault, ProfileBin, ProfileData, ProfileLine,
-    ProfileSlice, ScanFilter, Selection, Settings, SpecialValue, TableSlice, ThemeColors,
-    ValueVisibility, ViewMode, VolumeSlice, WorkspaceMode, NOTICE_DISPLAY,
+    MapLoadRequest, MapViewport, NoticeCenter, NoticeKind, PinnedDefault, ProfileBin, ProfileData,
+    ProfileLine, ProfileSlice, ScanFilter, Selection, Settings, SpecialValue, TableSlice,
+    ThemeColors, ValueVisibility, ViewMode, VolumeSlice, WorkspaceMode, NOTICE_DISPLAY,
 };
 use dear_app::{wgpu, RedrawMode};
 use h5jive_data::ScanDirectionClass;
@@ -716,7 +716,8 @@ fn mock_scan_flags_reach_map_pixels_when_available() {
             .unwrap()
             .unwrap();
         let shape = file.dataset_info(path).unwrap().shape;
-        let map = load_map_data(&file, path, &shape, &geo, Some(0), 0, 30_000).unwrap();
+        let request = MapLoadRequest::new(path, &shape, &geo, 30_000).time(Some(0));
+        let map = load_map_data(&file, &request).unwrap();
         let forward = map
             .points
             .iter()
@@ -1537,7 +1538,8 @@ fn lin_log_example_preserves_ranges_in_volumes_and_maps() {
         assert!(geolocation.deduce_bounds, "{path}");
         assert_eq!(geolocation.latitude, "/lat");
         assert_eq!(geolocation.longitude, "/lon");
-        let map = load_map_data(&file, path, &shape, &geolocation, None, 0, 30_000).unwrap();
+        let request = MapLoadRequest::new(path, &shape, &geolocation, 30_000);
+        let map = load_map_data(&file, &request).unwrap();
         assert!(!map.points.is_empty(), "{path}");
         assert!(
             map.points.iter().all(|point| point.special.is_none()),

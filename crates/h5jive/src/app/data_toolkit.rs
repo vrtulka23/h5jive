@@ -35,13 +35,13 @@ impl App {
     }
 
     pub(super) fn ensure_coordinates_loaded(&mut self, selection: &Selection) {
-        if self.dataset.coordinates_cache.is_some() {
+        if self.pane.coordinates_cache.is_some() {
             return;
         }
         let is_dataset = find_entry(&self.session.files[selection.file].tree, &selection.path)
             .is_some_and(|entry| matches!(entry.kind, Kind::Dataset { .. }));
         if !is_dataset {
-            self.dataset.coordinates_cache = Some(Ok(Vec::new()));
+            self.pane.coordinates_cache = Some(Ok(Vec::new()));
             return;
         }
         let result = self.session.files[selection.file]
@@ -53,11 +53,11 @@ impl App {
                 format!("Could not read coordinate metadata: {error}"),
             );
         }
-        self.dataset.coordinates_cache = Some(result);
+        self.pane.coordinates_cache = Some(result);
     }
 
     pub(super) fn cached_coordinate_label(&self, axis: usize, index: usize) -> String {
-        self.dataset
+        self.pane
             .coordinate_value_cache
             .get(&(axis, index))
             .and_then(Option::as_ref)
@@ -102,7 +102,7 @@ impl App {
         selection: &Selection,
     ) -> Option<&[CoordinateAxis]> {
         self.ensure_coordinates_loaded(selection);
-        self.dataset
+        self.pane
             .coordinates_cache
             .as_ref()?
             .as_ref()
@@ -129,12 +129,12 @@ impl App {
         };
         if (start..start + count).any(|index| {
             !self
-                .dataset
+                .pane
                 .coordinate_value_cache
                 .contains_key(&(axis, index))
         }) {
-            if self.dataset.coordinate_value_cache.len() + count > 8192 {
-                self.dataset.coordinate_value_cache.clear();
+            if self.pane.coordinate_value_cache.len() + count > 8192 {
+                self.pane.coordinate_value_cache.clear();
             }
             let rank = match self.session.files[selection.file].dataset_info(&variable) {
                 Ok(info) => info.shape.len(),
@@ -171,14 +171,14 @@ impl App {
                         }
                     })
                 });
-                self.dataset
+                self.pane
                     .coordinate_value_cache
                     .insert((axis, start + offset), value);
             }
         }
         (start..start + count)
             .map(|index| {
-                self.dataset
+                self.pane
                     .coordinate_value_cache
                     .get(&(axis, index))
                     .and_then(|value| value.as_ref())

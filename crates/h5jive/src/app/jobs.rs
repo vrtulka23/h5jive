@@ -6,69 +6,76 @@ impl App {
     }
 
     pub(super) fn note_heatmap_navigation(&mut self) {
-        self.heatmap.navigation_at = Some(Instant::now());
-        let tile_cancelled = self.heatmap.tile_job.reset();
-        let view_cancelled = self.heatmap.view_overview_job.reset();
+        self.pane.heatmap.navigation_at = Some(Instant::now());
+        let tile_cancelled = self.pane.heatmap.tile_job.reset();
+        let view_cancelled = self.pane.heatmap.view_overview_job.reset();
         if tile_cancelled || view_cancelled {
-            self.heatmap
+            self.pane
+                .heatmap
                 .refine_generation
                 .fetch_add(1, Ordering::Relaxed);
         }
     }
 
     pub(super) fn note_volume_zoom(&mut self) {
-        self.volume.navigation_at = Some(Instant::now());
-        let overview = self.volume.applied_slice.as_ref();
+        self.pane.volume.navigation_at = Some(Instant::now());
+        let overview = self.pane.volume.applied_slice.as_ref();
         if self
+            .pane
             .volume
             .job
             .key()
             .is_some_and(|key| Some(&key.slice) != overview)
         {
-            self.volume
+            self.pane
+                .volume
                 .refine_generation
                 .fetch_add(1, Ordering::Relaxed);
-            self.volume.job.reset();
+            self.pane.volume.job.reset();
         }
-        if self.volume.raster_job.take().is_some() {
-            self.volume
+        if self.pane.volume.raster_job.take().is_some() {
+            self.pane
+                .volume
                 .raster_generation
                 .fetch_add(1, Ordering::Relaxed);
         }
     }
 
     pub(super) fn switch_view(&mut self, view: ViewMode) {
-        if self.workspace.view == view {
+        if self.pane.view == view {
             return;
         }
-        let keep_map_job = matches!(self.workspace.view, ViewMode::WorldMap | ViewMode::Globe)
+        let keep_map_job = matches!(self.pane.view, ViewMode::WorldMap | ViewMode::Globe)
             && matches!(view, ViewMode::WorldMap | ViewMode::Globe);
-        self.workspace
+        self.pane
             .view_load_generation
             .fetch_add(1, Ordering::Relaxed);
-        self.heatmap.tile_job.reset();
-        self.heatmap.overview_job.reset();
-        self.heatmap.view_overview_job.reset();
-        self.heatmap.range_job.reset();
-        self.profile.job.reset();
-        self.volume.job.reset();
-        self.volume.raster_job = None;
-        self.volume.raster_cancelled = None;
+        self.pane.heatmap.tile_job.reset();
+        self.pane.heatmap.overview_job.reset();
+        self.pane.heatmap.view_overview_job.reset();
+        self.pane.heatmap.range_job.reset();
+        self.pane.profile.job.reset();
+        self.pane.volume.job.reset();
+        self.pane.volume.raster_job = None;
+        self.pane.volume.raster_cancelled = None;
         if !keep_map_job {
-            self.geo.map_job.reset();
-            self.geo.map_load_generation.fetch_add(1, Ordering::Relaxed);
+            self.pane.geo.map_job.reset();
+            self.pane
+                .geo
+                .map_load_generation
+                .fetch_add(1, Ordering::Relaxed);
         }
         if !matches!(view, ViewMode::WorldMap | ViewMode::Globe) {
-            self.geo.earth_background_job.reset();
+            self.pane.geo.earth_background_job.reset();
         }
-        self.heatmap.navigation_at = None;
-        self.volume.navigation_at = None;
-        self.workspace.view = view;
+        self.pane.heatmap.navigation_at = None;
+        self.pane.volume.navigation_at = None;
+        self.pane.view = view;
         if let Some(active) = self.workspace.dual_view.as_ref().map(|dual| dual.active) {
             self.workspace.dual_views[active] = Some(view);
         }
         if view != ViewMode::Globe {
-            self.geo.globe_rotation = None;
+            self.pane.geo.globe_rotation = None;
         }
     }
 
@@ -94,6 +101,7 @@ impl App {
         allow_start: bool,
     ) {
         if let Some((running, image)) = self
+            .pane
             .heatmap
             .tile_job
             .poll("Could not load 2D tile: worker stopped unexpectedly.")
@@ -105,15 +113,22 @@ impl App {
                     .error(format!("Could not load 2D tile: {error}"));
             }
             if let Ok(data) = &image {
-                self.heatmap.tiles.retain(|(cached, _)| cached != &running);
-                self.heatmap.tiles.push((running.clone(), Arc::clone(data)));
-                if self.heatmap.tiles.len() > 4 {
-                    self.heatmap.tiles.remove(0);
+                self.pane
+                    .heatmap
+                    .tiles
+                    .retain(|(cached, _)| cached != &running);
+                self.pane
+                    .heatmap
+                    .tiles
+                    .push((running.clone(), Arc::clone(data)));
+                if self.pane.heatmap.tiles.len() > 4 {
+                    self.pane.heatmap.tiles.remove(0);
                 }
             }
-            self.heatmap.cache = Some((running, image));
+            self.pane.heatmap.cache = Some((running, image));
         }
         if self
+            .pane
             .heatmap
             .cache
             .as_ref()
@@ -121,14 +136,20 @@ impl App {
         {
             return;
         }
-        if let Some((_, image)) = self.heatmap.tiles.iter().find(|(cached, _)| cached == &key) {
-            self.heatmap.cache = Some((key, Ok(Arc::clone(image))));
+        if let Some((_, image)) = self
+            .pane
+            .heatmap
+            .tiles
+            .iter()
+            .find(|(cached, _)| cached == &key)
+        {
+            self.pane.heatmap.cache = Some((key, Ok(Arc::clone(image))));
             return;
         }
-        if self.heatmap.tile_job.is_cancelled_for(&key) {
+        if self.pane.heatmap.tile_job.is_cancelled_for(&key) {
             return;
         }
-        if self.heatmap.tile_job.is_busy() || !allow_start {
+        if self.pane.heatmap.tile_job.is_busy() || !allow_start {
             return;
         }
         let file_path = self.session.file_paths[key.file].clone();
@@ -137,11 +158,11 @@ impl App {
         let bounds = key.bounds;
         let shape = shape.to_vec();
         let encoding = key.version.encoding;
-        let generation = Arc::clone(&self.workspace.view_load_generation);
+        let generation = Arc::clone(&self.pane.view_load_generation);
         let expected = generation.load(Ordering::Relaxed);
-        let refinement = Arc::clone(&self.heatmap.refine_generation);
+        let refinement = Arc::clone(&self.pane.heatmap.refine_generation);
         let expected_refinement = refinement.load(Ordering::Relaxed);
-        self.heatmap.tile_job.start(key, move |job_cancelled| {
+        self.pane.heatmap.tile_job.start(key, move |job_cancelled| {
             let cancelled = || {
                 job_cancelled()
                     || generation.load(Ordering::Relaxed) != expected
@@ -182,6 +203,7 @@ impl App {
             grid,
         };
         if self
+            .pane
             .heatmap
             .overview_cache
             .as_ref()
@@ -189,41 +211,44 @@ impl App {
         {
             return;
         }
-        if self.heatmap.overview_job.is_cancelled_for(&key) {
+        if self.pane.heatmap.overview_job.is_cancelled_for(&key) {
             return;
         }
-        self.heatmap.overview_cache = None;
-        if self.heatmap.overview_job.key() == Some(&key) {
-            if let Some(error) = self
-                .heatmap
-                .overview_job
-                .finish_into(&mut self.heatmap.overview_cache, "Overview worker stopped")
-            {
+        self.pane.heatmap.overview_cache = None;
+        if self.pane.heatmap.overview_job.key() == Some(&key) {
+            if let Some(error) = self.pane.heatmap.overview_job.finish_into(
+                &mut self.pane.heatmap.overview_cache,
+                "Overview worker stopped",
+            ) {
                 self.session
                     .notices
                     .error(format!("Could not load 2D overview: {error}"));
             }
             return;
         }
-        self.heatmap.overview_job.cancel();
+        self.pane.heatmap.overview_job.cancel();
         let file_path = self.session.file_paths[selection.file].clone();
         let path = selection.path.clone();
         let shape = shape.to_vec();
         let slice = slice.clone();
         let encoding = key.version.encoding;
-        let generation = Arc::clone(&self.workspace.view_load_generation);
+        let generation = Arc::clone(&self.pane.view_load_generation);
         let expected = generation.load(Ordering::Relaxed);
-        self.heatmap.overview_job.start(key, move |job_cancelled| {
-            let cancelled = || job_cancelled() || generation.load(Ordering::Relaxed) != expected;
-            if cancelled() {
-                return Err("2D overview work was cancelled".into());
-            }
-            open_dataset_reader(&file_path).and_then(|file| {
-                load_heatmap_overview_with_cancel(
-                    &file, &path, &shape, &slice, bounds, grid, encoding, &cancelled,
-                )
-            })
-        });
+        self.pane
+            .heatmap
+            .overview_job
+            .start(key, move |job_cancelled| {
+                let cancelled =
+                    || job_cancelled() || generation.load(Ordering::Relaxed) != expected;
+                if cancelled() {
+                    return Err("2D overview work was cancelled".into());
+                }
+                open_dataset_reader(&file_path).and_then(|file| {
+                    load_heatmap_overview_with_cancel(
+                        &file, &path, &shape, &slice, bounds, grid, encoding, &cancelled,
+                    )
+                })
+            });
     }
 
     pub(super) fn poll_heatmap_view_overview(
@@ -244,6 +269,7 @@ impl App {
             grid,
         };
         if self
+            .pane
             .heatmap
             .view_overview_cache
             .as_ref()
@@ -251,13 +277,13 @@ impl App {
         {
             return;
         }
-        if self.heatmap.view_overview_job.is_cancelled_for(&key) {
+        if self.pane.heatmap.view_overview_job.is_cancelled_for(&key) {
             return;
         }
-        self.heatmap.view_overview_cache = None;
-        if self.heatmap.view_overview_job.key() == Some(&key) {
-            if let Some(error) = self.heatmap.view_overview_job.finish_into(
-                &mut self.heatmap.view_overview_cache,
+        self.pane.heatmap.view_overview_cache = None;
+        if self.pane.heatmap.view_overview_job.key() == Some(&key) {
+            if let Some(error) = self.pane.heatmap.view_overview_job.finish_into(
+                &mut self.pane.heatmap.view_overview_cache,
                 "2D view worker stopped",
             ) {
                 self.session
@@ -266,8 +292,9 @@ impl App {
             }
             return;
         }
-        if self.heatmap.view_overview_job.cancel() {
-            self.heatmap
+        if self.pane.heatmap.view_overview_job.cancel() {
+            self.pane
+                .heatmap
                 .refine_generation
                 .fetch_add(1, Ordering::Relaxed);
         }
@@ -279,11 +306,12 @@ impl App {
         let shape = shape.to_vec();
         let slice = slice.clone();
         let encoding = key.version.encoding;
-        let generation = Arc::clone(&self.workspace.view_load_generation);
+        let generation = Arc::clone(&self.pane.view_load_generation);
         let expected = generation.load(Ordering::Relaxed);
-        let refinement = Arc::clone(&self.heatmap.refine_generation);
+        let refinement = Arc::clone(&self.pane.heatmap.refine_generation);
         let expected_refinement = refinement.load(Ordering::Relaxed);
-        self.heatmap
+        self.pane
+            .heatmap
             .view_overview_job
             .start(key, move |job_cancelled| {
                 let cancelled = || {
@@ -319,6 +347,7 @@ impl App {
             slice: slice.clone(),
         };
         if self
+            .pane
             .heatmap
             .range_cache
             .as_ref()
@@ -326,15 +355,16 @@ impl App {
         {
             return;
         }
-        if self.heatmap.range_job.is_cancelled_for(&key) {
+        if self.pane.heatmap.range_job.is_cancelled_for(&key) {
             return;
         }
-        self.heatmap.range_cache = None;
-        if self.heatmap.range_job.key() == Some(&key) {
+        self.pane.heatmap.range_cache = None;
+        if self.pane.heatmap.range_job.key() == Some(&key) {
             if let Some(error) = self
+                .pane
                 .heatmap
                 .range_job
-                .finish_into(&mut self.heatmap.range_cache, "Range worker stopped")
+                .finish_into(&mut self.pane.heatmap.range_cache, "Range worker stopped")
             {
                 self.session
                     .notices
@@ -342,25 +372,29 @@ impl App {
             }
             return;
         }
-        self.heatmap.range_job.cancel();
+        self.pane.heatmap.range_job.cancel();
         let file_path = self.session.file_paths[selection.file].clone();
         let path = selection.path.clone();
         let shape = shape.to_vec();
         let slice = slice.clone();
         let encoding = key.version.encoding;
-        let generation = Arc::clone(&self.workspace.view_load_generation);
+        let generation = Arc::clone(&self.pane.view_load_generation);
         let expected = generation.load(Ordering::Relaxed);
-        self.heatmap.range_job.start(key, move |job_cancelled| {
-            let cancelled = || job_cancelled() || generation.load(Ordering::Relaxed) != expected;
-            if cancelled() {
-                return Err("2D range work was cancelled".into());
-            }
-            open_dataset_reader(&file_path).and_then(|file| {
-                scan_heatmap_ranges_with_cancel(&file, &path, &shape, &slice, encoding, &|| {
-                    cancelled()
+        self.pane
+            .heatmap
+            .range_job
+            .start(key, move |job_cancelled| {
+                let cancelled =
+                    || job_cancelled() || generation.load(Ordering::Relaxed) != expected;
+                if cancelled() {
+                    return Err("2D range work was cancelled".into());
+                }
+                open_dataset_reader(&file_path).and_then(|file| {
+                    scan_heatmap_ranges_with_cancel(&file, &path, &shape, &slice, encoding, &|| {
+                        cancelled()
+                    })
                 })
-            })
-        });
+            });
     }
 
     pub(super) fn poll_profile(
@@ -371,7 +405,7 @@ impl App {
         resolution: ProfileResolution,
     ) {
         let visibility = ValueVisibility {
-            encoding: self.workspace.value_visibility.encoding,
+            encoding: self.pane.value_visibility.encoding,
             ..ValueVisibility::default()
         };
         let mut key = ProfileKey {
@@ -389,52 +423,59 @@ impl App {
                 && other.visibility == key.visibility
         };
         let source_changed = self
+            .pane
             .profile
             .job
             .key()
             .is_some_and(|active| !same_source(active))
             || self
+                .pane
                 .profile
                 .cache
                 .as_ref()
                 .is_some_and(|(cached, _)| !same_source(cached))
             || self
+                .pane
                 .profile
                 .full_cache
                 .as_ref()
                 .is_some_and(|(cached, _)| !same_source(cached));
         let resolution_changed = self
+            .pane
             .profile
             .job
             .key()
             .is_some_and(|active| active.resolution != resolution)
             || self
+                .pane
                 .profile
                 .cache
                 .as_ref()
                 .is_some_and(|(cached, _)| cached.resolution != resolution)
             || self
+                .pane
                 .profile
                 .full_cache
                 .as_ref()
                 .is_some_and(|(cached, _)| cached.resolution != resolution);
         if source_changed {
-            self.profile.job.reset();
-            self.profile.full_cache = None;
-            self.profile.cache = None;
-            self.profile.navigation = ProfileNavigation::default();
+            self.pane.profile.job.reset();
+            self.pane.profile.full_cache = None;
+            self.pane.profile.cache = None;
+            self.pane.profile.navigation = ProfileNavigation::default();
         } else if resolution_changed {
-            self.profile.job.reset();
-            self.profile.full_cache = None;
-            self.profile.cache = None;
+            self.pane.profile.job.reset();
+            self.pane.profile.full_cache = None;
+            self.pane.profile.cache = None;
         }
         while let Some((running, event)) = self
+            .pane
             .profile
             .job
             .poll("Profile worker stopped unexpectedly.")
         {
             match event {
-                JobEvent::Progress(data) => self.profile.cache = Some((running, Ok(data))),
+                JobEvent::Progress(data) => self.pane.profile.cache = Some((running, Ok(data))),
                 JobEvent::Finished(result) => {
                     if let Err(error) = &result {
                         self.session
@@ -443,29 +484,32 @@ impl App {
                     }
                     if running.source_range == [0, shape[slice.x_axis]] {
                         if let Ok(data) = &result {
-                            self.profile.full_cache = Some((running.clone(), Arc::clone(data)));
+                            self.pane.profile.full_cache =
+                                Some((running.clone(), Arc::clone(data)));
                         }
                     }
-                    self.profile.cache = Some((running, result));
+                    self.pane.profile.cache = Some((running, result));
                 }
             }
         }
-        if self.profile.job.is_busy() && self.profile.full_cache.is_none() {
+        if self.pane.profile.job.is_busy() && self.pane.profile.full_cache.is_none() {
             return;
         }
-        if self.profile.full_cache.is_some() {
+        if self.pane.profile.full_cache.is_some() {
             key.source_range = self
+                .pane
                 .profile
                 .navigation
                 .viewport
                 .source_range(shape[slice.x_axis]);
             if key.source_range == [0, shape[slice.x_axis]] {
-                self.profile.job.reset();
-                let (full_key, data) = self.profile.full_cache.as_ref().unwrap();
-                self.profile.cache = Some((full_key.clone(), Ok(Arc::clone(data))));
+                self.pane.profile.job.reset();
+                let (full_key, data) = self.pane.profile.full_cache.as_ref().unwrap();
+                self.pane.profile.cache = Some((full_key.clone(), Ok(Arc::clone(data))));
                 return;
             }
             if self
+                .pane
                 .profile
                 .navigation
                 .changed_at
@@ -474,13 +518,14 @@ impl App {
                 return;
             }
         }
-        if self.profile.job.key() == Some(&key)
+        if self.pane.profile.job.key() == Some(&key)
             || self
+                .pane
                 .profile
                 .cache
                 .as_ref()
                 .is_some_and(|(cached, _)| cached == &key)
-            || self.profile.job.is_cancelled_for(&key)
+            || self.pane.profile.job.is_cancelled_for(&key)
         {
             return;
         }
@@ -491,37 +536,41 @@ impl App {
         let range = key.source_range;
         let max_bins = resolution.budget();
         let preview_total = resolution.preview_total();
-        let generation = Arc::clone(&self.workspace.view_load_generation);
+        let generation = Arc::clone(&self.pane.view_load_generation);
         let expected = generation.load(Ordering::Relaxed);
-        self.profile.job.start(key, move |job_cancelled, progress| {
-            let cancelled = || job_cancelled() || generation.load(Ordering::Relaxed) != expected;
-            let file = open_dataset_reader(&file_path)?;
-            if range == [0, shape[slice.x_axis]] && profile_needs_preview(&shape, &slice) {
-                let data = load_profile_preview_with_cancel(
+        self.pane
+            .profile
+            .job
+            .start(key, move |job_cancelled, progress| {
+                let cancelled =
+                    || job_cancelled() || generation.load(Ordering::Relaxed) != expected;
+                let file = open_dataset_reader(&file_path)?;
+                if range == [0, shape[slice.x_axis]] && profile_needs_preview(&shape, &slice) {
+                    let data = load_profile_preview_with_cancel(
+                        &file,
+                        &path,
+                        &shape,
+                        &slice,
+                        &visibility,
+                        preview_total,
+                        &cancelled,
+                    )?;
+                    if !progress(Arc::new(data)) {
+                        return Err("Profile work was cancelled".into());
+                    }
+                }
+                load_profile_range_with_cancel(
                     &file,
                     &path,
                     &shape,
                     &slice,
                     &visibility,
-                    preview_total,
+                    range,
+                    max_bins,
                     &cancelled,
-                )?;
-                if !progress(Arc::new(data)) {
-                    return Err("Profile work was cancelled".into());
-                }
-            }
-            load_profile_range_with_cancel(
-                &file,
-                &path,
-                &shape,
-                &slice,
-                &visibility,
-                range,
-                max_bins,
-                &cancelled,
-            )
-            .map(Arc::new)
-        });
+                )
+                .map(Arc::new)
+            });
     }
 
     pub(super) fn poll_statistics(&mut self, selection: &Selection) {
@@ -555,7 +604,7 @@ impl App {
             let dataset_path = selection.path.clone();
             let sample_limit = self.settings.statistics_sample_values;
             let bin_count = self.settings.histogram_bins;
-            let encoding = self.workspace.value_visibility.encoding;
+            let encoding = self.pane.value_visibility.encoding;
             self.dataset
                 .statistics_job
                 .start(requested, move |cancelled| {
@@ -592,7 +641,7 @@ impl App {
         }
         self.refresh_selected_view();
         if details_changed
-            && matches!(self.workspace.view, ViewMode::WorldMap | ViewMode::Globe)
+            && matches!(self.pane.view, ViewMode::WorldMap | ViewMode::Globe)
             && self.selected_geo_source().is_none()
         {
             self.switch_view(ViewMode::Data);
@@ -608,20 +657,20 @@ impl App {
                 None
             }
         });
-        let selection_changed = key != self.dataset.selection_key;
+        let selection_changed = key != self.pane.selection_key;
         if selection_changed {
-            self.dataset.selection_key = key;
-            self.volume.pan = [0.0, 0.0];
-            self.profile.navigation = ProfileNavigation::default();
-            self.heatmap.nav_override = None;
-            self.heatmap.tick_view = None;
-            self.heatmap.navigation_at = None;
-            self.volume.navigation_at = None;
+            self.pane.selection_key = key;
+            self.pane.volume.pan = [0.0, 0.0];
+            self.pane.profile.navigation = ProfileNavigation::default();
+            self.pane.heatmap.nav_override = None;
+            self.pane.heatmap.tick_view = None;
+            self.pane.heatmap.navigation_at = None;
+            self.pane.volume.navigation_at = None;
             self.clear_selected_dataset_views();
             self.reset_colorbar_ranges();
-            self.refresh_dataset_labels(self.dataset.selection_key.clone());
+            self.refresh_dataset_labels(self.pane.selection_key.clone());
         }
-        self.dataset.numeric_packing = self.dataset.selection_key.as_ref().and_then(|selection| {
+        self.pane.numeric_packing = self.pane.selection_key.as_ref().and_then(|selection| {
             self.session.files[selection.file]
                 .numeric_packing(&selection.path)
                 .ok()
@@ -639,7 +688,7 @@ impl App {
         });
         if selection_changed && selected_shape.is_some() {
             let mut first_is_time = self
-                .dataset
+                .pane
                 .axis_names
                 .first()
                 .is_some_and(|name| name.to_ascii_lowercase().contains("time"));
@@ -647,7 +696,7 @@ impl App {
                 if let Some(selection) = self.session.selection.clone() {
                     self.ensure_coordinates_loaded(&selection);
                     first_is_time = self
-                        .dataset
+                        .pane
                         .coordinates_cache
                         .as_ref()
                         .and_then(|result| result.as_ref().ok())
@@ -660,24 +709,24 @@ impl App {
                         });
                 }
             }
-            self.dataset.draft_table = selected_shape.as_deref().map(|shape| {
+            self.pane.draft_table = selected_shape.as_deref().map(|shape| {
                 TableSlice::with_leading_time(shape, first_is_time, self.settings.pinned_default)
             });
-            self.dataset.applied_table = self.dataset.draft_table.clone();
-            self.heatmap.draft_slice = selected_shape.as_deref().map(|shape| {
+            self.pane.applied_table = self.pane.draft_table.clone();
+            self.pane.heatmap.draft_slice = selected_shape.as_deref().map(|shape| {
                 TableSlice::for_heatmap(shape, first_is_time, self.settings.pinned_default)
             });
-            self.heatmap.applied_slice = self.heatmap.draft_slice.clone();
-            self.profile.draft_slice = selected_shape
+            self.pane.heatmap.applied_slice = self.pane.heatmap.draft_slice.clone();
+            self.pane.profile.draft_slice = selected_shape
                 .as_deref()
                 .map(|shape| ProfileSlice::new(shape, first_is_time, self.settings.pinned_default));
-            self.profile.applied_slice = self.profile.draft_slice.clone();
-            self.volume.draft_slice = selected_shape
+            self.pane.profile.applied_slice = self.pane.profile.draft_slice.clone();
+            self.pane.volume.draft_slice = selected_shape
                 .as_deref()
                 .map(|shape| VolumeSlice::new(shape, first_is_time, self.settings.pinned_default));
-            self.volume.applied_slice = self.volume.draft_slice.clone();
-            self.volume.draft_opacity = self.volume.opacity;
-            self.dataset.table_column_page = 0;
+            self.pane.volume.applied_slice = self.pane.volume.draft_slice.clone();
+            self.pane.volume.draft_opacity = self.pane.volume.opacity;
+            self.pane.table_column_page = 0;
         }
     }
 
@@ -731,7 +780,7 @@ impl App {
         if active == target {
             return;
         }
-        let previous_view = self.workspace.view;
+        let previous_view = self.pane.view;
         let existing = self
             .workspace
             .dual_view
@@ -751,7 +800,7 @@ impl App {
         inactive.swap_with_app(self);
         inactive.selection = previous_selection;
         self.workspace.dual_views[active] = Some(previous_view);
-        self.workspace.dual_views[target] = Some(self.workspace.view);
+        self.workspace.dual_views[target] = Some(self.pane.view);
         if let Some(dual) = self.workspace.dual_view.as_mut() {
             dual.active = target;
             dual.inactive = Some(inactive);
@@ -766,13 +815,13 @@ impl App {
             self.workspace
                 .dual_view
                 .as_ref()
-                .map_or((None, self.workspace.view), |dual| {
+                .map_or((None, self.pane.view), |dual| {
                     let other = 1 - dual.active;
                     (
                         dual.selections[other]
                             .clone()
                             .filter(|selection| self.session.files.get(selection.file).is_some()),
-                        self.workspace.dual_views[other].unwrap_or(self.workspace.view),
+                        self.workspace.dual_views[other].unwrap_or(self.pane.view),
                     )
                 });
         let existing = self
@@ -781,7 +830,7 @@ impl App {
             .as_mut()
             .and_then(|dual| dual.inactive.take());
         if let Some(existing) = existing {
-            if existing.selection == wanted && existing.view == wanted_view {
+            if existing.selection == wanted && existing.view() == wanted_view {
                 if let Some(dual) = self.workspace.dual_view.as_mut() {
                     dual.inactive = Some(existing);
                 }

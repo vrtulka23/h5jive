@@ -105,8 +105,8 @@ impl App {
         width: f32,
     ) {
         let staged = self.dataset.pending_cell_edits.get(&key).cloned();
-        let physical_values = self.dataset.numeric_packing.is_some()
-            && self.workspace.value_visibility.encoding == h5jive_data::ValueEncoding::Physical;
+        let physical_values = self.pane.numeric_packing.is_some()
+            && self.pane.value_visibility.encoding == h5jive_data::ValueEncoding::Physical;
         let cell_width = (width - 2.0 * TABLE_CELL_PADDING[0]).max(40.0);
         let cell_height = ui.frame_height();
         let editing = self
@@ -235,7 +235,7 @@ impl App {
             }));
         }
         let value_tip = if numeric_value {
-            self.dataset
+            self.pane
                 .label_metadata
                 .value_tooltip(&label, special, &self.settings)
         } else {

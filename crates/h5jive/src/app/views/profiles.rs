@@ -41,10 +41,10 @@ impl App {
                 return;
             }
         };
-        let height = (ui.content_region_avail()[1] - self.profile.footer_height)
+        let height = (ui.content_region_avail()[1] - self.pane.profile.footer_height)
             .max(self.settings.panel_min_height);
         let origin = ui.cursor_screen_pos();
-        self.session.view_rect = [origin[0], origin[1], ui.content_region_avail()[0], height];
+        self.pane.view_rect = [origin[0], origin[1], ui.content_region_avail()[0], height];
         ui.child_window("profile_plot_panel")
             .size([0.0, height])
             .build(ui, || {
@@ -58,32 +58,38 @@ impl App {
                 ui.table_next_row();
             }
             ui.table_next_column();
-            let pending =
-                DraftPair::new(&self.profile.draft_slice, &mut self.profile.applied_slice)
-                    .pending();
+            let pending = DraftPair::new(
+                &self.pane.profile.draft_slice,
+                &mut self.pane.profile.applied_slice,
+            )
+            .pending();
             if draw_update_button(ui, &self.settings, pending) {
-                if let Some(draft) = self.profile.draft_slice.as_ref() {
+                if let Some(draft) = self.pane.profile.draft_slice.as_ref() {
                     let valid = draft.y_axis.map_or(Ok(vec![0]), |axis| {
                         parse_profile_indexes(&draft.y_indexes, shape[axis])
                     });
                     if valid.is_ok() {
-                        DraftPair::new(&self.profile.draft_slice, &mut self.profile.applied_slice)
-                            .apply();
-                        self.profile.cache = None;
+                        DraftPair::new(
+                            &self.pane.profile.draft_slice,
+                            &mut self.pane.profile.applied_slice,
+                        )
+                        .apply();
+                        self.pane.profile.cache = None;
                     }
                 }
             }
         }
-        self.profile.footer_height = (ui.cursor_pos_y() - footer_start).max(1.0);
+        self.pane.profile.footer_height = (ui.cursor_pos_y() - footer_start).max(1.0);
     }
     pub(crate) fn draw_profile_controls(&mut self, ui: &Ui, shape: &[usize]) {
         let pinned = self
+            .pane
             .profile
             .draft_slice
             .as_ref()
             .map(|draft| draft.pinned.clone());
         let coordinate_labels = pinned.as_ref().map(|pinned| {
-            if self.profile.job.is_busy() {
+            if self.pane.profile.job.is_busy() {
                 self.cached_pinned_coordinate_labels(pinned)
             } else {
                 self.pinned_coordinate_labels(pinned)
@@ -91,10 +97,10 @@ impl App {
         });
         let tutorial_tips = self.settings.tutorial_tips;
         let error_color = self.settings.palette.notice_error;
-        let Some(draft) = self.profile.draft_slice.as_mut() else {
+        let Some(draft) = self.pane.profile.draft_slice.as_mut() else {
             return;
         };
-        let labels = control_axis_options(&self.dataset.coordinate_controls, shape);
+        let labels = control_axis_options(&self.pane.coordinate_controls, shape);
         let available = ui.content_region_avail()[0].max(1.0);
         let side_by_side = shape.len() > 1 && available >= 360.0;
         ui.text("X");
@@ -115,7 +121,7 @@ impl App {
         item_tip(
             ui,
             tutorial_tips,
-            control_axis_tip(&self.dataset.coordinate_controls, draft.x_axis),
+            control_axis_tip(&self.pane.coordinate_controls, draft.x_axis),
             "Choose the dimension to plot along the horizontal axis.",
         );
         if shape.len() > 1 {
@@ -131,7 +137,7 @@ impl App {
             profile_options.extend(profile_axes.iter().map(|&axis| {
                 format!(
                     "Compare across {}",
-                    control_axis_name(&self.dataset.coordinate_controls, axis)
+                    control_axis_name(&self.pane.coordinate_controls, axis)
                 )
             }));
             let mut profile_option = draft
@@ -152,7 +158,7 @@ impl App {
                     draft.y_indexes = draft.pinned[axis].to_string();
                 }
             }
-            item_tip(ui, tutorial_tips, draft.y_axis.map_or("Choose Single or Compare.", |axis| control_axis_tip(&self.dataset.coordinate_controls, axis)), "Single plots one line with every other axis pinned. Compare plots lines at the selected indexes of another axis.");
+            item_tip(ui, tutorial_tips, draft.y_axis.map_or("Choose Single or Compare.", |axis| control_axis_tip(&self.pane.coordinate_controls, axis)), "Single plots one line with every other axis pinned. Compare plots lines at the selected indexes of another axis.");
         }
         if draft.y_axis.is_some() {
             ui.set_next_item_width((available * 0.65).max(60.0).min(available.max(1.0)));
@@ -175,7 +181,7 @@ impl App {
                 continue;
             }
             let mut index = draft.pinned[axis] as i32;
-            let name = control_axis_name(&self.dataset.coordinate_controls, axis);
+            let name = control_axis_name(&self.pane.coordinate_controls, axis);
             ui.set_next_item_width((available * 0.65).max(60.0).min(available.max(1.0)));
             ui.slider(
                 format!(
@@ -191,14 +197,14 @@ impl App {
             item_tip(
                 ui,
                 tutorial_tips,
-                control_axis_tip(&self.dataset.coordinate_controls, axis),
+                control_axis_tip(&self.pane.coordinate_controls, axis),
                 "Set the slice index for this dimension, then click Update.",
             );
             draft.pinned[axis] = index as usize;
         }
     }
     pub(crate) fn draw_profile_plot(&mut self, ui: &Ui, selection: &Selection, shape: &[usize]) {
-        let Some(slice) = self.profile.applied_slice.clone() else {
+        let Some(slice) = self.pane.profile.applied_slice.clone() else {
             return;
         };
         let resolution_limit = ResolutionLimit::fixed(
@@ -207,35 +213,38 @@ impl App {
             "samples/line",
             "profile-bin",
         );
-        self.profile
+        self.pane
+            .profile
             .resolution
             .apply_fixed_limit(resolution_limit.max_percent);
-        let profile_resolution = match self.profile.resolution.mode {
+        let profile_resolution = match self.pane.profile.resolution.mode {
             ResolutionMode::Adaptive => ProfileResolution::adaptive(self.settings.profile_max_bins),
             ResolutionMode::Fixed => ProfileResolution::fixed(fixed_sample_budget(
                 shape[slice.x_axis],
-                self.profile.resolution.percent,
+                self.pane.profile.resolution.percent,
                 PROFILE_MAX_BINS_LIMIT,
             )),
         };
         self.poll_profile(selection, shape, &slice, profile_resolution);
         let wanted = self
+            .pane
             .profile
             .navigation
             .viewport
             .source_range(shape[slice.x_axis]);
         let cached = self
+            .pane
             .profile
             .cache
             .as_ref()
             .and_then(|(_, result)| result.as_ref().ok());
-        let full = self.profile.full_cache.as_ref().map(|(_, data)| data);
+        let full = self.pane.profile.full_cache.as_ref().map(|(_, data)| data);
         let displayed = cached
             .filter(|data| data.source_range[0] <= wanted[0] && data.source_range[1] >= wanted[1])
             .or(full)
             .or(cached);
         let Some(data) = displayed.map(Arc::clone) else {
-            if let Some((_, Err(error))) = &self.profile.cache {
+            if let Some((_, Err(error))) = &self.pane.profile.cache {
                 inline_error(ui, &self.settings.palette, error);
             }
             return;
@@ -244,12 +253,14 @@ impl App {
         let x_len = data.x_len;
         let line_indexes = data.lines.iter().map(|line| line.index).collect::<Vec<_>>();
         let mut x_labels = HashMap::new();
-        let loading = self.profile.job.is_busy();
+        let loading = self.pane.profile.job.is_busy();
         let x_inverted = self
             .coordinate_axes_for(&selection)
             .is_some_and(|axes| coordinate_is_descending(axes.get(slice.x_axis)));
-        let visible_start = (self.profile.navigation.viewport.x[0] * x_len as f64).floor() as usize;
-        let visible_end = (self.profile.navigation.viewport.x[1] * x_len as f64).ceil() as usize;
+        let visible_start =
+            (self.pane.profile.navigation.viewport.x[0] * x_len as f64).floor() as usize;
+        let visible_end =
+            (self.pane.profile.navigation.viewport.x[1] * x_len as f64).ceil() as usize;
         for tick_count in 1..=6 {
             for index in axis_ticks(visible_end.saturating_sub(visible_start).max(1), tick_count)
                 .into_iter()
@@ -281,7 +292,7 @@ impl App {
             .collect::<Vec<_>>();
         let value_label = self.value_label();
 
-        let mut log_scale = self.profile.log_scale;
+        let mut log_scale = self.pane.profile.log_scale;
         let mut figure_rect = [0.0; 4];
         let mut figure_legend_rect = None;
         let (nav, visibility_changed) = draw_profile_plot(
@@ -289,32 +300,32 @@ impl App {
             &data,
             &domain,
             &slice,
-            &self.dataset.axis_names,
+            &self.pane.axis_names,
             &value_label,
             &self.settings.palette,
             &x_labels,
             &line_labels,
             self.settings.display_decimals,
-            &mut self.profile.navigation,
+            &mut self.pane.profile.navigation,
             x_inverted,
             self.settings.profile_invert_value_axis,
-            &mut self.workspace.value_visibility,
+            &mut self.pane.value_visibility,
             &mut log_scale,
             &self.settings,
-            self.dataset.numeric_packing.is_some(),
-            &mut self.profile.resolution,
+            self.pane.numeric_packing.is_some(),
+            &mut self.pane.profile.resolution,
             self.session.pending_export.is_some(),
             &mut figure_rect,
             &mut figure_legend_rect,
         );
-        self.session.figure_rect = figure_rect;
-        self.session.figure_legend_rect = figure_legend_rect;
-        self.profile.log_scale = log_scale;
+        self.pane.figure_rect = figure_rect;
+        self.pane.figure_legend_rect = figure_legend_rect;
+        self.pane.profile.log_scale = log_scale;
         if visibility_changed.encoding_changed {
             self.invalidate_value_encoding_caches();
         }
         if visibility_changed.changed {
-            self.profile.cache = None;
+            self.pane.profile.cache = None;
         }
         let _ = nav;
     }

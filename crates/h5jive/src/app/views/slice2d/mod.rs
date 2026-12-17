@@ -1,10 +1,8 @@
 use super::super::*;
 
 mod layout;
-mod legend;
 
 pub(crate) use layout::*;
-pub(crate) use legend::*;
 
 fn with_plot_axis_style<R>(
     plot_ui: &PlotUi<'_>,
@@ -159,7 +157,7 @@ impl App {
         logarithmic: bool,
         captured: bool,
     ) {
-        for (key, image) in &self.heatmap.tiles {
+        for (key, image) in &self.pane.heatmap.tiles {
             let [r0, r1, c0, c1] = key.bounds;
             if key.version == self.dataset_version(selection.file)
                 && key.file == selection.file
@@ -178,7 +176,7 @@ impl App {
                     limits,
                     range,
                     logarithmic,
-                    self.workspace.value_visibility,
+                    self.pane.value_visibility,
                     &self.settings.palette,
                 );
             }
@@ -188,7 +186,7 @@ impl App {
             if mouse.x >= 0.0 && mouse.y >= 0.0 && mouse.y < rows as f64 {
                 let column = mouse.x.floor() as usize;
                 let row = mouse.y.floor() as usize;
-                if let Some((key, image)) = self.heatmap.tiles.iter().rev().find(|(key, _)| {
+                if let Some((key, image)) = self.pane.heatmap.tiles.iter().rev().find(|(key, _)| {
                     key.version == self.dataset_version(selection.file)
                         && key.file == selection.file
                         && key.path == selection.path
@@ -201,12 +199,12 @@ impl App {
                     let [r0, _, c0, c1] = key.bounds;
                     let value = image.values[(row - r0) * (c1 - c0) + column - c0];
                     let special = image.special_at((row - r0) * (c1 - c0) + column - c0);
-                    if self.workspace.value_visibility.allows_class(value, special) {
+                    if self.pane.value_visibility.allows_class(value, special) {
                         show_plain_tip(
                             ui,
                             &format!(
                                 "Row {row}, column {column}: {}",
-                                self.dataset.label_metadata.value_tooltip(
+                                self.pane.label_metadata.value_tooltip(
                                     &format_value(value, self.settings.display_decimals),
                                     special,
                                     &self.settings
@@ -227,7 +225,7 @@ impl App {
         selection: &Selection,
         shape: &[usize],
     ) {
-        let Some(slice) = self.heatmap.applied_slice.clone() else {
+        let Some(slice) = self.pane.heatmap.applied_slice.clone() else {
             return;
         };
         let Some(row_axis) = slice.row_axis else {
@@ -251,10 +249,11 @@ impl App {
             "cells",
             "2D slice",
         );
-        self.heatmap
+        self.pane
+            .heatmap
             .resolution
             .apply_fixed_limit(resolution_limit.max_percent);
-        let (resolution_mode, max_cells) = match self.heatmap.resolution.mode {
+        let (resolution_mode, max_cells) = match self.pane.heatmap.resolution.mode {
             ResolutionMode::Adaptive => (
                 ResolutionMode::Adaptive,
                 self.settings
@@ -265,39 +264,40 @@ impl App {
                 ResolutionMode::Fixed,
                 fixed_sample_budget(
                     native_cells,
-                    self.heatmap.resolution.percent,
+                    self.pane.heatmap.resolution.percent,
                     self.settings.slice_max_cells_limit,
                 ),
             ),
         };
         let resolution_policy = (resolution_mode, max_cells);
-        if self.heatmap.resolution_applied != Some(resolution_policy) {
-            if self.heatmap.resolution_applied.is_some() {
-                self.heatmap.cache = None;
-                self.heatmap.tiles.clear();
-                self.heatmap.tile_job.cancel();
-                self.heatmap.overview_cache = None;
-                self.heatmap.overview_job.cancel();
-                self.heatmap.view_overview_cache = None;
-                self.heatmap.view_overview_job.cancel();
-                self.heatmap.range_cache = None;
-                self.heatmap.range_job.cancel();
-                self.heatmap.nav_override = None;
-                self.heatmap
+        if self.pane.heatmap.resolution_applied != Some(resolution_policy) {
+            if self.pane.heatmap.resolution_applied.is_some() {
+                self.pane.heatmap.cache = None;
+                self.pane.heatmap.tiles.clear();
+                self.pane.heatmap.tile_job.cancel();
+                self.pane.heatmap.overview_cache = None;
+                self.pane.heatmap.overview_job.cancel();
+                self.pane.heatmap.view_overview_cache = None;
+                self.pane.heatmap.view_overview_job.cancel();
+                self.pane.heatmap.range_cache = None;
+                self.pane.heatmap.range_job.cancel();
+                self.pane.heatmap.nav_override = None;
+                self.pane
+                    .heatmap
                     .refine_generation
                     .fetch_add(1, Ordering::Relaxed);
             }
-            self.heatmap.resolution_applied = Some(resolution_policy);
+            self.pane.heatmap.resolution_applied = Some(resolution_policy);
         }
-        let captured = resolution_captures_pointer(ui, &self.heatmap.resolution);
+        let captured = resolution_captures_pointer(ui, &self.pane.heatmap.resolution);
         let large_plane = native_cells > max_cells;
-        let automatic = self.heatmap.colorbar.is_auto(&self.settings);
+        let automatic = self.pane.heatmap.colorbar.is_auto(&self.settings);
         if large_plane {
-            self.heatmap.range_job.cancel();
+            self.pane.heatmap.range_job.cancel();
         } else {
             self.poll_heatmap_range(selection, shape, &slice, automatic);
         }
-        let log_scale = self.heatmap.log_scale;
+        let log_scale = self.pane.heatmap.log_scale;
         let range_key = HeatmapRangeKey {
             version: self.dataset_version(selection.file),
             file: selection.file,
@@ -305,7 +305,8 @@ impl App {
             slice: slice.clone(),
         };
         let auto_range = if large_plane {
-            self.heatmap
+            self.pane
+                .heatmap
                 .overview_cache
                 .as_ref()
                 .and_then(|(key, result)| {
@@ -322,27 +323,30 @@ impl App {
                         .and_then(|image| image.ranges.select(log_scale))
                 })
         } else {
-            self.heatmap
+            self.pane
+                .heatmap
                 .range_cache
                 .as_ref()
                 .filter(|(key, _)| key == &range_key)
                 .and_then(|(_, result)| result.as_ref().ok())
                 .and_then(|ranges| ranges.select(log_scale))
         };
-        let mut resolved = self
-            .heatmap
-            .colorbar
-            .resolve(&self.settings, auto_range, log_scale);
+        let mut resolved =
+            self.pane
+                .heatmap
+                .colorbar
+                .resolve(&self.settings, auto_range, log_scale);
         let mut display_range = resolved.range;
         let idle_plot_bg = self.settings.palette.background;
         let axis_hover = self.settings.palette.view_selected;
         let range_provisional = !resolved.fixed && display_range.is_none();
         let available = ui.content_region_avail();
         let legend_width = plot_value_panel_width(ui);
-        let value_label = self.value_label();
+        let value_name = self.value_name();
+        let value_units = self.value_units();
         let plot_width = (available[0] - legend_width - PANEL_GAP).max(1.0);
         let panel_origin = ui.cursor_screen_pos();
-        let encoding_supported = self.dataset.numeric_packing.is_some();
+        let encoding_supported = self.pane.numeric_packing.is_some();
         if plot_width < 180.0 || available[1] < 150.0 {
             empty_state(
                 ui,
@@ -363,8 +367,8 @@ impl App {
             );
             self.poll_heatmap_overview(selection, shape, &slice, grid);
         }
-        let x_name = axis_name(&self.dataset.axis_names, slice.column_axis);
-        let y_name = axis_name(&self.dataset.axis_names, row_axis);
+        let x_name = axis_name(&self.pane.axis_names, slice.column_axis);
+        let y_name = axis_name(&self.pane.axis_names, row_axis);
         let x_inverted = self
             .coordinate_axes_for(selection)
             .is_some_and(|axes| coordinate_is_descending(axes.get(slice.column_axis)));
@@ -394,6 +398,7 @@ impl App {
             slice: slice.clone(),
         };
         let tick_bounds = self
+            .pane
             .heatmap
             .tick_view
             .as_ref()
@@ -429,12 +434,14 @@ impl App {
         let title = format!("##heatmap-{}-{}-{slice:?}", selection.file, selection.path);
         let full_limits = [0.0, columns as f64, 0.0, rows as f64];
         let nav_limits = self
+            .pane
             .heatmap
             .nav_override
             .as_ref()
             .filter(|(key, _)| key == &tick_key)
             .map(|(_, limits)| *limits);
         let mut plot_frame_bottom = None;
+        let mut plot_bounds: Option<([f32; 2], [f32; 2])> = None;
         let mut render_badge: Option<(&'static str, String, [f32; 2], [f32; 2])> = None;
         let draw_plot = || {
             plot_ui.with_plot_setup(
@@ -477,12 +484,11 @@ impl App {
                     }
                 },
                 |plot_ui| {
-                    self.heatmap.nav_override.take();
+                    self.pane.heatmap.nav_override.take();
 
                     let limits = plot_ui.plot_limits_axes(XAxis::X1, YAxis::Y1);
                     let current_limits = [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max];
-                    if self
-                        .heatmap
+                    if self.pane.heatmap
                         .tick_view
                         .as_ref()
                         .is_some_and(|(previous_key, previous)| {
@@ -495,7 +501,7 @@ impl App {
                     {
                         self.note_heatmap_navigation();
                     }
-                    self.heatmap.tick_view = Some((tick_key.clone(), current_limits));
+                    self.pane.heatmap.tick_view = Some((tick_key.clone(), current_limits));
                     let visible = heatmap_visible_bounds(
                         rows,
                         columns,
@@ -506,7 +512,7 @@ impl App {
                     if large_plane
                         && visible_count > max_cells
                         && visible != [0, rows, 0, columns]
-                        && self.heatmap.overview_cache.is_some()
+                        && self.pane.heatmap.overview_cache.is_some()
                     {
                         let grid = heatmap_sample_grid(
                             resolution_mode,
@@ -522,12 +528,12 @@ impl App {
                             &slice,
                             visible,
                             grid,
-                            Self::refinement_settled(self.heatmap.navigation_at),
+                            Self::refinement_settled(self.pane.heatmap.navigation_at),
                         );
                     }
                     if display_range.is_none() && range_provisional {
                         display_range =
-                            self.heatmap.tiles.iter().rev().find_map(|(cached, image)| {
+                            self.pane.heatmap.tiles.iter().rev().find_map(|(cached, image)| {
                                 let [r0, r1, c0, c1] = cached.bounds;
                                 (cached.version == self.dataset_version(selection.file)
                                     && cached.file == selection.file
@@ -554,10 +560,9 @@ impl App {
                             key.clone(),
                             shape,
                             display_range.map_or(0.0, |(min, _)| min),
-                            Self::refinement_settled(self.heatmap.navigation_at),
+                            Self::refinement_settled(self.pane.heatmap.navigation_at),
                         );
-                        let tile = self
-                            .heatmap
+                        let tile = self.pane.heatmap
                             .cache
                             .as_ref()
                             .filter(|(cached, _)| cached == &key)
@@ -575,7 +580,7 @@ impl App {
                                 [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
                                 display_range.unwrap_or((0.0, 1.0)),
                                 log_scale,
-                                self.workspace.value_visibility,
+                                self.pane.value_visibility,
                                 &self.settings.palette,
                             );
                             if !captured && plot_ui.is_plot_hovered() {
@@ -592,9 +597,7 @@ impl App {
                                             image.values[(row - r0) * (c1 - c0) + column - c0];
                                         let special =
                                             image.special_at((row - r0) * (c1 - c0) + column - c0);
-                                        if self
-                                            .workspace
-                                            .value_visibility
+                                        if self.pane.value_visibility
                                             .allows_class(value, special)
                                         {
                                             let row_label =
@@ -608,7 +611,7 @@ impl App {
                                                 ui,
                                                 &format!(
                                                     "Row {row_label}, column {column_label}: {}",
-                                                    self.dataset.label_metadata.value_tooltip(&format_value(value, self.settings.display_decimals), special, &self.settings)
+                                                    self.pane.label_metadata.value_tooltip(&format_value(value, self.settings.display_decimals), special, &self.settings)
                                                 ),
                                             );
                                         }
@@ -617,8 +620,8 @@ impl App {
                             }
                         } else {
                             if let Some(image) = overview_for_visible(
-                                &self.heatmap.view_overview_cache,
-                                &self.heatmap.overview_cache,
+                                &self.pane.heatmap.view_overview_cache,
+                                &self.pane.heatmap.overview_cache,
                                 selection,
                                 self.dataset_version(selection.file),
                                 &slice,
@@ -630,7 +633,7 @@ impl App {
                                 } else {
                                     max
                                 };
-                                if self.workspace.value_visibility.any_enabled() {
+                                if self.pane.value_visibility.any_enabled() {
                                     plot_heatmap_grid(
                                         plot_ui,
                                         "overview while loading",
@@ -668,8 +671,8 @@ impl App {
                         }
                     } else if visible_count > max_cells {
                         match overview_for_visible(
-                            &self.heatmap.view_overview_cache,
-                            &self.heatmap.overview_cache,
+                            &self.pane.heatmap.view_overview_cache,
+                            &self.pane.heatmap.overview_cache,
                             selection,
                             self.dataset_version(selection.file),
                             &slice,
@@ -677,7 +680,7 @@ impl App {
                         )
                         .map(Ok)
                         .or_else(|| {
-                            self.heatmap
+                            self.pane.heatmap
                                 .overview_cache
                                 .as_ref()
                                 .map(|(_, result)| result.as_ref())
@@ -687,7 +690,7 @@ impl App {
                                     display_range = image.ranges.select(log_scale);
                                 }
                                 let (min, max) = display_range.unwrap_or((0.0, 1.0));
-                                if self.workspace.value_visibility.any_enabled() {
+                                if self.pane.value_visibility.any_enabled() {
                                     plot_heatmap_grid(
                                         plot_ui,
                                         "overview",
@@ -699,7 +702,7 @@ impl App {
                                     );
                                 }
                                 let [r0, r1, c0, c1] = image.bounds;
-                                if self.workspace.value_visibility.any_enabled() {
+                                if self.pane.value_visibility.any_enabled() {
                                     let draw = ui.get_window_draw_list();
                                     let (clip_min, clip_max) = plot_rect_corners(
                                         plot_ui,
@@ -712,9 +715,7 @@ impl App {
                                                 image.values[row_bin * image.grid[1] + column_bin];
                                             let special = image
                                                 .special_at(row_bin * image.grid[1] + column_bin);
-                                            if self
-                                                .workspace
-                                                .value_visibility
+                                            if self.pane.value_visibility
                                                 .allows_class(value, special)
                                                 && special.is_none()
                                             {
@@ -742,9 +743,7 @@ impl App {
                                                 XAxis::X1,
                                                 YAxis::Y1,
                                             );
-                                            let color = if self
-                                                .workspace
-                                                .value_visibility
+                                            let color = if self.pane.value_visibility
                                                 .allows_class(value, special)
                                             {
                                                 special.unwrap().color(&self.settings.palette)
@@ -789,9 +788,7 @@ impl App {
                                             image.values[row_bin * image.grid[1] + column_bin];
                                         let special =
                                             image.special_at(row_bin * image.grid[1] + column_bin);
-                                        if self
-                                            .workspace
-                                            .value_visibility
+                                        if self.pane.value_visibility
                                             .allows_class(value, special)
                                         {
                                             let row_label =
@@ -805,7 +802,7 @@ impl App {
                                                 ui,
                                                 &format!(
                                         "Sampled row {row_label}, column {column_label}: {}",
-                                        self.dataset.label_metadata.value_tooltip(&format_value(value, self.settings.display_decimals), special, &self.settings)
+                                        self.pane.label_metadata.value_tooltip(&format_value(value, self.settings.display_decimals), special, &self.settings)
                                     ),
                                             );
                                         }
@@ -838,10 +835,15 @@ impl App {
                             captured,
                         );
                     }
+                    let (figure_min, figure_max) = plot_rect_corners(
+                        plot_ui,
+                        [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
+                    );
+                    plot_bounds = Some((figure_min, figure_max));
                     if visible_count > 0 && self.session.pending_export.is_none() {
                         let overview = overview_for_visible(
-                            &self.heatmap.view_overview_cache,
-                            &self.heatmap.overview_cache,
+                            &self.pane.heatmap.view_overview_cache,
+                            &self.pane.heatmap.overview_cache,
                             selection,
                             self.dataset_version(selection.file),
                             &slice,
@@ -857,7 +859,7 @@ impl App {
                         } else {
                             let bounds = heatmap_tile_bounds(rows, columns, visible, max_cells);
                             let native_ready =
-                                self.heatmap.cache.as_ref().is_some_and(|(cached, result)| {
+                                self.pane.heatmap.cache.as_ref().is_some_and(|(cached, result)| {
                                     cached.version == self.dataset_version(selection.file)
                                         && cached.file == selection.file
                                         && cached.path == selection.path
@@ -883,14 +885,10 @@ impl App {
                                 ("Loading", "native detail".to_owned())
                             }
                         };
-                        let (figure_min, figure_max) = plot_rect_corners(
-                            plot_ui,
-                            [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
-                        );
                         render_badge = Some((status, detail, figure_min, figure_max));
                     }
 
-                    self.session.figure_rect = [
+                    self.pane.figure_rect = [
                         panel_origin[0],
                         panel_origin[1],
                         plot_width,
@@ -917,6 +915,16 @@ impl App {
             resolved.range = provisional;
         }
         let exporting = self.session.pending_export.is_some();
+        if let Some((figure_min, figure_max)) = plot_bounds {
+            draw_value_badge(
+                ui,
+                &self.settings.palette,
+                figure_min,
+                figure_max,
+                &value_name,
+                value_units.as_deref(),
+            );
+        }
         if let Some((status, detail, figure_min, figure_max)) = render_badge {
             draw_resolution_control(
                 ui,
@@ -927,52 +935,36 @@ impl App {
                 status,
                 &detail,
                 resolution_limit,
-                &mut self.heatmap.resolution,
+                &mut self.pane.heatmap.resolution,
                 self.settings.tutorial_tips,
                 "heatmap",
                 exporting,
             );
         }
-        let legend_top = origin[1] + plot_nav_height(encoding_supported, false);
-        let legend_height =
-            (plot_frame_bottom.unwrap_or(panel_origin[1] + available[1]) - legend_top).max(1.0);
-        let legend_origin = if exporting {
-            origin
-        } else {
-            [origin[0], legend_top]
-        };
-        let legend_size = if exporting {
-            [legend_width, (available[1] - 2.0).max(1.0)]
-        } else {
-            [legend_width, legend_height]
-        };
-        self.session.figure_legend_rect = Some([
+        let legend = FigureLegendGeometry::beside(
+            origin,
             origin[0],
-            origin[1],
             legend_width,
             (available[1] - 2.0).max(1.0),
-        ]);
-        draw_heatmap_legend(
+            plot_frame_bottom.unwrap_or(panel_origin[1] + available[1]),
+            plot_nav_height(encoding_supported, false),
+            exporting,
+        );
+        self.pane.figure_legend_rect = Some(legend.export_rect);
+        draw_colorbar(
             ui,
-            "heatmap",
-            legend_origin,
-            legend_size,
-            &value_label,
-            self.dataset
-                .label_metadata
-                .units
-                .as_deref()
-                .filter(|_| self.settings.show_value_units),
-            &mut self.heatmap.colorbar,
-            &mut resolved,
-            &mut self.heatmap.log_scale,
-            range_provisional,
-            self.settings.data_colormap(),
-            &self.settings.palette,
-            self.settings.display_decimals,
-            self.settings.tutorial_tips,
-            !exporting,
-            self.settings.colorbar_range_drag,
+            ColorbarDrawContext {
+                id: "heatmap",
+                origin: legend.origin,
+                size: legend.size,
+                bottom_reserve: 0.0,
+                value_units: value_units.as_deref(),
+                state: &mut self.pane.heatmap.colorbar,
+                resolved: &mut resolved,
+                logarithmic: &mut self.pane.heatmap.log_scale,
+                pending: range_provisional,
+                presentation: ColorbarPresentation::from_settings(&self.settings, !exporting),
+            },
         );
         ui.dummy([legend_width, available[1] - 2.0]);
         let x_span = (limits.X.Max - limits.X.Min).max(1.0);
@@ -987,7 +979,7 @@ impl App {
                 origin,
                 legend_width,
                 zoom,
-                &mut self.workspace.value_visibility,
+                &mut self.pane.value_visibility,
                 &self.settings.palette,
                 self.settings.tutorial_tips,
                 None,
@@ -998,7 +990,7 @@ impl App {
             self.invalidate_value_encoding_caches();
         }
         if visibility_changed.changed {
-            self.profile.cache = None;
+            self.pane.profile.cache = None;
         }
         let current = [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max];
         let next = match nav {
@@ -1008,7 +1000,7 @@ impl App {
             PlotNavAction::None | PlotNavAction::Center => None,
         };
         if let Some(next) = next {
-            self.heatmap.nav_override = Some((tick_key, next));
+            self.pane.heatmap.nav_override = Some((tick_key, next));
         }
     }
 }
@@ -1172,13 +1164,10 @@ mod tests {
                 &[(path.clone(), None)],
                 Some(selection.clone()),
             ),
-            workspace: WorkspaceState::new(&settings, None),
+            workspace: WorkspaceState::new(&settings),
             dataset: DatasetState::new(),
             metadata: MetadataState::default(),
-            heatmap: HeatmapState::new(&settings),
-            profile: ProfileState::new(&settings),
-            volume: VolumeState::new(&settings),
-            geo: GeoState::new(&settings),
+            pane: PaneState::new(&settings, settings.default_view),
             resource_monitor: ResourceMonitor::new(),
             gpu_initialized: Arc::new(AtomicBool::new(false)),
             wayland_session: false,
@@ -1186,8 +1175,8 @@ mod tests {
             display_backend: None,
             settings,
         };
-        app.heatmap.applied_slice = Some(slice.clone());
-        app.heatmap.cache = Some((
+        app.pane.heatmap.applied_slice = Some(slice.clone());
+        app.pane.heatmap.cache = Some((
             HeatmapKey {
                 version: app.dataset_version(0),
                 file: 0,
@@ -1228,19 +1217,19 @@ mod tests {
             ColormapPreset::Greys,
         ] {
             app.settings.data_color_profiles[app.settings.active_data_colors].colormap = preset;
-            app.heatmap.nav_override = Some((range_key.clone(), requested));
+            app.pane.heatmap.nav_override = Some((range_key.clone(), requested));
             let ui = context.frame();
             let plot_ui = plot_ctx.get_plot_ui(ui);
             ui.window("Heatmap scope smoke")
                 .size([1100.0, 850.0], Condition::Always)
                 .build(|| app.draw_heatmap(ui, &plot_ui, &plot_ctx, &selection, &[2, 3]));
             context.end_frame();
-            let (key, actual) = app.heatmap.tick_view.as_ref().unwrap();
+            let (key, actual) = app.pane.heatmap.tick_view.as_ref().unwrap();
             assert_eq!(key, &range_key);
             for (actual, requested) in actual.iter().zip(requested) {
                 assert!((actual - requested).abs() < 1e-6);
             }
-            assert!(app.heatmap.nav_override.is_none());
+            assert!(app.pane.heatmap.nav_override.is_none());
         }
         drop(app);
         std::fs::remove_file(path).unwrap();

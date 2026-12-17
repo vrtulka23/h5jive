@@ -240,34 +240,161 @@ fn colorbar_label_centers(
     }
 }
 
-fn colorbar_title(value_label: &str) -> &str {
-    if value_label.trim().is_empty() {
-        "Data values"
-    } else {
-        value_label
+fn value_badge_lines(
+    value_name: &str,
+    value_units: Option<&str>,
+    width: f32,
+    measure: impl Fn(&str) -> f32,
+) -> (Vec<String>, Vec<String>) {
+    let name = value_name.trim();
+    let name = if name.is_empty() { "Data values" } else { name };
+    let name_lines = wrap_plot_label(name, width, |text| measure(text));
+    let unit_lines = value_units
+        .map(str::trim)
+        .filter(|units| !units.is_empty())
+        .map_or_else(Vec::new, |units| {
+            wrap_plot_label(units, width, |text| measure(text))
+        });
+    (name_lines, unit_lines)
+}
+
+fn value_badge_rect(
+    figure_min: [f32; 2],
+    figure_max: [f32; 2],
+    badge_size: [f32; 2],
+) -> Option<([f32; 2], [f32; 2])> {
+    let figure_width = figure_max[0] - figure_min[0];
+    let figure_height = figure_max[1] - figure_min[1];
+    if figure_width < badge_size[0] + 2.0 * PLOT_BADGE_INSET
+        || figure_height < badge_size[1] + 2.0 * PLOT_BADGE_INSET
+    {
+        return None;
+    }
+    let min = [
+        figure_min[0] + PLOT_BADGE_INSET,
+        figure_min[1] + PLOT_BADGE_INSET,
+    ];
+    Some((min, [min[0] + badge_size[0], min[1] + badge_size[1]]))
+}
+
+pub(crate) fn draw_value_badge(
+    ui: &Ui,
+    palette: &Palette,
+    figure_min: [f32; 2],
+    figure_max: [f32; 2],
+    value_name: &str,
+    value_units: Option<&str>,
+) {
+    let available_width = figure_max[0] - figure_min[0] - 2.0 * PLOT_BADGE_INSET;
+    if available_width <= 0.0 {
+        return;
+    }
+    let preferred_width = (available_width * 0.42)
+        .max(plot_value_panel_width(ui))
+        .min(300.0)
+        .min(available_width);
+    let max_text_width = (preferred_width - 2.0 * PLOT_BADGE_PADDING).max(0.0);
+    if max_text_width < 1.0 {
+        return;
+    }
+    let (name_lines, unit_lines) =
+        value_badge_lines(value_name, value_units, max_text_width, |text| {
+            ui.calc_text_size(text)[0]
+        });
+    let text_width = name_lines
+        .iter()
+        .chain(unit_lines.iter())
+        .map(|line| ui.calc_text_size(line)[0])
+        .fold(0.0_f32, f32::max);
+    let line_count = name_lines.len() + unit_lines.len();
+    let line_height = ui.text_line_height();
+    let text_height =
+        line_count as f32 * line_height + line_count.saturating_sub(1) as f32 * PLOT_BADGE_LINE_GAP;
+    let badge_size = [text_width + 2.0 * PLOT_BADGE_PADDING, text_height + 14.0];
+    let Some((badge_min, badge_max)) = value_badge_rect(figure_min, figure_max, badge_size) else {
+        return;
+    };
+    let draw = ui.get_window_draw_list();
+    let mut background = palette.panel;
+    background[3] = PLOT_BADGE_ALPHA;
+    draw_control_surface(
+        &draw,
+        badge_min,
+        badge_max,
+        background,
+        palette.border,
+        PLOT_BADGE_ROUNDING,
+    );
+    let text_x = badge_min[0] + PLOT_BADGE_PADDING;
+    let mut text_y = badge_min[1] + 7.0;
+    for (index, line) in name_lines.iter().chain(unit_lines.iter()).enumerate() {
+        let color = if index < name_lines.len() {
+            palette.accent
+        } else {
+            palette.text
+        };
+        draw.add_text([text_x, text_y], color, line);
+        text_y += line_height + PLOT_BADGE_LINE_GAP;
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn draw_colorbar(
-    ui: &Ui,
-    id: &str,
-    origin: [f32; 2],
-    size: [f32; 2],
-    bottom_reserve: f32,
-    value_label: &str,
-    value_units: Option<&str>,
-    state: &mut ColorbarState,
-    resolved: &mut ResolvedColorRange,
-    logarithmic: &mut bool,
-    pending: bool,
-    preset: ColormapPreset,
-    palette: &Palette,
-    decimals: usize,
-    tutorial_tips: bool,
-    show_toggle: bool,
-    drag_enabled: bool,
-) -> bool {
+#[derive(Clone, Copy)]
+pub(crate) struct ColorbarPresentation<'a> {
+    pub(crate) preset: ColormapPreset,
+    pub(crate) palette: &'a Palette,
+    pub(crate) decimals: usize,
+    pub(crate) tutorial_tips: bool,
+    pub(crate) show_toggle: bool,
+    pub(crate) drag_enabled: bool,
+}
+
+impl<'a> ColorbarPresentation<'a> {
+    pub(crate) fn from_settings(settings: &'a Settings, show_toggle: bool) -> Self {
+        Self {
+            preset: settings.data_colormap(),
+            palette: &settings.palette,
+            decimals: settings.display_decimals,
+            tutorial_tips: settings.tutorial_tips,
+            show_toggle,
+            drag_enabled: settings.colorbar_range_drag,
+        }
+    }
+}
+
+pub(crate) struct ColorbarDrawContext<'a> {
+    pub(crate) id: &'a str,
+    pub(crate) origin: [f32; 2],
+    pub(crate) size: [f32; 2],
+    pub(crate) bottom_reserve: f32,
+    pub(crate) value_units: Option<&'a str>,
+    pub(crate) state: &'a mut ColorbarState,
+    pub(crate) resolved: &'a mut ResolvedColorRange,
+    pub(crate) logarithmic: &'a mut bool,
+    pub(crate) pending: bool,
+    pub(crate) presentation: ColorbarPresentation<'a>,
+}
+
+pub(crate) fn draw_colorbar(ui: &Ui, context: ColorbarDrawContext<'_>) -> bool {
+    let ColorbarDrawContext {
+        id,
+        origin,
+        size,
+        bottom_reserve,
+        value_units,
+        state,
+        resolved,
+        logarithmic,
+        pending,
+        presentation,
+    } = context;
+    let ColorbarPresentation {
+        preset,
+        palette,
+        decimals,
+        tutorial_tips,
+        show_toggle,
+        drag_enabled,
+    } = presentation;
     let scale_changed = if show_toggle {
         draw_color_scale_toggle(
             ui,
@@ -293,7 +420,7 @@ pub(crate) fn draw_colorbar(
         range_changed = true;
     }
     let pending = pending || scale_changed;
-    let title_y = if show_toggle {
+    let top_y = if show_toggle {
         origin[1] + COLOR_SCALE_TOGGLE_HEIGHT + COLOR_SCALE_TOGGLE_GAP
     } else {
         origin[1]
@@ -303,34 +430,20 @@ pub(crate) fn draw_colorbar(
     let auto_width = ui.calc_text_size(auto_label)[0] + 2.0 * frame_padding[0];
     let auto_height = PLOT_BUTTON_HEIGHT;
     let show_auto = show_toggle && local_fixed;
-    let auto_reserve = if show_auto {
-        auto_width + CONTROL_INLINE_GAP
-    } else {
-        0.0
-    };
-    let title = colorbar_title(value_label);
-    let lines = wrap_plot_label(&title, (size[0] - auto_reserve).max(1.0), |text| {
-        ui.calc_text_size(text)[0]
-    });
-    let label_line_height = ui.text_line_height_with_spacing();
-    let header_height = (lines.len() as f32 * label_line_height).max(if show_auto {
-        PLOT_BUTTON_HEIGHT
-    } else {
-        24.0
-    });
     let handle_pad = if show_toggle && drag_enabled {
         3.0
     } else {
         0.0
     };
-    let bar_top = title_y + header_height + handle_pad;
+    let header_height = if show_toggle { PLOT_BUTTON_HEIGHT } else { 0.0 };
+    let bar_top = top_y + header_height + handle_pad;
     let bar_height = (size[1] - (bar_top - origin[1]) - bottom_reserve - handle_pad).max(1.0);
     let bar_x = origin[0] + 2.0;
     let bar_width = 22.0;
     let bar_bottom = bar_top + bar_height;
     if show_auto {
         let saved_cursor = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([origin[0] + size[0] - auto_width, title_y]);
+        ui.set_cursor_screen_pos([origin[0] + size[0] - auto_width, top_y]);
         let clicked = draw_choice_button(ui, auto_label, [auto_width, auto_height], false);
         item_tip(
             ui,
@@ -347,13 +460,6 @@ pub(crate) fn draw_colorbar(
         }
     }
     let draw = ui.get_window_draw_list();
-    for (index, line) in lines.iter().enumerate() {
-        draw.add_text(
-            [origin[0], title_y + index as f32 * label_line_height],
-            palette.text,
-            line,
-        );
-    }
 
     let mut hovered_handle = None;
     let mut drag_active = false;
@@ -777,22 +883,25 @@ mod tests {
                     ui.set_cursor_screen_pos([20.0, 20.0]);
                     draw_colorbar(
                         ui,
-                        "test",
-                        [20.0, 20.0],
-                        [126.0, 500.0],
-                        0.0,
-                        "",
-                        None,
-                        state,
-                        &mut resolved,
-                        logarithmic,
-                        false,
-                        settings.data_colormap(),
-                        &settings.palette,
-                        2,
-                        false,
-                        true,
-                        settings.colorbar_range_drag,
+                        ColorbarDrawContext {
+                            id: "test",
+                            origin: [20.0, 20.0],
+                            size: [126.0, 500.0],
+                            bottom_reserve: 0.0,
+                            value_units: None,
+                            state,
+                            resolved: &mut resolved,
+                            logarithmic,
+                            pending: false,
+                            presentation: ColorbarPresentation {
+                                preset: settings.data_colormap(),
+                                palette: &settings.palette,
+                                decimals: 2,
+                                tutorial_tips: false,
+                                show_toggle: true,
+                                drag_enabled: settings.colorbar_range_drag,
+                            },
+                        },
                     );
                 });
         }
@@ -803,9 +912,24 @@ mod tests {
     #[test]
     fn exported_colorbar_uses_long_name_and_units_without_a_log_suffix() {
         let settings = Settings::load().unwrap();
-        let label = "Calibrated spectral radiance (W m-2 sr-1 nm-1)";
-        assert_eq!(colorbar_title(label), label);
-        assert_eq!(colorbar_title(""), "Data values");
+        let value_name = "Calibrated spectral radiance";
+        let value_units = "W m-2 sr-1 nm-1";
+        let measure = |text: &str| text.chars().count() as f32 * 8.0;
+        let (name_lines, unit_lines) =
+            value_badge_lines(value_name, Some(value_units), 120.0, measure);
+        assert_eq!(name_lines.join(" "), value_name);
+        assert_eq!(unit_lines.join(" "), value_units);
+        assert!(
+            name_lines.len() > 1,
+            "long value names wrap inside the badge"
+        );
+        assert!(name_lines
+            .iter()
+            .chain(unit_lines.iter())
+            .all(|line| !line.contains('(') && !line.contains(')') && !line.contains("log")));
+        let (fallback, fallback_units) = value_badge_lines("", None, 120.0, measure);
+        assert_eq!(fallback.join(" "), "Data values");
+        assert!(fallback_units.is_empty());
         let mut context = context();
         for logarithmic in [false, true] {
             let mut logarithmic = logarithmic;
@@ -816,33 +940,48 @@ mod tests {
             ui.window("Exported colorbar")
                 .size([300.0, 600.0], Condition::Always)
                 .build(|| {
-                    let lines = wrap_plot_label(label, plot_value_panel_width(ui), |text| {
-                        ui.calc_text_size(text)[0]
-                    });
-                    assert_eq!(lines.join(" "), label);
+                    draw_value_badge(
+                        ui,
+                        &settings.palette,
+                        [20.0, 20.0],
+                        [320.0, 420.0],
+                        value_name,
+                        Some(value_units),
+                    );
                     draw_colorbar(
                         ui,
-                        "export",
-                        [20.0, 20.0],
-                        [plot_value_panel_width(ui), 500.0],
-                        0.0,
-                        label,
-                        Some("W m-2 sr-1 nm-1"),
-                        &mut state,
-                        &mut resolved,
-                        &mut logarithmic,
-                        false,
-                        settings.data_colormap(),
-                        &settings.palette,
-                        2,
-                        false,
-                        false,
-                        false,
+                        ColorbarDrawContext {
+                            id: "export",
+                            origin: [20.0, 20.0],
+                            size: [plot_value_panel_width(ui), 500.0],
+                            bottom_reserve: 0.0,
+                            value_units: Some(value_units),
+                            state: &mut state,
+                            resolved: &mut resolved,
+                            logarithmic: &mut logarithmic,
+                            pending: false,
+                            presentation: ColorbarPresentation {
+                                preset: settings.data_colormap(),
+                                palette: &settings.palette,
+                                decimals: 2,
+                                tutorial_tips: false,
+                                show_toggle: false,
+                                drag_enabled: false,
+                            },
+                        },
                     );
                 });
             drop(_style);
             context.end_frame();
         }
+    }
+
+    #[test]
+    fn value_badge_sits_opposite_the_resolution_badge() {
+        let (min, max) = value_badge_rect([10.0, 20.0], [410.0, 320.0], [120.0, 40.0]).unwrap();
+        assert_eq!(min, [22.0, 32.0]);
+        assert_eq!(max, [142.0, 72.0]);
+        assert!(value_badge_rect([0.0, 0.0], [100.0, 60.0], [120.0, 40.0]).is_none());
     }
 
     #[test]
@@ -856,7 +995,7 @@ mod tests {
         let origin = [20.0, 20.0];
         let size = [126.0, 500.0];
         let title_y = origin[1] + COLOR_SCALE_TOGGLE_HEIGHT + COLOR_SCALE_TOGGLE_GAP;
-        let bar_top = title_y + 24.0 + 3.0;
+        let bar_top = title_y + PLOT_BUTTON_HEIGHT + 3.0;
         let bar_bottom = origin[1] + size[1] - 3.0;
         let bar_height = bar_bottom - bar_top;
         let bar_x = origin[0] + 13.0;
@@ -910,7 +1049,7 @@ mod tests {
         let origin = [20.0, 20.0];
         let size = [126.0, 500.0];
         let title_y = origin[1] + COLOR_SCALE_TOGGLE_HEIGHT + COLOR_SCALE_TOGGLE_GAP;
-        let bar_top = title_y + 24.0;
+        let bar_top = title_y + PLOT_BUTTON_HEIGHT;
         let bar_bottom = origin[1] + size[1];
         let bar_x = origin[0] + 13.0;
 
@@ -1192,7 +1331,7 @@ mod tests {
         let mut logarithmic = false;
         let origin = [20.0, 20.0];
         let title_y = origin[1] + COLOR_SCALE_TOGGLE_HEIGHT + COLOR_SCALE_TOGGLE_GAP;
-        let bar_top = title_y + 24.0 + 3.0;
+        let bar_top = title_y + PLOT_BUTTON_HEIGHT + 3.0;
         let label_click = [origin[0] + 2.0 + 22.0 + 8.0 + 4.0, bar_top];
 
         draw_test_colorbar(&mut context, &settings, &mut state, &mut logarithmic);

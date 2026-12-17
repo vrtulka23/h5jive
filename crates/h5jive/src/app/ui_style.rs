@@ -63,6 +63,11 @@ pub(super) const CODE_BLOCK_PADDING: [f32; 2] = [
 ];
 pub(super) const TIP_SECTION_GAP: f32 = GUI_SPACING.tip_section_gap;
 pub(super) const PLOT_BUTTON_HEIGHT: f32 = GUI_SPACING.plot_button_height;
+pub(super) const PLOT_BADGE_INSET: f32 = 12.0;
+pub(super) const PLOT_BADGE_PADDING: f32 = 11.0;
+pub(super) const PLOT_BADGE_LINE_GAP: f32 = 3.0;
+pub(super) const PLOT_BADGE_ROUNDING: f32 = 4.0;
+pub(super) const PLOT_BADGE_ALPHA: f32 = 0.90;
 // Zero-padding wrappers are structural rather than density preferences.
 pub(super) const FLUSH_PADDING: [f32; 2] = [0.0; 2];
 pub(super) const FLUSH_ITEM_SPACING: [f32; 2] = [0.0; 2];

@@ -259,7 +259,7 @@ impl App {
         let name_width =
             name_width.min((ui.content_region_avail()[0] - 28.0 - type_width - 100.0).max(70.0));
         let origin = ui.cursor_screen_pos();
-        self.session.figure_rect = [
+        self.pane.figure_rect = [
             origin[0],
             origin[1],
             ui.content_region_avail()[0],
@@ -627,17 +627,14 @@ mod tests {
                 &[(path.clone(), None)],
                 Some(selection.clone()),
             ),
-            workspace: WorkspaceState::new(&settings, Some(ViewMode::Metadata)),
+            workspace: WorkspaceState::new(&settings),
             dataset: DatasetState::new(),
             metadata: MetadataState {
                 selection: Some(selection),
                 snapshot: Some(Ok(snapshot)),
                 ..MetadataState::default()
             },
-            heatmap: HeatmapState::new(&settings),
-            profile: ProfileState::new(&settings),
-            volume: VolumeState::new(&settings),
-            geo: GeoState::new(&settings),
+            pane: PaneState::new(&settings, ViewMode::Metadata),
             settings,
             resource_monitor: ResourceMonitor::new(),
             gpu_initialized: Arc::new(AtomicBool::new(false)),

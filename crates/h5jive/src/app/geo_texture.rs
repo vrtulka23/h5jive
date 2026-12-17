@@ -141,26 +141,27 @@ pub(super) struct EarthBackgroundDownload {
 
 impl App {
     pub(super) fn ensure_earth_texture(&mut self, gpu: &mut GpuApi<'_>) {
-        self.geo.earth_texture_limit = gpu.device().limits().max_texture_dimension_2d.max(1);
+        self.pane.geo.earth_texture_limit = gpu.device().limits().max_texture_dimension_2d.max(1);
         self.poll_earth_background_download();
         let generation = gpu.generation();
         let needs_base = self
+            .pane
             .geo
             .earth_texture
             .as_ref()
             .is_none_or(|texture| texture.generation != generation);
         if needs_base {
-            self.geo.earth_texture = None;
-            self.geo.earth_detail_failed_path = None;
-            self.geo.earth_detail_loaded_request = None;
-            self.geo.earth_source_size = None;
+            self.pane.geo.earth_texture = None;
+            self.pane.geo.earth_detail_failed_path = None;
+            self.pane.geo.earth_detail_loaded_request = None;
+            self.pane.geo.earth_source_size = None;
             let base = upload_embedded_earth_texture(gpu);
             if let Err(error) = &base {
                 self.session
                     .notices
                     .error(format!("Could not prepare the Earth texture: {error}"));
             }
-            self.geo.earth_texture = Some(EarthTexture {
+            self.pane.geo.earth_texture = Some(EarthTexture {
                 base: base.ok(),
                 detail: None,
                 generation,
@@ -182,10 +183,11 @@ impl App {
             self.offer_high_resolution_earth();
             return;
         };
-        if self.geo.earth_detail_failed_path.as_deref() == Some(path.as_path()) {
+        if self.pane.geo.earth_detail_failed_path.as_deref() == Some(path.as_path()) {
             return;
         }
         let source_native = self
+            .pane
             .geo
             .earth_source_size
             .as_ref()
@@ -198,6 +200,7 @@ impl App {
             return;
         }
         if let Some(detail) = self
+            .pane
             .geo
             .earth_texture
             .as_ref()
@@ -214,26 +217,38 @@ impl App {
             .settings
             .earth_background_max_width
             .max(1)
-            .min(self.geo.earth_texture_limit.max(1));
+            .min(self.pane.geo.earth_texture_limit.max(1));
         let request = EarthDetailRequest {
             path,
             bounds: expanded_detail_bounds(visible, f64::from(buffer), desired),
             pixels_per_degree: desired,
             max_width,
         };
-        if self.geo.earth_background_job.key().is_some_and(|active| {
-            active.path == request.path && detail_request_covers_visible(active, visible, desired)
-        }) {
+        if self
+            .pane
+            .geo
+            .earth_background_job
+            .key()
+            .is_some_and(|active| {
+                active.path == request.path
+                    && detail_request_covers_visible(active, visible, desired)
+            })
+        {
             return;
         }
-        if self.geo.earth_detail_loaded_request.as_ref() == Some(&request)
-            || self.geo.earth_background_job.key() == Some(&request)
-            || self.geo.earth_background_job.is_cancelled_for(&request)
+        if self.pane.geo.earth_detail_loaded_request.as_ref() == Some(&request)
+            || self.pane.geo.earth_background_job.key() == Some(&request)
+            || self
+                .pane
+                .geo
+                .earth_background_job
+                .is_cancelled_for(&request)
         {
             return;
         }
         let worker_request = request.clone();
-        self.geo
+        self.pane
+            .geo
             .earth_background_job
             .start(request, move |cancelled| {
                 load_earth_detail(&worker_request, cancelled)
@@ -241,7 +256,7 @@ impl App {
     }
 
     pub(super) fn earth_render_textures(&self, show_detail: bool) -> Option<EarthRenderTextures> {
-        let earth = self.geo.earth_texture.as_ref()?;
+        let earth = self.pane.geo.earth_texture.as_ref()?;
         let base = earth.base.as_ref()?;
         let _base_keeps_registration_alive = base.handle;
         let detail = if show_detail && self.settings.earth_background_enabled {
@@ -259,15 +274,16 @@ impl App {
     }
 
     fn offer_high_resolution_earth(&mut self) {
-        if self.geo.earth_background_warned {
+        if self.pane.geo.earth_background_warned {
             return;
         }
-        self.geo.earth_background_warned = true;
+        self.pane.geo.earth_background_warned = true;
         self.workspace.show_earth_background_download = true;
     }
 
     fn poll_earth_background(&mut self, gpu: &mut GpuApi<'_>) {
         let Some((request, result)) = self
+            .pane
             .geo
             .earth_background_job
             .poll("High-resolution Earth background worker stopped unexpectedly")
@@ -287,6 +303,7 @@ impl App {
                         let pixels_per_degree =
                             f64::from(image.width) / image.bounds.width().max(1e-9);
                         if let Some(earth) = self
+                            .pane
                             .geo
                             .earth_texture
                             .as_mut()
@@ -299,15 +316,15 @@ impl App {
                                 requested_pixels_per_degree: request.pixels_per_degree,
                             });
                         }
-                        self.geo.earth_source_size = Some((
+                        self.pane.geo.earth_source_size = Some((
                             request.path.clone(),
                             image.source_width,
                             image.source_height,
                         ));
-                        self.geo.earth_detail_loaded_request = Some(request);
+                        self.pane.geo.earth_detail_loaded_request = Some(request);
                     }
                     Err(error) => {
-                        self.geo.earth_detail_failed_path = Some(request.path);
+                        self.pane.geo.earth_detail_failed_path = Some(request.path);
                         self.session.notices.error(format!(
                             "Could not upload the high-resolution Earth background detail: {error}"
                         ));
@@ -316,7 +333,7 @@ impl App {
             }
             Err(error) => {
                 if error != EARTH_DETAIL_CANCELLED {
-                    self.geo.earth_detail_failed_path = Some(request.path);
+                    self.pane.geo.earth_detail_failed_path = Some(request.path);
                 }
                 self.session.notices.error(format!(
                     "Could not load the high-resolution Earth background detail: {error}"
@@ -489,11 +506,11 @@ impl App {
     }
 
     fn reset_earth_texture_cache(&mut self) {
-        self.geo.earth_background_job.reset();
-        self.geo.earth_detail_failed_path = None;
-        self.geo.earth_detail_loaded_request = None;
-        self.geo.earth_source_size = None;
-        if let Some(texture) = self.geo.earth_texture.as_mut() {
+        self.pane.geo.earth_background_job.reset();
+        self.pane.geo.earth_detail_failed_path = None;
+        self.pane.geo.earth_detail_loaded_request = None;
+        self.pane.geo.earth_source_size = None;
+        if let Some(texture) = self.pane.geo.earth_texture.as_mut() {
             texture.detail = None;
         }
     }

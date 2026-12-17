@@ -2,12 +2,103 @@ use super::super::super::*;
 
 #[cfg(test)]
 mod tests {
-    use super::super::{geospatial_point_budget, geospatial_source_points};
+    use super::super::super::geo_figure::{
+        geospatial_point_budget, geospatial_source_points, regular_grid_axes,
+    };
     use super::*;
     use h5jive_data::{
         export_subset, inspect_subset_product_with_rules, MosaicMethod, MosaicSampling,
         SubsetBounds, SubsetMode, SubsetRequest,
     };
+
+    fn load_map_data(
+        file: &File,
+        path: &str,
+        shape: &[usize],
+        geolocation: &Geolocation,
+        time: Option<usize>,
+        spectral: usize,
+        max_points: usize,
+    ) -> Result<MapData, String> {
+        let request = MapLoadRequest::new(path, shape, geolocation, max_points)
+            .time(time)
+            .spectral(spectral);
+        crate::core::load_map_data(file, &request)
+    }
+
+    fn load_map_preview(
+        file: &File,
+        path: &str,
+        shape: &[usize],
+        geolocation: &Geolocation,
+        time: Option<usize>,
+        spectral: usize,
+        max_points: usize,
+    ) -> Result<MapData, String> {
+        let request = MapLoadRequest::new(path, shape, geolocation, max_points)
+            .time(time)
+            .spectral(spectral)
+            .preview(true);
+        crate::core::load_map_data(file, &request)
+    }
+
+    fn load_map_data_with_batch_limit(
+        file: &File,
+        path: &str,
+        shape: &[usize],
+        geolocation: &Geolocation,
+        time: Option<usize>,
+        spectral: usize,
+        max_points: usize,
+        batch_limit: usize,
+    ) -> Result<MapData, String> {
+        let request = MapLoadRequest::new(path, shape, geolocation, max_points)
+            .time(time)
+            .spectral(spectral)
+            .batch_limit(batch_limit);
+        crate::core::load_map_data(file, &request)
+    }
+
+    fn load_map_data_with_radiance(
+        file: &File,
+        path: &str,
+        shape: &[usize],
+        geolocation: &Geolocation,
+        time: Option<usize>,
+        spectral: usize,
+        max_points: usize,
+        radiance: &Region,
+    ) -> Result<MapData, String> {
+        let request = MapLoadRequest::new(path, shape, geolocation, max_points)
+            .time(time)
+            .spectral(spectral)
+            .radiance(radiance);
+        crate::core::load_map_data(file, &request)
+    }
+
+    fn read_map_radiance_plane(
+        file: &File,
+        path: &str,
+        shape: &[usize],
+        time: Option<usize>,
+        spectral: usize,
+    ) -> Result<Region, String> {
+        let request = MapRadianceRequest::new(path, shape, time, spectral);
+        crate::core::read_map_radiance_plane(file, &request, &|| false)
+    }
+
+    fn read_map_radiance_plane_with_cancel(
+        file: &File,
+        path: &str,
+        shape: &[usize],
+        time: Option<usize>,
+        spectral: usize,
+        encoding: h5jive_data::ValueEncoding,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Region, String> {
+        let request = MapRadianceRequest::new(path, shape, time, spectral).encoding(encoding);
+        crate::core::read_map_radiance_plane(file, &request, cancelled)
+    }
 
     #[test]
     fn exported_gome2_views_reopen_on_world_map() {
@@ -215,7 +306,7 @@ mod tests {
             .unwrap();
         assert!(geolocation.deduce_bounds);
         let shape = file.dataset_info(dataset).unwrap().shape;
-        assert!(super::super::regular_grid_axes(&file, &shape, &geolocation));
+        assert!(regular_grid_axes(&file, &shape, &geolocation));
         let map = load_map_data(&file, dataset, &shape, &geolocation, Some(0), 0, 500).unwrap();
         assert!(!map.points.is_empty());
         assert!(map.points.iter().all(|point| point.footprint.is_some()));

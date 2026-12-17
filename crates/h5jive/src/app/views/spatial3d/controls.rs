@@ -51,10 +51,10 @@ impl App {
             ui.text("Empty dataset");
             return;
         }
-        let height = (ui.content_region_avail()[1] - self.volume.footer_height)
+        let height = (ui.content_region_avail()[1] - self.pane.volume.footer_height)
             .max(self.settings.panel_min_height);
         let origin = ui.cursor_screen_pos();
-        self.session.view_rect = [origin[0], origin[1], ui.content_region_avail()[0], height];
+        self.pane.view_rect = [origin[0], origin[1], ui.content_region_avail()[0], height];
         ui.child_window("volume_panel")
             .size([0.0, height])
             .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
@@ -80,38 +80,43 @@ impl App {
             let extra_width = ui.content_region_avail()[0].max(1.0);
             self.draw_volume_projection_buttons(ui, extra_width);
             if ui.button_with_size("Center object", [extra_width, 24.0]) {
-                self.volume.pan = [0.0, 0.0];
+                self.pane.volume.pan = [0.0, 0.0];
             }
             if columns.stacked {
                 ui.table_next_row();
             }
             ui.table_next_column();
-            let pending = DraftPair::new(&self.volume.draft_slice, &mut self.volume.applied_slice)
-                .pending()
-                || self.volume.draft_opacity != self.volume.opacity;
+            let pending = DraftPair::new(
+                &self.pane.volume.draft_slice,
+                &mut self.pane.volume.applied_slice,
+            )
+            .pending()
+                || self.pane.volume.draft_opacity != self.pane.volume.opacity;
             let special_height = 2.0 * 26.0 + 24.0 + 2.0 * ui.clone_style().item_spacing()[1];
             let update_height = self.settings.update_button_height.max(special_height + 4.0);
             if draw_update_button_with_height(ui, &self.settings, pending, update_height) {
-                let slice_changed =
-                    DraftPair::new(&self.volume.draft_slice, &mut self.volume.applied_slice)
-                        .apply();
-                self.volume.opacity = self.volume.draft_opacity;
+                let slice_changed = DraftPair::new(
+                    &self.pane.volume.draft_slice,
+                    &mut self.pane.volume.applied_slice,
+                )
+                .apply();
+                self.pane.volume.opacity = self.pane.volume.draft_opacity;
                 if slice_changed {
-                    self.volume.cache = None;
-                    self.volume.overview_cache = None;
-                    self.volume.refined_cache.clear();
-                    self.volume.job.cancel();
-                    self.volume.raster = None;
-                    self.volume.overview_raster = None;
+                    self.pane.volume.cache = None;
+                    self.pane.volume.overview_cache = None;
+                    self.pane.volume.refined_cache.clear();
+                    self.pane.volume.job.cancel();
+                    self.pane.volume.raster = None;
+                    self.pane.volume.overview_raster = None;
                 }
-                self.volume.raster_job = None;
+                self.pane.volume.raster_job = None;
             }
         }
-        self.volume.footer_height = (ui.cursor_pos_y() - footer_start).max(1.0);
+        self.pane.volume.footer_height = (ui.cursor_pos_y() - footer_start).max(1.0);
     }
 
     fn draw_volume_controls(&mut self, ui: &Ui, shape: &[usize]) {
-        let Some(mut slice) = self.volume.draft_slice.clone() else {
+        let Some(mut slice) = self.pane.volume.draft_slice.clone() else {
             return;
         };
         if (2..=3).contains(&shape.len()) {
@@ -130,7 +135,7 @@ impl App {
             );
         }
         let visible_count = slice.visible_count();
-        let labels = control_axis_options(&self.dataset.coordinate_controls, shape);
+        let labels = control_axis_options(&self.pane.coordinate_controls, shape);
         let controls_width = ui.content_region_avail()[0].max(1.0);
         let select_width = (controls_width * 0.38)
             .clamp(110.0, 180.0)
@@ -164,7 +169,7 @@ impl App {
                 item_tip(
                     ui,
                     self.settings.tutorial_tips,
-                    control_axis_tip(&self.dataset.coordinate_controls, selected),
+                    control_axis_tip(&self.pane.coordinate_controls, selected),
                     "Choose which dataset dimension maps to this view axis.",
                 );
                 ui.table_next_column();
@@ -177,7 +182,7 @@ impl App {
                     item_tip(
                         ui,
                         self.settings.tutorial_tips,
-                        control_axis_tip(&self.dataset.coordinate_controls, hidden),
+                        control_axis_tip(&self.pane.coordinate_controls, hidden),
                         "Choose the fixed index of the hidden dimension.",
                     );
                     slice.pinned = index as usize;
@@ -194,8 +199,8 @@ impl App {
                 }
             }
         }
-        self.volume.draft_slice = Some(slice);
-        let mut opacity_position = self.volume.draft_opacity.sqrt();
+        self.pane.volume.draft_slice = Some(slice);
+        let mut opacity_position = self.pane.volume.draft_opacity.sqrt();
         let available = ui.content_region_avail()[0].max(1.0);
         let label_width = ui.calc_text_size("Normal opacity 0.000")[0];
         let inline_label = available >= label_width + PANEL_GAP + 80.0;
@@ -214,11 +219,14 @@ impl App {
             "",
             "Fade ordinary voxels; fill and other special values stay visible.",
         );
-        self.volume.draft_opacity = opacity_from_slider(opacity_position);
+        self.pane.volume.draft_opacity = opacity_from_slider(opacity_position);
         if inline_label {
             ui.same_line_with_spacing(0.0, PANEL_GAP);
         }
-        ui.text(format!("Normal opacity {:.3}", self.volume.draft_opacity));
+        ui.text(format!(
+            "Normal opacity {:.3}",
+            self.pane.volume.draft_opacity
+        ));
     }
 
     fn draw_volume_projection_buttons(&mut self, ui: &Ui, width: f32) {
@@ -237,9 +245,9 @@ impl App {
                 }
                 if ui.button_with_size(label, [cell_width, 26.0]) {
                     let (yaw, pitch) = projection.angles();
-                    self.volume.rotation = VolumeRotation::from_angles(yaw, pitch);
-                    self.volume.axis_corner = projection.axis_corner();
-                    self.volume.projection = Some(projection);
+                    self.pane.volume.rotation = VolumeRotation::from_angles(yaw, pitch);
+                    self.pane.volume.axis_corner = projection.axis_corner();
+                    self.pane.volume.projection = Some(projection);
                 }
                 item_tip(
                     ui,
@@ -247,7 +255,7 @@ impl App {
                     "",
                     "Choose a preset view direction; drag the volume to rotate freely.",
                 );
-                if self.volume.projection == Some(projection) {
+                if self.pane.volume.projection == Some(projection) {
                     ui.get_window_draw_list()
                         .add_rect(
                             ui.item_rect_min(),
@@ -273,7 +281,7 @@ impl App {
         use dear_app::imgui::MouseButton;
 
         if !ui.is_mouse_down(MouseButton::Left) {
-            self.volume.range_drag = None;
+            self.pane.volume.range_drag = None;
         }
         let width = ui.content_region_avail()[0].max(1.0);
         ui.invisible_button(format!("##volume_range_{axis}"), [width, 22.0]);
@@ -298,9 +306,9 @@ impl App {
             } else {
                 (mouse - position(*end)).abs() < (mouse - position(*start)).abs()
             };
-            self.volume.range_drag = Some((axis, upper));
+            self.pane.volume.range_drag = Some((axis, upper));
         }
-        if let Some((drag_axis, upper)) = self.volume.range_drag {
+        if let Some((drag_axis, upper)) = self.pane.volume.range_drag {
             if drag_axis == axis && ui.is_mouse_down(MouseButton::Left) {
                 let fraction = ((ui.mouse_pos()[0] - left) / (right - left)).clamp(0.0, 1.0);
                 let index = (fraction * max as f32).round() as i32;
@@ -313,6 +321,7 @@ impl App {
         }
         if hovered
             || self
+                .pane
                 .volume
                 .range_drag
                 .is_some_and(|(drag_axis, _)| drag_axis == axis)
@@ -350,7 +359,7 @@ impl App {
         }
         for (index, upper) in [(*start, false), (*end, true)] {
             let x = position(index);
-            let active = self.volume.range_drag == Some((axis, upper));
+            let active = self.pane.volume.range_drag == Some((axis, upper));
             draw.add_rect(
                 [x - 5.0, y - 9.0],
                 [x + 5.0, y + 9.0],

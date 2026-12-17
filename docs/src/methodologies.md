@@ -472,14 +472,17 @@ presented as a data product.
 
 ### Scientific labels
 
-Inspector colorbars and profile value axes use the selected dataset's
-`long_name`, or **Data values** when it is absent or blank. Available `units`
-are appended in parentheses. Coordinate units discovered by the backend are
-appended to 2D and profile figure axis names. 3D scene axes use short coordinate
-names with X/Y/Z prefixes (for example `X: day`, `Y: lat`, `Z: lon`), including
-saved 3D figures. The 3D value legend retains the dataset long name and units;
-coordinate metadata remains in control and voxel hover tooltips. This is a
-presentation choice and changes no coordinates, samples or statistics. Tick
+Profile value axes use the selected dataset's `long_name`, or **Data values**
+when it is absent or blank, with available `units` appended in parentheses.
+The 2D, 3D, world-map, and globe figures show the value label in a rounded
+upper-left overlay bubble opposite the resolution badge. The value name and
+units are separate lines, with no parentheses around the units; the 3D value
+badge retains the dataset long name and units, and coordinate metadata remains
+in control and voxel hover tooltips. Coordinate units discovered by the backend
+are appended to 2D and profile figure axis names. 3D scene axes use short
+coordinate names with X/Y/Z prefixes (for example `X: day`, `Y: lat`,
+`Z: lon`), including saved 3D figures. This is a presentation choice and
+changes no coordinates, samples or statistics. Tick
 strokes point inward in screen space on all three scene axes, perpendicular
 to the projected axis, so thin or edge-on dimensions do not hide them. They are
 annotation lengths, not physical distances: `viewer.views.spatial_3d.axis_tick_length`
@@ -499,9 +502,9 @@ as `days since ...` out of compact controls. 2D/profile axes, value labels and
 export captions retain their scientific metadata. The file tree exposes the same
 dataset long name and units on hover, even with Tutorial tips disabled.
 Labels are cached per dataset and pane and refreshed on file replacement,
-metadata writes, and explicit reload. Long figure labels wrap without ellipses
-inside the compact value panel; exported figures use that same rendering and
-retain the name and units. Log mode does not add a suffix to the heading.
+metadata writes, and explicit reload. Long value names and units wrap without
+ellipses inside the value bubble; exported figures retain the bubble, name, and
+units. Log mode does not add a suffix to the value label.
 Existing table-cell, 2D-slice (including sampled and native tiles), map, and globe
 value tooltips append source units to ordinary numeric values. They preserve
 the displayed number, including exact staged table-edit text, and keep Fill,
@@ -693,6 +696,8 @@ then the home folder.
 | Subset-export provenance metadata | `crates/data-source/src/subset/provenance.rs` |
 | Statistics and sampled approximations | `crates/data-source/src/statistics.rs` |
 | Map footprint and reduced-detail aggregation | `crates/h5jive/src/core/geospatial.rs`, `crates/h5jive/src/app/views/world_map/data.rs` |
+| Shared map/globe figure orchestration and resolution badge | `crates/h5jive/src/app/views/geo_figure.rs` |
+| Colorbar rendering, value badge, and side-legend geometry | `crates/h5jive/src/app/views/colorbar.rs`, `crates/h5jive/src/app/views/figure_layout.rs` |
 | Adaptive/Fixed resolution policy and point budgets | `crates/h5jive/src/core/resolution.rs`, `crates/h5jive/src/app/resolution.rs` |
 | 3D raycast and volume previews | `crates/h5jive/src/app/volume_raycast.rs` |
 | Export figure composition | `crates/h5jive/src/app/export.rs` and the view-specific figure modules |

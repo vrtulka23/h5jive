@@ -77,44 +77,49 @@ fn prefer_wider_overview(
 impl App {
     pub(super) fn poll_volume_raster(&mut self, gpu: &mut GpuApi<'_>) {
         if self
+            .pane
             .volume
             .raster
             .as_ref()
             .is_some_and(|(_, raster)| raster.generation != gpu.generation())
         {
-            self.volume.raster = None;
+            self.pane.volume.raster = None;
         }
         if self
+            .pane
             .volume
             .overview_raster
             .as_ref()
             .is_some_and(|(_, raster)| raster.generation != gpu.generation())
         {
-            self.volume.overview_raster = None;
+            self.pane.volume.overview_raster = None;
         }
-        if let Some((key, result)) = self.volume.raster_job.as_mut().and_then(|job| {
+        if let Some((key, result)) = self.pane.volume.raster_job.as_mut().and_then(|job| {
             job.job
                 .poll("Could not render 3D view: worker stopped unexpectedly.")
         }) {
-            self.volume.raster_job = None;
+            self.pane.volume.raster_job = None;
             match result {
                 Ok(rgba) => match upload_volume_raster(gpu, &key, &rgba) {
                     Ok(raster) => {
-                        if let Some(old) = self.volume.raster.take() {
-                            let has_full_overview =
-                                self.volume.applied_slice.as_ref().is_some_and(|slice| {
-                                    raster_has_full_overview(&old.0, &key, slice)
-                                });
+                        if let Some(old) = self.pane.volume.raster.take() {
+                            let has_full_overview = self
+                                .pane
+                                .volume
+                                .applied_slice
+                                .as_ref()
+                                .is_some_and(|slice| raster_has_full_overview(&old.0, &key, slice));
                             let is_wider = self
+                                .pane
                                 .volume
                                 .overview_raster
                                 .as_ref()
                                 .is_none_or(|(cached, _)| old.0.scale[0] < cached.scale[0]);
                             if has_full_overview && is_wider {
-                                self.volume.overview_raster = Some(old);
+                                self.pane.volume.overview_raster = Some(old);
                             }
                         }
-                        self.volume.raster = Some((key, raster));
+                        self.pane.volume.raster = Some((key, raster));
                     }
                     Err(error) => {
                         self.session
@@ -129,6 +134,7 @@ impl App {
 
     pub(super) fn request_volume_raster(&mut self, request: VolumeRasterRequest) {
         if self
+            .pane
             .volume
             .raster
             .as_ref()
@@ -136,11 +142,11 @@ impl App {
         {
             return;
         }
-        if self.volume.raster_cancelled.as_ref() == Some(&request.key) {
+        if self.pane.volume.raster_cancelled.as_ref() == Some(&request.key) {
             return;
         }
-        self.volume.raster_cancelled = None;
-        if let Some(job) = &self.volume.raster_job {
+        self.pane.volume.raster_cancelled = None;
+        if let Some(job) = &self.pane.volume.raster_job {
             // Finish one low-resolution frame before replacing it, so continuous
             // dragging cannot starve the preview. A full render yields to motion.
             let working = job.job.key().expect("active raster job has a key");
@@ -152,16 +158,17 @@ impl App {
             {
                 return;
             }
-            self.volume
+            self.pane
+                .volume
                 .raster_generation
                 .fetch_add(1, Ordering::Relaxed);
-            self.volume.raster_job.as_mut().unwrap().job.cancel();
-            self.volume.raster_job = None;
+            self.pane.volume.raster_job.as_mut().unwrap().job.cancel();
+            self.pane.volume.raster_job = None;
         }
         let key = request.key.clone();
-        let generation = Arc::clone(&self.workspace.view_load_generation);
+        let generation = Arc::clone(&self.pane.view_load_generation);
         let expected = generation.load(Ordering::Relaxed);
-        let refinement = Arc::clone(&self.volume.raster_generation);
+        let refinement = Arc::clone(&self.pane.volume.raster_generation);
         let expected_refinement = refinement.load(Ordering::Relaxed);
         let mut job = BackgroundJob::default();
         job.start(key.clone(), move |job_cancelled| {
@@ -172,21 +179,21 @@ impl App {
             });
             Ok(image)
         });
-        self.volume.raster_job = Some(VolumeRasterJob {
+        self.pane.volume.raster_job = Some(VolumeRasterJob {
             job,
             started_at: Instant::now(),
         });
     }
 
     pub(super) fn cancel_volume_raster(&mut self) {
-        let Some(job) = self.volume.raster_job.as_mut() else {
+        let Some(job) = self.pane.volume.raster_job.as_mut() else {
             return;
         };
         if let Some(key) = job.job.key().cloned() {
-            self.volume.raster_cancelled = Some(key);
+            self.pane.volume.raster_cancelled = Some(key);
         }
         job.job.cancel();
-        self.volume.raster_job = None;
+        self.pane.volume.raster_job = None;
     }
 
     pub(super) fn volume_raster_preview(
@@ -220,11 +227,13 @@ impl App {
             })
         };
         let current = self
+            .pane
             .volume
             .raster
             .as_ref()
             .filter(|(cached, _)| compatible(cached));
         let overview = self
+            .pane
             .volume
             .overview_raster
             .as_ref()

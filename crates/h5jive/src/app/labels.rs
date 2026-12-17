@@ -68,16 +68,25 @@ impl DatasetLabelMetadata {
         })
     }
 
-    pub(super) fn value_label(&self, settings: &Settings) -> String {
-        let name = self
-            .long_name
+    pub(super) fn value_name(&self, settings: &Settings) -> &str {
+        self.long_name
             .as_deref()
             .filter(|_| settings.show_long_name)
-            .unwrap_or("Data values");
-        label_with_units(
-            name,
-            self.units.as_deref().filter(|_| settings.show_value_units),
-        )
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .unwrap_or("Data values")
+    }
+
+    pub(super) fn display_units(&self, settings: &Settings) -> Option<&str> {
+        self.units
+            .as_deref()
+            .filter(|_| settings.show_value_units)
+            .map(str::trim)
+            .filter(|units| !units.is_empty())
+    }
+
+    pub(super) fn value_label(&self, settings: &Settings) -> String {
+        label_with_units(self.value_name(settings), self.display_units(settings))
     }
 
     pub(super) fn tooltip(&self) -> String {
@@ -158,27 +167,41 @@ pub(super) fn wrap_plot_label(
 }
 
 impl App {
+    pub(super) fn value_name(&self) -> String {
+        self.pane
+            .label_metadata
+            .value_name(&self.settings)
+            .to_owned()
+    }
+
+    pub(super) fn value_units(&self) -> Option<String> {
+        self.pane
+            .label_metadata
+            .display_units(&self.settings)
+            .map(str::to_owned)
+    }
+
     pub(super) fn value_label(&self) -> String {
-        self.dataset.label_metadata.value_label(&self.settings)
+        self.pane.label_metadata.value_label(&self.settings)
     }
 
     pub(super) fn refresh_dataset_labels(&mut self, selection: Option<Selection>) {
-        self.dataset.axis_names.clear();
-        self.dataset.coordinate_controls.clear();
-        self.dataset.label_metadata = DatasetLabelMetadata::default();
+        self.pane.axis_names.clear();
+        self.pane.coordinate_controls.clear();
+        self.pane.label_metadata = DatasetLabelMetadata::default();
         let Some(selection) = selection else {
             return;
         };
         let file = &self.session.files[selection.file];
         match file.axis_names(&selection.path) {
-            Ok(names) => self.dataset.axis_names = names,
+            Ok(names) => self.pane.axis_names = names,
             Err(error) => self
                 .session
                 .notices
                 .error(format!("Could not read dataset axis metadata: {error}")),
         }
-        self.dataset.coordinate_controls = self
-            .dataset
+        self.pane.coordinate_controls = self
+            .pane
             .axis_names
             .iter()
             .map(|name| CoordinateControlLabel {
@@ -190,10 +213,10 @@ impl App {
             match file.coordinate_axes(&selection.path) {
                 Ok(axes) => {
                     for ((name, control), axis) in self
-                        .dataset
+                        .pane
                         .axis_names
                         .iter_mut()
-                        .zip(&mut self.dataset.coordinate_controls)
+                        .zip(&mut self.pane.coordinate_controls)
                         .zip(&axes)
                     {
                         if self.settings.show_axis_units {
@@ -223,7 +246,7 @@ impl App {
                             control.tooltip.push_str(&tooltip);
                         }
                     }
-                    self.dataset.coordinates_cache = Some(Ok(axes));
+                    self.pane.coordinates_cache = Some(Ok(axes));
                 }
                 Err(error) => self
                     .session
@@ -242,7 +265,7 @@ impl App {
             self.dataset.tree_label_cache.insert(key.clone(), result);
         }
         if let Some(Ok(metadata)) = self.dataset.tree_label_cache.get(&key) {
-            self.dataset.label_metadata = metadata.clone();
+            self.pane.label_metadata = metadata.clone();
         }
     }
 }
@@ -317,13 +340,10 @@ mod tests {
                         path: "/signal".into(),
                     }),
                 ),
-                workspace: WorkspaceState::new(&settings, None),
+                workspace: WorkspaceState::new(&settings),
                 dataset: DatasetState::new(),
                 metadata: MetadataState::default(),
-                heatmap: HeatmapState::new(&settings),
-                profile: ProfileState::new(&settings),
-                volume: VolumeState::new(&settings),
-                geo: GeoState::new(&settings),
+                pane: PaneState::new(&settings, settings.default_view),
                 resource_monitor: ResourceMonitor::new(),
                 gpu_initialized: Arc::new(AtomicBool::new(false)),
                 wayland_session: false,
@@ -348,15 +368,17 @@ mod tests {
             app.value_label(),
             "Calibrated spectral radiance (W m-2 sr-1 nm-1)"
         );
-        assert_eq!(app.dataset.axis_names, ["distance (km)"]);
+        assert_eq!(app.value_name(), "Calibrated spectral radiance");
+        assert_eq!(app.value_units().as_deref(), Some("W m-2 sr-1 nm-1"));
+        assert_eq!(app.pane.axis_names, ["distance (km)"]);
         assert_eq!(
-            app.dataset
+            app.pane
                 .label_metadata
                 .value_tooltip("1.25", None, &app.settings),
             "1.25 W m-2 sr-1 nm-1"
         );
         assert_eq!(
-            app.dataset
+            app.pane
                 .label_metadata
                 .value_tooltip("9007199254740993", None, &app.settings),
             "9007199254740993 W m-2 sr-1 nm-1"
@@ -368,7 +390,7 @@ mod tests {
             SpecialValue::NegativeInf,
         ] {
             assert_eq!(
-                app.dataset
+                app.pane
                     .label_metadata
                     .value_tooltip("1.25", Some(special), &app.settings),
                 special.label()
@@ -382,7 +404,7 @@ mod tests {
         assert_eq!(value_with_units("1.25", Some("  ")), "1.25");
 
         assert_eq!(
-            app.dataset.label_metadata.tooltip(),
+            app.pane.label_metadata.tooltip(),
             "Long name: Calibrated spectral radiance\nUnits: W m-2 sr-1 nm-1"
         );
         assert_eq!(
@@ -408,8 +430,10 @@ mod tests {
         assert!(voxel_text.starts_with("Outer voxel\n"));
         assert!(voxel_text.contains("Value: 1.2345678901 W m-2 sr-1 nm-1"));
         app.settings.show_value_units = false;
+        assert_eq!(app.value_name(), "Calibrated spectral radiance");
+        assert_eq!(app.value_units(), None);
         assert_eq!(
-            app.dataset
+            app.pane
                 .label_metadata
                 .value_tooltip("1.25", None, &app.settings),
             "1.25"
@@ -419,10 +443,12 @@ mod tests {
         app.settings.show_long_name = false;
         app.refresh_dataset_labels(app.session.selection.clone());
         assert_eq!(app.value_label(), "Data values");
-        assert_eq!(app.dataset.axis_names, ["distance"]);
+        assert_eq!(app.value_name(), "Data values");
+        assert_eq!(app.value_units(), None);
+        assert_eq!(app.pane.axis_names, ["distance"]);
         // Metadata tooltips retain the source information independently of plot preferences.
         assert!(app
-            .dataset
+            .pane
             .label_metadata
             .tooltip()
             .contains("Units: W m-2 sr-1 nm-1"));
@@ -443,27 +469,23 @@ mod tests {
         app.refresh_selected_view();
         assert_eq!(app.value_label(), "Data values");
         assert!(app
-            .dataset
+            .pane
             .coordinate_controls
             .iter()
             .all(|label| !label.tooltip.contains("km")));
-        assert!(app
-            .dataset
-            .axis_names
-            .iter()
-            .all(|name| !name.contains("km")));
+        assert!(app.pane.axis_names.iter().all(|name| !name.contains("km")));
         pane.swap_with_app(&mut app);
         app.session.selection = Some(Selection {
             file: 0,
             path: "/signal".into(),
         });
         assert_eq!(app.value_label(), expected);
-        assert_eq!(app.dataset.axis_names, ["distance (km)"]);
+        assert_eq!(app.pane.axis_names, ["distance (km)"]);
         assert_eq!(
-            control_axis_name(&app.dataset.coordinate_controls, 0),
+            control_axis_name(&app.pane.coordinate_controls, 0),
             "distance"
         );
-        assert!(control_axis_tip(&app.dataset.coordinate_controls, 0).contains("Units: km"));
+        assert!(control_axis_tip(&app.pane.coordinate_controls, 0).contains("Units: km"));
         let key = (0, "/signal".to_owned());
         app.dataset.tree_label_cache.insert(
             key.clone(),
@@ -472,10 +494,10 @@ mod tests {
                 units: None,
             }),
         );
-        app.dataset.coordinate_controls[0].name = "stale control".into();
+        app.pane.coordinate_controls[0].name = "stale control".into();
         app.reload_selected_dataset();
         assert_eq!(
-            control_axis_name(&app.dataset.coordinate_controls, 0),
+            control_axis_name(&app.pane.coordinate_controls, 0),
             "distance"
         );
         assert_eq!(app.value_label(), expected);
@@ -515,10 +537,10 @@ mod tests {
         let mut app = fixture.app();
         app.refresh_selected_view();
         assert_eq!(
-            control_axis_name(&app.dataset.coordinate_controls, 0),
+            control_axis_name(&app.pane.coordinate_controls, 0),
             "distance"
         );
-        let tip = control_axis_tip(&app.dataset.coordinate_controls, 0);
+        let tip = control_axis_tip(&app.pane.coordinate_controls, 0);
         assert!(tip.contains(
             "Long name: Distance measured along the complete instrument observation trajectory"
         ));
@@ -528,10 +550,10 @@ mod tests {
         app.settings.tutorial_tips = false;
         app.refresh_dataset_labels(app.session.selection.clone());
         assert_eq!(
-            control_axis_name(&app.dataset.coordinate_controls, 0),
+            control_axis_name(&app.pane.coordinate_controls, 0),
             "distance"
         );
-        assert!(control_axis_tip(&app.dataset.coordinate_controls, 0).contains("Units: km"));
+        assert!(control_axis_tip(&app.pane.coordinate_controls, 0).contains("Units: km"));
 
         let path =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/climate/tmmn_2025.nc");
@@ -549,25 +571,23 @@ mod tests {
             .unwrap()
             .shape;
         let names = (0..3)
-            .map(|axis| control_axis_name(&app.dataset.coordinate_controls, axis))
+            .map(|axis| control_axis_name(&app.pane.coordinate_controls, axis))
             .collect::<Vec<_>>();
         assert_eq!(names, ["day", "lat", "lon"]);
         assert_eq!(
             (0..3)
-                .map(|slot| volume_axis_label(&app.dataset.coordinate_controls, slot, slot))
+                .map(|slot| volume_axis_label(&app.pane.coordinate_controls, slot, slot))
                 .collect::<Vec<_>>(),
             ["X: day", "Y: lat", "Z: lon"]
         );
-        let options = control_axis_options(&app.dataset.coordinate_controls, &shape);
+        let options = control_axis_options(&app.pane.coordinate_controls, &shape);
         assert_eq!(options[1], format!("lat ({})", shape[1]));
         assert!(options
             .iter()
             .all(|option| !option.contains("degrees_") && !option.contains("since")));
-        assert!(control_axis_tip(&app.dataset.coordinate_controls, 0).contains("days since"));
-        assert!(
-            control_axis_tip(&app.dataset.coordinate_controls, 1).contains("Units: degrees_north")
-        );
-        assert_eq!(app.dataset.axis_names[1], "lat (degrees_north)");
+        assert!(control_axis_tip(&app.pane.coordinate_controls, 0).contains("days since"));
+        assert!(control_axis_tip(&app.pane.coordinate_controls, 1).contains("Units: degrees_north"));
+        assert_eq!(app.pane.axis_names[1], "lat (degrees_north)");
         assert_eq!(app.value_label(), "tmmn (K)");
     }
 
