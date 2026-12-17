@@ -202,7 +202,7 @@
     {
       "id": "H5-CF-VIEW-001",
       "level": "required",
-      "statement": "Preserve exact missingness through every supported GUI consumer, including packed-fill collisions and 64-bit integer markers.",
+      "statement": "Preserve exact missingness through every supported GUI consumer, including packed-fill collisions and 64-bit integer markers. Profile source-window refinement preserves physical decoding and missing masks; profile navigation stays within the full domain and does not apply other views' value filters.",
       "status": "implemented",
       "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#missing-data",
       "implementation": [
@@ -218,14 +218,21 @@
         "crates/h5jive/src/app/views/data.rs",
         "crates/h5jive/src/app/views/data_edit.rs",
         "crates/h5jive/src/app/views/slice2d/mod.rs",
-        "crates/h5jive/src/app/views/geospatial.rs"
+        "crates/h5jive/src/app/views/geospatial.rs",
+        "crates/h5jive/src/core/profile_view.rs",
+        "crates/h5jive/src/app/jobs.rs",
+        "crates/h5jive/src/app/views/profiles.rs"
       ],
       "checks": [
         "gui-packing",
         "gui-integers",
         "gui-aggregation",
         "gui-cache",
-        "gui-geospatial-colors"
+        "gui-geospatial-colors",
+        "gui-profile-window",
+        "gui-profile-bounds",
+        "gui-profile-mouse",
+        "gui-profile-cache"
       ]
     },
     {
@@ -298,7 +305,7 @@
     {
       "id": "H5-CF-VIEW-002",
       "level": "required",
-      "statement": "Supported inspector figures preserve available dataset long_name and units in value labels and exported colorbars, append discovered coordinate units to axis names, expose dataset labels in tree tooltips, and append available units to ordinary numeric hover values without changing displayed number text or special-value labels. Missing long names fall back to Data values. Label preferences, wrapping, pane changes, and reloads do not change samples or claim unit conversion or validation. 3D hover reports the outermost visible voxel using renderer-consistent ray traversal, source sample indexes, and masked source values; clicks, camera interaction, stale rasters, and exports suppress hover details.",
+      "statement": "Supported inspector figures preserve available dataset long_name and units in value labels and exported colorbars, append discovered coordinate units to 2D/profile axis names, expose dataset labels in tree tooltips, and append available units to ordinary numeric hover values without changing displayed number text or special-value labels. Missing long names fall back to Data values. Label preferences, wrapping, pane changes, and reloads do not change samples or claim unit conversion or validation. 3D hover reports the outermost visible voxel using renderer-consistent ray traversal, source sample indexes, and masked source values; clicks, camera interaction, stale rasters, and exports suppress hover details. Interactive dimension controls use coordinate names without long names or units; source coordinate long names and units remain available in control hover tooltips independently of figure label preferences and Tutorial tips. 3D scene axes use short coordinate names with X/Y/Z prefixes, including rendered figure exports; full coordinate metadata remains available in hover details and value legends retain dataset units. 3D tick annotations point inward in screen space on all axes with a camera- and thickness-independent length; tick text stays outside, and axis-name rectangles clear all tick-label rectangles and previously placed axis names.",
       "status": "implemented",
       "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#long-name",
       "implementation": [
@@ -312,7 +319,11 @@
         "crates/h5jive/src/app/views/world_map/mod.rs",
         "crates/h5jive/src/app/views/globe/mod.rs",
         "crates/h5jive/src/app/volume_raycast.rs",
-        "crates/h5jive/src/app/views/spatial3d/mod.rs"
+        "crates/h5jive/src/app/views/spatial3d/mod.rs",
+        "crates/h5jive/src/app/views/data.rs",
+        "crates/h5jive/src/app/views/spatial3d/controls.rs",
+        "crates/h5jive/src/app/views/geospatial.rs",
+        "crates/h5jive/src/app/views/spatial3d/rendering.rs"
       ],
       "checks": [
         "gui-dataset-labels",
@@ -323,7 +334,10 @@
         "gui-export-labels",
         "gui-voxel-hover",
         "gui-voxel-hover-coordinates",
-        "gui-voxel-hover-interaction"
+        "gui-voxel-hover-interaction",
+        "gui-coordinate-controls",
+        "gui-3d-inward-ticks",
+        "gui-3d-axis-name-spacing"
       ]
     }
   ],
@@ -1279,6 +1293,147 @@
       ],
       "test_files": [
         "crates/h5jive/src/app/geo_texture.rs"
+      ]
+    },
+    {
+      "id": "gui-coordinate-controls",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::labels::tests::gridmet_controls_use_coordinate_names_and_keep_full_metadata_on_hover",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::labels::tests::gridmet_controls_use_coordinate_names_and_keep_full_metadata_on_hover"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/labels.rs"
+      ]
+    },
+    {
+      "id": "gui-3d-inward-ticks",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::views::spatial3d::tests::ticks_stay_visible_and_inward_on_all_axes_for_thin_and_rotated_volumes",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::views::spatial3d::tests::ticks_stay_visible_and_inward_on_all_axes_for_thin_and_rotated_volumes"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/views/spatial3d/tests.rs"
+      ]
+    },
+    {
+      "id": "gui-3d-axis-name-spacing",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::views::spatial3d::tests::axis_names_clear_all_measured_tick_labels_and_other_axis_names",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::views::spatial3d::tests::axis_names_clear_all_measured_tick_labels_and_other_axis_names"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/views/spatial3d/tests.rs"
+      ]
+    },
+    {
+      "id": "gui-profile-window",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::cf_conformance::tests::profile_zoom_window_recovers_native_samples_and_preserves_cf_masks",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::cf_conformance::tests::profile_zoom_window_recovers_native_samples_and_preserves_cf_masks"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "gui-profile-bounds",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::profile_view::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::profile_view::tests::profile_zoom_keeps_pointer_anchor_and_clamps_to_full_domain",
+        "core::profile_view::tests::profile_pan_and_box_zoom_stay_within_domain",
+        "core::profile_view::tests::profile_source_window_preserves_boundary_samples"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/profile_view.rs"
+      ]
+    },
+    {
+      "id": "gui-profile-mouse",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::tests::profile_mouse_navigation_zooms_pans_selects_and_bounds_the_domain",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::tests::profile_mouse_navigation_zooms_pans_selects_and_bounds_the_domain"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/tests.rs"
+      ]
+    },
+    {
+      "id": "gui-profile-cache",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::layout::dual_view_tests::profile_navigation_preserves_full_cache_and_ignores_shared_value_filters",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::layout::dual_view_tests::profile_navigation_preserves_full_cache_and_ignores_shared_value_filters"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/layout.rs"
       ]
     }
   ]

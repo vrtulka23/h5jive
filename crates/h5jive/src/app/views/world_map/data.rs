@@ -306,7 +306,7 @@ mod tests {
             .points
             .iter()
             .any(|point| point.scan_direction == Some(h5jive_data::ScanDirectionClass::Backward)));
-        let controls = GeoViewControls::new(true);
+        let controls = GeoViewControls::new(true, 0.8);
         assert_eq!(controls.applied.scan_filter, ScanFilter::Both);
         assert!(data
             .points
@@ -897,7 +897,7 @@ mod tests {
         assert_eq!(axes[0].name, "wavelength");
         assert_eq!(axes[0].units.as_deref(), Some("nm"));
 
-        let mut controls = GeoViewControls::new(true);
+        let mut controls = GeoViewControls::new(true, 0.8);
         let selection = Selection {
             file: 0,
             path: dataset.into(),

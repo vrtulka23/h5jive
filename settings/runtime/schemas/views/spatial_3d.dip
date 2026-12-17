@@ -16,6 +16,14 @@ max_zoom float = 32.0
   ?descr "Maximum magnification of the 3D preview."
   !condition ({.} >= 1 && {.} <= 128)
 
+axis_label_gap float = 6.0
+  ?descr "Minimum spacing in logical pixels between 3D axis names and tick labels or other axis names."
+  !condition ({.} >= 0 && {.} <= 64)
+
+axis_tick_length float = 7.0
+  ?descr "Inward tick-stroke length in logical pixels, independent of volume thickness and camera angle."
+  !condition ({.} >= 2 && {.} <= 32)
+
 back_brightness float = 0.45
   ?descr "Brightness of voxels and geometry at the back of the 3D preview."
   !condition ({.} >= 0 && {.} <= 1)

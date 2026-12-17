@@ -163,6 +163,7 @@ impl WorkspaceState {
             view_load_generation: Arc::new(AtomicU64::new(0)),
             value_visibility: ValueVisibility {
                 encoding: settings.value_encoding,
+                fill: false,
                 ..ValueVisibility::default()
             },
             sidebar_width: settings.sidebar_width,
@@ -229,6 +230,7 @@ pub(super) struct DatasetState {
     pub(super) selection_key: Option<Selection>,
     pub(super) numeric_packing: Option<h5jive_data::NumericPacking>,
     pub(super) axis_names: Vec<String>,
+    pub(super) coordinate_controls: Vec<CoordinateControlLabel>,
     pub(super) label_metadata: DatasetLabelMetadata,
     pub(super) tree_label_cache: HashMap<(usize, String), Result<DatasetLabelMetadata, String>>,
     pub(super) region_cache: Vec<(RegionKey, Arc<Result<Region, String>>)>,
@@ -314,13 +316,13 @@ impl HeatmapState {
 /// 1D profile state.
 #[derive(Default)]
 pub(super) struct ProfileState {
-    pub(super) cache: Option<(ProfileKey, Result<ProfileData, String>)>,
-    pub(super) job: ProgressJob<ProfileKey, ProfileData, ProfileData>,
-    pub(super) load_generation: Arc<AtomicU64>,
+    pub(super) cache: Option<(ProfileKey, Result<Arc<ProfileData>, String>)>,
+    pub(super) full_cache: Option<(ProfileKey, Arc<ProfileData>)>,
+    pub(super) job: ProgressJob<ProfileKey, Arc<ProfileData>, Arc<ProfileData>>,
     pub(super) draft_slice: Option<ProfileSlice>,
     pub(super) applied_slice: Option<ProfileSlice>,
     pub(super) footer_height: f32,
-    pub(super) zoom: f32,
+    pub(super) navigation: ProfileNavigation,
     pub(super) log_scale: bool,
 }
 
@@ -328,7 +330,6 @@ impl ProfileState {
     pub(super) fn new(settings: &Settings) -> Self {
         Self {
             footer_height: 170.0,
-            zoom: 1.0,
             log_scale: settings.profile_default_log_scale,
             ..Self::default()
         }
@@ -447,8 +448,14 @@ impl GeoState {
                 fill: false,
                 ..ValueVisibility::default()
             },
-            map_controls: GeoViewControls::new(settings.map_show_pics),
-            globe_controls: GeoViewControls::new(settings.map_show_pics),
+            map_controls: GeoViewControls::new(
+                settings.map_show_pics,
+                settings.map_default_opacity,
+            ),
+            globe_controls: GeoViewControls::new(
+                settings.map_show_pics,
+                settings.globe_default_opacity,
+            ),
             selected_pics: 0,
             selected_site_group: None,
             map_viewport: MapViewport::default(),
@@ -492,6 +499,7 @@ pub(super) struct PaneViewState {
     selection_key: Option<Selection>,
     numeric_packing: Option<h5jive_data::NumericPacking>,
     axis_names: Vec<String>,
+    coordinate_controls: Vec<CoordinateControlLabel>,
     label_metadata: DatasetLabelMetadata,
     draft_table: Option<TableSlice>,
     applied_table: Option<TableSlice>,
@@ -521,6 +529,7 @@ impl PaneViewState {
             selection_key: None,
             numeric_packing: None,
             axis_names: Vec::new(),
+            coordinate_controls: Vec::new(),
             label_metadata: DatasetLabelMetadata::default(),
             draft_table: None,
             applied_table: None,
@@ -533,6 +542,7 @@ impl PaneViewState {
             coordinate_value_cache: HashMap::new(),
             value_visibility: ValueVisibility {
                 encoding: settings.value_encoding,
+                fill: false,
                 ..ValueVisibility::default()
             },
             heatmap: HeatmapState::new(settings),
@@ -557,6 +567,10 @@ impl PaneViewState {
         std::mem::swap(&mut self.selection_key, &mut app.dataset.selection_key);
         std::mem::swap(&mut self.numeric_packing, &mut app.dataset.numeric_packing);
         std::mem::swap(&mut self.axis_names, &mut app.dataset.axis_names);
+        std::mem::swap(
+            &mut self.coordinate_controls,
+            &mut app.dataset.coordinate_controls,
+        );
         std::mem::swap(&mut self.label_metadata, &mut app.dataset.label_metadata);
         std::mem::swap(&mut self.draft_table, &mut app.dataset.draft_table);
         std::mem::swap(&mut self.applied_table, &mut app.dataset.applied_table);
@@ -618,10 +632,20 @@ impl PaneViewState {
         &self.geo
     }
 
-    pub(super) fn navigation_deadlines(&self) -> impl Iterator<Item = Instant> {
+    pub(super) fn navigation_deadlines(
+        &self,
+        profile_delay: Duration,
+    ) -> impl Iterator<Item = Instant> {
         [self.heatmap.navigation_at, self.volume.navigation_at]
             .into_iter()
             .flatten()
+            .map(|activity| activity + REFINEMENT_IDLE)
+            .chain(
+                self.profile
+                    .navigation
+                    .changed_at
+                    .map(|activity| activity + profile_delay),
+            )
     }
 }
 
@@ -658,5 +682,22 @@ mod tests {
         assert!(geo.visibility.positive_inf);
         assert!(geo.visibility.negative_inf);
         assert_eq!(geo.visibility.encoding, settings.value_encoding);
+    }
+
+    #[test]
+    fn two_dimensional_visibility_starts_with_fill_disabled() {
+        let settings = Settings::load().unwrap();
+        let workspace = WorkspaceState::new(&settings, Some(ViewMode::Slice2d));
+        let pane = PaneViewState::new(&settings, ViewMode::Slice2d);
+        for visibility in [workspace.value_visibility, pane.value_visibility] {
+            assert!(!visibility.fill);
+            assert!(visibility.positive);
+            assert!(visibility.zero);
+            assert!(visibility.negative);
+            assert!(visibility.nan);
+            assert!(visibility.positive_inf);
+            assert!(visibility.negative_inf);
+            assert_eq!(visibility.encoding, settings.value_encoding);
+        }
     }
 }

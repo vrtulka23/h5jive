@@ -163,7 +163,7 @@ labels
     !setup
 
   show_axis_units bool = true
-    ?descr "Append coordinate units in parentheses to axis names and dimension selectors."
+    ?descr "Append coordinate units in parentheses to 2D and profile figure axis names. 3D axes and interactive controls use coordinate names; full metadata remains available in tooltips."
     !setup
 
   show_long_name bool = true

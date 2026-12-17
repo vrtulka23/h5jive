@@ -201,6 +201,7 @@ pub(crate) struct ProfileLine {
     pub(crate) bins: Vec<ProfileBin>,
 }
 pub(crate) struct ProfileData {
+    pub(crate) source_range: [usize; 2],
     pub(crate) x_len: usize,
     pub(crate) sample_positions: Option<Vec<usize>>,
     pub(crate) min: f64,
@@ -296,6 +297,7 @@ pub(crate) fn load_profile_preview_with_cancel(
         lines.push(ProfileLine { index, bins });
     }
     Ok(ProfileData {
+        source_range: [0, x_len],
         x_len,
         sample_positions: Some(sample_positions),
         min: minimum,
@@ -317,12 +319,36 @@ pub(crate) fn load_profile(
     load_profile_with_cancel(file, path, shape, slice, visibility, &|| false)
 }
 
+#[cfg(test)]
 pub(crate) fn load_profile_with_cancel(
     file: &File,
     path: &str,
     shape: &[usize],
     slice: &ProfileSlice,
     visibility: &ValueVisibility,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<ProfileData, String> {
+    load_profile_range_with_cancel(
+        file,
+        path,
+        shape,
+        slice,
+        visibility,
+        [0, shape[slice.x_axis]],
+        4096,
+        cancelled,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn load_profile_range_with_cancel(
+    file: &File,
+    path: &str,
+    shape: &[usize],
+    slice: &ProfileSlice,
+    visibility: &ValueVisibility,
+    source_range: [usize; 2],
+    max_bins: usize,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<ProfileData, String> {
     if cancelled() {
@@ -332,7 +358,12 @@ pub(crate) fn load_profile_with_cancel(
         return Err("Empty dataset".into());
     }
     let x_len = shape[slice.x_axis];
-    let bin_count = x_len.min(4096);
+    let [range_start, range_end] = source_range;
+    if range_start >= range_end || range_end > x_len {
+        return Err("Invalid profile source window".into());
+    }
+    let range_len = range_end - range_start;
+    let bin_count = range_len.min(max_bins.clamp(1, 65536));
     let indexes = slice.y_axis.map_or_else(
         || Ok(vec![0]),
         |axis| parse_profile_indexes(&slice.y_indexes, shape[axis]),
@@ -343,11 +374,11 @@ pub(crate) fn load_profile_with_cancel(
     let mut log_range = None;
     for index in indexes {
         let mut bins = vec![ProfileBin::default(); bin_count];
-        for first_x in (0..x_len).step_by(256) {
+        for first_x in (range_start..range_end).step_by(256) {
             if cancelled() {
                 return Err("Profile loading cancelled".into());
             }
-            let length = (x_len - first_x).min(256);
+            let length = (range_end - first_x).min(256);
             let mut varying = vec![(slice.x_axis, first_x, length)];
             if let Some(axis) = slice.y_axis {
                 varying.push((axis, index, 1));
@@ -358,7 +389,8 @@ pub(crate) fn load_profile_with_cancel(
                 .map_err(|err| err.to_string())?;
             for (offset, &value) in region.data.iter().enumerate() {
                 let x = first_x + offset;
-                let bin_index = (x as u128 * bin_count as u128 / x_len as u128) as usize;
+                let bin_index =
+                    ((x - range_start) as u128 * bin_count as u128 / range_len as u128) as usize;
                 record_profile_value(
                     &mut bins[bin_index],
                     value,
@@ -373,6 +405,7 @@ pub(crate) fn load_profile_with_cancel(
         lines.push(ProfileLine { index, bins });
     }
     Ok(ProfileData {
+        source_range,
         x_len,
         sample_positions: None,
         min: minimum,

@@ -56,7 +56,9 @@ impl App {
         self.heatmap.tick_view = None;
         self.heatmap.range_job.reset();
         self.profile.cache = None;
+        self.profile.full_cache = None;
         self.profile.job.reset();
+        self.profile.navigation = ProfileNavigation::default();
         self.volume.cache = None;
         self.volume.overview_cache = None;
         self.volume.refined_cache.clear();

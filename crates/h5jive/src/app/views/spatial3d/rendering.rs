@@ -1,5 +1,13 @@
 use super::*;
 
+/// Annotation strokes use screen pixels so thin/edge-on dimensions cannot hide them.
+pub(super) fn inward_axis_tick_tip(point: [f32; 2], outward: [f32; 2], length: f32) -> [f32; 2] {
+    [
+        point[0] - outward[0] * length,
+        point[1] - outward[1] * length,
+    ]
+}
+
 impl VolumeRotation {
     pub(crate) fn identity() -> Self {
         Self([1.0, 0.0, 0.0, 0.0])
@@ -175,47 +183,141 @@ pub(super) fn visible_volume_slice(
     cropped
 }
 
-pub(super) fn draw_axis_mark(
+type LabelRect = ([f32; 2], [f32; 2]);
+
+fn labels_overlap(position: [f32; 2], size: [f32; 2], other: LabelRect, gap: f32) -> bool {
+    (0..2).all(|axis| {
+        position[axis] < other.0[axis] + other.1[axis] + gap
+            && position[axis] + size[axis] + gap > other.0[axis]
+    })
+}
+
+/// Move monotonically outward until the measured rectangle clears every label.
+/// Each step permanently clears at least one obstacle, bounding the work by its count.
+fn separate_axis_name(
+    mut position: [f32; 2],
+    size: [f32; 2],
+    outward: [f32; 2],
+    obstacles: &[LabelRect],
+    gap: f32,
+) -> [f32; 2] {
+    for _ in 0..=obstacles.len() {
+        let mut advance = 0.0_f32;
+        for &other in obstacles {
+            if !labels_overlap(position, size, other, gap) {
+                continue;
+            }
+            let escape = (0..2)
+                .filter(|&axis| outward[axis].abs() > 1e-6)
+                .map(|axis| {
+                    if outward[axis] > 0.0 {
+                        (other.0[axis] + other.1[axis] + gap - position[axis]) / outward[axis]
+                    } else {
+                        (other.0[axis] - gap - position[axis] - size[axis]) / outward[axis]
+                    }
+                })
+                .fold(f32::INFINITY, f32::min);
+            advance = advance.max(escape);
+        }
+        if advance <= 0.0 {
+            break;
+        }
+        // Half a pixel protects the measured gap against final raster rounding.
+        for axis in 0..2 {
+            position[axis] += outward[axis] * (advance + 0.5);
+        }
+    }
+    position
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn axis_label_positions(
+    marks: &[AxisMark],
+    center: [f32; 2],
+    scale: [f32; 3],
+    rotation: VolumeRotation,
+    hull: &[[f32; 2]],
+    gap: f32,
+    measure: impl Fn(&str) -> [f32; 2],
+) -> Vec<Option<[f32; 2]>> {
+    let mut positions = vec![None; marks.len()];
+    let mut occupied = Vec::new();
+    for (index, mark) in marks.iter().enumerate() {
+        if let AxisMark::Text {
+            point,
+            outward,
+            label,
+        } = mark
+        {
+            let screen = project_rotated(*point, center, scale, rotation).0;
+            let size = measure(label);
+            let position = axis_text_position(screen, size, *outward, hull, 2.0);
+            occupied.push((position, size));
+            positions[index] = Some(position);
+        }
+    }
+    for (index, mark) in marks.iter().enumerate() {
+        if let AxisMark::AxisName {
+            point,
+            outward,
+            label,
+        } = mark
+        {
+            let screen = project_rotated(*point, center, scale, rotation).0;
+            let size = measure(label);
+            let position = axis_text_position(screen, size, *outward, hull, 2.0);
+            let position = separate_axis_name(position, size, *outward, &occupied, gap);
+            occupied.push((position, size));
+            positions[index] = Some(position);
+        }
+    }
+    positions
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_axis_marks(
     ui: &Ui,
     draw: &dear_app::imgui::DrawListMut<'_>,
-    mark: &AxisMark,
+    marks: &[AxisMark],
     center: [f32; 2],
     scale: [f32; 3],
     rotation: VolumeRotation,
     hull: &[[f32; 2]],
     color: [f32; 4],
+    gap: f32,
+    tick_length: f32,
 ) {
-    match mark {
-        AxisMark::Line {
-            from,
-            to,
-            thickness,
-        } => {
-            let first = project_rotated(*from, center, scale, rotation).0;
-            let last = project_rotated(*to, center, scale, rotation).0;
-            draw.add_line(first, last, color)
-                .thickness(*thickness)
+    let positions = axis_label_positions(marks, center, scale, rotation, hull, gap, |text| {
+        ui.calc_text_size(text)
+    });
+    for (mark, position) in marks.iter().zip(positions) {
+        match mark {
+            AxisMark::Line {
+                from,
+                to,
+                thickness,
+            } => {
+                let first = project_rotated(*from, center, scale, rotation).0;
+                let last = project_rotated(*to, center, scale, rotation).0;
+                draw.add_line(first, last, color)
+                    .thickness(*thickness)
+                    .build();
+            }
+            AxisMark::Tick { point, outward } => {
+                let first = project_rotated(*point, center, scale, rotation).0;
+                draw.add_line(
+                    first,
+                    inward_axis_tick_tip(first, *outward, tick_length),
+                    color,
+                )
+                .thickness(1.3)
                 .build();
-        }
-        AxisMark::Text {
-            point,
-            outward,
-            label,
-        } => {
-            let screen = project_rotated(*point, center, scale, rotation).0;
-            let size = ui.calc_text_size(label);
-            let position = axis_text_position(screen, size, *outward, hull, 2.0);
-            draw.add_text(position, color, label);
-        }
-        AxisMark::AxisName {
-            point,
-            outward,
-            label,
-        } => {
-            let screen = project_rotated(*point, center, scale, rotation).0;
-            let size = ui.calc_text_size(label);
-            let position = axis_text_position(screen, size, *outward, hull, 2.0);
-            draw.add_text(position, color, label);
+            }
+            AxisMark::Text { label, .. } | AxisMark::AxisName { label, .. } => {
+                if let Some(position) = position {
+                    draw.add_text(position, color, label);
+                }
+            }
         }
     }
 }

@@ -530,7 +530,7 @@ impl App {
         let Some(slice) = draft.as_mut() else {
             return;
         };
-        let labels = axis_option_labels(&self.dataset.axis_names, shape);
+        let labels = control_axis_options(&self.dataset.coordinate_controls, shape);
         let available_width = ui.content_region_avail()[0].max(1.0);
         let column_label = if slice.row_axis.is_none() {
             "Column"
@@ -557,7 +557,7 @@ impl App {
             item_tip(
                 ui,
                 tutorial_tips,
-                "",
+                control_axis_tip(&self.dataset.coordinate_controls, row),
                 "Choose which dataset dimension runs down the table.",
             );
             if changed {
@@ -581,7 +581,7 @@ impl App {
         item_tip(
             ui,
             tutorial_tips,
-            "",
+            control_axis_tip(&self.dataset.coordinate_controls, slice.column_axis),
             "Choose which dimension runs across the table.",
         );
         if changed && slice.row_axis == Some(slice.column_axis) {
@@ -597,7 +597,7 @@ impl App {
                     .max(60.0)
                     .min(available_width.max(1.0)),
             );
-            let name = axis_name(&self.dataset.axis_names, axis);
+            let name = control_axis_name(&self.dataset.coordinate_controls, axis);
             ui.slider(
                 format!(
                     "{name} {}##pinned_axis_{axis}",
@@ -612,7 +612,7 @@ impl App {
             item_tip(
                 ui,
                 tutorial_tips,
-                "",
+                control_axis_tip(&self.dataset.coordinate_controls, axis),
                 "Pick the slice index for this other dimension, then click Update.",
             );
             slice.pinned[axis] = index as usize;

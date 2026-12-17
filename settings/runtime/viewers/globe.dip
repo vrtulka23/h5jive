@@ -1,6 +1,8 @@
 # Rotatable Earth view settings.
 default_log_scale bool = false
 
+default_opacity float = 0.8
+
 auto_fit bool = true
 
 zoom_min float = 0.55

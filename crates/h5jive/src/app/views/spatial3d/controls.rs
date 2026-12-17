@@ -130,7 +130,7 @@ impl App {
             );
         }
         let visible_count = slice.visible_count();
-        let labels = axis_option_labels(&self.dataset.axis_names, shape);
+        let labels = control_axis_options(&self.dataset.coordinate_controls, shape);
         let controls_width = ui.content_region_avail()[0].max(1.0);
         let select_width = (controls_width * 0.38)
             .clamp(110.0, 180.0)
@@ -164,7 +164,7 @@ impl App {
                 item_tip(
                     ui,
                     self.settings.tutorial_tips,
-                    "",
+                    control_axis_tip(&self.dataset.coordinate_controls, selected),
                     "Choose which dataset dimension maps to this view axis.",
                 );
                 ui.table_next_column();
@@ -177,7 +177,7 @@ impl App {
                     item_tip(
                         ui,
                         self.settings.tutorial_tips,
-                        "",
+                        control_axis_tip(&self.dataset.coordinate_controls, hidden),
                         "Choose the fixed index of the hidden dimension.",
                     );
                     slice.pinned = index as usize;

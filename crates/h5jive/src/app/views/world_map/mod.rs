@@ -14,6 +14,8 @@ pub(crate) struct GeoSource {
     pub(super) has_pixel_bounds: bool,
     pub(super) slice_axis_name: String,
     pub(super) pinned_axis_name: String,
+    pub(super) slice_axis_tip: String,
+    pub(super) pinned_axis_tip: String,
 }
 
 fn regular_grid_axes(file: &File, shape: &[usize], geolocation: &Geolocation) -> bool {
@@ -411,8 +413,10 @@ impl App {
             shape,
             geolocation,
             has_pixel_bounds,
-            slice_axis_name: axis_name(&self.dataset.axis_names, 0),
-            pinned_axis_name: axis_name(&self.dataset.axis_names, 3),
+            slice_axis_name: control_axis_name(&self.dataset.coordinate_controls, 0),
+            slice_axis_tip: control_axis_tip(&self.dataset.coordinate_controls, 0).to_owned(),
+            pinned_axis_name: control_axis_name(&self.dataset.coordinate_controls, 3),
+            pinned_axis_tip: control_axis_tip(&self.dataset.coordinate_controls, 3).to_owned(),
         })
     }
 
@@ -1160,6 +1164,12 @@ impl App {
             source.as_ref().map(|source| source.shape.as_slice()),
             slice_axis_name,
             pinned_axis_name,
+            source.as_ref().map_or(["", ""], |source| {
+                [
+                    source.slice_axis_tip.as_str(),
+                    source.pinned_axis_tip.as_str(),
+                ]
+            }),
             has_pixel_bounds,
             source
                 .as_ref()

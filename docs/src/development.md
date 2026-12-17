@@ -86,6 +86,16 @@ followed by NaN/Fill and +Inf/-Inf. Special-value filters retain their
 data-profile colors. Changing encoding still reports `encoding_changed` through
 the shared navigation result and invalidates caches.
 
+Profiles omit value filters and use all finite, nonmissing samples in the
+selected encoding. `ProfileViewport` owns normalized bounded X/Y navigation;
+`ProfileNavigation` owns pointer/box state and the refinement deadline.
+`ProfileState` retains an immutable full-domain `Arc<ProfileData>` and one
+window cache. A single `ProgressJob` performs the full scan, then debounced
+source-window reads; source identity includes version, selection, slice,
+encoding, and window bounds. Both active and inactive panes schedule deadline
+redraws. Source changes reset navigation and caches; canceling refinement
+retains the full scan. See [profile methodology](methodologies.md#data-presentation).
+
 The right value panel uses `control_frame_padding_x/y` for button interiors and
 `control_inline_gap` for every horizontal and vertical gap between filter,
 navigation, encoding, and scale buttons. **Zoom reset** fills one row; the map
@@ -93,7 +103,11 @@ and globe **Center** actions each occupy their own row so both labels fit the
 compact panel.
 `plot_nav_height` accounts for that optional row. Scientific headings wrap to
 the available width; they do not widen the panel. `app/labels.rs` owns dataset
-name/unit text and the tree metadata cache. Pane state swaps the selected label
+name/unit text, compact coordinate control labels and their metadata tooltips,
+and the tree metadata cache. `DatasetState.coordinate_controls` is loaded from
+raw axis names before figure units are appended; pane swaps and selection resets
+include it. Control tooltips use cached source metadata and retain the shared
+Tutorial-tip behavior. Pane state swaps the selected label
 metadata with its axis labels; file writes and replacements invalidate the
 shared tree metadata cache.
 

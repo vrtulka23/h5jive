@@ -26,6 +26,98 @@ mod tests {
         }
     }
 
+    #[test]
+    fn profile_zoom_window_recovers_native_samples_and_preserves_cf_masks() {
+        let fixture = Fixture::new();
+        let shape = [2, 10000];
+        let mut stored = (0..20000).map(|i| i as f64 - 6000.).collect::<Vec<_>>();
+        stored[4201] = -9999.;
+        stored[4202] = -5000.; // Decodes to the stored fill marker, but remains valid.
+        stored[4203] = f64::NAN;
+        stored[14204] = f64::INFINITY;
+        {
+            let file = hdf5_metno::File::create(&fixture.0).unwrap();
+            let dataset = file.new_dataset::<f64>().shape(shape).create("v").unwrap();
+            dataset.write_raw(&stored).unwrap();
+            for (name, value) in [
+                ("_FillValue", -9999.),
+                ("scale_factor", 2.),
+                ("add_offset", 1.),
+            ] {
+                dataset
+                    .new_attr::<f64>()
+                    .create(name)
+                    .unwrap()
+                    .write_scalar(&value)
+                    .unwrap();
+            }
+        }
+        let file = File::open(&fixture.0).unwrap();
+        let slice = ProfileSlice {
+            x_axis: 1,
+            y_axis: Some(0),
+            pinned: vec![0; 2],
+            y_indexes: "0,1".into(),
+        };
+        let visibility = ValueVisibility::default();
+        let full = load_profile(&file, "/v", &shape, &slice, &visibility).unwrap();
+        assert_eq!(full.lines[0].bins.len(), 4096);
+        let detail = load_profile_range_with_cancel(
+            &file,
+            "/v",
+            &shape,
+            &slice,
+            &visibility,
+            [4200, 4300],
+            4096,
+            &|| false,
+        )
+        .unwrap();
+        assert_eq!(detail.source_range, [4200, 4300]);
+        assert_eq!(detail.x_len, 10000);
+        assert_eq!(detail.lines[0].bins.len(), 100);
+        assert_eq!(detail.lines[0].bins[2].first, -9999.);
+        assert_eq!(detail.lines[0].bins[2].count, 1);
+        for line in &detail.lines {
+            for (offset, bin) in line.bins.iter().enumerate() {
+                let raw = stored[line.index * 10000 + 4200 + offset];
+                if raw.is_finite() && raw != -9999. {
+                    assert_eq!(bin.count, 1);
+                    assert_eq!(bin.first, raw * 2. + 1.);
+                    assert_eq!(bin.last, bin.first);
+                    assert_eq!(bin.min, bin.first);
+                    assert_eq!(bin.max, bin.first);
+                } else {
+                    assert_eq!(bin.count, 0);
+                }
+            }
+        }
+        for range in [[10, 10], [0, 10001]] {
+            assert!(load_profile_range_with_cancel(
+                &file,
+                "/v",
+                &shape,
+                &slice,
+                &visibility,
+                range,
+                4096,
+                &|| false
+            )
+            .is_err());
+        }
+        assert!(load_profile_range_with_cancel(
+            &file,
+            "/v",
+            &shape,
+            &slice,
+            &visibility,
+            [4200, 4300],
+            4096,
+            &|| true
+        )
+        .is_err());
+    }
+
     fn assert_consumers(file: &File) {
         let shape = [1, 2, 2];
         let table = file
