@@ -49,8 +49,9 @@ them.
 `viewer.application.update_check_on_startup` is true. Use **H5Jive → Check
 automatically at startup** to change the saved choice, or set it directly in
 `settings/user/overrides.dip`. The **H5Jive** menu and the welcome page expose
-available releases. The repository defaults to `vrtulka23/h5jive` and accepts a
-GitHub owner/repository or URL:
+available releases; the welcome notice wraps to fit narrow windows and links to
+the GitHub release notes. The repository defaults to `vrtulka23/h5jive` and
+accepts a GitHub owner/repository or URL:
 
 ```dipl
 viewer.application.update_check_on_startup = false

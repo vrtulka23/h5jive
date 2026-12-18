@@ -15,6 +15,7 @@ enum UpdateCommand {
 pub(super) struct ReleaseInfo {
     pub(super) tag: String,
     pub(super) version: String,
+    pub(super) release_url: String,
     pub(super) is_newer: bool,
 }
 
@@ -127,11 +128,13 @@ pub(super) fn latest_release(repository: &str) -> Result<ReleaseInfo, String> {
     }
     let effective_url = String::from_utf8_lossy(&output.stdout);
     let tag = release_tag_from_url(effective_url.trim())?;
+    let release_url = release_page_url(&repository, &tag);
     let latest = parse_release_version(&tag)?;
     let current = parse_release_version(env!("CARGO_PKG_VERSION"))?;
     Ok(ReleaseInfo {
         version: tag.trim_start_matches('v').to_owned(),
         tag,
+        release_url,
         is_newer: latest > current,
     })
 }
@@ -181,6 +184,10 @@ fn release_tag_from_url(url: &str) -> Result<String, String> {
         .filter(|tag| valid_release_tag(tag) && *tag != "latest")
         .ok_or_else(|| format!("Could not identify the latest release from {url}"))?;
     Ok(tag.to_owned())
+}
+
+fn release_page_url(repository: &str, tag: &str) -> String {
+    format!("https://github.com/{repository}/releases/tag/{tag}")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -238,6 +245,7 @@ impl App {
         let repository = self.settings.update_repository.clone();
         let check_repository = repository.clone();
         self.workspace.updater.status = UpdateStatus::Checking;
+        self.workspace.updater.release_url = None;
         self.workspace.updater.check_job.start(
             UpdateCheckRequest {
                 repository: repository.clone(),
@@ -281,6 +289,7 @@ impl App {
             match result {
                 Ok(release) => {
                     if release.is_newer {
+                        self.workspace.updater.release_url = Some(release.release_url.clone());
                         self.workspace.updater.status = UpdateStatus::Available {
                             tag: release.tag.clone(),
                             version: release.version.clone(),
@@ -293,6 +302,7 @@ impl App {
                             ),
                         );
                     } else {
+                        self.workspace.updater.release_url = None;
                         self.workspace.updater.status = UpdateStatus::UpToDate {
                             version: release.version.clone(),
                         };
@@ -305,6 +315,7 @@ impl App {
                     }
                 }
                 Err(error) => {
+                    self.workspace.updater.release_url = None;
                     self.workspace.updater.status = UpdateStatus::Failed;
                     if request.manual {
                         self.show_notice(NoticeKind::Error, error);
@@ -338,6 +349,7 @@ impl App {
                     );
                 }
                 Err(error) => {
+                    self.workspace.updater.release_url = None;
                     self.workspace.updater.status = UpdateStatus::Failed;
                     self.show_notice(NoticeKind::Error, error);
                 }
@@ -447,6 +459,10 @@ mod tests {
             release_tag_from_url("https://github.com/vrtulka23/h5jive/releases/tag/v0.2.8")
                 .unwrap(),
             "v0.2.8"
+        );
+        assert_eq!(
+            release_page_url("vrtulka23/h5jive", "v0.2.8"),
+            "https://github.com/vrtulka23/h5jive/releases/tag/v0.2.8"
         );
         assert!(release_tag_from_url("https://github.com/vrtulka23/h5jive").is_err());
     }

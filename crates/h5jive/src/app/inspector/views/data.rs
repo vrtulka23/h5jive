@@ -202,56 +202,17 @@ impl App {
     }
 
     fn draw_home_update_banner(&mut self, ui: &Ui) {
-        let (title, detail, action) = match self.workspace.updater.status.clone() {
-            UpdateStatus::Available { tag, version } => (
-                format!("H5Jive v{version} is available."),
-                "A newer release was found in the configured repository. Install it and restart H5Jive to use it.".to_owned(),
-                Some((tag, version)),
-            ),
-            UpdateStatus::Installing { version } => (
-                format!("Installing H5Jive v{version}..."),
-                "The updater is downloading and installing the release.".to_owned(),
-                None,
-            ),
-            UpdateStatus::Installed { version } => (
-                format!("H5Jive v{version} is installed."),
-                "Restart H5Jive to use the new version.".to_owned(),
-                None,
-            ),
-            UpdateStatus::Deferred { version } => (
-                format!("H5Jive v{version} is ready to install."),
-                "Close H5Jive to let the updater finish, then reopen H5Jive.".to_owned(),
-                None,
-            ),
-            _ => return,
-        };
-
-        let palette = self.settings.palette.clone();
-        let background = mix_color(palette.panel, palette.accent, 0.12);
-        let _background = ui.push_style_color(StyleColor::ChildBg, background);
-        let _border = ui.push_style_color(StyleColor::Border, palette.accent);
-        let _padding = dialog_padding(ui);
-        let _rounding = ui.push_style_var(StyleVar::ChildRounding(4.0));
-        let _border_size = ui.push_style_var(StyleVar::ChildBorderSize(1.0));
-        let height = ui.text_line_height() * 4.0 + DIALOG_PADDING[1] * 2.0 + 2.0;
-        let mut install = None;
-        ui.child_window("home_update_banner")
-            .size([0.0, height])
-            .child_flags(ChildFlags::BORDERS | ChildFlags::ALWAYS_USE_WINDOW_PADDING)
-            .build(ui, || {
-                section_title(ui, &palette, &title);
-                ui.text_wrapped(&detail);
-                if let Some((tag, version)) = action {
-                    if ui.button("Update now##home_update") {
-                        install = Some((tag, version));
-                    }
-                }
-            });
+        let status = self.workspace.updater.status.clone();
+        let release_url = self.workspace.updater.release_url.clone();
+        let install = draw_home_update_banner_content(
+            ui,
+            &self.settings.palette,
+            &status,
+            release_url.as_deref(),
+        );
         if let Some((tag, version)) = install {
             self.start_update_install(tag, version);
         }
-        ui.spacing();
-        ui.separator();
     }
 
     fn draw_text_table_with_footer(&mut self, ui: &Ui, selection: &Selection, shape: &[usize]) {
@@ -842,5 +803,129 @@ impl App {
                 }
             }
         }
+    }
+}
+
+fn draw_home_update_banner_content(
+    ui: &Ui,
+    palette: &Palette,
+    status: &UpdateStatus,
+    release_url: Option<&str>,
+) -> Option<(String, String)> {
+    let (title, detail, action) = match status {
+        UpdateStatus::Available { tag, version } => (
+            format!("H5Jive v{version} is available."),
+            "A newer release was found in the configured repository. Install it and restart H5Jive to use it.",
+            Some((tag.clone(), version.clone())),
+        ),
+        UpdateStatus::Installing { version } => (
+            format!("Installing H5Jive v{version}..."),
+            "The updater is downloading and installing the release.",
+            None,
+        ),
+        UpdateStatus::Installed { version } => (
+            format!("H5Jive v{version} is installed."),
+            "Restart H5Jive to use the new version.",
+            None,
+        ),
+        UpdateStatus::Deferred { version } => (
+            format!("H5Jive v{version} is ready to install."),
+            "Close H5Jive to let the updater finish, then reopen H5Jive.",
+            None,
+        ),
+        _ => return None,
+    };
+
+    let background = mix_color(palette.panel, palette.accent, 0.12);
+    let _background = ui.push_style_color(StyleColor::ChildBg, background);
+    let _border = ui.push_style_color(StyleColor::Border, palette.accent);
+    let _padding = dialog_padding(ui);
+    let _rounding = ui.push_style_var(StyleVar::ChildRounding(4.0));
+    let _border_size = ui.push_style_var(StyleVar::ChildBorderSize(1.0));
+    let mut install = None;
+    ui.child_window("home_update_banner")
+        .size([0.0, 0.0])
+        .child_flags(
+            ChildFlags::BORDERS | ChildFlags::ALWAYS_USE_WINDOW_PADDING | ChildFlags::AUTO_RESIZE_Y,
+        )
+        .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
+        .build(ui, || {
+            {
+                let _title = ui.push_style_color(StyleColor::Text, palette.accent);
+                ui.text_wrapped(&title);
+            }
+            ui.text_wrapped(detail);
+            if let Some(url) = release_url {
+                help_link(ui, palette, "Release notes on GitHub", url);
+            }
+            if let Some((tag, version)) = action {
+                if ui.button("Update now##home_update") {
+                    install = Some((tag, version));
+                }
+            }
+        });
+    ui.spacing();
+    ui.separator();
+    install
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dear_app::imgui::Context;
+
+    fn context() -> Context {
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([800.0, 600.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        context
+    }
+
+    #[test]
+    fn home_update_banner_grows_to_fit_wrapped_content() {
+        let mut context = context();
+        let settings = Settings::load().unwrap();
+        let status = UpdateStatus::Available {
+            tag: "v0.3.0".to_owned(),
+            version: "0.3.0".to_owned(),
+        };
+        let release_url = "https://github.com/vrtulka23/h5jive/releases/tag/v0.3.0";
+        let banner_height = |context: &mut Context, width: f32| {
+            let mut height = 0.0;
+            for _ in 0..4 {
+                {
+                    let ui = context.frame();
+                    let _style = apply_gui_style(&ui, &settings);
+                    ui.window(format!("Update banner test {width}"))
+                        .position([0.0, 0.0], Condition::Always)
+                        .size([width, 600.0], Condition::Always)
+                        .build(|| {
+                            let top = ui.cursor_pos_y();
+                            let _ = draw_home_update_banner_content(
+                                &ui,
+                                &settings.palette,
+                                &status,
+                                Some(release_url),
+                            );
+                            height = ui.cursor_pos_y() - top;
+                        });
+                }
+                context.end_frame();
+            }
+            height
+        };
+
+        let wide = banner_height(&mut context, 640.0);
+        let narrow = banner_height(&mut context, 220.0);
+        assert!(
+            narrow > wide + 12.0,
+            "expected wrapped banner to grow: wide={wide}, narrow={narrow}"
+        );
     }
 }

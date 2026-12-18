@@ -108,8 +108,9 @@ updated with Git and Cargo rather than the self-updater.
 The **H5Jive** menu provides **Check for updates...**, installs an
 available release through the same installer, and contains **About H5Jive**.
 Automatic startup checks are enabled by default; an
-available release is shown at the top of the welcome page with an **Update
-now** button. Configure this in `settings/user/overrides.dip`:
+available release is shown at the top of the welcome page in a wrapped,
+non-scrolling notice with a GitHub release-notes link and an **Update now**
+button. Configure this in `settings/user/overrides.dip`:
 
 ```text
 viewer.application.update_check_on_startup = false

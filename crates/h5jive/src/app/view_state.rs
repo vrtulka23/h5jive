@@ -198,6 +198,7 @@ pub(super) enum UpdateStatus {
 #[derive(Default)]
 pub(super) struct UpdaterState {
     pub(super) status: UpdateStatus,
+    pub(super) release_url: Option<String>,
     pub(super) check_job: BackgroundJob<UpdateCheckRequest, ReleaseInfo>,
     pub(super) install_job: BackgroundJob<UpdateInstallRequest, InstallOutcome>,
     pub(super) startup_check_started: bool,

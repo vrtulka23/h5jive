@@ -64,8 +64,9 @@ completes after H5Jive exits.
 The **H5Jive** menu offers **Check for updates...** and installs an available
 release through the same installer. It also contains **About H5Jive**. H5Jive
 checks for updates once at startup by default and shows an available release at
-the top of the welcome page with an **Update now** button. Change the startup
-check or repository in `settings/user/overrides.dip`:
+the top of the welcome page in a wrapped, non-scrolling notice with a GitHub
+release-notes link and an **Update now** button. Change the startup check or
+repository in `settings/user/overrides.dip`:
 
 ```text
 viewer.application.update_check_on_startup = false
