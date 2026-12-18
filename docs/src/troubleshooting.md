@@ -43,8 +43,9 @@ before Cargo if Cargo reports an HDF5 identifier or runtime mismatch.
 ## World map has no pixels
 
 Select a numeric dataset with discoverable latitude and longitude coordinates.
-If you choose **Pixel edges** or **Filled pixels**, the dataset also needs both
-coordinate bounds arrays. The bundled GOME-2 Band 3 sample is at
+If you choose **Pixel edges** or **Filled pixels**, the dataset needs corner
+bounds arrays, declared projected interval bounds, or a format/layout with
+`deduce_bounds = true`. The bundled GOME-2 Band 3 sample is at
 `MODE_NADIR/BAND_3/OBSERVATIONS/radiance`.
 
 ## Generate API documentation

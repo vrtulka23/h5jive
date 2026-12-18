@@ -3,13 +3,18 @@
 - The axes, volume, range controls, and tooltips use the same selected slice,
   pinned index, camera, and coordinate system. Dragging to rotate updates the
   volume as well as the axes. Panning moves them together.
+- All three scene axes share the camera-facing corner of the visible volume and
+  flip to the user-facing side as the view rotates. Scene axes, ticks, and
+  labels remain composited above the volume so voxels do not hide them.
 - The volume and axes use the same perspective camera: a face closer to the
   viewer appears larger than an equal-sized distant face. Projected axis marks,
   voxel positions, and visible-region crop bounds stay aligned under rotation,
   pan, and zoom.
-- The first volume preview starts loading immediately. A large volume uses a
-  bounded sampled preview; a selection within the exact loader's limits uses
-  its native voxels.
+- The first volume preview starts loading immediately. Adaptive resolution
+  (the default) uses native voxels when the selection fits the exact loader and
+  a bounded sampled preview otherwise. Fixed resolution requests a selected
+  percentage of native voxels regardless of zoom, bounded by the compiled
+  ceiling; a percentage below native forces sampled loading.
 - Zoomed refinement reads only the requested visible region. New refinement
   starts after 150 ms without zoom input; another zoom cancels obsolete work.
   Rotation and pan are not held by the zoom delay.

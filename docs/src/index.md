@@ -19,7 +19,7 @@ collected in [Conformance and scientific assurance](conformance.md).
 - Inspect dataset shape, type, statistics, attributes, and coordinate axes.
 - Explore numeric arrays as tables, profiles, 2D slices, and 3D voxel previews.
 - Map datasets with CF style latitude and longitude coordinates, including
-  pixel footprints when coordinate bounds are available.
+  pixel footprints when bounds are provided or deduced by the format.
 - Customize the interface and view defaults through DIPL settings.
 - Compare files in Dual or inspect two selections from one file in Mirror.
 - Edit attributes in Metadata and stage stored numeric cell edits in the table.

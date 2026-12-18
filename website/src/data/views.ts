@@ -51,7 +51,7 @@ export const viewPages = [
       ['Inspect the curve', 'Zoom, reset, and use tooltips to connect plotted points to axis indexes and values.'],
     ],
     workflow: ['Select a numeric dataset and open 1D profiles.', 'Choose the plot axis and pin every other dimension for a single line.', 'To compare lines, choose a comparison axis and enter its indexes.'],
-    note: 'Long profiles first show a sampled Overview while the full line loads. The badge reports samples per line and changes to Settled when loading finishes. Changing a pinned index changes the source values shown.',
+    note: 'Long profiles first show a sampled Overview while the full line loads. The badge reports samples per line and changes to Envelope (binned extrema) or Settled (native samples) as detail improves. Changing a pinned index changes the source values shown.',
   },
   {
     slug: 'world',
@@ -64,12 +64,12 @@ export const viewPages = [
     alt: 'H5Jive world map showing GOME-2 radiance pixels over Earth',
     caption: 'REAL DATA · REAL PIXEL FOOTPRINTS',
     points: [
-      ['Choose a pixel style', 'Switch between center points, pixel edges, and filled footprints. Footprint styles use source corner bounds when available.'],
+      ['Choose a pixel style', 'Switch between center points, pixel edges, and filled footprints. Footprint styles use source corner bounds or bounds deduced by the format.'],
       ['Navigate the swath', 'Drag to pan and zoom around the pointer. Pick a PICS site to jump to a geographic area.'],
       ['Control the overlay', 'Set data opacity, colors, scan selection, and the pinned plane, then apply settings with Update where required.'],
     ],
     workflow: ['Select a dataset with usable latitude and longitude.', 'Open the world map and choose a point or footprint style.', 'Zoom into the observations and adjust opacity or scan filtering to study the coverage.'],
-    note: 'The map is available only for datasets with usable geolocation. Filled footprints need latitude and longitude bounds.',
+    note: 'The map is available only for datasets with usable geolocation. Footprint styles need source or format-deduced bounds.',
   },
   {
     slug: 'globe',
@@ -83,7 +83,7 @@ export const viewPages = [
     caption: 'EXPLORE GEOSPATIAL DATA ON A GLOBE',
     points: [
       ['Rotate Earth', 'Drag to turn the globe and the geolocated data together; zoom with the wheel or controls.'],
-      ['Read the footprints', 'Display pixel centers, edges, or filled bounds when the dataset provides corner coordinates.'],
+      ['Read the footprints', 'Display pixel centers, edges, or filled bounds when source or format-deduced bounds are available.'],
       ['Find a place', 'Select a PICS site to center it and adjust observation opacity to see the Earth image underneath.'],
     ],
     workflow: ['Select a dataset with usable latitude and longitude.', 'Open the globe and rotate to the observed region.', 'Choose a pixel style, adjust opacity, and use Update for settings that require it.'],
