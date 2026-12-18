@@ -104,6 +104,13 @@ contribute to the numeric color range. For large planes, the preview samples mat
 datasets, up to `plugins.value_comparison.preview_max_cells` in DIPL.
 The buttons beside the heatmap filter positive, zero, and negative finite
 results, as well as NaN, fill, and infinite values.
+Each hovered comparison cell uses the shared structured value layout. Its
+heading distinguishes native, sampled, and excluded cells. It reports the result
+under `Value:`, the common result unit under `Unit:` for `Left - Right` when
+both inputs share units, the row and column source indexes as `X` and `Y`, and
+`Left`, `Right`, and `Operation` detail lines with input units when enabled.
+The shared figure hover delay applies to this comparison plot, and unity (`1`)
+input units are treated as absent in the result and detail lines.
 Comparison heatmaps follow the active **Data colors** profile. Difference
 ranges remain centered on zero; choose an RdBu profile for a diverging color
 presentation. See [Visualizations and color](methodologies.md#visualizations-and-color)

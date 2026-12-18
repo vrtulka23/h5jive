@@ -118,14 +118,28 @@ navigation, encoding, and scale buttons. **Zoom reset** fills one row; the map
 and globe **Center** actions each occupy their own row so both labels fit the
 compact panel.
 `plot_nav_height` accounts for that optional row. Scientific headings wrap to
-the available width; they do not widen the panel. `app/inspector/labels.rs` owns dataset
-name/unit text, compact coordinate control labels and their metadata tooltips,
-and the tree metadata cache. `DatasetState.coordinate_controls` is loaded from
-raw axis names before figure units are appended; pane swaps and selection resets
-include it. Control tooltips use cached source metadata and retain the shared
-Tutorial-tip behavior. Pane state swaps the selected label
-metadata with its axis labels; file writes and replacements invalidate the
-shared tree metadata cache.
+the available width; they do not widen the panel. `app/inspector/labels.rs` owns
+dataset name/unit text, compact coordinate control labels and their metadata
+tooltips, the tree metadata cache, and the shared `HoverValueTooltip` formatter.
+It also centralizes `physical_units`, which treats blank and CF unity (`1`)
+units as absent so every label, tooltip, colorbar, and comparison path agrees.
+Use `HoverValueTooltip`, `DatasetLabelMetadata::hover_value`, or
+`App::hover_value_tooltip` for every numeric data-value hover path in inspector
+views and built-in plugins instead of composing ad-hoc `Value:` strings. Its
+canonical order is optional heading, `Value:`, optional `Unit:`, structured
+coordinate/position lines, and path-specific details; special values omit units.
+Coordinate composition through the shared cache lives in
+`app/inspector/data_toolkit.rs`. Tooltip chrome, padding, and suppression remain
+in `app/shell/tutorial_tips.rs`, together with `HoverTooltipState` and
+`show_hover_tip` for the `viewer.labels.hover_tooltip_delay_ms` dwell timer.
+Figure hover paths reset that state when leaving the figure or changing
+selection/view; `App::frame` schedules the pending deadline for active panes,
+inactive dual panes, and plugin plots. Metadata, control, and status tooltips
+remain narrative and immediate. `DatasetState.coordinate_controls` is loaded from raw axis names
+before figure units are appended; pane swaps and selection resets include it.
+Control tooltips use cached source metadata and retain the shared Tutorial-tip
+behavior. Pane state swaps the selected label metadata with its axis labels;
+file writes and replacements invalidate the shared tree metadata cache.
 
 The Metadata inspector validates and applies one typed attribute change at a
 time. Scalar values use their ordinary text form. Numeric arrays use

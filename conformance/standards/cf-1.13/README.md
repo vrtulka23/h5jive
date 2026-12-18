@@ -19,7 +19,7 @@ or a requirement to add unsupported scientific workflows.
 | NetCDF default fills and implicit validity | Tested for backend interpretation | Type-specific NUG rules, floating-point spacing, signed-byte exception; plain HDF5 remains unaffected |
 | Exact 64-bit missing markers / validity | Tested in CF region API and statistics | Masking occurs before f64 conversion; returned numeric values remain f64 and may be rounded |
 | Wide integer subset exports | Restricted and tested | Masks are compared as integers. Valid 64-bit values not exactly representable as doubles are rejected before publication |
-| Scientific figure labels | Tested for existing inspector workflows | Available long names, dataset units, and discovered axis units are displayed and retained in figures; tree metadata tooltips, wrapping, pane isolation, and reloads are covered. No unit conversion or validation |
+| Scientific figure labels | Tested for existing inspector workflows | Available long names, dataset units, and discovered axis units are displayed and retained in figures; unity (`1`) and blank units are treated as absent; coordinate values equal to their source index are omitted from table, plot, 3D-axis, and hover labels; the shared structured data-value hover layout, delayed figure hover dwell/reset behavior, tree metadata tooltips, wrapping, pane isolation, and reloads are covered. No unit conversion or validation |
 | GUI missing-value classification | Tested | Tables/scalars, profiles, heatmaps, volumes, and shared world/globe data use explicit validity. Sampling, profile zoom-window reads, aggregation, and map caches preserve it |
 | Regular 1D geographic axes and static geolocated swaths | Supported, with focused tests | Generic NetCDF/CF dimension coordinates, geographic aliases and explicit / ancestor references take precedence; DIPL fills nonstandard metadata. No dimension-aware lateral lookup |
 | Projected Transverse Mercator / UTM grids | Supported for map and globe geolocation | Reads CF `grid_mapping` WKT or CF Transverse Mercator parameters and 1D projected x/y axes, then converts cell centers and corners to longitude/latitude. Both spatial orders use dimension identity. Declared bounds take precedence; midpoint deduction requires `deduce_bounds = true`, and gaps are not aggregated into rectangles. Axis units must be metres or kilometres; CF offsets follow each axis's units. WKT uses metres/degrees, WGS 84 and Greenwich. Other datums, units, ellipsoids and projections are rejected rather than transformed |
@@ -188,6 +188,25 @@ that compact selectors and 3D scene axes use coordinate names, including
 GridMET's day/lat/lon,
 while hover metadata and figure units remain available. Pane/reload regressions
 also check these compact labels. This changes presentation only.
+
+`hover_value_tooltip_renders_a_consistent_structured_layout`,
+`geo_nearest_tooltip_uses_the_shared_hover_layout`, and
+`comparison_hover_tooltip_uses_the_shared_structured_layout` check the shared
+heading, `Value:`, `Unit:`, coordinate, and plugin-detail organization for
+data-value hover tooltips. They verify that special values omit units while
+numeric text and source indexes remain unchanged.
+`unity_units_are_treated_as_no_unit_everywhere` checks that unity (`1`) and
+blank units are absent from labels, hover `Unit:` and coordinate lines,
+colorbars, and comparison details.
+`coordinate_labels_omit_values_equal_to_the_index` checks that identity
+coordinates display as the source index alone across coordinate labels and
+hover lines, while distinct values and physical units remain visible.
+`hover_tip_waits_for_the_configured_delay`,
+`hover_tip_resets_when_the_pointer_leaves_the_figure`, and
+`zero_delay_shows_the_hover_tip_immediately` check the shared dwell timer;
+`hover_tooltip_delay_defaults_to_250_ms` and
+`viewer_schema_bounds_hover_tooltip_delay` check the DIPL default and 0–2000
+range.
 
 Profile navigation evidence includes
 `profile_zoom_window_recovers_native_samples_and_preserves_cf_masks`, the three

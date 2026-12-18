@@ -202,28 +202,43 @@ impl App {
         let region = region.as_ref().as_ref().ok()?;
         let value = *region.data.first()?;
         let special = SpecialValue::from_region(region, 0);
-        let mut lines = vec![if hit.sampled {
-            "Outer preview voxel (sampled)"
+        let heading = if hit.sampled {
+            "Sampled outer voxel"
         } else {
             "Outer voxel"
+        };
+        let slice = self.pane.volume.applied_slice.clone();
+        let mut tooltip = self.hover_value_tooltip(heading, value, special);
+        if let Some(slice) = slice {
+            let mut shown = Vec::new();
+            for (slot, axis) in slice.axes.iter().enumerate() {
+                let Some(axis) = *axis else {
+                    continue;
+                };
+                let Some(&index) = hit.coordinates.get(axis) else {
+                    continue;
+                };
+                tooltip =
+                    self.hover_coordinate(tooltip, selection, ["X", "Y", "Z"][slot], axis, index);
+                shown.push(axis);
+            }
+            for (axis, &index) in hit.coordinates.iter().enumerate() {
+                if !shown.contains(&axis) {
+                    tooltip = self.hover_coordinate(tooltip, selection, "Pinned", axis, index);
+                }
+            }
+        } else {
+            for (axis, &index) in hit.coordinates.iter().enumerate() {
+                let position = match axis {
+                    0 => "X",
+                    1 => "Y",
+                    2 => "Z",
+                    _ => "Pinned",
+                };
+                tooltip = self.hover_coordinate(tooltip, selection, position, axis, index);
+            }
         }
-        .to_owned()];
-        for (axis, &index) in hit.coordinates.iter().enumerate() {
-            lines.push(format!(
-                "{}: {}",
-                axis_name(&self.pane.axis_names, axis),
-                self.coordinate_label(selection, axis, index)
-            ));
-        }
-        lines.push(format!(
-            "Value: {}",
-            self.pane.label_metadata.value_tooltip(
-                &format_value(value, self.settings.display_decimals),
-                special,
-                &self.settings
-            )
-        ));
-        Some(lines.join("\n"))
+        Some(tooltip.render())
     }
 
     fn draw_volume_canvas(
@@ -234,6 +249,7 @@ impl App {
         shape: &[usize],
     ) {
         let Some(slice) = self.pane.volume.applied_slice.clone() else {
+            self.pane.hover_tip.reset();
             return;
         };
         let native_total = slice.axes.iter().flatten().fold(1u128, |total, &axis| {
@@ -287,6 +303,7 @@ impl App {
         let value_name = self.value_name();
         let value_units = self.value_units();
         if available[0] < legend_width + PANEL_GAP + 180.0 || available[1] < 150.0 {
+            self.pane.hover_tip.reset();
             empty_state(
                 ui,
                 &self.settings.palette,
@@ -639,11 +656,15 @@ impl App {
                 );
             }
         }
-        if let Some(hit) = hover_hit {
-            if let Some(text) = self.volume_voxel_tooltip_text(selection, &hit) {
-                show_plain_tip(ui, &text);
-            }
-        }
+        let hover_text = hover_hit.and_then(|hit| self.volume_voxel_tooltip_text(selection, &hit));
+        let hover_delay = self.settings.hover_tooltip_delay;
+        show_hover_tip(
+            &mut self.pane.hover_tip,
+            ui,
+            hover_idle,
+            hover_text.as_deref(),
+            hover_delay,
+        );
         let exporting = self.session.pending_export.is_some();
         let legend_x = origin[0] + size[0] + PANEL_GAP;
         let legend = FigureLegendGeometry::beside(

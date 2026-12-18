@@ -139,7 +139,7 @@ fn format_editable_limit(value: f64) -> String {
 }
 
 fn limit_field_tip(label: &str, value_units: Option<&str>) -> String {
-    match value_units.filter(|units| !units.trim().is_empty()) {
+    match physical_units(value_units) {
         Some(units) => format!("{label} ({units})."),
         None => format!("{label}."),
     }
@@ -860,6 +860,18 @@ mod tests {
             drop(_style);
             context.end_frame();
         }
+    }
+
+    #[test]
+    fn unit_field_tips_omit_unity_units() {
+        assert_eq!(
+            limit_field_tip("Lower color limit", Some("1")),
+            "Lower color limit."
+        );
+        assert_eq!(
+            limit_field_tip("Lower color limit", Some("K")),
+            "Lower color limit (K)."
+        );
     }
 
     #[test]

@@ -57,11 +57,12 @@ impl App {
     }
 
     pub(in crate::app) fn cached_coordinate_label(&self, axis: usize, index: usize) -> String {
-        self.pane
+        let value = self
+            .pane
             .coordinate_value_cache
             .get(&(axis, index))
-            .and_then(Option::as_ref)
-            .map_or_else(|| index.to_string(), |value| format!("{index} ({value})"))
+            .and_then(Option::as_ref);
+        index_with_coordinate(index, value.map(String::as_str))
     }
 
     pub(in crate::app) fn cached_pinned_coordinate_labels(&self, pinned: &[usize]) -> Vec<String> {
@@ -151,11 +152,12 @@ impl App {
         }
         (start..start + count)
             .map(|index| {
-                self.pane
+                let value = self
+                    .pane
                     .coordinate_value_cache
                     .get(&(axis, index))
-                    .and_then(|value| value.as_ref())
-                    .map_or_else(|| index.to_string(), |value| format!("{index} ({value})"))
+                    .and_then(Option::as_ref);
+                index_with_coordinate(index, value.map(String::as_str))
             })
             .collect()
     }
@@ -169,5 +171,38 @@ impl App {
             .into_iter()
             .next()
             .unwrap_or_else(|| index.to_string())
+    }
+
+    pub(in crate::app) fn hover_coordinate(
+        &mut self,
+        tooltip: HoverValueTooltip,
+        selection: &Selection,
+        position: &str,
+        axis: usize,
+        index: usize,
+    ) -> HoverValueTooltip {
+        let axis_label = control_axis_name(&self.pane.coordinate_controls, axis);
+        let unit = if self.settings.show_axis_units {
+            self.coordinate_axes_for(selection)
+                .and_then(|axes| axes.get(axis))
+                .and_then(|axis| physical_units(axis.units.as_deref()))
+                .map(str::to_owned)
+        } else {
+            None
+        };
+        let _ = self.coordinate_labels(selection, axis, index, 1);
+        let value = self
+            .pane
+            .coordinate_value_cache
+            .get(&(axis, index))
+            .and_then(|value| value.as_ref())
+            .cloned();
+        tooltip.coordinate(
+            position,
+            &axis_label,
+            index,
+            value.as_deref(),
+            unit.as_deref(),
+        )
     }
 }

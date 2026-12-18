@@ -88,9 +88,41 @@ These metadata tooltips remain available with Tutorial tips turned off. Saved fi
 long labels wrap within the compact legend. Logarithmic scaling is shown by the
 **Linear / Log** selector without adding a suffix to the heading. See
 [label settings](settings-and-formats.md#scientific-labels) to adjust visibility.
-Numeric table-cell, 2D-slice, world-map, and globe hover tooltips append available
-dataset units to ordinary values, for example **283.15 K**. Special-value labels
-such as Fill and NaN remain unchanged. Colorbar range tooltips use the same units.
+Numeric data-value hover tooltips use one structured layout across table cells,
+2D slices, 3D voxels, the world map and globe, and plugin comparison plots. A
+short heading identifies the sample class where relevant, for example
+**Pixel**, **Sampled voxel**, or **Mean map cell**; it is omitted for table cells
+because the cell supplies context. The remaining lines use `Value:`, an optional
+`Unit:`, coordinate lines with the axis name, source index, and cached coordinate
+value where available, and any path-specific details:
+
+```text
+Sampled pixel
+Value: 283.15
+Unit: K
+X: scanline 42 (17.5)
+Y: latitude 12 (52.100 degrees_north)
+```
+
+Coordinate values in parentheses are displayed only when they add information:
+an identity coordinate whose value equals the source index appears as the index
+alone in tables, plot ticks, 3D axes, and tooltip lines. A hover coordinate line
+with a non-unity physical unit keeps the value and unit so the unit is not lost.
+
+Special-value labels such as Fill, NaN, +Inf, and -Inf remain unchanged and omit
+the `Unit:` line. A missing, blank, or unity (`1`) unit is treated as no unit
+everywhere: value labels, hover `Unit:` lines, coordinate units, colorbar
+details, and comparison details omit it. `show_value_units` hides dataset
+units; `show_axis_units` controls coordinate units in axis lines and figure
+axis names. Colorbar range tooltips append available dataset units to both
+endpoints.
+
+Figure data-value tooltips wait briefly after the pointer enters the figure so
+slow mouse movement does not flash them. The default delay is 250 ms; set
+`viewer.labels.hover_tooltip_delay_ms = 0` to show them immediately. Once a
+tooltip is visible, moving within the same figure updates its values without
+restarting the delay; leaving the figure resets it. Metadata and control
+tooltips remain immediate.
 
 The layout toggle below the view buttons offers three modes. **Single** shows
 one pane. **Mirror** shows two panes that both use the active File A or File B
@@ -178,7 +210,8 @@ the splitter is dragged.
   Row 0 is shown at the top by default so the image
   matches the data table; set `viewer.views.slice_2d.invert_row_axis` to
   `false` in DIPL for a conventional bottom-left origin. Tick labels show the
-  index first and the coordinate value below it. Zooming out stops at the full
+  index first and the coordinate value below it only when it differs from the
+  index. Zooming out stops at the full
   slice extent; zoom in further to inspect individual cells. Fill values start
   hidden; use the value buttons to show them.
 - **3D projection:** view voxel data with axis remapping, index ranges, opacity,
@@ -205,10 +238,16 @@ the splitter is dragged.
   color, while distant voxels are dimmed for depth. Lower opacity to see
   special values behind ordinary data.
   Hover without pressing a mouse button to inspect the outermost visible voxel
-  under the pointer. The tooltip shows its source indexes, coordinate labels,
-  and value with available units. It is hidden immediately on a click and
-  throughout rotation, translation, or zoom, and waits for the current image
-  before returning. Sampled previews identify the picked source sample.
+  under the pointer. The tooltip uses the shared structured value layout:
+  **Outer voxel** or **Sampled outer voxel**, `Value:`, an optional `Unit:`, then
+  X/Y/Z lines with source indexes, coordinate labels, and cached coordinate
+  values where available, followed by pinned coordinates. Parenthesized values
+  that duplicate the source index are omitted unless a physical coordinate unit
+  is shown. It is hidden
+  immediately on a click and throughout rotation, translation, or zoom, and
+  waits for the current image before returning. Sampled previews identify the
+  picked source sample. The tooltip uses the shared figure hover delay; set
+  `viewer.labels.hover_tooltip_delay_ms = 0` to show it immediately.
   Set `viewer.views.spatial_3d.hover_tooltip = false` to disable it.
 - **Flat world map:** view geolocated samples as point locations, pixel edges,
   or filled pixel footprints. Footprint modes require geographic bounds, declared projected interval bounds,

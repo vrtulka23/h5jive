@@ -70,6 +70,7 @@ impl App {
         }
         self.pane.heatmap.navigation_at = None;
         self.pane.volume.navigation_at = None;
+        self.pane.hover_tip.reset();
         self.pane.view = view;
         if let Some(active) = self.workspace.dual_view.as_ref().map(|dual| dual.active) {
             self.workspace.dual_views[active] = Some(view);

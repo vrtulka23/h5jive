@@ -149,11 +149,21 @@ profiles and registering new GUI or data color profiles in `settings/user/`.
 ## Scientific labels
 
 Dataset `long_name` and `units` are shown in plot value labels and exported
-colorbars by default. Numeric hover values in tables, 2D slices, maps, and globes
-also show available units; `show_value_units` controls those suffixes as well.
-Coordinate units are appended to 2D/profile figure axis names. 3D scene axes
-use short coordinate names (also in exported figures); full metadata remains in
-control and voxel tooltips and the data-value legend keeps dataset units.
+colorbars by default. Numeric data-value hover tooltips in tables, 2D slices,
+3D voxels, maps, globes, and plugin comparison plots use the shared structured
+layout: an optional sample-class heading, `Value:`, an optional `Unit:`, axis
+lines with source indexes and cached coordinate values, and path-specific detail
+lines. Fill, NaN, and infinity labels omit units. `show_value_units` controls the
+dataset `Unit:` line and inline comparison-detail units; `show_axis_units`
+controls coordinate units in axis lines and 2D/profile figure axis names. 3D
+scene axes use short coordinate names (also in exported figures); full metadata
+remains in control and voxel tooltips and the data-value legend keeps dataset
+units. Missing, blank, and unity (`1`) units are treated as absent and are not
+displayed as unit suffixes or `Unit:` lines.
+Coordinate values in parentheses are shown only when they differ from the source
+index; identity coordinates display as the index alone in table labels, plot
+ticks, 3D axes, and hover lines. Hover coordinate lines retain the value and
+unit when a non-unity physical unit is displayed.
 Dimension selectors and
 slice controls use coordinate names alone; their hover tooltips retain the
 coordinate long name and units even when figure-label preferences or Tutorial
@@ -166,7 +176,14 @@ viewer.labels.show_value_units = true
 viewer.labels.show_axis_units = true
 viewer.labels.show_long_name = true
 viewer.labels.tree_metadata_tooltips = true
+viewer.labels.hover_tooltip_delay_ms = 250
 ```
+
+`hover_tooltip_delay_ms` is the wait in milliseconds before a figure data-value
+hover tooltip appears; `0` shows it immediately and the schema accepts values
+from 0 to 2000. Moving within the same figure updates a visible tooltip without
+restarting the delay, and leaving the figure resets the timer. Metadata and
+control tooltips are not delayed.
 
 Missing or blank long names fall back to **Data values**; missing units add no
 parentheses. Disabling long names uses the same fallback. These are source

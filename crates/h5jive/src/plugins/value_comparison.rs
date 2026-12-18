@@ -36,6 +36,8 @@ struct Preview {
     special_counts: [usize; 4],
     range: Option<(f64, f64)>,
     invalid: usize,
+    left_units: Option<String>,
+    right_units: Option<String>,
 }
 
 fn count_specials(specials: &[Option<SpecialValue>]) -> [usize; 4] {
@@ -82,6 +84,7 @@ pub(super) struct State {
     visibility: ValueVisibility,
     preview: Option<(PreviewKey, Result<Preview, String>)>,
     job: BackgroundJob<PreviewKey, Preview>,
+    hover_tip: HoverTooltipState,
     needs_redraw: bool,
 }
 
@@ -101,7 +104,12 @@ impl State {
     fn invalidate_preview(&mut self) {
         self.job.reset();
         self.preview = None;
+        self.hover_tip.reset();
         self.needs_redraw = true;
+    }
+
+    pub(super) fn hover_tip_deadline(&self, delay: Duration) -> Option<Instant> {
+        self.hover_tip.deadline(delay)
     }
 
     pub fn is_busy(&self) -> bool {
@@ -298,6 +306,13 @@ fn load_preview(
     {
         return Err("The selected datasets must be numeric and have identical shapes".into());
     }
+    let metadata_units = |file: &File, path: &str| {
+        DatasetLabelMetadata::read(file, path)
+            .ok()
+            .and_then(|metadata| physical_units(metadata.units.as_deref()).map(str::to_owned))
+    };
+    let left_units = metadata_units(&left, &key.left.path);
+    let right_units = metadata_units(&right, &key.right.path);
     let bounds = [
         0,
         key.slice.rows(&left_info.shape),
@@ -377,6 +392,8 @@ fn load_preview(
         special_counts,
         range,
         invalid,
+        left_units,
+        right_units,
     })
 }
 
@@ -411,6 +428,67 @@ pub(super) fn draw_help_details(ui: &Ui, palette: &Palette) {
     );
 }
 
+fn comparison_hover_tooltip(
+    key: &PreviewKey,
+    preview: &Preview,
+    index: usize,
+    native_row: usize,
+    native_col: usize,
+    axis_names: &[String],
+    settings: &Settings,
+    decimals: usize,
+) -> String {
+    let native_grid = [
+        key.slice.rows(&key.left.shape),
+        key.slice.columns(&key.left.shape),
+    ];
+    let sampled = key.grid != native_grid;
+    let special = preview.specials[index];
+    let heading = match (sampled, special.is_some()) {
+        (true, true) => "Sampled excluded comparison cell",
+        (true, false) => "Sampled comparison cell",
+        (false, true) => "Excluded comparison cell",
+        (false, false) => "Comparison cell",
+    };
+    let left_unit =
+        physical_units(preview.left_units.as_deref()).filter(|_| settings.show_value_units);
+    let right_unit =
+        physical_units(preview.right_units.as_deref()).filter(|_| settings.show_value_units);
+    let result_unit = match key.operation {
+        Operation::Difference if left_unit == right_unit => left_unit,
+        _ => None,
+    };
+    let value = format_value(preview.values[index], decimals);
+    let left = value_with_units(
+        &format_value(preview.left_values[index], decimals),
+        left_unit,
+    );
+    let right = value_with_units(
+        &format_value(preview.right_values[index], decimals),
+        right_unit,
+    );
+    let row_axis = key.slice.row_axis.unwrap_or(0);
+    HoverValueTooltip::new(heading, &value, special, result_unit)
+        .coordinate(
+            "X",
+            &axis_name(axis_names, key.slice.column_axis),
+            native_col,
+            None,
+            None,
+        )
+        .coordinate(
+            "Y",
+            &axis_name(axis_names, row_axis),
+            native_row,
+            None,
+            None,
+        )
+        .detail("Left", &left)
+        .detail("Right", &right)
+        .detail("Operation", key.operation.label())
+        .render()
+}
+
 fn draw_preview(
     ui: &Ui,
     plot_ui: &PlotUi<'_>,
@@ -420,6 +498,7 @@ fn draw_preview(
     axis_names: &[String],
     settings: &Settings,
     decimals: usize,
+    hover_tip: &mut HoverTooltipState,
     visibility: &mut ValueVisibility,
     tutorial_tips: bool,
 ) {
@@ -434,6 +513,8 @@ fn draw_preview(
     let plot_width = (available[0] - 75.0 - 128.0).max(100.0);
     let plot_height = available[1].max(310.0);
     let map = registered_data_colormap(settings, plot_context);
+    let mut plot_hovered = false;
+    let mut hover_text = None;
     plot_ui.with_colormap(map, || {
         let title = format!(
             "##value-comparison-{}-{}-{}-{}-{:?}-{:?}",
@@ -521,7 +602,8 @@ fn draw_preview(
                         }
                     }
                 }
-                if plot_ui.is_plot_hovered() {
+                plot_hovered = plot_ui.is_plot_hovered();
+                if plot_hovered {
                     let point = plot_ui.get_plot_mouse_pos_axes(XAxis::X1, YAxis::Y1);
                     if point.x >= 0.0
                         && point.y >= 0.0
@@ -535,20 +617,10 @@ fn draw_preview(
                         let index = row_bin * key.grid[1] + col_bin;
                         let native_row = overview_sample_index(row_bin, rows, key.grid[0]);
                         let native_col = overview_sample_index(col_bin, columns, key.grid[1]);
-                        show_plain_tip(
-                            ui,
-                            &format!(
-                        "Row {native_row}, column {native_col}\nLeft: {}\nRight: {}\n{}: {}",
-                        format_value(preview.left_values[index], decimals),
-                        format_value(preview.right_values[index], decimals),
-                        key.operation.label(),
-                        if let Some(special) = preview.specials[index] {
-                            format!("excluded ({})", special.label())
-                        } else {
-                            format_value(preview.values[index], decimals)
-                        }
-                    ),
-                        );
+                        hover_text = Some(comparison_hover_tooltip(
+                            key, preview, index, native_row, native_col, axis_names, settings,
+                            decimals,
+                        ));
                     }
                 }
             },
@@ -569,6 +641,13 @@ fn draw_preview(
                 );
             });
     });
+    show_hover_tip(
+        hover_tip,
+        ui,
+        plot_hovered,
+        hover_text.as_deref(),
+        settings.hover_tooltip_delay,
+    );
 }
 
 pub(super) fn draw(
@@ -811,6 +890,7 @@ pub(super) fn draw(
                 &axis_names,
                 context.settings,
                 context.settings.display_decimals,
+                &mut state.hover_tip,
                 &mut state.visibility,
                 context.settings.tutorial_tips,
             );
@@ -1019,6 +1099,80 @@ mod tests {
                 None,
             ]),
             [1, 2, 1, 0]
+        );
+    }
+
+    #[test]
+    fn comparison_hover_tooltip_uses_the_shared_structured_layout() {
+        let shape = vec![4, 5];
+        let key = PreviewKey {
+            left: DatasetChoice {
+                file: 0,
+                path: "/field/left".into(),
+                shape: shape.clone(),
+            },
+            right: DatasetChoice {
+                file: 1,
+                path: "/field/right".into(),
+                shape,
+            },
+            slice: TableSlice {
+                row_axis: Some(0),
+                column_axis: 1,
+                pinned: vec![0, 0],
+            },
+            operation: Operation::Difference,
+            grid: [4, 5],
+        };
+        let preview = Preview {
+            values: vec![6.5],
+            left_values: vec![8.5],
+            right_values: vec![2.0],
+            plotted: vec![6.5],
+            specials: vec![None],
+            finite_counts: [1, 0, 0],
+            special_counts: [0; 4],
+            range: Some((0.0, 6.5)),
+            invalid: 0,
+            left_units: Some("K".into()),
+            right_units: Some("K".into()),
+        };
+        let settings = Settings::load().unwrap();
+        let axes = ["latitude".to_owned(), "longitude".to_owned()];
+        let text = comparison_hover_tooltip(&key, &preview, 0, 2, 3, &axes, &settings, 2);
+        assert_eq!(
+            text,
+            "Comparison cell\nValue: 6.5\nUnit: K\nX: longitude 3\nY: latitude 2\nLeft: 8.5 K\nRight: 2 K\nOperation: Left - Right"
+        );
+
+        let mut sampled_key = key.clone();
+        sampled_key.grid = [2, 3];
+        let mut excluded = preview;
+        excluded.values[0] = f64::NAN;
+        excluded.specials[0] = Some(SpecialValue::Fill);
+        let text = comparison_hover_tooltip(&sampled_key, &excluded, 0, 2, 3, &axes, &settings, 2);
+        assert_eq!(
+            text,
+            "Sampled excluded comparison cell\nValue: Fill\nX: longitude 3\nY: latitude 2\nLeft: 8.5 K\nRight: 2 K\nOperation: Left - Right"
+        );
+
+        let unity = Preview {
+            values: vec![6.5],
+            left_values: vec![8.5],
+            right_values: vec![2.0],
+            plotted: vec![6.5],
+            specials: vec![None],
+            finite_counts: [1, 0, 0],
+            special_counts: [0; 4],
+            range: Some((0.0, 6.5)),
+            invalid: 0,
+            left_units: Some("1".into()),
+            right_units: Some("1".into()),
+        };
+        let text = comparison_hover_tooltip(&key, &unity, 0, 2, 3, &axes, &settings, 2);
+        assert_eq!(
+            text,
+            "Comparison cell\nValue: 6.5\nX: longitude 3\nY: latitude 2\nLeft: 8.5\nRight: 2\nOperation: Left - Right"
         );
     }
 

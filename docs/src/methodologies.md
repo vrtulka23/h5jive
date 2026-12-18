@@ -443,13 +443,24 @@ axis remapping, crops, and the pinned fourth dimension. Sampled previews map
 the display voxel back to the preview loader's source sample and label it as
 sampled; they do not imply native resolution between samples.
 
+The 3D tooltip uses the shared structured value layout: the heading is
+`Outer voxel` or `Sampled outer voxel`, followed by `Value:`, an optional
+`Unit:`, X/Y/Z lines containing the source index and the axis label with its
+cached coordinate value and enabled unit when available, and then any pinned
+coordinates. Pinned coordinates retain the same `Pinned: <axis> <index>
+(<value>)` structure. Coordinate values may appear after the asynchronous
+coordinate read completes; until then the line keeps the source index.
+
 `viewer.views.spatial_3d.hover_tooltip` defaults to `true`. Hover details are
 always suppressed while any figure mouse button is down, during wheel zoom,
 while the displayed raster is stale or at reduced screen resolution, and during
-figure export. Picking does not change rendering, source values, masks, or
-statistics. The shared traversal and picker are in `rendering/volume.rs`; job,
-cache, and preview coordination are in `app/volume_raycast.rs`; interaction
-gating and tooltip composition are in `app/inspector/views/spatial3d/mod.rs`.
+figure export. Like the other figure data-value tooltips, it waits for
+`viewer.labels.hover_tooltip_delay_ms` after the pointer enters the figure and
+resets when the pointer leaves or interaction begins. Picking does not change
+rendering, source values, masks, or statistics. The shared traversal and picker
+are in `rendering/volume.rs`; job, cache, and preview coordination are in
+`app/volume_raycast.rs`; interaction gating and tooltip composition are in
+`app/inspector/views/spatial3d/mod.rs`.
 
 ## Interpolation policy
 
@@ -525,30 +536,67 @@ Labels are cached per dataset and pane and refreshed on file replacement,
 metadata writes, and explicit reload. Long value names and units wrap without
 ellipses inside the value bubble; exported figures retain the bubble, name, and
 units. Log mode does not add a suffix to the value label.
-Existing table-cell, 2D-slice (including sampled and native tiles), map, and globe
-value tooltips append source units to ordinary numeric values. They preserve
-the displayed number, including exact staged table-edit text, and keep Fill,
-NaN, and infinity class labels unchanged. Missing units add no suffix.
-Colorbar handle tooltips also append these units to each range endpoint.
+Numeric data-value hover tooltips across table cells, 2D slices (including
+sampled and native tiles), 3D voxels, maps, globes, and the Dataset value
+comparison plugin use one structured layout owned by `HoverValueTooltip` in
+`app/inspector/labels.rs`. The first line is an optional short heading naming
+the sample class (for example `Pixel`, `Sampled pixel`, `Outer voxel`, `Mean map
+cell`, or `Comparison cell`); table cells omit the heading because the cell
+provides context. Next come `Value:` and an optional `Unit:` line, followed by
+structured coordinate or position lines such as `X: scanline 42 (17.5 km)` and
+`Y: latitude 7`, and any path-specific details. The comparison plugin adds
+`Left`, `Right`, and `Operation` detail lines.
+Coordinate values in parentheses are shown only when they differ from the
+source index, so an identity coordinate displays as the index alone in tables,
+plot ticks, 3D axes, and hover lines. A hover coordinate line with a non-unity
+physical unit keeps the value and unit.
 
-All four `viewer.labels` switches default to `true`: `show_value_units`,
-`show_axis_units`, `show_long_name`, and `tree_metadata_tooltips`. These choices
-affect presentation only. Unit text is taken from source metadata, with
-whitespace normalized; there is no unit conversion, global-attribute fallback,
-dimensional analysis, or unit validation. Stored mode still shows declared
-source units alongside its explicit Stored selector. Index-based geometry and
-ticks retain their existing meaning; adding coordinate units does not turn
-index spacing into physical-distance spacing. Samples, masks, and derived
-statistics are unchanged. Implementation: `app/inspector/labels.rs`,
-`app/inspector/views/colorbar.rs`, `app/inspector/views/profiles.rs`, and
-`app/shell/ui.rs`.
+Ordinary values keep their displayed number text, including exact staged
+table-edit text. Fill, NaN, and infinity class labels remain unchanged and omit
+the `Unit:` line. Missing, blank, and unity (`1`) units are treated as absent
+and add no line or suffix. `show_value_units` controls dataset units in the
+`Unit:` line and comparison details;
+`show_axis_units` controls coordinate units in axis lines and figure axis names.
+Coordinate values appear only when the existing coordinate cache has loaded
+them; otherwise the line keeps the source index. Colorbar range tooltips retain
+their endpoint-unit format. Metadata, control, and status tooltips remain
+narrative rather than using the data-value layout and are not delayed. The
+canonical formatter is `app/inspector/labels.rs`; tooltip chrome, suppression,
+and dwell timing remain in `app/shell/tutorial_tips.rs`; inspector coordinate
+composition is in `app/inspector/data_toolkit.rs`.
+
+Figure data-value tooltips in 2D slices, 3D volumes, the world map, globe, and
+the value comparison plugin wait for `viewer.labels.hover_tooltip_delay_ms`
+(default 250 ms, schema range 0–2000; `0` is immediate) after the pointer enters
+the figure. Moving within the same figure updates a visible tooltip without
+restarting the delay; leaving the figure resets it. The timer only changes
+presentation and never changes samples, statistics, or export data.
+
+The four `viewer.labels` switches default to `true`: `show_value_units`,
+`show_axis_units`, `show_long_name`, and `tree_metadata_tooltips`;
+`hover_tooltip_delay_ms` defaults to 250. These choices affect presentation
+only. Unit text is taken from source metadata, with whitespace normalized; there
+is no unit conversion,
+global-attribute fallback, dimensional analysis, or unit validation. Stored
+mode still shows declared source units alongside its explicit Stored selector.
+Index-based geometry and ticks retain their existing meaning; adding coordinate
+units does not turn index spacing into physical-distance spacing. Samples,
+masks, and derived statistics are unchanged. Implementation:
+`app/inspector/labels.rs`, `app/inspector/data_toolkit.rs`,
+`app/inspector/views/colorbar.rs`, `app/inspector/views/figure_chrome.rs`,
+`app/inspector/details/coordinates.rs`, `app/settings.rs`,
+`app/inspector/views/profiles.rs`, `app/inspector/views/geo_figure.rs`,
+`plugins/value_comparison.rs`, `app/shell/ui.rs`,
+`app/shell/tutorial_tips.rs`, and `settings/runtime/schemas/viewer.dip`.
 
 ### Data presentation
 
 - **Tables and exact hover values:** numeric regions, scalar values, text tables,
   coordinate labels, and native voxel hover values are read on background workers
   and cached per pane. Missing table regions show `--` until available; coordinate
-  labels temporarily show source indexes. No sampling, interpolation, or aggregation
+  labels temporarily show source indexes, and cached coordinate values equal to
+  their source index are omitted so identity axes display as indexes alone.
+  No sampling, interpolation, or aggregation
   is introduced by background loading, and statistics are unchanged. Physical/Stored
   encoding and explicit missing masks survive caching. Runtime settings
   `viewer.data.region_cache_entries` defaults to 4 (1–64),
@@ -570,7 +618,8 @@ statistics are unchanged. Implementation: `app/inspector/labels.rs`,
   finite value range (positive range in Log); constant ranges receive display
   padding. Zoom reset restores these limits. Navigation is in source-index
   space, including for irregular coordinates; coordinate tick text annotates
-  indexes rather than resampling the axis. Lines are visual connections,
+  indexes rather than resampling the axis, omitting coordinate values equal to
+  the index. Lines are visual connections,
   not interpolated measurements. Long profiles first show up to 256 sampled
   source positions across the selected lines. The complete scan preserves
   first, last, minimum, and maximum values in each display bin, rather than

@@ -593,7 +593,7 @@ mod tests {
         app.request_coordinate_values(&selection, "/packed".into(), 0, 0, 2);
         assert!(app.pane.coordinate_value_cache.is_empty());
         finish_reads(&mut app);
-        assert_eq!(app.cached_coordinate_label(0, 0), "0 (0)");
+        assert_eq!(app.cached_coordinate_label(0, 0), "0");
         assert_eq!(app.cached_coordinate_label(0, 1), "1");
         app.request_coordinate_values(&selection, "/packed".into(), 0, 1, 1);
         finish_reads(&mut app);

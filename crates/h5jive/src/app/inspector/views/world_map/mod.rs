@@ -1,8 +1,8 @@
 use super::super::*;
 use super::geo_figure::{
     draw_geo_figure_legend, draw_geo_figure_resolution_badge, draw_geo_figure_status,
-    geo_figure_layout, geo_figure_render_badge, show_geo_nearest_tooltip, GeoFigureData,
-    GeoFigureKind,
+    geo_figure_layout, geo_figure_render_badge, geo_hover_heading, show_geo_nearest_tooltip,
+    GeoFigureData, GeoFigureKind,
 };
 use super::{observation_color, pixel_hover_distance};
 use crate::rendering::earth::{map_detail_pixels_per_degree, map_earth_detail_bounds};
@@ -515,9 +515,9 @@ impl App {
                 .map_colorbar
                 .resolve(&self.settings, map_auto_range, log_scale);
         let range = resolved.range;
-        let aggregated = map_data
+        let hover_heading = map_data
             .and_then(|result| result.as_ref().ok())
-            .is_some_and(|data| data.aggregated);
+            .map_or("Map point", geo_hover_heading);
         let map_ok = matches!(map_data, Some(Ok(_)));
         let map_error = map_data.and_then(|result| result.as_ref().err()).cloned();
         let mut export_legend_rect = None;
@@ -710,9 +710,11 @@ impl App {
                 &self.settings,
             );
             show_geo_nearest_tooltip(
+                &mut self.pane.hover_tip,
                 ui,
                 nearest,
-                aggregated,
+                hover_heading,
+                hovered && !exporting,
                 hovered_pics,
                 &self.pane.label_metadata,
                 &self.settings,

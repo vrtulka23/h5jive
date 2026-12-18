@@ -78,11 +78,7 @@ impl DatasetLabelMetadata {
     }
 
     pub(in crate::app) fn display_units(&self, settings: &Settings) -> Option<&str> {
-        self.units
-            .as_deref()
-            .filter(|_| settings.show_value_units)
-            .map(str::trim)
-            .filter(|units| !units.is_empty())
+        physical_units(self.units.as_deref()).filter(|_| settings.show_value_units)
     }
 
     pub(in crate::app) fn value_label(&self, settings: &Settings) -> String {
@@ -94,40 +90,176 @@ impl DatasetLabelMetadata {
         if let Some(name) = &self.long_name {
             lines.push(format!("Long name: {name}"));
         }
-        if let Some(units) = &self.units {
+        if let Some(units) = physical_units(self.units.as_deref()) {
             lines.push(format!("Units: {units}"));
         }
         lines.join("\n")
     }
 
-    pub(in crate::app) fn value_tooltip(
+    pub(in crate::app) fn hover_value(
         &self,
+        heading: &str,
         value: &str,
         special: Option<SpecialValue>,
         settings: &Settings,
-    ) -> String {
-        if let Some(special) = special {
-            return special.label().to_owned();
-        }
-        value_with_units(
-            value,
-            self.units.as_deref().filter(|_| settings.show_value_units),
-        )
+    ) -> HoverValueTooltip {
+        HoverValueTooltip::new(heading, value, special, self.display_units(settings))
     }
 }
 
+/// Canonical layout for values shown in hover tooltips across views and plugins.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(in crate::app) struct HoverValueTooltip {
+    heading: Option<String>,
+    value: String,
+    unit: Option<String>,
+    coordinates: Vec<String>,
+    details: Vec<String>,
+}
+
+impl HoverValueTooltip {
+    pub(in crate::app) fn new(
+        heading: &str,
+        value: &str,
+        special: Option<SpecialValue>,
+        units: Option<&str>,
+    ) -> Self {
+        let heading = heading.trim();
+        let unit = if special.is_none() {
+            physical_units(units).map(str::to_owned)
+        } else {
+            None
+        };
+        Self {
+            heading: (!heading.is_empty()).then(|| heading.to_owned()),
+            value: special.map_or_else(
+                || value.trim().to_owned(),
+                |special| special.label().to_owned(),
+            ),
+            unit,
+            coordinates: Vec::new(),
+            details: Vec::new(),
+        }
+    }
+
+    pub(in crate::app) fn without_heading(
+        value: &str,
+        special: Option<SpecialValue>,
+        units: Option<&str>,
+    ) -> Self {
+        Self::new("", value, special, units)
+    }
+
+    pub(in crate::app) fn coordinate(
+        mut self,
+        position: &str,
+        axis: &str,
+        index: usize,
+        value: Option<&str>,
+        unit: Option<&str>,
+    ) -> Self {
+        let axis = axis.trim();
+        let value = value.map(str::trim).filter(|value| !value.is_empty());
+        let unit = physical_units(unit);
+        self.coordinates
+            .push(format_coordinate_line(position, axis, index, value, unit));
+        self
+    }
+
+    pub(in crate::app) fn position(mut self, label: &str, value: &str) -> Self {
+        self.coordinates.push(format!("{label}: {}", value.trim()));
+        self
+    }
+
+    pub(in crate::app) fn detail(mut self, label: &str, value: &str) -> Self {
+        self.details.push(format!("{label}: {}", value.trim()));
+        self
+    }
+
+    pub(in crate::app) fn render(self) -> String {
+        let mut lines = Vec::with_capacity(3 + self.coordinates.len() + self.details.len());
+        if let Some(heading) = self.heading {
+            lines.push(heading);
+        }
+        lines.push(format!("Value: {}", self.value));
+        if let Some(unit) = self.unit {
+            lines.push(format!("Unit: {unit}"));
+        }
+        lines.extend(self.coordinates);
+        lines.extend(self.details);
+        lines.join("\n")
+    }
+}
+
+fn format_coordinate_line(
+    position: &str,
+    axis: &str,
+    index: usize,
+    value: Option<&str>,
+    unit: Option<&str>,
+) -> String {
+    let base = if axis.is_empty() {
+        format!("{position}: {index}")
+    } else {
+        format!("{position}: {axis} {index}")
+    };
+    let Some(value) = value else {
+        return base;
+    };
+    let unit = unit.filter(|_| !matches!(value, "Fill" | "NaN" | "+Inf" | "-Inf"));
+    if unit.is_none() && coordinate_matches_index(index, value) {
+        return base;
+    }
+    match unit {
+        Some(unit) => format!("{base} ({value} {unit})"),
+        None => format!("{base} ({value})"),
+    }
+}
+
+pub(in crate::app) fn index_with_coordinate(index: usize, value: Option<&str>) -> String {
+    let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
+        return index.to_string();
+    };
+    if coordinate_matches_index(index, value) {
+        index.to_string()
+    } else {
+        format!("{index} ({value})")
+    }
+}
+
+fn coordinate_matches_index(index: usize, value: &str) -> bool {
+    let value = value.trim();
+    if value.is_empty() {
+        return false;
+    }
+    if value == index.to_string() {
+        return true;
+    }
+    index <= (1_usize << 53)
+        && value
+            .parse::<f64>()
+            .is_ok_and(|number| number.is_finite() && number == index as f64)
+}
+
 pub(in crate::app) fn value_with_units(value: &str, units: Option<&str>) -> String {
-    match units.map(str::trim).filter(|units| !units.is_empty()) {
+    match physical_units(units) {
         Some(units) => format!("{value} {units}"),
         None => value.to_owned(),
     }
 }
 
 pub(in crate::app) fn label_with_units(name: &str, units: Option<&str>) -> String {
-    match units.map(str::trim).filter(|units| !units.is_empty()) {
+    match physical_units(units) {
         Some(units) => format!("{name} ({units})"),
         None => name.to_owned(),
     }
+}
+
+/// Treat an empty unit or the CF unity unit `"1"` as having no physical unit.
+pub(in crate::app) fn physical_units(units: Option<&str>) -> Option<&str> {
+    units
+        .map(str::trim)
+        .filter(|units| !units.is_empty() && *units != "1")
 }
 
 /// Wrap every character, including long unbroken unit expressions, without ellipses.
@@ -183,6 +315,20 @@ impl App {
 
     pub(in crate::app) fn value_label(&self) -> String {
         self.pane.label_metadata.value_label(&self.settings)
+    }
+
+    pub(in crate::app) fn hover_value_tooltip(
+        &self,
+        heading: &str,
+        value: f64,
+        special: Option<SpecialValue>,
+    ) -> HoverValueTooltip {
+        self.pane.label_metadata.hover_value(
+            heading,
+            &format_value(value, self.settings.display_decimals),
+            special,
+            &self.settings,
+        )
     }
 
     pub(in crate::app) fn refresh_dataset_labels(&mut self, selection: Option<Selection>) {
@@ -377,14 +523,16 @@ mod tests {
         assert_eq!(
             app.pane
                 .label_metadata
-                .value_tooltip("1.25", None, &app.settings),
-            "1.25 W m-2 sr-1 nm-1"
+                .hover_value("Pixel", "1.25", None, &app.settings)
+                .render(),
+            "Pixel\nValue: 1.25\nUnit: W m-2 sr-1 nm-1"
         );
         assert_eq!(
             app.pane
                 .label_metadata
-                .value_tooltip("9007199254740993", None, &app.settings),
-            "9007199254740993 W m-2 sr-1 nm-1"
+                .hover_value("Pixel", "9007199254740993", None, &app.settings)
+                .render(),
+            "Pixel\nValue: 9007199254740993\nUnit: W m-2 sr-1 nm-1"
         );
         for special in [
             SpecialValue::Nan,
@@ -395,13 +543,16 @@ mod tests {
             assert_eq!(
                 app.pane
                     .label_metadata
-                    .value_tooltip("1.25", Some(special), &app.settings),
-                special.label()
+                    .hover_value("Pixel", "1.25", Some(special), &app.settings)
+                    .render(),
+                format!("Pixel\nValue: {}", special.label())
             );
         }
         assert_eq!(
-            DatasetLabelMetadata::default().value_tooltip("1.25", None, &app.settings),
-            "1.25"
+            DatasetLabelMetadata::default()
+                .hover_value("Pixel", "1.25", None, &app.settings)
+                .render(),
+            "Pixel\nValue: 1.25"
         );
         assert_eq!(value_with_units("1.25", Some("  K  ")), "1.25 K");
         assert_eq!(value_with_units("1.25", Some("  ")), "1.25");
@@ -445,15 +596,17 @@ mod tests {
             )
             .unwrap();
         assert!(voxel_text.starts_with("Outer voxel\n"));
-        assert!(voxel_text.contains("Value: 1.2345678901 W m-2 sr-1 nm-1"));
+        assert!(voxel_text.contains("\nValue: 1.2345678901\n"));
+        assert!(voxel_text.contains("\nUnit: W m-2 sr-1 nm-1\n"));
         app.settings.show_value_units = false;
         assert_eq!(app.value_name(), "Calibrated spectral radiance");
         assert_eq!(app.value_units(), None);
         assert_eq!(
             app.pane
                 .label_metadata
-                .value_tooltip("1.25", None, &app.settings),
-            "1.25"
+                .hover_value("Pixel", "1.25", None, &app.settings)
+                .render(),
+            "Pixel\nValue: 1.25"
         );
 
         app.settings.show_axis_units = false;
@@ -545,7 +698,7 @@ mod tests {
         assert_eq!(empty.value_label(&settings), "Data values");
         assert!(empty.tooltip().is_empty());
         assert_eq!(label_with_units("x", Some("  ")), "x");
-        assert_eq!(label_with_units("x", Some("1")), "x (1)");
+        assert_eq!(label_with_units("x", Some("1")), "x");
     }
 
     #[test]
@@ -621,6 +774,82 @@ mod tests {
         };
         assert_eq!(compact(&lines.concat()), compact(text));
     }
+
+    #[test]
+    fn hover_value_tooltip_renders_a_consistent_structured_layout() {
+        let tooltip = HoverValueTooltip::new("Sampled voxel", "12.5", None, Some("K"))
+            .coordinate("X", "scanline", 42, Some("17.5"), Some("km"))
+            .coordinate("Y", "latitude", 7, None, Some("degrees_north"))
+            .position("Longitude", "13.200°")
+            .detail("Source", "outer preview")
+            .render();
+        assert_eq!(
+            tooltip,
+            "Sampled voxel\nValue: 12.5\nUnit: K\nX: scanline 42 (17.5 km)\nY: latitude 7\nLongitude: 13.200°\nSource: outer preview"
+        );
+
+        let special =
+            HoverValueTooltip::new("Pixel", "1.25", Some(SpecialValue::Fill), Some("K")).render();
+        assert_eq!(special, "Pixel\nValue: Fill");
+
+        let cell = HoverValueTooltip::without_heading("3.5", None, Some("m")).render();
+        assert_eq!(cell, "Value: 3.5\nUnit: m");
+    }
+
+    #[test]
+    fn coordinate_labels_omit_values_equal_to_the_index() {
+        assert_eq!(index_with_coordinate(0, Some("0")), "0");
+        assert_eq!(index_with_coordinate(42, Some("42.0")), "42");
+        assert_eq!(index_with_coordinate(42, Some("17.5")), "42 (17.5)");
+        assert_eq!(index_with_coordinate(42, None), "42");
+
+        let tooltip = HoverValueTooltip::without_heading("12.5", None, None)
+            .coordinate("X", "scanline", 42, Some("42"), None)
+            .coordinate("Y", "latitude", 7, Some("7.0"), Some("1"))
+            .coordinate("Z", "depth", 3, Some("3"), Some("m"))
+            .coordinate("Pinned", "time", 4, Some("12"), None)
+            .render();
+        assert_eq!(
+            tooltip,
+            "Value: 12.5\nX: scanline 42\nY: latitude 7\nZ: depth 3 (3 m)\nPinned: time 4 (12)"
+        );
+    }
+
+    #[test]
+    fn unity_units_are_treated_as_no_unit_everywhere() {
+        let settings = Settings::load().unwrap();
+        let metadata = DatasetLabelMetadata {
+            long_name: Some("Count".into()),
+            units: Some("1".into()),
+        };
+
+        assert_eq!(physical_units(Some("1")), None);
+        assert_eq!(physical_units(Some("  1  ")), None);
+        assert_eq!(physical_units(Some("K")), Some("K"));
+        assert_eq!(metadata.display_units(&settings), None);
+        assert_eq!(metadata.value_label(&settings), "Count");
+        assert_eq!(metadata.tooltip(), "Long name: Count");
+        assert_eq!(
+            metadata
+                .hover_value("Pixel", "1.25", None, &settings)
+                .render(),
+            "Pixel\nValue: 1.25"
+        );
+        assert_eq!(
+            HoverValueTooltip::new("Pixel", "1.25", None, Some("1"))
+                .coordinate("X", "index", 4, Some("7"), Some("1"))
+                .render(),
+            "Pixel\nValue: 1.25\nX: index 4 (7)"
+        );
+        assert_eq!(value_with_units("1.25", Some("1")), "1.25");
+        assert_eq!(value_with_units("1.25", Some("K")), "1.25 K");
+        assert_eq!(label_with_units("count", Some("1")), "count");
+        assert_eq!(
+            label_with_units("temperature", Some("K")),
+            "temperature (K)"
+        );
+    }
+
     #[test]
     fn dataset_tree_hover_shows_metadata_without_tutorial_tips() {
         use dear_app::imgui::{Condition, Context};

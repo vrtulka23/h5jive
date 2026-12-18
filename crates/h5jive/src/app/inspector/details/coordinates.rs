@@ -151,7 +151,9 @@ impl App {
                                     .and_then(|path| path.rsplit('/').next())
                                     .unwrap_or("-")
                                     .to_owned(),
-                                4 => axis.units.as_deref().unwrap_or("-").to_owned(),
+                                4 => physical_units(axis.units.as_deref())
+                                    .unwrap_or("-")
+                                    .to_owned(),
                                 5 => axis
                                     .first
                                     .map(|value| {

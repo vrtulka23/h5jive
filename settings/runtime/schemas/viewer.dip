@@ -182,6 +182,10 @@ labels
     ?descr "Show dataset long_name and units in file-tree hover tooltips, independently of Tutorial tips."
     !setup
 
+  hover_tooltip_delay_ms int = 250
+    ?descr "Delay in milliseconds before figure data-value hover tooltips appear; 0 shows them immediately."
+    !condition ({.} >= 0 && {.} <= 2000)
+
 format
   decimals int = 4
     ?descr "Maximum decimal places for displayed data values; scientific notation outside 0.001 to 1000"

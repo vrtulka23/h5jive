@@ -235,9 +235,12 @@ impl App {
             }));
         }
         let value_tip = if numeric_value {
-            self.pane
-                .label_metadata
-                .value_tooltip(&label, special, &self.settings)
+            HoverValueTooltip::without_heading(
+                &label,
+                special,
+                self.pane.label_metadata.display_units(&self.settings),
+            )
+            .render()
         } else {
             String::new()
         };

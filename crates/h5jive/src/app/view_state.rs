@@ -510,6 +510,7 @@ pub(super) struct PaneState {
     pub(super) coordinates_cache: Option<Result<Vec<CoordinateAxis>, String>>,
     pub(super) coordinate_value_cache: HashMap<(usize, usize), Option<String>>,
     pub(super) value_visibility: ValueVisibility,
+    pub(super) hover_tip: HoverTooltipState,
     pub(super) heatmap: HeatmapState,
     pub(super) profile: ProfileState,
     pub(super) volume: VolumeState,
@@ -544,6 +545,7 @@ impl PaneState {
                 fill: false,
                 ..ValueVisibility::default()
             },
+            hover_tip: HoverTooltipState::default(),
             heatmap: HeatmapState::new(settings),
             profile: ProfileState::new(settings),
             volume: VolumeState::new(settings),
@@ -595,6 +597,10 @@ impl PaneViewState {
 
     pub(super) fn globe_rotating(&self) -> bool {
         self.pane.geo.globe_rotation.is_some()
+    }
+
+    pub(super) fn hover_tip_deadline(&self, delay: Duration) -> Option<Instant> {
+        self.pane.hover_tip.deadline(delay)
     }
 
     #[cfg(test)]

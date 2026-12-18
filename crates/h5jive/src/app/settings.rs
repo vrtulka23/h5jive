@@ -1265,6 +1265,7 @@ pub(super) struct Settings {
     pub(super) show_axis_units: bool,
     pub(super) show_long_name: bool,
     pub(super) tree_metadata_tooltips: bool,
+    pub(super) hover_tooltip_delay: Duration,
     pub(super) region_cache_entries: usize,
     pub(super) table_text_value_limit: usize,
     pub(super) coordinate_cache_entries: usize,
@@ -1770,6 +1771,9 @@ impl Settings {
             show_axis_units: values.boolean("labels.show_axis_units")?,
             show_long_name: values.boolean("labels.show_long_name")?,
             tree_metadata_tooltips: values.boolean("labels.tree_metadata_tooltips")?,
+            hover_tooltip_delay: Duration::from_millis(
+                values.count("labels.hover_tooltip_delay_ms")? as u64,
+            ),
             region_cache_entries: values.count("data.region_cache_entries")?,
             table_text_value_limit: values.count("data.table_text_value_limit")?,
             coordinate_cache_entries: values.count("data.coordinate_cache_entries")?,
@@ -1996,12 +2000,19 @@ mod settings_tests {
     use dear_app::wgpu;
     use scinumtools3::Project;
     use std::path::Path;
+    use std::time::Duration;
 
     #[test]
     fn profile_and_slice_origin_defaults_match_conventions() {
         let settings = Settings::load().unwrap();
         assert!(!settings.profile_invert_value_axis);
         assert!(settings.heatmap_invert_row_axis);
+    }
+
+    #[test]
+    fn hover_tooltip_delay_defaults_to_250_ms() {
+        let settings = Settings::load().unwrap();
+        assert_eq!(settings.hover_tooltip_delay, Duration::from_millis(250));
     }
 
     #[test]

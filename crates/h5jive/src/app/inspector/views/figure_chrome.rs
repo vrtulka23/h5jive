@@ -54,12 +54,9 @@ fn value_badge_lines(
     let name = value_name.trim();
     let name = if name.is_empty() { "Data values" } else { name };
     let name_lines = wrap_plot_label(name, width, |text| measure(text));
-    let unit_lines = value_units
-        .map(str::trim)
-        .filter(|units| !units.is_empty())
-        .map_or_else(Vec::new, |units| {
-            wrap_plot_label(units, width, |text| measure(text))
-        });
+    let unit_lines = physical_units(value_units).map_or_else(Vec::new, |units| {
+        wrap_plot_label(units, width, |text| measure(text))
+    });
     (name_lines, unit_lines)
 }
 
@@ -163,5 +160,7 @@ mod tests {
         let (fallback, fallback_units) = value_badge_lines("", None, 120.0, measure);
         assert_eq!(fallback.join(" "), "Data values");
         assert!(fallback_units.is_empty());
+        let (_, unity_units) = value_badge_lines("Count", Some("1"), 120.0, measure);
+        assert!(unity_units.is_empty());
     }
 }

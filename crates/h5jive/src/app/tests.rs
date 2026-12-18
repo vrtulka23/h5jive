@@ -619,6 +619,44 @@ fn dataset_format_schema_rejects_invalid_scan_values_and_depth() {
 }
 
 #[test]
+fn viewer_schema_bounds_hover_tooltip_delay() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime");
+    let temporary = std::env::temp_dir().join(format!(
+        "h5jive-viewer-schema-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    copy_settings_for_schema_test(&source, &temporary);
+    let viewer = temporary.join("viewer.dip");
+    let original = std::fs::read_to_string(&viewer).unwrap();
+    assert!(Project::load(temporary.join("DIPfile")).is_ok());
+
+    let with_delay = original.replacen(
+        "viewer : h5jive_settings\n",
+        "viewer : h5jive_settings\n  labels\n    hover_tooltip_delay_ms int = 0\n",
+        1,
+    );
+    assert_ne!(with_delay, original);
+    for (value, valid) in [(0, true), (2000, true), (2001, false)] {
+        let edited = with_delay.replacen(
+            "hover_tooltip_delay_ms int = 0",
+            &format!("hover_tooltip_delay_ms int = {value}"),
+            1,
+        );
+        std::fs::write(&viewer, edited).unwrap();
+        assert_eq!(
+            Project::load(temporary.join("DIPfile")).is_ok(),
+            valid,
+            "viewer.labels.hover_tooltip_delay_ms = {value}"
+        );
+    }
+    std::fs::remove_dir_all(temporary).unwrap();
+}
+
+#[test]
 fn mock_product_formats_discover_geolocation_when_available() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../mock_datasets");
     if !root.exists() {

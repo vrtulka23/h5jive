@@ -1,8 +1,8 @@
 use super::super::*;
 use super::geo_figure::{
     draw_geo_figure_legend, draw_geo_figure_resolution_badge, draw_geo_figure_status,
-    geo_figure_layout, geo_figure_render_badge, show_geo_nearest_tooltip, GeoFigureData,
-    GeoFigureKind,
+    geo_figure_layout, geo_figure_render_badge, geo_hover_heading, show_geo_nearest_tooltip,
+    GeoFigureData, GeoFigureKind,
 };
 use super::world_map::{
     draw_grid_label, format_latitude, format_longitude, grid_label_colors,
@@ -697,7 +697,8 @@ impl App {
         let mouse = ui.io().mouse_pos();
         let within =
             (mouse[0] - center[0]).powi(2) + (mouse[1] - center[1]).powi(2) <= radius.powi(2);
-        if !captured && ui.is_item_hovered() && within && ui.io().mouse_wheel() != 0.0 {
+        let hovered = ui.is_item_hovered() && within && !captured;
+        if hovered && ui.io().mouse_wheel() != 0.0 {
             self.pane.geo.globe_auto_center_pending = false;
             self.pane.geo.globe_zoom = (self.pane.geo.globe_zoom
                 * self.settings.globe_zoom_factor.powf(ui.io().mouse_wheel()))
@@ -907,9 +908,9 @@ impl App {
                 .globe_colorbar
                 .resolve(&self.settings, auto_range, log_scale);
         let range = resolved.range;
-        let aggregated = map_data
+        let hover_heading = map_data
             .and_then(|result| result.as_ref().ok())
-            .is_some_and(|data| data.aggregated);
+            .map_or("Map point", geo_hover_heading);
         let map_ok = matches!(map_data, Some(Ok(_)));
         let map_error = map_data.and_then(|result| result.as_ref().err()).cloned();
         let mut nearest: Option<(&MapPoint, f32)> = None;
@@ -1013,7 +1014,7 @@ impl App {
                     } else {
                         continue;
                     }
-                    if within {
+                    if hovered {
                         if let Some(distance) = pixel_hover_distance(
                             mouse,
                             p.point,
@@ -1096,7 +1097,7 @@ impl App {
                     .filled(true)
                     .build();
                 let d = (p.point[0] - mouse[0]).powi(2) + (p.point[1] - mouse[1]).powi(2);
-                if !captured && ui.is_item_hovered() && d < 100.0 {
+                if hovered && d < 100.0 {
                     hovered_pics = true;
                     show_plain_tip(
                         ui,
@@ -1162,9 +1163,11 @@ impl App {
                 &self.settings,
             );
             show_geo_nearest_tooltip(
+                &mut self.pane.hover_tip,
                 ui,
                 nearest,
-                aggregated,
+                hover_heading,
+                hovered && !exporting,
                 hovered_pics,
                 &self.pane.label_metadata,
                 &self.settings,

@@ -307,29 +307,48 @@
     {
       "id": "H5-CF-VIEW-002",
       "level": "required",
-      "statement": "Supported inspector figures preserve available dataset long_name and units in value labels, including exported figures, append discovered coordinate units to 2D/profile axis names, expose dataset labels in tree tooltips, and append available units to ordinary numeric hover values without changing displayed number text or special-value labels. Missing long names fall back to Data values. Label preferences, wrapping, pane changes, and reloads do not change samples or claim unit conversion or validation. 3D hover reports the outermost visible voxel using renderer-consistent ray traversal, source sample indexes, and masked source values; clicks, camera interaction, stale rasters, and exports suppress hover details. Interactive dimension controls use coordinate names without long names or units; source coordinate long names and units remain available in control hover tooltips independently of figure label preferences and Tutorial tips. 3D scene axes use short coordinate names with X/Y/Z prefixes, including rendered figure exports; full coordinate metadata remains available in hover details and value badges retain dataset units. 3D tick annotations point inward in screen space on all axes with a camera- and thickness-independent length; tick text stays immediately on the exterior side of its projected axis for centered and cropped volumes, including long-thin perspective projections without sliding to the opposite silhouette edge, and tick labels relax outward so origin and crowded tick labels clear each other and axis names; all scene axes share the camera-facing corner of the visible volume as their origin and flip to the user-facing side as the view rotates, so the shared origin can carry the minimum or maximum bound of an axis depending on rotation, while edge-on planar axes keep the preferred camera-facing bound, and scene axes are composited above the volume raster so they remain visible; axis-name rectangles clear all tick-label rectangles and previously placed axis names.",
+      "statement": "Supported inspector figures preserve available dataset long_name and units in value labels, including exported figures, append discovered coordinate units to 2D/profile axis names, expose dataset labels in tree tooltips, and append available units to ordinary numeric hover values without changing displayed number text or special-value labels. Table-cell, 2D-slice, 3D-voxel, map, globe, and Dataset value comparison hover values use a shared structured layout with an optional sample-class heading, Value, optional Unit, coordinate or position lines with cached coordinate values when available, and plugin-specific detail lines; special-value labels omit units. Coordinate values in table labels, plot ticks, 3D axes, and hover lines appear in parentheses only when they differ from the source index; an identity coordinate displays as the index alone, except that a hover coordinate line with a non-unity physical unit keeps the value and unit. Missing, blank, and unity (1) units are treated as absent across value labels, hover Unit lines, coordinate units, colorbar details, and comparison details. Missing long names fall back to Data values. Label preferences, wrapping, pane changes, and reloads do not change samples or claim unit conversion or validation. Figure data-value tooltips in 2D slices, 3D volumes, maps, globes, and the Dataset value comparison plugin wait for viewer.labels.hover_tooltip_delay_ms (default 250 ms, schema range 0-2000; 0 is immediate) after the pointer enters the figure, update visible content without restarting the delay while movement stays within the figure, and reset when the pointer leaves or interaction begins; metadata, control, and status tooltips remain immediate. 3D hover reports the outermost visible voxel using renderer-consistent ray traversal, source sample indexes, and masked source values; clicks, camera interaction, stale rasters, and exports suppress hover details. Interactive dimension controls use coordinate names without long names or units; source coordinate long names and units remain available in control hover tooltips independently of figure label preferences and Tutorial tips. 3D scene axes use short coordinate names with X/Y/Z prefixes, including rendered figure exports; full coordinate metadata remains available in hover details and value badges retain dataset units. 3D tick annotations point inward in screen space on all axes with a camera- and thickness-independent length; tick text stays immediately on the exterior side of its projected axis for centered and cropped volumes, including long-thin perspective projections without sliding to the opposite silhouette edge, and tick labels relax outward so origin and crowded tick labels clear each other and axis names; all scene axes share the camera-facing corner of the visible volume as their origin and flip to the user-facing side as the view rotates, so the shared origin can carry the minimum or maximum bound of an axis depending on rotation, while edge-on planar axes keep the preferred camera-facing bound, and scene axes are composited above the volume raster so they remain visible; axis-name rectangles clear all tick-label rectangles and previously placed axis names.",
       "status": "implemented",
       "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#long-name",
       "implementation": [
         "crates/h5jive/src/app/inspector/labels.rs",
+        "crates/h5jive/src/app/inspector/data_toolkit.rs",
+        "crates/h5jive/src/app.rs",
+        "crates/h5jive/src/app/settings.rs",
         "crates/h5jive/src/app/view_state.rs",
+        "crates/h5jive/src/app/lifecycle.rs",
+        "crates/h5jive/src/app/inspector/jobs.rs",
         "crates/h5jive/src/app/shell/ui.rs",
+        "crates/h5jive/src/app/shell/tutorial_tips.rs",
         "crates/h5jive/src/app/inspector/views/colorbar.rs",
+        "crates/h5jive/src/app/inspector/views/figure_chrome.rs",
+        "crates/h5jive/src/app/inspector/details/coordinates.rs",
         "crates/h5jive/src/app/inspector/views/profiles.rs",
         "crates/h5jive/src/app/inspector/views/data_edit.rs",
         "crates/h5jive/src/app/inspector/views/slice2d/mod.rs",
         "crates/h5jive/src/app/inspector/views/world_map/mod.rs",
         "crates/h5jive/src/app/inspector/views/globe/mod.rs",
+        "crates/h5jive/src/app/inspector/views/geo_figure.rs",
+        "crates/h5jive/src/plugins/mod.rs",
+        "crates/h5jive/src/plugins/value_comparison.rs",
         "crates/h5jive/src/rendering/volume.rs",
         "crates/h5jive/src/app/volume_raycast.rs",
         "crates/h5jive/src/app/inspector/views/spatial3d/mod.rs",
         "crates/h5jive/src/app/inspector/views/data.rs",
         "crates/h5jive/src/app/inspector/views/spatial3d/controls.rs",
         "crates/h5jive/src/app/inspector/views/geospatial.rs",
-        "crates/h5jive/src/app/inspector/views/spatial3d/rendering.rs"
+        "crates/h5jive/src/app/inspector/views/spatial3d/rendering.rs",
+        "settings/runtime/schemas/viewer.dip"
       ],
       "checks": [
         "gui-dataset-labels",
+        "gui-hover-value-layout",
+        "gui-geo-hover-layout",
+        "gui-value-comparison-hover",
+        "gui-unity-units",
+        "gui-coordinate-index-labels",
+        "gui-hover-tooltip-delay",
+        "gui-hover-tooltip-delay-settings",
         "gui-label-panes",
         "gui-netcdf-labels",
         "gui-label-wrapping",
@@ -980,6 +999,150 @@
       ],
       "test_files": [
         "crates/h5jive/src/app/inspector/labels.rs"
+      ]
+    },
+    {
+      "id": "gui-hover-value-layout",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::labels::tests::hover_value_tooltip_renders_a_consistent_structured_layout",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::labels::tests::hover_value_tooltip_renders_a_consistent_structured_layout"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/labels.rs"
+      ]
+    },
+    {
+      "id": "gui-geo-hover-layout",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::geo_figure::tests::geo_nearest_tooltip_uses_the_shared_hover_layout",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::geo_figure::tests::geo_nearest_tooltip_uses_the_shared_hover_layout"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/geo_figure.rs"
+      ]
+    },
+    {
+      "id": "gui-value-comparison-hover",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::plugins::value_comparison::tests::comparison_hover_tooltip_uses_the_shared_structured_layout",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::plugins::value_comparison::tests::comparison_hover_tooltip_uses_the_shared_structured_layout"
+      ],
+      "test_files": [
+        "crates/h5jive/src/plugins/value_comparison.rs"
+      ]
+    },
+    {
+      "id": "gui-unity-units",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::labels::tests::unity_units_are_treated_as_no_unit_everywhere",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::labels::tests::unity_units_are_treated_as_no_unit_everywhere"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/labels.rs",
+        "crates/h5jive/src/app/inspector/views/colorbar.rs"
+      ]
+    },
+    {
+      "id": "gui-coordinate-index-labels",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::labels::tests::coordinate_labels_omit_values_equal_to_the_index",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::labels::tests::coordinate_labels_omit_values_equal_to_the_index"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/labels.rs",
+        "crates/h5jive/src/app/inspector/data_toolkit.rs"
+      ]
+    },
+    {
+      "id": "gui-hover-tooltip-delay",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::shell::tutorial_tips::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::shell::tutorial_tips::tests::hover_tip_waits_for_the_configured_delay",
+        "app::shell::tutorial_tips::tests::hover_tip_resets_when_the_pointer_leaves_the_figure",
+        "app::shell::tutorial_tips::tests::zero_delay_shows_the_hover_tip_immediately"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/shell/tutorial_tips.rs"
+      ]
+    },
+    {
+      "id": "gui-hover-tooltip-delay-settings",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "hover_tooltip_delay",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::settings::settings_tests::hover_tooltip_delay_defaults_to_250_ms",
+        "app::tests::viewer_schema_bounds_hover_tooltip_delay"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/settings.rs",
+        "crates/h5jive/src/app/tests.rs"
       ]
     },
     {

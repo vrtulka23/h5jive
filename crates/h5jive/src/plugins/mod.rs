@@ -285,6 +285,10 @@ impl PluginLab {
             || self.value_comparison.take_redraw()
     }
 
+    pub(super) fn hover_tip_deadline(&self, delay: Duration) -> Option<Instant> {
+        self.value_comparison.hover_tip_deadline(delay)
+    }
+
     pub fn active_tasks(&self) -> Vec<PluginLoadingTask> {
         let mut tasks = Vec::new();
         tasks.extend(self.comparison.active_tasks());

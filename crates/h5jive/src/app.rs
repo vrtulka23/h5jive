@@ -347,6 +347,18 @@ impl Application for App {
             .map(|state| state.navigation_deadlines(self.settings.profile_refinement_delay))
             .into_iter()
             .flatten();
+        let hover_delay = self.settings.hover_tooltip_delay;
+        let hover_deadlines = [
+            self.pane.hover_tip.deadline(hover_delay),
+            self.workspace
+                .dual_view
+                .as_ref()
+                .and_then(|dual| dual.inactive.as_ref())
+                .and_then(|state| state.hover_tip_deadline(hover_delay)),
+            self.workspace.plugins.hover_tip_deadline(hover_delay),
+        ]
+        .into_iter()
+        .flatten();
         for deadline in [
             self.pane.heatmap.navigation_at,
             self.pane.volume.navigation_at,
@@ -362,6 +374,7 @@ impl Application for App {
                 .map(|activity| activity + self.settings.profile_refinement_delay),
         )
         .chain(inactive_navigation)
+        .chain(hover_deadlines)
         {
             if deadline > Instant::now() {
                 let _ = frame.wake_handle().request_redraw_at(deadline);

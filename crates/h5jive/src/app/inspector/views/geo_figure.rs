@@ -678,30 +678,58 @@ pub(super) fn draw_geo_figure_legend(
     )
 }
 
+pub(super) fn geo_hover_heading(data: &MapData) -> &'static str {
+    if data.preview {
+        "Sampled map cell"
+    } else if data.aggregated {
+        "Mean map cell"
+    } else if data.sampled {
+        "Sampled map point"
+    } else {
+        "Map point"
+    }
+}
+
+fn geo_nearest_tooltip_text(
+    nearest: Option<(f32, f32, f64, Option<SpecialValue>)>,
+    heading: &str,
+    label_metadata: &DatasetLabelMetadata,
+    settings: &Settings,
+) -> Option<String> {
+    let (latitude, longitude, value, special) = nearest?;
+    let tooltip = label_metadata
+        .hover_value(
+            heading,
+            &format_value(value, settings.display_decimals),
+            special,
+            settings,
+        )
+        .position("Longitude", &format!("{longitude:.3}°"))
+        .position("Latitude", &format!("{latitude:.3}°"));
+    Some(tooltip.render())
+}
+
 pub(super) fn show_geo_nearest_tooltip(
+    hover_tip: &mut HoverTooltipState,
     ui: &Ui,
     nearest: Option<(f32, f32, f64, Option<SpecialValue>)>,
-    aggregated: bool,
+    heading: &str,
+    figure_hovered: bool,
     hovered_pics: bool,
     label_metadata: &DatasetLabelMetadata,
     settings: &Settings,
 ) {
-    let Some((latitude, longitude, value, special)) = nearest.filter(|_| !hovered_pics) else {
-        return;
+    let text = if hovered_pics {
+        None
+    } else {
+        geo_nearest_tooltip_text(nearest, heading, label_metadata, settings)
     };
-    show_plain_tip(
+    show_hover_tip(
+        hover_tip,
         ui,
-        &format!(
-            "Lat {:.3}°, Lon {:.3}°\n{}: {}",
-            latitude,
-            longitude,
-            if aggregated { "Mean value" } else { "Value" },
-            label_metadata.value_tooltip(
-                &format_value(value, settings.display_decimals),
-                special,
-                settings
-            )
-        ),
+        figure_hovered && !hovered_pics,
+        text.as_deref(),
+        settings.hover_tooltip_delay,
     );
 }
 
@@ -785,6 +813,69 @@ pub(super) fn draw_geo_figure_resolution_badge(
             tutorial_tips,
             id,
             exporting,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn geo_nearest_tooltip_uses_the_shared_hover_layout() {
+        let settings = Settings::load().unwrap();
+        let metadata = DatasetLabelMetadata {
+            long_name: None,
+            units: Some("K".into()),
+        };
+        let text = geo_nearest_tooltip_text(
+            Some((52.1, 13.2, 283.15, None)),
+            "Mean map cell",
+            &metadata,
+            &settings,
+        )
+        .unwrap();
+        assert_eq!(
+            text,
+            "Mean map cell\nValue: 283.15\nUnit: K\nLongitude: 13.200°\nLatitude: 52.100°"
+        );
+        let special = geo_nearest_tooltip_text(
+            Some((52.1, 13.2, f64::NAN, Some(SpecialValue::Nan))),
+            "Map point",
+            &metadata,
+            &settings,
+        )
+        .unwrap();
+        assert_eq!(
+            special,
+            "Map point\nValue: NaN\nLongitude: 13.200°\nLatitude: 52.100°"
+        );
+    }
+
+    #[test]
+    fn geo_hover_heading_distinguishes_sampled_and_mean_cells() {
+        let map_data = |aggregated, sampled, preview| MapData {
+            points: Vec::new(),
+            ranges: ColorRanges::default(),
+            aggregated,
+            sampled,
+            preview,
+        };
+        assert_eq!(
+            geo_hover_heading(&map_data(true, true, false)),
+            "Mean map cell"
+        );
+        assert_eq!(
+            geo_hover_heading(&map_data(true, true, true)),
+            "Sampled map cell"
+        );
+        assert_eq!(
+            geo_hover_heading(&map_data(false, true, false)),
+            "Sampled map point"
+        );
+        assert_eq!(
+            geo_hover_heading(&map_data(false, false, false)),
+            "Map point"
         );
     }
 }

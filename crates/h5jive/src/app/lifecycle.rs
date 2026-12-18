@@ -51,6 +51,7 @@ impl App {
 
     /// Invalidate data derived from the selected numeric dataset, including in-flight work.
     pub(super) fn clear_selected_dataset_views(&mut self) {
+        self.pane.hover_tip.reset();
         self.pane
             .view_load_generation
             .fetch_add(1, Ordering::Relaxed);
