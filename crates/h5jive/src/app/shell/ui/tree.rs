@@ -44,7 +44,7 @@ pub(crate) fn draw_file_root(
     if is_selected {
         draw_selected_tree_row(ui, palette);
     }
-    draw_tree_entry_icons(ui, row_x, TreeEntryIcon::Group, false, false, palette);
+    draw_tree_entry_icons(ui, row_x, TreeEntryIcon::File, false, false, palette);
     if name_hovered {
         ui.set_mouse_cursor(Some(MouseCursor::Hand));
         let y = ui.item_rect_max()[1] - 2.0;
@@ -282,6 +282,7 @@ fn draw_selected_tree_row(ui: &Ui, palette: &Palette) {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TreeEntryIcon {
+    File,
     Group,
     Dataset,
     Dimension,
@@ -304,15 +305,64 @@ fn draw_tree_entry_icons(
 ) {
     let min = ui.item_rect_min();
     let max = ui.item_rect_max();
-    let x = tree_icon_x(ui, row_x, icon == TreeEntryIcon::Group, has_parent);
+    let x = tree_icon_x(
+        ui,
+        row_x,
+        matches!(icon, TreeEntryIcon::File | TreeEntryIcon::Group),
+        has_parent,
+    );
     let y = (min[1] + max[1]) * 0.5;
-    let color = if icon == TreeEntryIcon::Group {
-        palette.accent
-    } else {
-        palette.muted
+    let color = match icon {
+        TreeEntryIcon::File | TreeEntryIcon::Group => palette.accent,
+        TreeEntryIcon::Dataset | TreeEntryIcon::Dimension => palette.muted,
     };
     let draw = ui.get_window_draw_list();
     match icon {
+        TreeEntryIcon::File => {
+            let left_x = x + 0.5;
+            let right_x = x + 12.5;
+            let center_x = x + 6.5;
+            let top_y = y - 6.0;
+            let shoulder_y = y - 3.0;
+            let front_y = y;
+            let lower_shoulder_y = y + 3.0;
+            let bottom_y = y + 6.0;
+            let top = [center_x, top_y];
+            let left_top = [left_x, shoulder_y];
+            let right_top = [right_x, shoulder_y];
+            let front = [center_x, front_y];
+            let left_bottom = [left_x, lower_shoulder_y];
+            let right_bottom = [right_x, lower_shoulder_y];
+            let bottom = [center_x, bottom_y];
+            let left_fill = [color[0], color[1], color[2], color[3] * 0.14];
+            let right_fill = [color[0], color[1], color[2], color[3] * 0.09];
+            let top_fill = [color[0], color[1], color[2], color[3] * 0.22];
+            draw.add_polyline(vec![left_top, front, bottom, left_bottom], left_fill)
+                .filled(true)
+                .build();
+            draw.add_polyline(vec![front, right_top, right_bottom, bottom], right_fill)
+                .filled(true)
+                .build();
+            draw.add_polyline(vec![top, right_top, front, left_top], top_fill)
+                .filled(true)
+                .build();
+            draw.add_polyline(
+                vec![top, right_top, right_bottom, bottom, left_bottom, left_top],
+                color,
+            )
+            .closed(true)
+            .thickness(1.1)
+            .build();
+            draw.add_polyline(vec![left_top, front, right_top], color)
+                .thickness(1.0)
+                .build();
+            draw.add_line(front, bottom, color).thickness(1.0).build();
+            let tape_start = [(center_x + left_x) * 0.5, (top_y + shoulder_y) * 0.5];
+            let tape_end = [(center_x + right_x) * 0.5, (front_y + shoulder_y) * 0.5];
+            draw.add_line(tape_start, tape_end, color)
+                .thickness(1.0)
+                .build();
+        }
         TreeEntryIcon::Group => {
             // A tab and body make the folder readable even at small font sizes.
             draw.add_rect([x, y - 6.0], [x + 6.0, y - 3.0], color)
@@ -378,4 +428,77 @@ pub(crate) fn tree_icon_x(ui: &Ui, row_x: f32, group: bool, has_parent: bool) ->
         } else {
             0.0
         }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dear_app::imgui::{Condition, Context};
+
+    fn accent_icon_vertices(icon: TreeEntryIcon, palette: &Palette) -> Vec<[f32; 2]> {
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([400.0, 200.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let frame = context.begin_frame();
+        let ui = frame.ui();
+        ui.window("Tree icon rendering")
+            .position([0.0, 0.0], Condition::Always)
+            .size([200.0, 60.0], Condition::Always)
+            .build(|| {
+                let row_x = ui.cursor_screen_pos()[0];
+                ui.selectable_config("entry").build();
+                draw_tree_entry_icons(ui, row_x, icon, false, false, palette);
+            });
+        let accent = dear_app::imgui::Color::from(palette.accent).to_imgui_u32();
+        let vertices = frame
+            .render_legacy()
+            .draw_data()
+            .draw_lists()
+            .flat_map(|list| list.vtx_buffer())
+            .filter(|vertex| vertex.col == accent)
+            .map(|vertex| vertex.pos)
+            .collect();
+        vertices
+    }
+
+    fn bounds(vertices: &[[f32; 2]]) -> ([f32; 2], [f32; 2]) {
+        let mut min = [f32::INFINITY; 2];
+        let mut max = [f32::NEG_INFINITY; 2];
+        for point in vertices {
+            for axis in 0..2 {
+                min[axis] = min[axis].min(point[axis]);
+                max[axis] = max[axis].max(point[axis]);
+            }
+        }
+        (min, max)
+    }
+
+    #[test]
+    fn file_root_icon_is_distinct_from_group_folder_icon() {
+        let palette = Settings::load().unwrap().palette;
+        let file = accent_icon_vertices(TreeEntryIcon::File, &palette);
+        let group = accent_icon_vertices(TreeEntryIcon::Group, &palette);
+        assert!(!file.is_empty(), "file icon drew no accent vertices");
+        assert!(!group.is_empty(), "group icon drew no accent vertices");
+        let (file_min, file_max) = bounds(&file);
+        let (group_min, group_max) = bounds(&group);
+        let file_width = file_max[0] - file_min[0];
+        let file_height = file_max[1] - file_min[1];
+        let group_width = group_max[0] - group_min[0];
+        let group_height = group_max[1] - group_min[1];
+        assert!(
+            (file_width - file_height).abs() < 1.0,
+            "file icon should be a square package: {file_width} x {file_height}"
+        );
+        assert!(
+            group_width > group_height,
+            "group icon should remain a folder: {group_width} x {group_height}"
+        );
+    }
 }
