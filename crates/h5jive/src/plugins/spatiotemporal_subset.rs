@@ -40,6 +40,7 @@ pub(super) struct State {
     channel_range: String,
     pub(super) output: String,
     export_job: BackgroundJob<(), String>,
+    snapshot_preview: bool,
 }
 impl Default for State {
     fn default() -> Self {
@@ -73,10 +74,61 @@ impl Default for State {
             channel_range: String::new(),
             output: default_output_path(user_home_directory()),
             export_job: BackgroundJob::default(),
+            snapshot_preview: false,
         }
     }
 }
 impl State {
+    pub(super) fn configure_snapshot(&mut self, options: &super::SnapshotOptions) {
+        self.source = options.source;
+        self.from_date = options.from_date.clone();
+        self.through_date = options.through_date.clone();
+        [self.west, self.south, self.east, self.north] =
+            options.bounds.map(|value| value.to_string());
+        self.snapshot_preview = options.preview;
+    }
+
+    pub(super) fn select_snapshot_variables(
+        &mut self,
+        options: &super::SnapshotOptions,
+    ) -> Result<(), String> {
+        if self.variables.is_empty() || self.inspection.is_busy() {
+            return Ok(());
+        }
+        for requested in &options.variables {
+            let index = self
+                .variables
+                .iter()
+                .position(|variable| {
+                    variable.path.trim_start_matches('/') == requested.trim_start_matches('/')
+                })
+                .ok_or_else(|| format!("Screenshot subset variable was not found: {requested}"))?;
+            self.enabled[index] = true;
+        }
+        Ok(())
+    }
+
+    pub(super) fn snapshot_ready(&self, options: &super::SnapshotOptions) -> bool {
+        if self.variables.is_empty() || self.inspection.is_busy() {
+            return false;
+        }
+        if options.preview && self.coverage.is_none() {
+            return false;
+        }
+        if options.variables.is_empty() {
+            return self.enabled.iter().any(|enabled| *enabled);
+        }
+        options.variables.iter().all(|requested| {
+            let requested = requested.trim_start_matches('/');
+            self.variables
+                .iter()
+                .zip(&self.enabled)
+                .any(|(variable, enabled)| {
+                    *enabled && variable.path.trim_start_matches('/') == requested
+                })
+        })
+    }
+
     pub fn invalidate(&mut self) {
         self.product_selection = None;
         self.available = None;
@@ -896,7 +948,10 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
                 "Both includes forward and backward pixels. Forward or Backward keeps only matching pixels. Products without a scan flag are unchanged. Prefer one direction for statistics; mixing directions can bias means and counts.",
             );
         }
-        show_preview = ui.button("Preview selected coverage");
+        show_preview = ui.button("Preview selected coverage")
+            || (state.snapshot_preview
+                && !selected_products(&context, state).is_empty()
+                && !selected_variables(state).is_empty());
         item_tip(
             ui,
             context.settings.tutorial_tips,
@@ -990,6 +1045,19 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
             (display[0] - layout.size[0]) * 0.5,
             (display[1] - layout.size[1]) * 0.5,
         ]);
+        let popup_pos = [
+            (display[0] - layout.size[0]) * 0.5,
+            (display[1] - layout.size[1]) * 0.5,
+        ];
+        screenshots::record_region(
+            "coverage_popup",
+            [
+                popup_pos[0],
+                popup_pos[1],
+                popup_pos[0] + layout.size[0],
+                popup_pos[1] + layout.size[1],
+            ],
+        );
         draw_coverage_popup(ui, state, context.settings, &layout);
     }
     ui.separator();

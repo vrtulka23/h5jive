@@ -1,0 +1,5 @@
+# Shared viewer overrides for the bundled screenshot scenes.
+viewer.appearance.profile = "h5jive"
+viewer.data_colors.profile = "plasma_high_contrast"
+viewer.format.decimals = 4
+viewer.plugins.dipl_data_pattern.include_dataset_values = true

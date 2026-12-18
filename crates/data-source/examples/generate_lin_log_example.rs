@@ -182,22 +182,36 @@ fn main() -> Result<(), Box<dyn Error>> {
             })
         })
         .collect::<Vec<_>>();
-    for row in 4..12 {
-        for column in 4..16 {
+    for row in 34..46 {
+        for column in 8..20 {
             mixed[row * LON_COUNT + column] = FILL;
         }
     }
-    for row in 16..24 {
-        for column in 24..30 {
+    for row in 20..32 {
+        for column in 46..58 {
             mixed[row * LON_COUNT + column] = 0.0;
         }
-        for column in 34..40 {
+    }
+    for row in 52..64 {
+        for column in 46..58 {
             mixed[row * LON_COUNT + column] = -1.0;
         }
     }
-    mixed[10 * LON_COUNT + 100] = f64::NAN;
-    mixed[30 * LON_COUNT + 120] = f64::INFINITY;
-    mixed[40 * LON_COUNT + 130] = f64::NEG_INFINITY;
+    for row in 12..20 {
+        for column in 68..78 {
+            mixed[row * LON_COUNT + column] = f64::NAN;
+        }
+    }
+    for row in 24..32 {
+        for column in 108..118 {
+            mixed[row * LON_COUNT + column] = f64::INFINITY;
+        }
+    }
+    for row in 48..56 {
+        for column in 110..120 {
+            mixed[row * LON_COUNT + column] = f64::NEG_INFINITY;
+        }
+    }
     let mut mixed_variable = file.add_variable::<f64>("mixed_specials_2d", &["lat", "lon"])?;
     mixed_variable.put_attribute(
         "long_name",

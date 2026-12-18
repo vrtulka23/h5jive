@@ -10,6 +10,7 @@ rendering rules live in [Methodologies](methodologies.md).
 | View | Best for |
 | --- | --- |
 | [Data table](exploring-data.md#data-table) | Reading and editing exact source values, sorting axes, and opening statistics or metadata |
+| [Metadata](exploring-data.md#metadata-editing) | Inspecting and editing typed file, group, and dataset attributes |
 | [3D projection](#3d-projection) | Exploring a numeric volume with depth, rotation, opacity, and axis remapping |
 | [2D slice](#2d-slice) | Reading one plane of an array as a color image |
 | [1D profiles](#1d-profiles) | Following trends, peaks, and gaps along one dimension or comparing several lines |

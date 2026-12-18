@@ -78,6 +78,15 @@ fn draw_distribution(
     let size = [available[0] - 2.0, available[1] - 2.0];
     ui.dummy(size);
     let origin = ui.item_rect_min();
+    screenshots::record_region(
+        "distribution",
+        [
+            origin[0],
+            origin[1],
+            origin[0] + size[0],
+            origin[1] + size[1],
+        ],
+    );
     let max_bin_count = distribution.bins.iter().copied().max().unwrap_or(1).max(1);
     let left = origin[0] + ui.calc_text_size(plot_count(max_bin_count))[0] + 12.0;
     let right = origin[0] + size[0] - 8.0;

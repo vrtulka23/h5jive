@@ -50,6 +50,33 @@ impl Default for State {
 }
 
 impl State {
+    pub(super) fn configure_snapshot(
+        &mut self,
+        options: &super::SnapshotOptions,
+        files: &[File],
+    ) -> Result<(), String> {
+        self.choices = numeric_datasets(files, 1);
+        self.left = self
+            .choices
+            .iter()
+            .position(|choice| choice.file == 0 && choice.path == options.dataset_a)
+            .ok_or("Screenshot manipulation source dataset was not found")?;
+        self.right = self
+            .choices
+            .iter()
+            .position(|choice| choice.file == 1 && choice.path == options.dataset_b)
+            .unwrap_or(self.left);
+        self.operation = match options.operation.as_str() {
+            "default" | "slice" => Operation::Slice,
+            "add" => Operation::Sum,
+            "subtract" | "difference" => Operation::Difference,
+            "multiply" => Operation::Product,
+            "divide" | "ratio" => Operation::Ratio,
+            _ => return Err("Unsupported screenshot manipulation operation".into()),
+        };
+        Ok(())
+    }
+
     pub fn invalidate(&mut self) {
         if !self.choices.is_empty() {
             self.restore_left = self

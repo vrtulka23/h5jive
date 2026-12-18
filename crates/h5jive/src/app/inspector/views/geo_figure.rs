@@ -2,14 +2,14 @@ use super::super::*;
 use super::figure_layout::FigureLegendGeometry;
 
 pub(crate) struct GeoSource {
-    pub(super) selection: Selection,
-    pub(super) shape: Vec<usize>,
-    pub(super) geolocation: Geolocation,
-    pub(super) has_pixel_bounds: bool,
-    pub(super) slice_axis_name: String,
-    pub(super) pinned_axis_name: String,
-    pub(super) slice_axis_tip: String,
-    pub(super) pinned_axis_tip: String,
+    pub(crate) selection: Selection,
+    pub(crate) shape: Vec<usize>,
+    pub(crate) geolocation: Geolocation,
+    pub(crate) has_pixel_bounds: bool,
+    pub(crate) slice_axis_name: String,
+    pub(crate) pinned_axis_name: String,
+    pub(crate) slice_axis_tip: String,
+    pub(crate) pinned_axis_tip: String,
 }
 
 pub(super) fn regular_grid_axes(file: &File, shape: &[usize], geolocation: &Geolocation) -> bool {

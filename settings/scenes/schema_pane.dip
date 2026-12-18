@@ -1,0 +1,60 @@
+?descr "Viewer controls for one screenshot pane. Array indices are zero-based."
+view str = "data"
+  !options ["data", "metadata", "profiles_1d", "slice_2d", "spatial_3d", "world_map", "globe"]
+
+row_axis int = 1
+  ?descr "Data-table and 2D-slice row dimension."
+  !condition ({.} >= 0 && {.} <= 3)
+
+column_axis int = 2
+  ?descr "Data-table and 2D-slice column dimension."
+  !condition ({.} >= 0 && {.} <= 3 && {.} != {.row_axis})
+
+pinned str = ""
+  ?descr "Comma-separated index for every dataset dimension, including displayed dimensions; empty keeps viewer defaults."
+
+scroll_row int = 0
+  ?descr "First table row to bring into view."
+  !condition ({.} >= 0)
+
+scroll_column int = 0
+  ?descr "First table column to bring into view, including column-page selection."
+  !condition ({.} >= 0)
+
+log_scale bool = false
+  ?descr "Use logarithmic value/color scale in figure views."
+
+show_sites bool = true
+  ?descr "Show calibration and reference sites in map and globe views."
+
+opacity float = 0.5
+  ?descr "Map/globe data opacity and 3D voxel opacity."
+  !condition ({.} > 0 && {.} <= 1)
+
+globe_zoom float = 1.0
+  ?descr "Globe camera magnification."
+  !condition ({.} >= 0.55 && {.} <= 64)
+
+volume_zoom float = 1.0
+  ?descr "3D camera magnification; must also fit the runtime viewer max_zoom. Preserves native voxel aspect ratios."
+  !condition ({.} >= 0.35 && {.} <= 256)
+
+volume_yaw float = 0.65
+  ?descr "3D camera horizontal rotation in radians."
+
+volume_pitch float = 0.45
+  ?descr "3D camera vertical rotation in radians."
+
+volume_projection str = "isometric"
+  ?descr "3D camera projection preset."
+  !options ["isometric", "xy", "yz", "zx"]
+
+metadata_attribute str = ""
+  ?descr "Open this existing attribute in the Metadata editor. Empty leaves the editor closed. Only single inspector scenes support this option."
+
+metadata_draft str = ""
+  ?descr "Unsaved editor text; empty keeps the stored value. The screenshot runner never applies this edit."
+
+geo_time int = -1
+  ?descr "Map/globe time index; -1 selects the viewer default. Spectral index comes from pinned."
+  !condition ({.} >= -1)

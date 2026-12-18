@@ -3,6 +3,30 @@
 .views-intro h1{margin:0;font:600 clamp(46px,5.7vw,76px)/1.06 Manrope,sans-serif;letter-spacing:-.055em}
 .views-intro h1 em{color:#65cfe0;font-style:normal}
 .views-intro>p{margin:0 0 8px;padding-left:25px;border-left:1px solid #55c9db55;color:#acc7d0;font-size:17px;line-height:1.7}
+.view-layouts{padding-block:44px 58px;border-top:1px solid #ffffff27}
+.view-layouts-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,.72fr);align-items:end;gap:40px;margin-bottom:26px}
+.view-layouts-head .eyebrow{margin-bottom:12px}
+.view-layouts-head h2{margin:0;font:600 clamp(30px,3.4vw,42px)/1.1 Manrope,sans-serif;letter-spacing:-.045em}
+.view-layouts-head h2 em{color:#65cfe0;font-style:normal}
+.view-layouts-head>p{margin:0 0 4px;color:#acc7d0;font-size:15px;line-height:1.7}
+.view-layouts-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.view-layout-card{display:flex;flex-direction:column;padding:20px;border:1px solid #ffffff25;background:#0c2538}
+.view-layout-card h3{margin:0;font:600 20px Manrope,sans-serif;letter-spacing:-.03em}
+.view-layout-card p{margin:7px 0 18px;color:#9db8c2;font-size:13px;line-height:1.6;flex:1}
+.layout-tag{color:#62cddd;font:9px 'DM Mono',monospace;letter-spacing:.13em}
+.layout-diagram{display:grid;gap:6px;height:82px;padding:6px;margin-bottom:18px;border:1px solid #ffffff1f;background:#081b2d}
+.layout-diagram--single{grid-template-columns:1fr}
+.layout-diagram--mirror,.layout-diagram--dual{grid-template-columns:1fr 1fr}
+.pane{position:relative;border:1px solid #55c9db66;background:linear-gradient(135deg,#123a55,#0d2a40)}
+.pane::before{content:"";position:absolute;inset:8px 8px auto;height:2px;background:#55c9db66}
+.pane::after{content:attr(data-label);position:absolute;bottom:6px;left:8px;color:#8fe1ec;font:8px 'DM Mono',monospace;letter-spacing:.1em}
+.pane--b{border-style:dashed;border-color:#8faab5aa;background:linear-gradient(135deg,#20394a,#142a3b)}
+.pane--b::before{background:#8faab5aa}
+.pane--b::after{color:#c3d7df}
+.view-layouts-figure{margin:18px 0 0;overflow:hidden;border:1px solid #78acbc77;background:#0d2a40;box-shadow:0 28px 80px #0007}
+.view-layouts-figure>a{display:block}
+.view-layouts-figure img{display:block;width:100%;height:auto}
+.view-layouts-figure figcaption{display:flex;justify-content:space-between;gap:16px;padding:13px 18px;border-top:1px solid #ffffff20;color:#9fbcc8;font:10px 'DM Mono',monospace;letter-spacing:.08em}
 .views-sections{border-top:1px solid #ffffff27}
 .view-section{display:grid;grid-template-columns:minmax(0,1.06fr) minmax(0,.94fr);gap:clamp(38px,6vw,82px);align-items:center;padding-block:86px;border-bottom:1px solid #ffffff27}
 .view-section--reverse .view-section-media{order:2}
@@ -27,5 +51,6 @@
 .views-guide{display:flex;align-items:center;justify-content:space-between;gap:25px;margin-top:70px;padding:32px;border:1px solid #ffffff25;background:#0c2538}
 .views-guide p{margin:0;color:#acc7d0}
 .views-page .sample-credit{margin-top:22px}
-@media(max-width:900px){.views-intro{grid-template-columns:1fr;gap:25px}.views-intro>p{max-width:650px}.view-section{grid-template-columns:1fr;gap:30px;padding-block:64px}.view-section--reverse .view-section-media,.view-section--reverse .view-section-copy{order:0}}
-@media(max-width:620px){.views-page{padding-block:62px 76px}.views-intro{margin-bottom:8px}.views-intro>p{font-size:15px}.view-section{padding-block:52px}.view-section-media figcaption{flex-wrap:wrap;font-size:8px}.view-section-copy h2{font-size:31px}.view-section-summary{font-size:15px}.views-guide{align-items:flex-start;flex-direction:column;padding:24px}}
+@media(max-width:900px){.views-intro{grid-template-columns:1fr;gap:25px}.views-intro>p{max-width:650px}.view-layouts-head{grid-template-columns:1fr;gap:14px}.view-layouts-head>p{max-width:650px}.view-section{grid-template-columns:1fr;gap:30px;padding-block:64px}.view-section--reverse .view-section-media,.view-section--reverse .view-section-copy{order:0}}
+@media(max-width:720px){.view-layouts-grid{grid-template-columns:1fr}.layout-diagram{height:64px}}
+@media(max-width:620px){.views-page{padding-block:62px 76px}.views-intro{margin-bottom:8px}.views-intro>p{font-size:15px}.view-layouts{padding-block:34px 44px}.view-section{padding-block:52px}.view-section-media figcaption,.view-layouts-figure figcaption{flex-wrap:wrap;font-size:8px}.view-section-copy h2{font-size:31px}.view-section-summary{font-size:15px}.views-guide{align-items:flex-start;flex-direction:column;padding:24px}}

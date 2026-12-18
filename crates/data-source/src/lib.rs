@@ -137,8 +137,7 @@ struct DisplayPathReplacement {
     neutral_prefix: PathBuf,
 }
 
-static DISPLAY_PATH_REPLACEMENT: OnceLock<RwLock<Option<DisplayPathReplacement>>> =
-    OnceLock::new();
+static DISPLAY_PATH_REPLACEMENT: OnceLock<RwLock<Option<DisplayPathReplacement>>> = OnceLock::new();
 
 fn display_path_replacement() -> &'static RwLock<Option<DisplayPathReplacement>> {
     DISPLAY_PATH_REPLACEMENT.get_or_init(|| RwLock::new(None))
@@ -322,7 +321,10 @@ mod path_tests {
         set_display_path_replacement(&home, &neutral);
         let _guard = ReplacementGuard;
         let canonical_home = canonical_path(&home);
-        let nested = canonical_home.join("Projects").join("h5jive").join("examples");
+        let nested = canonical_home
+            .join("Projects")
+            .join("h5jive")
+            .join("examples");
         assert_eq!(
             display_path(&nested),
             neutral
@@ -332,10 +334,7 @@ mod path_tests {
                 .display()
                 .to_string()
         );
-        assert_eq!(
-            display_path(&canonical_home),
-            neutral.display().to_string()
-        );
+        assert_eq!(display_path(&canonical_home), neutral.display().to_string());
         let sibling = PathBuf::from(format!("{}2", canonical_home.display()));
         assert_eq!(
             display_path(&sibling),

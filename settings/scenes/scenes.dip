@@ -1,0 +1,312 @@
+# Repeatable screenshot recipes for the README and website.
+# Paths resolve from this directory, so inputs use ../../examples and outputs
+# use ../../assets. Shared viewer overrides live in viewer.dip; scene fields
+# only record the presentation that differs for that capture.
+
+# Standard catalog scenes
+scenes[readme-dual-view] : screenshot_scene
+  file = "../../examples/satellite/gome2_band3_20130106_gome.nc"
+  dataset = "/MODE_NADIR/BAND_3/OBSERVATIONS/radiance"
+  output = "../../assets/readme-dual-view.png"
+  settings_file = "viewer.dip"
+  width = 2876
+  height = 1674
+  gui_scale = 1.5
+  layout = "mirror"
+  split_fraction = 0.5
+  pane_a
+    view = "data"
+    pinned = "0,0,0,32"
+    scroll_row = 57
+    scroll_column = 0
+  pane_b
+    view = "globe"
+    pinned = "0,0,0,32"
+
+scenes[view-data] : screenshot_scene
+  file = "../../examples/satellite/gome2_band3_20130106_gome.nc"
+  dataset = "/MODE_NADIR/BAND_3/OBSERVATIONS/radiance"
+  output = "../../assets/view-data.png"
+  settings_file = "viewer.dip"
+  width = 2546
+  height = 1430
+  gui_scale = 1.5
+  pane_a
+    view = "data"
+    pinned = "0,0,0,32"
+    scroll_row = 60
+    scroll_column = 0
+
+scenes[view-metadata] : screenshot_scene
+  file = "../../examples/metadata/hdf5_metadata.hdf5"
+  dataset = "/measurements/scaled_values"
+  output = "../../assets/view-metadata.png"
+  settings_file = "viewer.dip"
+  width = 2546
+  height = 1430
+  gui_scale = 1.5
+  pane_a
+    view = "metadata"
+    metadata_attribute = "array_i32_value"
+
+scenes[view-1d-profile] : screenshot_scene
+  file = "../../examples/satellite/gome2_band3_20130106_gome.nc"
+  dataset = "/MODE_NADIR/BAND_3/OBSERVATIONS/radiance"
+  output = "../../assets/view-1d-profile.png"
+  settings_file = "viewer.dip"
+  width = 2546
+  height = 1430
+  gui_scale = 1.5
+  pane_a
+    view = "profiles_1d"
+    pinned = "0,0,16,32"
+
+scenes[view-2d-slice] : screenshot_scene
+  file = "../../examples/satellite/gome2_band3_20130106_gome.nc"
+  dataset = "/MODE_NADIR/BAND_3/OBSERVATIONS/radiance"
+  output = "../../assets/view-2d-slice.png"
+  settings_file = "viewer.dip"
+  width = 2546
+  height = 1430
+  gui_scale = 1.5
+  pane_a
+    view = "slice_2d"
+    pinned = "0,0,0,32"
+
+scenes[view-3d-volume] : screenshot_scene
+  file = "../../examples/satellite/gome2_band3_20130106_gome.nc"
+  dataset = "/MODE_NADIR/BAND_3/OBSERVATIONS/radiance"
+  output = "../../assets/view-3d-volume.png"
+  settings_file = "viewer.dip"
+  width = 2546
+  height = 1430
+  gui_scale = 1.5
+  pane_a
+    view = "spatial_3d"
+    pinned = "0,0,0,32"
+    volume_zoom = 2.4
+    volume_yaw = 0.65
+    volume_pitch = 0.45
+    volume_projection = "isometric"
+
+scenes[view-world] : screenshot_scene
+  file = "../../examples/satellite/gome2_band3_20130106_gome.nc"
+  dataset = "/MODE_NADIR/BAND_3/OBSERVATIONS/radiance"
+  output = "../../assets/view-world.png"
+  settings_file = "viewer.dip"
+  width = 2546
+  height = 1430
+  gui_scale = 1.5
+  pane_a
+    view = "world_map"
+    pinned = "0,0,0,32"
+
+scenes[view-globe] : screenshot_scene
+  file = "../../examples/satellite/gome2_band3_20130106_gome.nc"
+  dataset = "/MODE_NADIR/BAND_3/OBSERVATIONS/radiance"
+  output = "../../assets/view-globe.png"
+  settings_file = "viewer.dip"
+  width = 2546
+  height = 1430
+  gui_scale = 1.5
+  pane_a
+    view = "globe"
+    pinned = "0,0,0,32"
+
+scenes[dataset-browser] : screenshot_scene
+  workspace = "dataset_browser"
+  source = "gome2"
+  output = "../../assets/dataset-browser.png"
+  settings_file = "viewer.dip, gome2_source.dip"
+  width = 2546
+  height = 1430
+  gui_scale = 1.5
+
+scenes[plugin-path-comparison] : screenshot_scene
+  workspace = "plugin_lab"
+  plugin = "path_comparison"
+  file = "../../examples/plugins/path_comparison/plugin_demo_a.hdf5"
+  file_b = "../../examples/plugins/path_comparison/plugin_demo_b.hdf5"
+  expanded_paths = "/coordinates/latitude, /measurements/changed_attribute"
+  output = "../../assets/plugin-path-comparison.png"
+  settings_file = "viewer.dip"
+  width = 2546
+  height = 1430
+  gui_scale = 1.5
+
+scenes[plugin-value-comparison] : screenshot_scene
+  workspace = "plugin_lab"
+  plugin = "value_comparison"
+  file = "../../examples/plugins/value_comparison/value_demo_a.hdf5"
+  file_b = "../../examples/plugins/value_comparison/value_demo_b.hdf5"
+  dataset = "/field/plane"
+  dataset_b = "/field/plane"
+  operation = "difference"
+  output = "../../assets/plugin-value-comparison.png"
+  settings_file = "viewer.dip"
+  width = 2546
+  height = 1430
+  gui_scale = 1.5
+
+scenes[plugin-dataset-manipulation] : screenshot_scene
+  workspace = "plugin_lab"
+  plugin = "dataset_manipulation"
+  file = "../../examples/plugins/dataset_manipulation/manipulation_a.hdf5"
+  file_b = "../../examples/plugins/dataset_manipulation/manipulation_b.hdf5"
+  dataset = "/measurements/counts"
+  dataset_b = "/measurements/counts"
+  operation = "add"
+  output = "../../assets/plugin-dataset-manipulation.png"
+  settings_file = "viewer.dip"
+  width = 2546
+  height = 1430
+  gui_scale = 1.5
+
+scenes[plugin-spatiotemporal-subset] : screenshot_scene
+  workspace = "plugin_lab"
+  plugin = "spatiotemporal_subset"
+  source = "era5_example"
+  from_date = "2026-04-02"
+  through_date = "2026-04-08"
+  variables = "u10, v10"
+  west = 114.0
+  south = 21.0
+  east = 116.0
+  north = 24.0
+  output = "../../assets/plugin-spatiotemporal-subset.png"
+  settings_file = "viewer.dip"
+  width = 2546
+  height = 1430
+  gui_scale = 1.5
+
+scenes[plugin-dipl-data-pattern] : screenshot_scene
+  workspace = "plugin_lab"
+  plugin = "dipl_data_pattern"
+  file = "../../examples/plugins/dipl_data_pattern/data_pattern_demo_a.hdf5"
+  file_b = "../../examples/plugins/dipl_data_pattern/data_pattern_demo_b.hdf5"
+  expanded_paths = "/, /observations, /observations/temperature"
+  output = "../../assets/plugin-dipl-data-pattern.png"
+  settings_file = "viewer.dip"
+  width = 2546
+  height = 1430
+  gui_scale = 1.5
+
+# Focused feature captures
+scenes[feature-dipl-settings] : screenshot_scene
+  welcome = true
+  popup = "dip_overrides"
+  output = "../../assets/feature-dipl-settings.png"
+  settings_file = "viewer.dip"
+  width = 1500
+  height = 1000
+  gui_scale = 1.5
+
+scenes[feature-appearances] : screenshot_scene
+  welcome = true
+  popup = "appearances"
+  output = "../../assets/feature-appearances.png"
+  settings_file = "viewer.dip"
+  width = 1500
+  height = 800
+  gui_scale = 1.25
+
+scenes[feature-update-notice] : screenshot_scene
+  welcome = true
+  update_tag = "v0.3.2"
+  update_version = "0.3.2"
+  update_url = "https://github.com/vrtulka23/h5jive/releases/tag/v0.3.2"
+  region = "update_banner"
+  output = "../../assets/feature-update-notice.png"
+  settings_file = "viewer.dip"
+  width = 1600
+  height = 1200
+  gui_scale = 2.0
+
+scenes[feature-distribution] : screenshot_scene
+  file = "../../examples/arrays/space_demo.hdf5"
+  dataset = "/observations/swath_2d"
+  details_tab = "distribution"
+  details_fraction = 0.72
+  sidebar_width = 400
+  region = "distribution"
+  output = "../../assets/feature-distribution.png"
+  settings_file = "viewer.dip"
+  width = 1600
+  height = 1200
+  gui_scale = 1.5
+  pane_a
+    view = "data"
+    row_axis = 0
+    column_axis = 1
+
+scenes[feature-statistics] : screenshot_scene
+  file = "../../examples/climate/tmmn_2025.nc"
+  dataset = "/air_temperature"
+  details_tab = "statistics"
+  details_fraction = 0.90
+  sidebar_width = 450
+  region = "details"
+  output = "../../assets/feature-statistics.png"
+  settings_file = "viewer.dip"
+  width = 1600
+  height = 1750
+  gui_scale = 1.5
+  pane_a
+    view = "data"
+
+scenes[feature-color-range] : screenshot_scene
+  file = "../../examples/satellite/gome2_band3_20130106_gome.nc"
+  dataset = "/MODE_NADIR/BAND_3/OBSERVATIONS/radiance"
+  settings_file = "viewer.dip, quart_color_range.dip"
+  region = "figure"
+  output = "../../assets/feature-color-range.png"
+  width = 1600
+  height = 1100
+  gui_scale = 1.5
+  pane_a
+    view = "slice_2d"
+    pinned = "0,0,0,32"
+
+scenes[feature-value-filters] : screenshot_scene
+  file = "../../examples/scaling/lin_log_scaling.nc"
+  dataset = "/mixed_specials_2d"
+  region = "figure"
+  output = "../../assets/feature-value-filters.png"
+  settings_file = "viewer.dip"
+  width = 1600
+  height = 1100
+  gui_scale = 1.5
+  pane_a
+    view = "slice_2d"
+    row_axis = 0
+    column_axis = 1
+    log_scale = true
+
+scenes[feature-drag-and-drop] : screenshot_scene
+  file = "../../examples/satellite/gome2_band3_20130106_gome.nc"
+  dataset = "/MODE_NADIR/BAND_3/OBSERVATIONS/radiance"
+  file_drop = true
+  pointer_fraction = 0.25
+  output = "../../assets/feature-drag-and-drop.png"
+  settings_file = "viewer.dip"
+  width = 2546
+  height = 1430
+  gui_scale = 1.5
+  pane_a
+    view = "data"
+    pinned = "0,0,0,32"
+    scroll_row = 60
+    scroll_column = 0
+
+scenes[feature-coverage-preview] : screenshot_scene
+  workspace = "plugin_lab"
+  plugin = "spatiotemporal_subset"
+  source = "gome2"
+  variables = "MODE_NADIR/BAND_1A/OBSERVATIONS/radiance"
+  preview = true
+  region = "coverage_popup"
+  output = "../../assets/feature-coverage-preview.png"
+  settings_file = "viewer.dip, gome2_source.dip"
+  width = 2546
+  height = 1430
+  gui_scale = 2.0

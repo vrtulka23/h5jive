@@ -52,3 +52,23 @@ replacing a screenshot, copy the fresh files into the public directory with:
 The script only writes PNG files that are missing or different in
 `website/public/`, leaving website-only files such as the logo and favicon
 untouched.
+
+## Capturing screenshots
+
+The reproducible catalog is the capture-only DIPL project in
+`settings/scenes/`; see [`settings/scenes/README.md`](../settings/scenes/README.md)
+for scene fields, semantic regions, and override layering. Capture all catalog
+scenes from the repository root with:
+
+```sh
+./scripts/capture-screenshots.sh
+```
+
+Set `H5JIVE_BIN=target/debug/h5jive` to reuse an existing build, or pass scene
+names after the script to capture only those scenes. Captures run the normal GUI
+renderer offscreen and replace the current user's home directory with the
+neutral `/home/user` (or `C:\Users\user` on Windows), so no personal names or
+directory layouts enter the repository.
+
+When a semantic-region capture changes size, update the matching `imageWidth`
+and `imageHeight` values in `src/data/` as well.

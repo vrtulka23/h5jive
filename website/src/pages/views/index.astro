@@ -9,7 +9,7 @@ import TopNav from '../../components/TopNav.astro';
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#081b2d" />
-    <meta name="description" content="Explore H5Jive's data table, profiles, slices, 3D projections, world map, and globe views." />
+    <meta name="description" content="Explore H5Jive's data table, metadata editor, profiles, slices, 3D projections, world map, and globe views." />
     <link rel="icon" type="image/png" href="../h5jive-icon.png" />
     <link rel="stylesheet" href="../site.css" />
     <link rel="stylesheet" href="../layout.css" />
@@ -26,7 +26,51 @@ import TopNav from '../../components/TopNav.astro';
     <main class="views-page wrap">
       <section class="views-intro" aria-labelledby="views-title">
         <div><p class="eyebrow">H5JIVE / VIEWS</p><h1 id="views-title">One dataset.<br /><em>Many ways to see it.</em></h1></div>
-        <p>Move between source values, profiles, slices, 3D projections, and geographic views. Use Single for one pane, Mirror for two independent panes on the active file, or Dual for files A and B side by side. The Metadata view edits file, group, and dataset attributes.</p>
+        <p>Move between source values, typed metadata, profiles, slices, 3D projections, and geographic views. The Metadata view inspects and edits file, group, and dataset attributes.</p>
+      </section>
+
+      <section class="view-layouts" aria-labelledby="layouts-title">
+        <div class="view-layouts-head">
+          <div>
+            <p class="eyebrow">WORKSPACE LAYOUTS</p>
+            <h2 id="layouts-title">One pane or <em>two</em>.</h2>
+          </div>
+          <p>Choose how you compare data. Every layout supports the full set of views, with independent controls in each pane.</p>
+        </div>
+        <div class="view-layouts-grid">
+          <article class="view-layout-card">
+            <div class="layout-diagram layout-diagram--single" aria-hidden="true">
+              <span class="pane pane--single" data-label="A"></span>
+            </div>
+            <h3>Single</h3>
+            <p>One focused view with the whole workspace to itself.</p>
+            <span class="layout-tag">1 PANE</span>
+          </article>
+          <article class="view-layout-card">
+            <div class="layout-diagram layout-diagram--mirror" aria-hidden="true">
+              <span class="pane" data-label="A"></span>
+              <span class="pane" data-label="A"></span>
+            </div>
+            <h3>Mirror</h3>
+            <p>Two independent panes on the active File A or File B tree—compare different views of the same dataset.</p>
+            <span class="layout-tag">2 PANES · SAME FILE</span>
+          </article>
+          <article class="view-layout-card">
+            <div class="layout-diagram layout-diagram--dual" aria-hidden="true">
+              <span class="pane" data-label="A"></span>
+              <span class="pane pane--b" data-label="B"></span>
+            </div>
+            <h3>Dual</h3>
+            <p>File A on the left and File B on the right—each pane keeps its own dataset, view, and controls.</p>
+            <span class="layout-tag">2 PANES · A / B</span>
+          </article>
+        </div>
+        <figure class="view-layouts-figure">
+          <a href="../readme-dual-view.png" aria-label="Open full-size two-pane layout screenshot">
+            <img src="../readme-dual-view.png" width="2876" height="1674" alt="H5Jive Mirror layout showing the same dataset as a data table and a globe side by side" loading="lazy" decoding="async" />
+          </a>
+          <figcaption><span>H5JIVE <span class="caption-divider">/</span> TWO-PANE WORKSPACE</span><span>Mirror layout: data table and globe sharing the active file</span></figcaption>
+        </figure>
       </section>
 
       <div class="views-sections">

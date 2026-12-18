@@ -160,6 +160,12 @@ impl ColorbarState {
         self.limits_editor = None;
     }
 
+    pub(crate) fn reset_to_preference(&mut self) {
+        self.mode_override = None;
+        self.drag = None;
+        self.limits_editor = None;
+    }
+
     #[cfg(test)]
     pub(crate) fn force_fixed_range(&mut self, min: f64, max: f64) {
         self.mode_override = Some(ColorRangeMode::Custom { min, max });

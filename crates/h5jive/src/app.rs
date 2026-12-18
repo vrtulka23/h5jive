@@ -9,6 +9,7 @@ mod mutations;
 #[path = "plugins/mod.rs"]
 mod plugins;
 mod resolution;
+mod screenshots;
 mod settings;
 mod shell;
 mod state;
@@ -464,7 +465,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        println!("H5Jive [--inspect] [--view-VIEW] [FILE_A[:/DATASET]] [FILE_B[:/DATASET]]\nH5Jive update [--version TAG]\nH5Jive --settings-help DIPL_PATH\nH5Jive -v|--version\nVIEW: data, 1d-profiles, 2d-slice, 3d, world-map, globe (requires :/DATASET)\nReads HDF5 and NetCDF files. DIPL: settings/runtime/DIPfile; local overrides and resources are registered in settings/user/");
+        println!("H5Jive [--inspect] [--view-VIEW] [FILE_A[:/DATASET]] [FILE_B[:/DATASET]]\nH5Jive update [--version TAG]\nH5Jive --settings-help DIPL_PATH\nH5Jive --screenshots SCENES.dip [--scene NAME]\nH5Jive -v|--version\nVIEW: data, 1d-profiles, 2d-slice, 3d, world-map, globe (requires :/DATASET)\nReads HDF5 and NetCDF files. DIPL: settings/runtime/DIPfile; local overrides and resources are registered in settings/user/");
         return Ok(());
     }
     if args.first().is_some_and(|arg| arg == "--settings-help") {
@@ -474,13 +475,29 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         println!("{}", settings_help(&args[1])?);
         return Ok(());
     }
-    let (inspect, view_override, inputs) = parse_startup_args(&args)?;
+    let scene = match screenshots::request(&args)? {
+        Some(screenshots::ScreenshotRequest::Batch) => return Ok(()),
+        Some(screenshots::ScreenshotRequest::Scene(scene)) => Some(scene),
+        None => None,
+    };
+    let (inspect, view_override, inputs) = if let Some(scene) = &scene {
+        (false, scene.view_override(), scene.inputs())
+    } else {
+        parse_startup_args(&args)?
+    };
     let wayland_session = crate::platform::launch::was_wayland_session();
-    if !inspect {
+    if !inspect && scene.is_none() {
         crate::platform::launch::prefer_xwayland_for_file_drops();
     }
     let forwarded_x11 = is_forwarded_x11();
-    let mut settings = Settings::load()?;
+    if scene.is_some() {
+        screenshots::install_neutral_path_replacement();
+    }
+    let mut settings = if let Some(scene) = &scene {
+        scene.settings()?
+    } else {
+        Settings::load()?
+    };
     let files: Vec<File> = inputs
         .iter()
         .map(|(path, _)| {
@@ -504,7 +521,12 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
-    if let Err(error) = settings.record_recent_files(inputs.iter().map(|(path, _)| path.clone())) {
+    let recent_result = if scene.is_none() {
+        settings.record_recent_files(inputs.iter().map(|(path, _)| path.clone()))
+    } else {
+        Ok(())
+    };
+    if let Err(error) = recent_result {
         eprintln!("Could not update recent files: {error}");
     }
     let mut config = AppConfig {
@@ -542,7 +564,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     );
     let workspace = WorkspaceState::new(&settings);
     let pane = PaneState::new(&settings, view_override.unwrap_or(settings.default_view));
-    let app = App {
+    let mut app = App {
         session: SessionState::new(files, &inputs, selection),
         workspace,
         dataset: DatasetState::new(),
@@ -555,6 +577,10 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         display_backend: None,
         settings,
     };
+    if let Some(scene) = scene {
+        app.configure_screenshot(scene.clone())?;
+        return screenshots::render_scene(app, scene);
+    }
     match run_app(config, app) {
         Ok(()) => Ok(()),
         Err(error) => {
@@ -606,6 +632,12 @@ pub(crate) fn uses_parent_console(args: &[String]) -> bool {
     if args
         .first()
         .is_some_and(|argument| argument == "--settings-help")
+    {
+        return true;
+    }
+    if args
+        .first()
+        .is_some_and(|argument| argument == "--screenshots")
     {
         return true;
     }

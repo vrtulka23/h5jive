@@ -1392,6 +1392,33 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn expand_snapshot(
+        &mut self,
+        options: &super::SnapshotOptions,
+    ) -> Result<(), String> {
+        let Some(rows) = &self.rows else {
+            return Ok(());
+        };
+        for path in &options.expanded_paths {
+            if !rows.iter().any(|row| row.path == *path) {
+                return Err(format!(
+                    "Screenshot path comparison path was not found: {path}"
+                ));
+            }
+        }
+        self.expanded.extend(options.expanded_paths.iter().cloned());
+        Ok(())
+    }
+
+    pub(super) fn snapshot_ready(&self, options: &super::SnapshotOptions) -> bool {
+        self.rows.is_some()
+            && !self.is_busy()
+            && options
+                .expanded_paths
+                .iter()
+                .all(|path| self.expanded.contains(path))
+    }
+
     pub fn invalidate(&mut self) {
         self.rows = None;
         self.job.reset();

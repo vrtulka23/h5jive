@@ -113,4 +113,23 @@ export const viewPages = [
     note: 'The table reads visible cells on demand, so large datasets stay responsive.',
     guide: '../guide/exploring-data.html#data-table',
   },
+  {
+    slug: 'metadata',
+    title: 'Metadata',
+    kicker: 'Read and edit attributes',
+    summary: 'Inspect typed attributes for the selected file, group, or dataset, see which values are writable, and edit them without changing the array.',
+    image: 'view-metadata.png',
+    imageWidth: 2546,
+    imageHeight: 1430,
+    alt: 'H5Jive Metadata view showing typed dataset attributes with editable and read-only markers, a selected integer array attribute, and its value editor',
+    caption: 'INSPECT AND EDIT TYPED ATTRIBUTES',
+    points: [
+      ['Read the attribute table', 'See each attribute name, type, shape, and value together. Pencil and lock markers distinguish editable values from read-only ones.'],
+      ['Edit with validation', 'Select or create an attribute and apply a value. Numeric arrays keep their shape, and text arrays use quoted values with escapes.'],
+      ['Change only what you intend', 'Apply or delete one attribute at a time. Deletion asks for confirmation, and the file is reopened so dependent views refresh.'],
+    ],
+    workflow: ['Select a file, group, or dataset in the tree.', 'Open Metadata and choose an existing attribute or New attribute.', 'Enter or review the value, then apply the change.'],
+    note: 'NetCDF-managed internal attributes and scale_factor, add_offset, and calendar stay read-only until a dedicated editor is available. Changing _FillValue or missing_value also updates matching stored cells.',
+    guide: '../guide/exploring-data.html#metadata-editing',
+  },
 ];

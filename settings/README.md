@@ -8,6 +8,10 @@ overrides, caches, and additional DIPL resources. The runtime and user trees
 are peer projects with their own `DIPfile`s; the app composes the user project
 with the runtime project at startup.
 
+[scenes](scenes/README.md) is a separate, capture-only DIPL project for the
+README and website screenshot automation. It is never loaded as runtime or user
+configuration and does not affect an installed application.
+
 The build project's resource limits cap the matching runtime budgets; an
 override above a compiled ceiling prevents startup and identifies the setting.
 Release packages use the same `settings/runtime/` and `settings/user/` layout as

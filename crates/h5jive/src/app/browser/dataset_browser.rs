@@ -190,7 +190,7 @@ impl DatasetBrowser {
         self.products_revision
     }
 
-    pub(super) fn select_snapshot_source(&mut self, source: usize) {
+    pub(in crate::app) fn select_snapshot_source(&mut self, source: usize) {
         if self.selected_source != source {
             self.selected_source = source;
             self.selected_product = None;
@@ -204,7 +204,7 @@ impl DatasetBrowser {
         }
     }
 
-    pub(super) fn snapshot_ready(&self, source: usize) -> bool {
+    pub(in crate::app) fn snapshot_ready(&self, source: usize) -> bool {
         self.selected_source == source
             && self.selected_product.is_some()
             && self.sources.get(source).is_some_and(|index| {
@@ -219,7 +219,7 @@ impl DatasetBrowser {
         Self::with_cache(sources, true)
     }
 
-    pub(super) fn transient(sources: &[DatasetSource]) -> Self {
+    pub(in crate::app) fn transient(sources: &[DatasetSource]) -> Self {
         Self::with_cache(sources, false)
     }
 

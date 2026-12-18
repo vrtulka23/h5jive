@@ -90,7 +90,9 @@ fn draw_dual_pane_header(
 
 impl App {
     pub(in crate::app) fn draw(&mut self, ui: &Ui, plot_ui: &PlotUi<'_>, plot_ctx: &PlotContext) {
-        let _tooltip_suppression = suppress_tooltips(self.session.pending_export.is_some());
+        let _tooltip_suppression = suppress_tooltips(
+            self.session.pending_export.is_some() || self.session.screenshot.is_some(),
+        );
         self.poll_cell_edit_job();
         self.poll_bulk_replace_job();
         self.poll_metadata_jobs();
@@ -976,8 +978,19 @@ impl App {
     }
 
     fn draw_view_body(&mut self, ui: &Ui, plot_ui: &PlotUi<'_>, plot_ctx: &PlotContext) {
+        let single = self.workspace.dual_view.is_none();
+        if single {
+            self.record_screenshot_pane(ui, 0);
+        }
         self.pane.figure_rect = [0.0; 4];
         self.pane.figure_legend_rect = None;
+        self.draw_active_view_body(ui, plot_ui, plot_ctx);
+        if single {
+            self.record_screenshot_view(0);
+        }
+    }
+
+    fn draw_active_view_body(&mut self, ui: &Ui, plot_ui: &PlotUi<'_>, plot_ctx: &PlotContext) {
         if self.pane.view == ViewMode::Spatial3d {
             self.draw_volume_view(ui, plot_ui);
             return;
@@ -1113,6 +1126,7 @@ impl App {
         selection: Option<Selection>,
     ) {
         let _pane_id = ui.push_id(pane as i32);
+        self.record_screenshot_pane(ui, pane);
         let file_label = if file_slot == 0 { "A" } else { "B" };
         let file_name = self
             .session
@@ -1148,6 +1162,7 @@ impl App {
         self.session.selection = Some(selection);
         if pane == active {
             self.draw_view_body(ui, plot_ui, plot_ctx);
+            self.record_screenshot_view(pane);
         } else {
             let Some(mut state) = self
                 .workspace
@@ -1160,6 +1175,7 @@ impl App {
             };
             state.swap_with_app(self);
             self.draw_view_body(ui, plot_ui, plot_ctx);
+            self.record_screenshot_view(pane);
             state.swap_with_app(self);
             if let Some(dual) = self.workspace.dual_view.as_mut() {
                 dual.inactive = Some(state);

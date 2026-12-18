@@ -1,6 +1,6 @@
 //! State groups owned by the application shell.
-use super::view_gpu::ViewTexture;
 use super::update::{ReleaseInfo, UpdateCheckRequest, UpdateInstallRequest};
+use super::view_gpu::ViewTexture;
 use super::*;
 use crate::platform::update::InstallOutcome;
 use crate::rendering::{
@@ -67,6 +67,7 @@ pub(super) struct SessionState {
     pub(super) file_drop: FileDropState,
     pub(super) export_dialog: Option<ExportDialog>,
     pub(super) pending_export: Option<PendingExport>,
+    pub(super) screenshot: Option<screenshots::ScreenshotRun>,
     pub(super) selection: Option<Selection>,
     pub(super) tree_tab_request: Option<usize>,
     pub(super) queued_selection: Option<Selection>,
@@ -104,6 +105,7 @@ impl SessionState {
             file_drop: FileDropState::default(),
             export_dialog: None,
             pending_export: None,
+            screenshot: None,
             selection,
             tree_tab_request,
             queued_selection: None,
@@ -505,6 +507,7 @@ pub(super) struct PaneState {
     pub(super) table_column_page: usize,
     pub(super) table_footer_height: f32,
     pub(super) table_scroll_to_row: Option<usize>,
+    pub(super) table_scroll_to_column: Option<usize>,
     pub(super) find_replace_dialog: Option<FindReplaceDialog>,
     pub(super) region_cache: Vec<(RegionKey, Arc<Result<Region, String>>)>,
     pub(super) table_reads: super::inspector::table_reads::TableReads,
@@ -536,6 +539,7 @@ impl PaneState {
             table_column_page: 0,
             table_footer_height: 150.0,
             table_scroll_to_row: None,
+            table_scroll_to_column: None,
             find_replace_dialog: None,
             region_cache: Vec::new(),
             table_reads: super::inspector::table_reads::TableReads::default(),

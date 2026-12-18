@@ -404,7 +404,7 @@ fn default_output_path(home: Option<std::path::PathBuf>) -> String {
 }
 
 impl State {
-    fn configure(&mut self, settings: &Settings) {
+    pub(super) fn configure(&mut self, settings: &Settings) {
         if self.configured {
             return;
         }
@@ -416,6 +416,39 @@ impl State {
         self.max_dataset_values = settings.dipl_data_pattern_max_dataset_values.to_string();
         self.max_attribute_values = settings.dipl_data_pattern_max_attribute_values.to_string();
         self.configured = true;
+    }
+
+    pub(super) fn expand_snapshot(
+        &mut self,
+        options: &super::SnapshotOptions,
+    ) -> Result<(), String> {
+        let Some((_, Ok(preview))) = &self.preview else {
+            return Ok(());
+        };
+        for path in &options.expanded_paths {
+            if !preview
+                .entries
+                .iter()
+                .any(|entry| entry.object_path == *path)
+            {
+                return Err(format!(
+                    "Screenshot data pattern path was not found: {path}"
+                ));
+            }
+        }
+        self.expanded.extend(options.expanded_paths.iter().cloned());
+        Ok(())
+    }
+
+    pub(super) fn snapshot_ready(&self, options: &super::SnapshotOptions) -> bool {
+        self.preview
+            .as_ref()
+            .is_some_and(|(_, result)| result.is_ok())
+            && !self.preview_job.is_busy()
+            && options
+                .expanded_paths
+                .iter()
+                .all(|path| self.expanded.contains(path))
     }
 
     pub fn invalidate(&mut self) {

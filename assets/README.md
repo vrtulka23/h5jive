@@ -3,10 +3,11 @@
 ## Screenshots
 
 The PNG files in this directory are captured from the running app and used by
-the README and website. `screenshot-scenes.dip` records the dataset, view,
-layout, appearance, resolution, range, and presentation settings used for
-each capture. It is a validated DIPL recipe, not a runtime settings file;
-runtime values map to `settings/user/overrides.dip`.
+the README and website. The repeatable capture catalog lives in
+[`settings/scenes/`](../settings/scenes/README.md); run
+`./scripts/capture-screenshots.sh` from the repository root to refresh the
+scenes recorded there. Screenshot recipes are capture-only DIPL and are not
+runtime settings; user overrides belong in `settings/user/overrides.dip`.
 
 ## Earth background texture
 

@@ -13,6 +13,17 @@ const DETAILS_TAB_CONTENT_GAP: f32 = 4.0;
 
 impl App {
     pub(crate) fn draw_details_panel(&mut self, ui: &Ui, height: f32) {
+        let origin = ui.cursor_screen_pos();
+        let available = ui.content_region_avail();
+        screenshots::record_region(
+            "details",
+            [
+                origin[0],
+                origin[1],
+                origin[0] + available[0],
+                origin[1] + height,
+            ],
+        );
         ui.child_window("selection_details")
             .size([0.0, height])
             .flags(WindowFlags::NO_SCROLLBAR)

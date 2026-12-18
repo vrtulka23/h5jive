@@ -216,7 +216,76 @@ pub(super) struct PluginLab {
     dipl_data_pattern: dipl_data_pattern::State,
 }
 
+/// Read-only scene setup. Each plugin owns its ordinary preview state and jobs.
+#[derive(Clone, Debug)]
+pub(super) struct SnapshotOptions {
+    pub key: String,
+    pub dataset_a: String,
+    pub dataset_b: String,
+    pub operation: String,
+    pub source: usize,
+    pub from_date: String,
+    pub through_date: String,
+    pub variables: Vec<String>,
+    pub bounds: [f64; 4],
+    pub expanded_paths: Vec<String>,
+    pub preview: bool,
+}
+
 impl PluginLab {
+    pub(super) fn configure_snapshot(
+        &mut self,
+        options: &SnapshotOptions,
+        files: &[File],
+        settings: &Settings,
+    ) -> Result<(), String> {
+        self.selected = PLUGINS
+            .iter()
+            .filter(|plugin| (plugin.enabled)(settings))
+            .position(|plugin| plugin.key == options.key)
+            .ok_or_else(|| format!("Screenshot plugin is unavailable: {}", options.key))?;
+        match options.key.as_str() {
+            "path_comparison" if files.len() < 2 => {
+                return Err("Path comparison screenshot needs files A and B".into())
+            }
+            "value_comparison" => self
+                .value_comparison
+                .configure_snapshot(options, files, settings)?,
+            "dataset_manipulation" => self
+                .dataset_manipulation
+                .configure_snapshot(options, files)?,
+            "spatiotemporal_subset" => self.spatiotemporal_subset.configure_snapshot(options),
+            "dipl_data_pattern" => self.dipl_data_pattern.configure(settings),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    pub(super) fn advance_snapshot(&mut self, options: &SnapshotOptions) -> Result<(), String> {
+        match options.key.as_str() {
+            "path_comparison" => self.comparison.expand_snapshot(options),
+            "dipl_data_pattern" => self.dipl_data_pattern.expand_snapshot(options),
+            "spatiotemporal_subset" => self
+                .spatiotemporal_subset
+                .select_snapshot_variables(options),
+            _ => Ok(()),
+        }
+    }
+
+    pub(super) fn snapshot_ready(&self, options: &SnapshotOptions) -> bool {
+        if !self.active_tasks().is_empty() {
+            return false;
+        }
+        match options.key.as_str() {
+            "path_comparison" => self.comparison.snapshot_ready(options),
+            "value_comparison" => self.value_comparison.snapshot_ready(),
+            "dataset_manipulation" => true,
+            "dipl_data_pattern" => self.dipl_data_pattern.snapshot_ready(options),
+            "spatiotemporal_subset" => self.spatiotemporal_subset.snapshot_ready(options),
+            _ => false,
+        }
+    }
+
     fn request_file_pair(&mut self, a: PathBuf, b: PathBuf) {
         self.pending_file_pair = Some((a, b));
     }

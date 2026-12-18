@@ -89,6 +89,44 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn configure_snapshot(
+        &mut self,
+        options: &super::SnapshotOptions,
+        files: &[File],
+        settings: &Settings,
+    ) -> Result<(), String> {
+        let choices = numeric_datasets(files, 2);
+        let left = choices
+            .iter()
+            .find(|choice| choice.file == 0 && choice.path == options.dataset_a)
+            .cloned()
+            .ok_or("Screenshot comparison left dataset was not found")?;
+        let right = choices
+            .iter()
+            .find(|choice| {
+                choice.file == 1 && choice.path == options.dataset_b && choice.shape == left.shape
+            })
+            .cloned()
+            .ok_or("Screenshot comparison right dataset was not found or has a different shape")?;
+        self.slice = Some(TableSlice::new(&left.shape, settings.pinned_default));
+        self.left = Some(left);
+        self.right = Some(right);
+        self.choices = Some(Arc::new(choices));
+        self.operation = match options.operation.as_str() {
+            "default" | "difference" => Operation::Difference,
+            "ratio" => Operation::Ratio,
+            _ => return Err("Value comparison screenshots support difference or ratio".into()),
+        };
+        Ok(())
+    }
+
+    pub(super) fn snapshot_ready(&self) -> bool {
+        self.preview
+            .as_ref()
+            .is_some_and(|(_, result)| result.is_ok())
+            && !self.job.is_busy()
+    }
+
     pub fn invalidate(&mut self) {
         self.choices = None;
         self.left = None;

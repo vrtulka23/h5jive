@@ -42,8 +42,9 @@ impl TextureGpu for GpuApi<'_> {
         handle: ViewTexture,
     ) -> Result<dear_app::imgui::TextureId, String> {
         match handle {
-            ViewTexture::Desktop(handle) => GpuApi::resolve_external_texture(self, handle)
-                .map_err(|error| error.to_string()),
+            ViewTexture::Desktop(handle) => {
+                GpuApi::resolve_external_texture(self, handle).map_err(|error| error.to_string())
+            }
             ViewTexture::Offscreen(_) => Err("Offscreen texture used by desktop renderer".into()),
         }
     }

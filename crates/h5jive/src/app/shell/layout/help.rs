@@ -75,6 +75,17 @@ impl App {
         let mut open = true;
         if let Some(_popup) = ui.begin_modal_popup_config(popup).opened(&mut open).begin() {
             ui.set_window_size_with_cond([720.0, 560.0], Condition::Always);
+            let origin = ui.window_pos();
+            let size = ui.window_size();
+            screenshots::record_region(
+                "help_popup",
+                [
+                    origin[0],
+                    origin[1],
+                    origin[0] + size[0],
+                    origin[1] + size[1],
+                ],
+            );
             help_title(ui, &palette, title);
             ui.separator();
             let _padding = dialog_padding(ui);

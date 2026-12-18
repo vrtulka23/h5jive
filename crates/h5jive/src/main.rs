@@ -19,7 +19,14 @@ fn main() {
         return;
     }
     if let Err(error) = app::run() {
-        app::report_startup_error(&*error);
+        if args
+            .first()
+            .is_some_and(|argument| argument == "--screenshots")
+        {
+            eprintln!("H5Jive screenshot failed: {error}");
+        } else {
+            app::report_startup_error(&*error);
+        }
         std::process::exit(1);
     }
 }

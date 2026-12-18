@@ -613,6 +613,9 @@ impl App {
         let columns = slice.columns(shape);
         let page_columns_limit = self.settings.table_columns_per_page;
         let pages = columns.div_ceil(page_columns_limit);
+        if let Some(column) = self.pane.table_scroll_to_column {
+            self.pane.table_column_page = column / page_columns_limit;
+        }
         self.pane.table_column_page = self.pane.table_column_page.min(pages - 1);
         if pages > 1 {
             if ui.small_button("Previous columns") {
@@ -712,6 +715,12 @@ impl App {
         ) {
             if let Some(row) = self.pane.table_scroll_to_row.take() {
                 ui.set_scroll_y(row as f32 * row_height);
+            }
+            if let Some(column) = self.pane.table_scroll_to_column.take() {
+                let offset = column.saturating_sub(column_start).min(page_columns);
+                let x = column_widths[..offset].iter().sum::<f32>()
+                    + offset as f32 * 2.0 * ui.clone_style().cell_padding()[0];
+                ui.set_scroll_x(x);
             }
             ui.table_setup_column_fixed_width("Row", TableColumnFlags::NONE, row_width);
             for (label, width) in column_labels.into_iter().zip(column_widths.iter().copied()) {
@@ -863,6 +872,17 @@ fn draw_home_update_banner_content(
                     install = Some((tag, version));
                 }
             }
+            let origin = ui.window_pos();
+            let size = ui.window_size();
+            screenshots::record_region(
+                "update_banner",
+                [
+                    origin[0],
+                    origin[1],
+                    origin[0] + size[0],
+                    origin[1] + size[1],
+                ],
+            );
         });
     ui.spacing();
     ui.separator();
