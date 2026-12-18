@@ -3,6 +3,7 @@ use dear_app::imgui::MouseButton;
 
 const LIMITS_POPUP: &str = "colorbar_limits_popup";
 const LIMITS_POPUP_WIDTH: f32 = 196.0;
+const COLORBAR_CONTROL_GAP: f32 = PLOT_CONTROL_GAP * 2.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum ColorRangeMode {
@@ -321,7 +322,11 @@ fn colorbar_vertical_geometry(
         0.0
     };
     let header_height = if show_toggle { PLOT_BUTTON_HEIGHT } else { 0.0 };
-    let control_gap = if show_toggle { PLOT_CONTROL_GAP } else { 0.0 };
+    let control_gap = if show_toggle {
+        COLORBAR_CONTROL_GAP
+    } else {
+        0.0
+    };
     let bar_top = top_y + header_height + control_gap + handle_pad;
     let bar_height = (size[1] - (bar_top - origin[1]) - handle_pad).max(1.0);
     ColorbarVerticalGeometry {
@@ -1232,7 +1237,7 @@ mod tests {
         let origin = [20.0, 20.0];
         let size = [126.0, 500.0];
         let title_y = origin[1] + COLOR_SCALE_TOGGLE_HEIGHT + COLOR_SCALE_TOGGLE_GAP;
-        let bar_top = title_y + PLOT_BUTTON_HEIGHT + PLOT_CONTROL_GAP + 3.0;
+        let bar_top = title_y + PLOT_BUTTON_HEIGHT + COLORBAR_CONTROL_GAP + 3.0;
         let bar_bottom = origin[1] + size[1] - 3.0;
         let bar_height = bar_bottom - bar_top;
         let bar_x = origin[0] + 13.0;
@@ -1291,7 +1296,7 @@ mod tests {
         let origin = [20.0, 20.0];
         let size = [126.0, 500.0];
         let title_y = origin[1] + COLOR_SCALE_TOGGLE_HEIGHT + COLOR_SCALE_TOGGLE_GAP;
-        let bar_top = title_y + PLOT_BUTTON_HEIGHT + PLOT_CONTROL_GAP;
+        let bar_top = title_y + PLOT_BUTTON_HEIGHT + COLORBAR_CONTROL_GAP;
         let bar_bottom = origin[1] + size[1];
         let bar_x = origin[0] + 13.0;
 
@@ -1679,7 +1684,8 @@ mod tests {
         let geometry = colorbar_vertical_geometry(origin, size, true, true);
         let buttons_bottom = geometry.top_y + PLOT_BUTTON_HEIGHT;
         let upper_handle_top = geometry.bar_top - geometry.handle_pad;
-        assert!((upper_handle_top - buttons_bottom - PLOT_CONTROL_GAP).abs() < 1e-6);
+        assert!((upper_handle_top - buttons_bottom - COLORBAR_CONTROL_GAP).abs() < 1e-6);
+        assert!(COLORBAR_CONTROL_GAP > PLOT_CONTROL_GAP);
         assert!(upper_handle_top > buttons_bottom);
         assert!((geometry.bar_bottom + geometry.handle_pad - (origin[1] + size[1])).abs() < 1e-6);
 
@@ -1700,7 +1706,7 @@ mod tests {
         let no_drag = colorbar_vertical_geometry(origin, size, true, false);
         assert_eq!(no_drag.bar_bottom, origin[1] + size[1]);
         assert!(
-            (no_drag.bar_top - (no_drag.top_y + PLOT_BUTTON_HEIGHT + PLOT_CONTROL_GAP)).abs()
+            (no_drag.bar_top - (no_drag.top_y + PLOT_BUTTON_HEIGHT + COLORBAR_CONTROL_GAP)).abs()
                 < 1e-6
         );
     }
@@ -1759,7 +1765,7 @@ mod tests {
         let mut logarithmic = false;
         let origin = [20.0, 20.0];
         let title_y = origin[1] + COLOR_SCALE_TOGGLE_HEIGHT + COLOR_SCALE_TOGGLE_GAP;
-        let bar_top = title_y + PLOT_BUTTON_HEIGHT + PLOT_CONTROL_GAP + 3.0;
+        let bar_top = title_y + PLOT_BUTTON_HEIGHT + COLORBAR_CONTROL_GAP + 3.0;
         let label_click = [origin[0] + 2.0 + 22.0 + 8.0 + 4.0, bar_top];
 
         draw_test_colorbar(&mut context, &settings, &mut state, &mut logarithmic);
