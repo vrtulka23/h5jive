@@ -216,7 +216,7 @@ fn draw_distribution(
         draw.add_text([x, box_y + 19.0], text, label);
     }
     draw.add_text(
-        [left, origin[1] + size[1] - 18.0],
+        [box_left, origin[1] + size[1] - 18.0],
         text,
         if stats.approximate_outliers {
             format!("# Outliers: {} (approx.)", stats.outliers)

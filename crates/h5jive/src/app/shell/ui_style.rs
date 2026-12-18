@@ -330,6 +330,16 @@ pub(in crate::app) fn required_property_key_width(ui: &Ui, labels: &[&str]) -> f
         + 1.0
 }
 
+fn property_table_key_width(content_width: f32, min_key_width: f32) -> f32 {
+    let default_key_width = (content_width * 0.36).clamp(50.0, 108.0);
+    if min_key_width > default_key_width {
+        let balanced_cap = ((content_width - 2.0 * PANEL_GAP) * 0.46).max(default_key_width);
+        min_key_width.min(balanced_cap)
+    } else {
+        default_key_width
+    }
+}
+
 /// Property table variant for panels with known long labels such as Statistics.
 pub(in crate::app) fn begin_property_table_with_min_key_width<'ui>(
     ui: &'ui Ui,
@@ -346,13 +356,7 @@ pub(in crate::app) fn begin_property_table_with_min_key_width<'ui>(
             .sizing_policy(TableSizingPolicy::FixedFit),
     )?;
     let width = ui.content_region_avail()[0].min(max_width);
-    let default_key_width = (width * 0.36).clamp(50.0, 108.0);
-    let key_width = if min_key_width > default_key_width {
-        let available_for_key = (width - 2.0 * PANEL_GAP - 96.0).max(default_key_width);
-        min_key_width.min(available_for_key)
-    } else {
-        default_key_width
-    };
+    let key_width = property_table_key_width(width, min_key_width);
     ui.table_setup_column_fixed_width(key_label, TableColumnFlags::NONE, key_width);
     ui.table_setup_column_fixed_width(
         "Value",
@@ -603,7 +607,30 @@ mod tests {
     }
 
     #[test]
-    fn statistics_key_column_fits_outlier_label_on_one_line() {
+    fn statistics_key_column_balances_keys_and_values() {
+        let mut context = context();
+        let settings = Settings::load().unwrap();
+        let ui = context.frame();
+        let _style = apply_gui_style(&ui, &settings);
+        let min_key_width =
+            required_property_key_width(&ui, &["Compression / filters", "# Outliers (approx.)"]);
+        for content_width in [270.0, 284.0] {
+            let key_width = property_table_key_width(content_width, min_key_width);
+            let value_width = content_width - key_width - 2.0 * PANEL_GAP;
+            assert!(
+                value_width > key_width,
+                "values should get more room than keys at {content_width}px"
+            );
+            assert!(key_width < min_key_width);
+        }
+        assert_eq!(
+            property_table_key_width(420.0, min_key_width),
+            min_key_width
+        );
+    }
+
+    #[test]
+    fn statistics_key_column_fits_long_labels_when_panel_is_wide() {
         let mut context = context();
         let settings = Settings::load().unwrap();
         let ui = context.frame();
@@ -612,7 +639,7 @@ mod tests {
         let compression = "Compression / filters";
         let min_key_width = required_property_key_width(&ui, &[outlier, compression]);
         ui.window("Statistics key column")
-            .size([300.0, 300.0], Condition::Always)
+            .size([436.0, 300.0], Condition::Always)
             .build(|| {
                 fn height(
                     ui: &Ui,
@@ -641,7 +668,7 @@ mod tests {
                         height(&ui, start, &format!("Long{index}"), key, min_key_width);
                     assert!(
                         (long_height - short_height).abs() < 0.5,
-                        "{key:?} should fit on one line in the statistics key column"
+                        "{key:?} should fit on one line in a wide statistics panel"
                     );
                 }
             });
