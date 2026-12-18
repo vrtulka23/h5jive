@@ -1,3 +1,8 @@
+units[]
+  name = "px"
+
+  unit = "1"
+
 schemas[]
   name = "h5jive_settings"
 

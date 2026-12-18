@@ -86,10 +86,10 @@ pub(super) fn draw_pics_overlay(
                 region.name, south, north, west, east
             ));
         }
-        if let Some([width, height]) = site.usable_km {
+        if let Some([width, height]) = site.usable {
             description.push_str(&format!("\nUsable area: {width} × {height} km"));
         }
-        if let Some(altitude) = site.altitude_m {
+        if let Some(altitude) = site.altitude {
             description.push_str(&format!("\nAltitude: {altitude} m"));
         }
         if let Some(wrs) = &site.landsat_wrs_2 {

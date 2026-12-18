@@ -11,6 +11,6 @@ zoom_max float = 1024.0
 
 zoom_factor float = 1.12
 
-texture_error_pixels float = 0.5
+texture_error float = 0.5
 
 pinned_default str = "middle"

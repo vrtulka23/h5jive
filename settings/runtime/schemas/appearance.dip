@@ -4,9 +4,9 @@ base str
   !labels ["Dark", "Light", "Classic"]
   !setup
 
-rounding float
+rounding float px
   ?descr "Corner radius for controls and panels"
-  !condition ({.} >= 0 && {.} <= 16)
+  !condition ({.} >= 0 px && {.} <= 16 px)
 
 background str
   !format "#[0-9A-Fa-f]{6}"

@@ -23,9 +23,9 @@ zoom_factor float = 1.12
   ?descr "Magnification step per mouse wheel unit."
   !condition ({.} > 1 && {.} <= 2)
 
-texture_error_pixels float = 0.5
+texture_error float = 0.5 px
   ?descr "Maximum geometric interpolation error in physical pixels for globe background triangles. Smaller values improve alignment at higher rendering cost."
-  !condition ({.} >= 0.1 && {.} <= 4)
+  !condition ({.} >= 0.1 px && {.} <= 4 px)
 
 pinned_default str = "middle"
   ?descr "Initial index for the extra non-spatial axes of a geolocated 3D/4D dataset when no format default_time overrides it."

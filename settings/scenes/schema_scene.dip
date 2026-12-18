@@ -29,10 +29,10 @@ variables str = ""
 expanded_paths str = ""
   ?descr "Comma-separated object paths to expand in Plugin Lab path comparison or DIPL data pattern previews. Empty leaves rows collapsed."
 
-west float = -180.0
-south float = -90.0
-east float = 180.0
-north float = 90.0
+west float = -180.0 deg
+south float = -90.0 deg
+east float = 180.0 deg
+north float = 90.0 deg
 
 dataset str = ""
   ?descr "Dataset object path, shared by both mirrored panes."
@@ -43,13 +43,13 @@ output str = ""
 settings_file str = ""
   ?descr "Optional comma-separated DIPL viewer override files, applied in order over runtime defaults without user preferences."
 
-width int = 2560
+width int = 2560 px
   ?descr "Canvas width at 100% GUI scale. PNG width is this value times pixel_ratio."
-  !condition ({.} >= 800 && {.} <= 4096)
+  !condition ({.} >= 800 px && {.} <= 4096 px)
 
-height int = 1440
+height int = 1440 px
   ?descr "Canvas height at 100% GUI scale. PNG height is this value times pixel_ratio."
-  !condition ({.} >= 600 && {.} <= 4096)
+  !condition ({.} >= 600 px && {.} <= 4096 px)
 
 pixel_ratio int = 1
   ?descr "Output density multiplier. PNG dimensions are width and height times this ratio, independently of gui_scale."
@@ -66,8 +66,8 @@ region str = "gui"
   ?descr "Whole client GUI, a viewer pane, or one semantic region recorded by the UI."
   !options ["gui", "view_a", "view_b", "viewer", "figure", "figure_legend", "details", "distribution", "update_banner", "help_popup", "coverage_popup"]
 
-sidebar_width int = 300
-  !condition ({.} >= 180 && {.} <= 800)
+sidebar_width int = 300 px
+  !condition ({.} >= 180 px && {.} <= 800 px)
 
 details_fraction float = 0.0
   ?descr "Share of the sidebar given to details; 0 keeps the runtime default."
@@ -107,13 +107,13 @@ update_version str = ""
 update_url str = ""
   ?descr "Release notes URL for the illustrative update notice."
 
-settle_ms int = 1000
+settle int = 1000 ms
   ?descr "Continuous ready time after all required loads, refinements and animations finish."
-  !condition ({.} >= 100 && {.} <= 30000)
+  !condition ({.} >= 100 ms && {.} <= 30000 ms)
 
-timeout_secs int = 120
+timeout int = 120 s
   ?descr "Maximum time for loading, rendering, and writing this scene."
-  !condition ({.} >= 5 && {.} <= 3600)
+  !condition ({.} >= 5 s && {.} <= 3600 s)
 
 pane_a : screenshot_pane
 

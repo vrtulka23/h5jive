@@ -16,13 +16,13 @@ max_zoom float = 32.0
   ?descr "Maximum magnification of the 3D preview."
   !condition ({.} >= 1 && {.} <= 128)
 
-axis_label_gap float = 6.0
+axis_label_gap float = 6.0 px
   ?descr "Minimum spacing in logical pixels between 3D tick labels and axis names."
-  !condition ({.} >= 0 && {.} <= 64)
+  !condition ({.} >= 0 px && {.} <= 64 px)
 
-axis_tick_length float = 7.0
+axis_tick_length float = 7.0 px
   ?descr "Inward tick-stroke length in logical pixels, independent of volume thickness and camera angle."
-  !condition ({.} >= 2 && {.} <= 32)
+  !condition ({.} >= 2 px && {.} <= 32 px)
 
 back_brightness float = 0.45
   ?descr "Brightness of voxels and geometry at the back of the 3D preview."
@@ -38,7 +38,7 @@ resolution_mode str = "adaptive"
   !labels ["Adaptive", "Fixed"]
   !setup
 
-fixed_resolution_percent int = 100
+fixed_resolution int = 100 %
   ?descr "Percentage of the full selected volume used in Fixed mode; choices stop at the highest percentage allowed by the compiled volume ceiling."
-  !condition ({.} >= 1 && {.} <= 100)
+  !condition ({.} >= 1 % && {.} <= 100 %)
   !setup

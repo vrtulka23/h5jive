@@ -765,7 +765,7 @@ impl App {
                     self.pane.geo.globe_pitch,
                 ),
                 radius,
-                self.settings.globe_texture_error_pixels
+                self.settings.globe_texture_error
                     / ui.io()
                         .display_framebuffer_scale()
                         .into_iter()

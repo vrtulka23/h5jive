@@ -38,3 +38,15 @@
    across startup copies and upgrades, and never register those files in
    `runtime/DIPfile`. Bundled sources and formats stay in `runtime/dataset/`:
    they receive release updates and are the targets of user overrides.
+9. Every dimensional setting declares its DIPL/PUEL unit in the schema:
+   `s`/`ms` for time, `Hz` for rates, `deg`/`rad` for angles, `m`/`km` for
+   distances, `%` for percentages, and the custom `px` unit for logical pixel
+   geometry. Register `px` in each bundled `DIPfile` that uses it and include
+   compatible units in `!condition` literals. Leave counts, indices such as
+   `default_time`, fractions, magnification factors, opacities, and
+   dataset-defined color limits unitless. Source values inherit the schema
+   units unless they specify a compatible unit explicitly.
+10. Do not put units in DIPL parameter names. Use quantity names such as
+    `timeout`, `delay`, `fixed_resolution`, or `texture_error` and declare the
+    unit on the leaf. When renaming an existing runtime parameter, preserve
+    compatibility by migrating the old path in `user/overrides.dip`.

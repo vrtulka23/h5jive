@@ -179,19 +179,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Config::new("../../settings/build/DIPfile")
         .rust_struct("crate::app::model::NoticeDisplay")
         .const_name("NOTICE_DISPLAY")
+        .field("info_timeout", "notice_display.info_timeout", RustType::U64)
         .field(
-            "info_timeout_secs",
-            "notice_display.info_timeout_secs",
+            "success_timeout",
+            "notice_display.success_timeout",
             RustType::U64,
         )
         .field(
-            "success_timeout_secs",
-            "notice_display.success_timeout_secs",
-            RustType::U64,
-        )
-        .field(
-            "warning_timeout_secs",
-            "notice_display.warning_timeout_secs",
+            "warning_timeout",
+            "notice_display.warning_timeout",
             RustType::U64,
         )
         .field("padding_x", "notice_display.padding_x", RustType::F32)

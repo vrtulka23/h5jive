@@ -8,9 +8,9 @@ path str = ""
 download_url str = "https://naciscdn.org/naturalearth/10m/raster/NE2_HR_LC_SR_W_DR.zip"
   ?descr "ZIP archive downloaded only after explicit user confirmation. The archive must contain an equirectangular 2:1 TIFF image. Empty disables downloading."
 
-max_width int = 8192
+max_width int = 8192 px
   ?descr "Maximum width or height in pixels of an uploaded background detail texture; larger regions are downsampled and clipped to the GPU texture limit."
-  !condition ({.} >= 1024 && {.} <= 32768)
+  !condition ({.} >= 1024 px && {.} <= 32768 px)
 
 map_zoom float = 8.0
   ?descr "Flat-map magnification at which local detail from the configured background image is loaded over the bundled texture."

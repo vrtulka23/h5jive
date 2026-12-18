@@ -84,7 +84,7 @@ sharpen a zoomed-out view at the cost of wait time. When a compiled resource
 ceiling caps full native resolution, the fixed slider stops at the highest
 available percentage and the expanded control notes that the ceiling must be
 lifted to allow 100%. Initial values come from `resolution_mode` and
-`fixed_resolution_percent` under each view in DIPL.
+`fixed_resolution` under each view in DIPL.
 
 ### Zoom and centering
 
@@ -139,7 +139,7 @@ settings.
 
 Figure data-value tooltips wait briefly after the pointer enters the figure so
 slow mouse movement does not flash them. The default delay is 250 ms; set
-`viewer.labels.hover_tooltip_delay_ms = 0` to show them immediately. Once a
+`viewer.labels.hover_tooltip_delay = 0 ms` to show them immediately. Once a
 tooltip is visible, moving within the same figure updates its values without
 restarting the delay; leaving the figure resets it. Metadata and control
 tooltips remain immediate.

@@ -140,6 +140,7 @@ pub(super) fn load_scenes(path: &Path) -> Result<Vec<ScreenshotScene>, AnyError>
     {
         dip.add_project(&project_path)?;
     } else {
+        dip.add_source("$unit px = 1\n")?;
         dip.add_schema(
             "screenshot_pane",
             include_str!("../../../../settings/scenes/schema_pane.dip"),
@@ -267,8 +268,8 @@ pub(super) fn load_scenes(path: &Path) -> Result<Vec<ScreenshotScene>, AnyError>
             update_tag: string("update_tag")?,
             update_version: string("update_version")?,
             update_url: string("update_url")?,
-            settle: Duration::from_millis(integer("settle_ms")?.try_into()?),
-            timeout: Duration::from_secs(integer("timeout_secs")?.try_into()?),
+            settle: Duration::from_millis(integer("settle")?.try_into()?),
+            timeout: Duration::from_secs(integer("timeout")?.try_into()?),
             panes: [pane("pane_a")?, pane("pane_b")?],
         };
         if output.is_empty() {
@@ -481,7 +482,7 @@ pub(super) fn load_scenes(path: &Path) -> Result<Vec<ScreenshotScene>, AnyError>
             }
         }
         if scene.settle >= scene.timeout {
-            return Err(format!("{prefix}.settle_ms must be shorter than timeout_secs").into());
+            return Err(format!("{prefix}.settle must be shorter than timeout").into());
         }
         if scene.logical_size()[0] < 800.0 || scene.logical_size()[1] < 600.0 {
             return Err(format!(
@@ -1755,6 +1756,7 @@ mod tests {
             "details_fraction float = 1.5",
         ] {
             let mut project = Project::new().unwrap();
+            project.add_source("$unit px = 1\n").unwrap();
             project
                 .add_schema(
                     "screenshot_pane",

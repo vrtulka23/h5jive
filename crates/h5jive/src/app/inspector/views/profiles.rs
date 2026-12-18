@@ -683,8 +683,8 @@ pub(crate) fn draw_profile_canvas(
             if let Some((start, pixel)) = navigation.box_start {
                 if ui.is_mouse_released(MouseButton::Right) {
                     navigation.box_start = None;
-                    if (mouse[0] - pixel[0]).abs() >= settings.profile_box_zoom_min_pixels
-                        && (mouse[1] - pixel[1]).abs() >= settings.profile_box_zoom_min_pixels
+                    if (mouse[0] - pixel[0]).abs() >= settings.profile_box_zoom_min
+                        && (mouse[1] - pixel[1]).abs() >= settings.profile_box_zoom_min
                     {
                         navigation.viewport.select(
                             start,

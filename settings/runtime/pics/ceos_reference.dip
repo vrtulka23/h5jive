@@ -25,11 +25,11 @@ pics[algeria_3] : pics_site
 
   cnes_east = 7.76
 
-  usable_km_1 = 110
+  usable_width = 110
 
-  usable_km_2 = 85
+  usable_height = 85
 
-  altitude_m = 245
+  altitude = 245
 
   landsat_wrs_2 = "192 / 39"
 
@@ -61,11 +61,11 @@ pics[algeria_5] : pics_site
 
   cnes_east = 2.33
 
-  usable_km_1 = 75
+  usable_width = 75
 
-  usable_km_2 = 75
+  usable_height = 75
 
-  altitude_m = 530
+  altitude = 530
 
   landsat_wrs_2 = "195 / 38-39"
 
@@ -97,11 +97,11 @@ pics[libya_1] : pics_site
 
   cnes_east = 13.40
 
-  usable_km_1 = 100
+  usable_width = 100
 
-  usable_km_2 = 90
+  usable_height = 90
 
-  altitude_m = 648
+  altitude = 648
 
   landsat_wrs_2 = "187 / 43"
 
@@ -133,11 +133,11 @@ pics[libya_4] : pics_site
 
   cnes_east = 23.49
 
-  usable_km_1 = 75
+  usable_width = 75
 
-  usable_km_2 = 75
+  usable_height = 75
 
-  altitude_m = 118
+  altitude = 118
 
   landsat_wrs_2 = "181 / 40"
 
@@ -169,11 +169,11 @@ pics[mauritania_1] : pics_site
 
   cnes_east = -9.20
 
-  usable_km_1 = 50
+  usable_width = 50
 
-  usable_km_2 = 50
+  usable_height = 50
 
-  altitude_m = 392
+  altitude = 392
 
   landsat_wrs_2 = "201 / 46-47"
 
@@ -205,11 +205,11 @@ pics[mauritania_2] : pics_site
 
   cnes_east = -8.68
 
-  usable_km_1 = 100
+  usable_width = 100
 
-  usable_km_2 = 90
+  usable_height = 90
 
-  altitude_m = 384
+  altitude = 384
 
   landsat_wrs_2 = "201 / 46"
 

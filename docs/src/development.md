@@ -131,7 +131,7 @@ coordinate/position lines, and path-specific details; special values omit units.
 Coordinate composition through the shared cache lives in
 `app/inspector/data_toolkit.rs`. Tooltip chrome, padding, and suppression remain
 in `app/shell/tutorial_tips.rs`, together with `HoverTooltipState` and
-`show_hover_tip` for the `viewer.labels.hover_tooltip_delay_ms` dwell timer.
+`show_hover_tip` for the `viewer.labels.hover_tooltip_delay` dwell timer.
 Figure hover paths reset that state when leaving the figure or changing
 selection/view; `App::frame` schedules the pending deadline for active panes,
 inactive dual panes, and plugin plots. Metadata, control, and status tooltips

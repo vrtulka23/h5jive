@@ -1,3 +1,8 @@
+units[]
+  name = "px"
+
+  unit = "1"
+
 schemas[]
   name = "plugin_layout_settings"
 

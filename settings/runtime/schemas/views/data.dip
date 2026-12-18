@@ -5,14 +5,14 @@ table
     ?descr "Number of value columns shown on one page."
     !condition ({.} >= 1 && {.} <= 512)
 
-  row_header_width int = 58
+  row_header_width int = 58 px
     ?descr "Width of the table row-index column in pixels."
-    !condition ({.} >= 32 && {.} <= 200)
+    !condition ({.} >= 32 px && {.} <= 200 px)
 
-  value_column_width int = 100
+  value_column_width int = 100 px
     ?descr "Width of each value column in pixels."
-    !condition ({.} >= 48 && {.} <= 300)
+    !condition ({.} >= 48 px && {.} <= 300 px)
 
-  scrollbar_padding int = 22
+  scrollbar_padding int = 22 px
     ?descr "Spacing reserved for the horizontal table scrollbar."
-    !condition ({.} >= 0 && {.} <= 64)
+    !condition ({.} >= 0 px && {.} <= 64 px)

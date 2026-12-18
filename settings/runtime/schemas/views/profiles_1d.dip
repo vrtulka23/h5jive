@@ -7,17 +7,17 @@ invert_value_axis bool = false
   ?descr "Draw profile values from top to bottom instead of the default left-bottom origin."
   !setup
 
-min_width int = 150
+min_width int = 150 px
   ?descr "Minimum plot width in pixels."
-  !condition ({.} >= 80)
+  !condition ({.} >= 80 px)
 
-min_height int = 200
+min_height int = 200 px
   ?descr "Minimum plot height in pixels."
-  !condition ({.} >= 80)
+  !condition ({.} >= 80 px)
 
-x_tick_spacing int = 70
+x_tick_spacing int = 70 px
   ?descr "Target spacing between x-axis tick labels in pixels."
-  !condition ({.} >= 30 && {.} <= 200)
+  !condition ({.} >= 30 px && {.} <= 200 px)
 
 y_tick_intervals int = 4
   ?descr "Target number of y-axis intervals."
@@ -41,15 +41,15 @@ resolution_mode str = "adaptive"
   !labels ["Adaptive", "Fixed"]
   !setup
 
-fixed_resolution_percent int = 100
+fixed_resolution int = 100 %
   ?descr "Percentage of native samples per profile line used in Fixed mode; choices stop at the highest percentage allowed by the compiled profile bin ceiling."
-  !condition ({.} >= 1 && {.} <= 100)
+  !condition ({.} >= 1 % && {.} <= 100 %)
   !setup
 
-box_zoom_min_pixels float = 4.0
+box_zoom_min float = 4.0 px
   ?descr "Minimum right-drag box width and height in logical pixels before applying profile zoom."
-  !condition ({.} >= 1 && {.} <= 32)
+  !condition ({.} >= 1 px && {.} <= 32 px)
 
-refinement_delay_ms int = 150
+refinement_delay int = 150 ms
   ?descr "Quiet time after profile navigation before reading finer source detail."
-  !condition ({.} >= 0 && {.} <= 2000)
+  !condition ({.} >= 0 ms && {.} <= 2000 ms)

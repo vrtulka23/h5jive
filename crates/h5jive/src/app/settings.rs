@@ -452,8 +452,8 @@ pub(super) struct PicsSite {
     pub(super) center: [f32; 2], // longitude, latitude
     pub(super) reference: bool,
     pub(super) regions: Vec<PicsRegion>,
-    pub(super) usable_km: Option<[i64; 2]>,
-    pub(super) altitude_m: Option<i64>,
+    pub(super) usable: Option<[i64; 2]>,
+    pub(super) altitude: Option<i64>,
     pub(super) landsat_wrs_2: Option<String>,
     pub(super) status: String,
     pub(super) notes: String,
@@ -759,16 +759,16 @@ fn read_pics_sites(dip: &Project) -> Result<Vec<PicsSite>, Box<dyn std::error::E
             center: [number("center_longitude")?, number("center_latitude")?],
             reference,
             regions,
-            usable_km: if general {
+            usable: if general {
                 None
             } else {
                 Some([
-                    dip.node(&key("usable_km_1"))?.as_i64()?,
-                    dip.node(&key("usable_km_2"))?.as_i64()?,
+                    dip.node(&key("usable_width"))?.as_i64()?,
+                    dip.node(&key("usable_height"))?.as_i64()?,
                 ])
             },
-            altitude_m: (!general)
-                .then(|| dip.node(&key("altitude_m"))?.as_i64())
+            altitude: (!general)
+                .then(|| dip.node(&key("altitude"))?.as_i64())
                 .transpose()?,
             landsat_wrs_2: (!general)
                 .then(|| dip.node(&key("landsat_wrs_2"))?.as_string())
@@ -1310,7 +1310,7 @@ pub(super) struct Settings {
     pub(super) profile_max_zoom: f64,
     pub(super) profile_zoom_factor: f64,
     pub(super) profile_max_bins: usize,
-    pub(super) profile_box_zoom_min_pixels: f32,
+    pub(super) profile_box_zoom_min: f32,
     pub(super) profile_refinement_delay: Duration,
     pub(super) volume_hover_tooltip: bool,
     pub(super) volume_axis_label_gap: f32,
@@ -1335,7 +1335,7 @@ pub(super) struct Settings {
     pub(super) globe_zoom_min: f32,
     pub(super) globe_zoom_max: f32,
     pub(super) globe_zoom_factor: f32,
-    pub(super) globe_texture_error_pixels: f32,
+    pub(super) globe_texture_error: f32,
     pub(super) earth_background_enabled: bool,
     pub(super) earth_background_path: Option<PathBuf>,
     pub(super) earth_background_download_url: String,
@@ -1422,6 +1422,47 @@ const USER_DIPFILE_TEMPLATE: &str = concat!(
     "overrides[]\n",
     "  file = \"overrides.dip\"\n",
 );
+const RENAMED_OVERRIDE_PATHS: &[(&str, &str)] = &[
+    (
+        "viewer.graphics.forwarded_x11_redraw_hz",
+        "viewer.graphics.forwarded_x11_redraw_rate",
+    ),
+    (
+        "viewer.labels.hover_tooltip_delay_ms",
+        "viewer.labels.hover_tooltip_delay",
+    ),
+    (
+        "viewer.views.globe.texture_error_pixels",
+        "viewer.views.globe.texture_error",
+    ),
+    (
+        "viewer.views.profiles_1d.fixed_resolution_percent",
+        "viewer.views.profiles_1d.fixed_resolution",
+    ),
+    (
+        "viewer.views.profiles_1d.box_zoom_min_pixels",
+        "viewer.views.profiles_1d.box_zoom_min",
+    ),
+    (
+        "viewer.views.profiles_1d.refinement_delay_ms",
+        "viewer.views.profiles_1d.refinement_delay",
+    ),
+    (
+        "viewer.views.slice_2d.fixed_resolution_percent",
+        "viewer.views.slice_2d.fixed_resolution",
+    ),
+    (
+        "viewer.views.spatial_3d.fixed_resolution_percent",
+        "viewer.views.spatial_3d.fixed_resolution",
+    ),
+    (
+        "viewer.views.world_map.fixed_resolution_percent",
+        "viewer.views.world_map.fixed_resolution",
+    ),
+    ("usable_km_1", "usable_width"),
+    ("usable_km_2", "usable_height"),
+    ("altitude_m", "altitude"),
+];
 
 fn user_settings_directory(project: &std::path::Path) -> PathBuf {
     let directory = project.parent().unwrap_or_else(|| std::path::Path::new(""));
@@ -1480,8 +1521,46 @@ fn ensure_user_project(
         }
     }
     migrate_legacy_user_state(project, directory)?;
+    migrate_renamed_override_paths(directory)?;
     remove_legacy_runtime_tree(project, directory)?;
     Ok(())
+}
+
+fn migrate_renamed_override_paths(user_directory: &std::path::Path) -> std::io::Result<()> {
+    let path = user_directory.join(USER_OVERRIDE);
+    if !path.is_file() {
+        return Ok(());
+    }
+    let original = std::fs::read_to_string(&path)?;
+    let migrated = original
+        .lines()
+        .map(migrate_override_line)
+        .collect::<Vec<_>>()
+        .join("\n")
+        + if original.ends_with('\n') { "\n" } else { "" };
+    if migrated != original {
+        std::fs::write(path, migrated)?;
+    }
+    Ok(())
+}
+
+fn migrate_override_line(line: &str) -> String {
+    let trimmed = line.trim_start();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+        return line.to_owned();
+    }
+    let (left, right) = match line.split_once('=') {
+        Some((left, right)) => (left, Some(right)),
+        None => (line, None),
+    };
+    let mut migrated = left.to_owned();
+    for (old, new) in RENAMED_OVERRIDE_PATHS {
+        migrated = migrated.replace(old, new);
+    }
+    match right {
+        Some(right) => format!("{migrated}={right}"),
+        None => migrated,
+    }
 }
 
 fn migrate_legacy_user_state(
@@ -1659,9 +1738,9 @@ impl Settings {
         let forwarded_x11_backend =
             parse_graphics_backend(&values.string("graphics.forwarded_x11_backend")?)
                 .expect("DIPL validates viewer.graphics.forwarded_x11_backend");
-        let forwarded_x11_redraw_hz = values.count("graphics.forwarded_x11_redraw_hz")?;
+        let forwarded_x11_redraw_rate = values.count("graphics.forwarded_x11_redraw_rate")?;
         let forwarded_x11_redraw_interval =
-            Duration::from_millis((1000 / forwarded_x11_redraw_hz as u64).max(1));
+            Duration::from_millis((1000 / forwarded_x11_redraw_rate as u64).max(1));
         let pinned_default = values.string("data.pinned_default")?;
         let pinned_default = PinnedDefault::from_key(&pinned_default)
             .expect("DIPL validates viewer.data.pinned_default");
@@ -1816,7 +1895,7 @@ impl Settings {
             show_long_name: values.boolean("labels.show_long_name")?,
             tree_metadata_tooltips: values.boolean("labels.tree_metadata_tooltips")?,
             hover_tooltip_delay: Duration::from_millis(
-                values.count("labels.hover_tooltip_delay_ms")? as u64,
+                values.count("labels.hover_tooltip_delay")? as u64
             ),
             region_cache_entries: values.count("data.region_cache_entries")?,
             table_text_value_limit: values.count("data.table_text_value_limit")?,
@@ -1852,10 +1931,9 @@ impl Settings {
             profile_max_zoom: f64::from(values.fraction("views.profiles_1d.max_zoom")?),
             profile_zoom_factor: f64::from(values.fraction("views.profiles_1d.zoom_factor")?),
             profile_max_bins: values.count("views.profiles_1d.max_bins")?,
-            profile_box_zoom_min_pixels: values
-                .fraction("views.profiles_1d.box_zoom_min_pixels")?,
+            profile_box_zoom_min: values.fraction("views.profiles_1d.box_zoom_min")?,
             profile_refinement_delay: Duration::from_millis(
-                values.count("views.profiles_1d.refinement_delay_ms")? as u64,
+                values.count("views.profiles_1d.refinement_delay")? as u64,
             ),
             volume_hover_tooltip: values.boolean("views.spatial_3d.hover_tooltip")?,
             volume_axis_label_gap: values.fraction("views.spatial_3d.axis_label_gap")?,
@@ -1891,7 +1969,7 @@ impl Settings {
             globe_zoom_min: values.fraction("views.globe.zoom_min")?,
             globe_zoom_max: values.fraction("views.globe.zoom_max")?,
             globe_zoom_factor: values.fraction("views.globe.zoom_factor")?,
-            globe_texture_error_pixels: values.fraction("views.globe.texture_error_pixels")?,
+            globe_texture_error: values.fraction("views.globe.texture_error")?,
             earth_background_enabled,
             earth_background_path,
             earth_background_download_url,
@@ -1911,17 +1989,14 @@ impl Settings {
                 heatmap_log_scale: values.boolean("views.slice_2d.default_log_scale")?,
                 heatmap_resolution: ResolutionDefaults {
                     mode: resolution_mode(&values, "views.slice_2d.resolution_mode")?,
-                    fixed_percent: resolution_percent(
-                        &values,
-                        "views.slice_2d.fixed_resolution_percent",
-                    )?,
+                    fixed_percent: resolution_percent(&values, "views.slice_2d.fixed_resolution")?,
                 },
                 profile_log_scale: values.boolean("views.profiles_1d.default_log_scale")?,
                 profile_resolution: ResolutionDefaults {
                     mode: resolution_mode(&values, "views.profiles_1d.resolution_mode")?,
                     fixed_percent: resolution_percent(
                         &values,
-                        "views.profiles_1d.fixed_resolution_percent",
+                        "views.profiles_1d.fixed_resolution",
                     )?,
                 },
                 volume_opacity: values.fraction("views.spatial_3d.default_opacity")?,
@@ -1930,15 +2005,12 @@ impl Settings {
                     mode: resolution_mode(&values, "views.spatial_3d.resolution_mode")?,
                     fixed_percent: resolution_percent(
                         &values,
-                        "views.spatial_3d.fixed_resolution_percent",
+                        "views.spatial_3d.fixed_resolution",
                     )?,
                 },
                 map_resolution: ResolutionDefaults {
                     mode: resolution_mode(&values, "views.world_map.resolution_mode")?,
-                    fixed_percent: resolution_percent(
-                        &values,
-                        "views.world_map.fixed_resolution_percent",
-                    )?,
+                    fixed_percent: resolution_percent(&values, "views.world_map.fixed_resolution")?,
                 },
                 map_log_scale: values.boolean("views.world_map.default_log_scale")?,
                 map_opacity: values.fraction("views.world_map.default_opacity")?,
@@ -2396,6 +2468,57 @@ mod settings_tests {
         assert!(user.join(".cache").is_dir());
         assert!(user.join("dataset/formats").is_dir());
         assert!(user.join("dataset/sources").is_dir());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn renamed_override_paths_are_migrated() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-renamed-override-migration-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let runtime = root.join("runtime");
+        let user = root.join("user");
+        std::fs::create_dir_all(&runtime).unwrap();
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::write(runtime.join("DIPfile"), "").unwrap();
+        let overrides = user.join("overrides.dip");
+        std::fs::write(
+            &overrides,
+            concat!(
+                "# Keep comments and unrelated settings intact.\n",
+                "# viewer.labels.hover_tooltip_delay_ms = 999\n",
+                "viewer.labels.hover_tooltip_delay_ms = 500\n",
+                "viewer.views.world_map.fixed_resolution_percent = 50\n",
+                "viewer.views.profiles_1d.box_zoom_min_pixels = 8\n",
+                "pics[algeria_3].usable_km_1 = 100\n",
+                "pics[algeria_3].altitude_m = 245\n",
+                "viewer.application.file_shortcuts[example].path = \"/data/altitude_m\"\n",
+                "dataset_sources[gome].enabled = false\n",
+            ),
+        )
+        .unwrap();
+
+        ensure_user_project(&runtime.join("DIPfile"), &user).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(&overrides).unwrap(),
+            concat!(
+                "# Keep comments and unrelated settings intact.\n",
+                "# viewer.labels.hover_tooltip_delay_ms = 999\n",
+                "viewer.labels.hover_tooltip_delay = 500\n",
+                "viewer.views.world_map.fixed_resolution = 50\n",
+                "viewer.views.profiles_1d.box_zoom_min = 8\n",
+                "pics[algeria_3].usable_width = 100\n",
+                "pics[algeria_3].altitude = 245\n",
+                "viewer.application.file_shortcuts[example].path = \"/data/altitude_m\"\n",
+                "dataset_sources[gome].enabled = false\n",
+            )
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 

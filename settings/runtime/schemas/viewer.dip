@@ -63,9 +63,9 @@ graphics
     !options ["gl", "vulkan", "vulkan,gl"]
     !labels ["OpenGL", "Vulkan", "Vulkan + OpenGL"]
 
-  forwarded_x11_redraw_hz int = 10
+  forwarded_x11_redraw_rate int = 10 Hz
     ?descr "Maximum continuous redraw rate for SSH X11 forwarding on Linux; lower values reduce remote display traffic"
-    !condition ({.} >= 1 && {.} <= 60)
+    !condition ({.} >= 1 Hz && {.} <= 60 Hz)
 
 appearance
   profile str = "h5jive"
@@ -82,31 +82,31 @@ data_colors
     !setup
 
 layout
-  sidebar_min_width int = 180
+  sidebar_min_width int = 180 px
     ?descr "Smallest draggable sidebar width in pixels"
-    !condition ({.} >= 120)
+    !condition ({.} >= 120 px)
 
-  sidebar_max_width int = 800
+  sidebar_max_width int = 800 px
     ?descr "Largest draggable sidebar width in pixels"
     !condition ({.} > {.sidebar_min_width})
 
-  sidebar_width int = 300
+  sidebar_width int = 300 px
     ?descr "Initial sidebar width in pixels"
     !condition ({.} >= {.sidebar_min_width} && {.} <= {.sidebar_max_width})
     !setup
 
-  viewer_min_width int = 280
-    !condition ({.} >= 160)
+  viewer_min_width int = 280 px
+    !condition ({.} >= 160 px)
 
   details_fraction float = 0.40
     ?descr "Initial share of the sidebar given to details"
     !condition ({.} > 0 && {.} < 1)
 
-  panel_min_height int = 80
-    !condition ({.} >= 40)
+  panel_min_height int = 80 px
+    !condition ({.} >= 40 px)
 
-  splitter_width int = 8
-    !condition ({.} >= 3 && {.} <= 24)
+  splitter_width int = 8 px
+    !condition ({.} >= 3 px && {.} <= 24 px)
 
   dual_min_pane_fraction float = 0.12
     ?descr "Minimum share of a two-pane viewer width kept by each pane"
@@ -116,20 +116,20 @@ layout
     ?descr "Initial share of a two-pane viewer width used by the left pane"
     !condition ({.} > 0 && {.} < 1)
 
-  view_button_height int = 38
-    !condition ({.} >= 20 && {.} <= 80)
+  view_button_height int = 38 px
+    !condition ({.} >= 20 px && {.} <= 80 px)
 
-  view_button_gap int = 8
-    !condition ({.} >= 0 && {.} <= 32)
+  view_button_gap int = 8 px
+    !condition ({.} >= 0 px && {.} <= 32 px)
 
-  refresh_button_width int = 130
-    !condition ({.} >= 80 && {.} <= 240)
+  refresh_button_width int = 130 px
+    !condition ({.} >= 80 px && {.} <= 240 px)
 
-  refresh_button_height int = 70
-    !condition ({.} >= 24 && {.} <= 120)
+  refresh_button_height int = 70 px
+    !condition ({.} >= 24 px && {.} <= 120 px)
 
-  details_max_width int = 420
-    !condition ({.} >= 160)
+  details_max_width int = 420 px
+    !condition ({.} >= 160 px)
 
 tree
   show_dataset_shape bool = true
@@ -182,9 +182,9 @@ labels
     ?descr "Show dataset long_name and units in file-tree hover tooltips, independently of Tutorial tips."
     !setup
 
-  hover_tooltip_delay_ms int = 250
+  hover_tooltip_delay int = 250 ms
     ?descr "Delay in milliseconds before figure data-value hover tooltips appear; 0 shows them immediately."
-    !condition ({.} >= 0 && {.} <= 2000)
+    !condition ({.} >= 0 ms && {.} <= 2000 ms)
 
 format
   decimals int = 4

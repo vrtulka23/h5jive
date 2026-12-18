@@ -17,4 +17,4 @@ preview_max_voxels int = 500000
 
 resolution_mode str = "adaptive"
 
-fixed_resolution_percent int = 100
+fixed_resolution int = 100

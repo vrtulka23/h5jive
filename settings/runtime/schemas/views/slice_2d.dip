@@ -25,9 +25,9 @@ colorbar_range_drag bool = true
   ?descr "Allow dragging the upper and lower colorbar handles to set a custom display range in figure views."
   !setup
 
-cell_size int = 2
+cell_size int = 2 px
   ?descr "Approximate displayed cell size in pixels."
-  !condition ({.} >= 1 && {.} <= 64)
+  !condition ({.} >= 1 px && {.} <= 64 px)
 
 value_min float = -1.0
   ?descr "Lower custom color limit when range_mode is fixed."
@@ -49,14 +49,14 @@ resolution_mode str = "adaptive"
   !labels ["Adaptive", "Fixed"]
   !setup
 
-fixed_resolution_percent int = 100
+fixed_resolution int = 100 %
   ?descr "Percentage of native cells used in Fixed mode; choices stop at the highest percentage allowed by the compiled slice ceiling."
-  !condition ({.} >= 1 && {.} <= 100)
+  !condition ({.} >= 1 % && {.} <= 100 %)
   !setup
 
-legend_width int = 112
+legend_width int = 112 px
   ?descr "Legacy compatibility setting; fixed figure panels now use compiled gui_spacing.plot_value_panel_width."
-  !condition ({.} >= 60 && {.} <= 300)
+  !condition ({.} >= 60 px && {.} <= 300 px)
 
 legend_fraction float = 0.24
   ?descr "Legacy compatibility setting; figure panel widths no longer depend on a view fraction."

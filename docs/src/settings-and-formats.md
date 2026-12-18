@@ -34,6 +34,18 @@ setting's DIPL description. The same command accepts other DIPL paths, such as
 `pics[algeria_3]`, and shows source URLs where available. Schemas also provide
 `?example` metadata for product regexes and scan flag lists.
 
+Dimensional settings declare explicit DIPL/PUEL units in their schemas. Time
+uses `s` or `ms`, rates use `Hz`, angles use `deg` or `rad`, distances use `m`
+or `km`, and percentages use `%`. Logical pixel geometry uses the bundled
+custom unit `px`. Counts, indices such as `default_time`, fractions,
+magnification factors, opacities, and dataset-defined numeric color limits
+remain unitless. The generated settings report displays each evaluated value
+with its unit; overrides without a unit use the unit declared by the schema.
+Parameter names omit unit suffixes, so use `timeout`, `delay`,
+`fixed_resolution`, and `texture_error` rather than embedding `_secs`, `_ms`,
+`_percent`, or `_pixels` in the name. Renamed paths in an existing
+`settings/user/overrides.dip` are migrated automatically at startup.
+
 ## Application and file behavior
 
 **Tutorial tips** are on by default for new installations. They add short
@@ -116,12 +128,12 @@ viewer.labels.show_value_units = true
 viewer.labels.show_axis_units = true
 viewer.labels.show_long_name = true
 viewer.labels.tree_metadata_tooltips = true
-viewer.labels.hover_tooltip_delay_ms = 250
+viewer.labels.hover_tooltip_delay = 250 ms
 ```
 
-`hover_tooltip_delay_ms` is the wait in milliseconds before a figure data-value
-hover tooltip appears; `0` shows it immediately and the schema accepts values
-from 0 to 2000. Moving within the same figure updates a visible tooltip without
+`hover_tooltip_delay` is the wait before a figure data-value hover tooltip
+appears; `0 ms` shows it immediately and the schema accepts values from 0 to
+2000 ms. Moving within the same figure updates a visible tooltip without
 restarting the delay, and leaving the figure resets the timer. Metadata and
 control tooltips are not delayed.
 
@@ -180,7 +192,7 @@ settings change their initial state or advanced behavior.
 | `viewer.views.world_map.zoom_detail_factor` | `4.0` | How quickly display detail grows with zoom; applies to map and globe |
 | `viewer.views.world_map.max_zoom` | `4096` | Flat-map maximum magnification |
 | `viewer.views.globe.zoom_max` | `1024` | Globe maximum magnification |
-| `viewer.views.globe.texture_error_pixels` | `0.5` | Maximum background mesh interpolation error; smaller values increase mesh density |
+| `viewer.views.globe.texture_error` | `0.5 px` | Maximum background mesh interpolation error; smaller values increase mesh density |
 | `viewer.views.world_map.pinned_default` / `viewer.views.globe.pinned_default` | `middle` | Default leading-axis index (`start`, `middle`, or `end`) for geolocated 3D/4D datasets |
 | `viewer.export.format` | schema default | Default figure format for **Save current view...** |
 | `viewer.export.white_background` | schema default | Default background choice for exported figures |
@@ -188,7 +200,7 @@ settings change their initial state or advanced behavior.
 | `viewer.export.figure_directory` | empty | Destination for exported figures; empty uses the system Pictures folder, falling back to your home folder |
 
 Each graphical view also has `resolution_mode` (`adaptive` by default) and
-`fixed_resolution_percent` (`100` by default) under its own view settings.
+`fixed_resolution` (`100 %` by default) under its own view settings.
 Adaptive follows zoom; Fixed keeps the requested percentage of native detail.
 When a compiled ceiling caps full resolution, the slider stops at the highest
 available percentage.

@@ -336,8 +336,8 @@ The globe uses a shared longitude/latitude triangle grid, split at detail
 boundaries and restricted to a conservative visible spherical cap (including
 polar and date-line views). Grid spacing decreases with projected globe radius
 to bound geometric interpolation error to
-`viewer.views.globe.texture_error_pixels` (0.5 physical pixels by default;
-selectable 0.1 to 4). The bound is `R * (d_lon + d_lat)^2 / 8`, with angles in
+`viewer.views.globe.texture_error` (0.5 px by default; selectable 0.1 to 4 px).
+The bound is `R * (d_lon + d_lat)^2 / 8`, with angles in
 radians; viewport pixel density is included. Projection arithmetic uses doubles
 until final screen vertices. Base and detail patches share grid edges. This
 controls geometric alignment, not the cartographic resolution or accuracy of
@@ -386,14 +386,14 @@ Each map and globe figure carries a status badge in its upper-right corner.
 Hovering the badge expands a control that switches between **Adaptive** and
 **Fixed** resolution and sets the fixed percentage. Adaptive is the default and
 follows the zoom-dependent budget above. Fixed requests
-`viewer.views.world_map.fixed_resolution_percent` (1–100, default 100) of the
+`viewer.views.world_map.fixed_resolution` (1–100 %, default 100 %) of the
 native geolocated samples regardless of zoom, rounded up and bounded by the
 native count and the compiled `map_render_max_points` ceiling (1,000,000). This
 lets a zoomed-out view load finer source detail at the cost of read time; the
 fixed slider stops at the highest percentage allowed by the compiled ceiling
 and notes that the ceiling must be lifted to allow 100%.
 Startup defaults come from `viewer.views.world_map.resolution_mode` and
-`viewer.views.world_map.fixed_resolution_percent`, shared by the flat map and
+`viewer.views.world_map.fixed_resolution`, shared by the flat map and
 globe; changing the policy invalidates and reloads the displayed map data.
 Fixed-resolution display cells use the same arithmetic-mean aggregation as
 adaptive cells.
@@ -424,7 +424,7 @@ change statistics or export data.
 
 The top-right status badge expands on hover to choose **Adaptive** (default) or
 **Fixed** resolution. Fixed requests
-`viewer.views.spatial_3d.fixed_resolution_percent` (1–100, default 100) of the
+`viewer.views.spatial_3d.fixed_resolution` (1–100 %, default 100 %) of the
 full selected volume regardless of zoom, bounded by the native voxel count and
 the compiled 2,000,000-voxel ceiling; a percentage below native forces sampled
 loading even when the exact loader would fit. The fixed slider stops at the
@@ -455,7 +455,7 @@ coordinate read completes; until then the line keeps the source index.
 always suppressed while any figure mouse button is down, during wheel zoom,
 while the displayed raster is stale or at reduced screen resolution, and during
 figure export. Like the other figure data-value tooltips, it waits for
-`viewer.labels.hover_tooltip_delay_ms` after the pointer enters the figure and
+`viewer.labels.hover_tooltip_delay` after the pointer enters the figure and
 resets when the pointer leaves or interaction begins. Picking does not change
 rendering, source values, masks, or statistics. The shared traversal and picker
 are in `rendering/volume.rs`; job, cache, and preview coordination are in
@@ -566,7 +566,7 @@ and dwell timing remain in `app/shell/tutorial_tips.rs`; inspector coordinate
 composition is in `app/inspector/data_toolkit.rs`.
 
 Figure data-value tooltips in 2D slices, 3D volumes, the world map, globe, and
-the value comparison plugin wait for `viewer.labels.hover_tooltip_delay_ms`
+the value comparison plugin wait for `viewer.labels.hover_tooltip_delay`
 (default 250 ms, schema range 0–2000; `0` is immediate) after the pointer enters
 the figure. Moving within the same figure updates a visible tooltip without
 restarting the delay; leaving the figure resets it. The timer only changes
@@ -574,7 +574,7 @@ presentation and never changes samples, statistics, or export data.
 
 The four `viewer.labels` switches default to `true`: `show_value_units`,
 `show_axis_units`, `show_long_name`, and `tree_metadata_tooltips`;
-`hover_tooltip_delay_ms` defaults to 250. These choices affect presentation
+`hover_tooltip_delay` defaults to 250 ms. These choices affect presentation
 only. Unit text is taken from source metadata, with whitespace normalized; there
 is no unit conversion,
 global-attribute fallback, dimensional analysis, or unit validation. Stored
@@ -626,18 +626,18 @@ masks, and derived statistics are unchanged. Implementation:
   averaging; **Envelope** identifies binned display, **Settled** native samples.
   The plot badge expands on hover to switch between **Adaptive** (default) and
   **Fixed** resolution. Fixed requests
-  `viewer.views.profiles_1d.fixed_resolution_percent` (1–100, default 100) of
+  `viewer.views.profiles_1d.fixed_resolution` (1–100 %, default 100 %) of
   the axis length as display bins regardless of zoom, bounded by the compiled
   65,536-bin ceiling; the fixed slider stops at the highest available
   percentage and notes that lifting the ceiling is required for 100%.
   Startup defaults come from `viewer.views.profiles_1d.resolution_mode` and
-  `fixed_resolution_percent`.
+  `fixed_resolution`.
   The visible X window is reread after navigation stops, with one neighboring
   source sample on either side for line continuity. Global Y limits remain
   fixed to the complete scan. Under `viewer.views.profiles_1d`, defaults are
   `max_bins = 4096` (128–65536), `max_zoom = 1000000` (X additionally limited
   to one source-index width), `zoom_factor = 1.25` per wheel step or button,
-  `box_zoom_min_pixels = 4`, and `refinement_delay_ms = 150`.
+  `box_zoom_min = 4 px`, and `refinement_delay = 150 ms`.
   The initial overview's value range is provisional until the full scan ends.
   Missing/nonfinite samples do not become measurements; bins containing no
   valid samples break lines, while aggregation can obscure gaps within a bin.
@@ -652,8 +652,8 @@ masks, and derived statistics are unchanged. Implementation:
   independently as a presentation filter. The top-right badge expands on hover
   to choose **Adaptive** (default) or **Fixed** resolution. Adaptive keeps the
   overview and zoom-tile behavior under `max_cells`.
-  Fixed requests `viewer.views.slice_2d.fixed_resolution_percent` (1–100,
-  default 100) of the full slice's native cell count as the display-cell
+  Fixed requests `viewer.views.slice_2d.fixed_resolution` (1–100 %, default
+  100 %) of the full slice's native cell count as the display-cell
   budget regardless of zoom, bounded by the compiled 1,000,000-cell ceiling.
   The overview and visible tiles are sampled to that budget with a
   budget-driven grid proportional to both native axes, ignoring the adaptive

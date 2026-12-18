@@ -35,13 +35,13 @@ cnes_west float deg
 cnes_east float deg
   !condition ({.} <= {.ceos_east} && {.} > {.cnes_west})
 
-usable_km_1 int km
+usable_width int km
   !condition ({.} > 0 km)
 
-usable_km_2 int km
+usable_height int km
   !condition ({.} > 0 km)
 
-altitude_m int m
+altitude int m
   !condition ({.} >= -500 m)
 
 landsat_wrs_2 str

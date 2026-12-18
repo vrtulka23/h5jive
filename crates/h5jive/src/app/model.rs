@@ -6,9 +6,9 @@ mod compiled_notice_display {
 }
 
 pub(super) struct NoticeDisplay {
-    pub(super) info_timeout_secs: u64,
-    pub(super) success_timeout_secs: u64,
-    pub(super) warning_timeout_secs: u64,
+    pub(super) info_timeout: u64,
+    pub(super) success_timeout: u64,
+    pub(super) warning_timeout: u64,
     pub(super) padding_x: f32,
     pub(super) padding_y: f32,
     pub(super) icon_width: f32,
@@ -34,9 +34,9 @@ impl NoticeKind {
     fn duration(self) -> Option<Duration> {
         match self {
             Self::Loading | Self::Error => None,
-            Self::Info => Some(Duration::from_secs(NOTICE_DISPLAY.info_timeout_secs)),
-            Self::Success => Some(Duration::from_secs(NOTICE_DISPLAY.success_timeout_secs)),
-            Self::Warning => Some(Duration::from_secs(NOTICE_DISPLAY.warning_timeout_secs)),
+            Self::Info => Some(Duration::from_secs(NOTICE_DISPLAY.info_timeout)),
+            Self::Success => Some(Duration::from_secs(NOTICE_DISPLAY.success_timeout)),
+            Self::Warning => Some(Duration::from_secs(NOTICE_DISPLAY.warning_timeout)),
         }
     }
 }

@@ -17,7 +17,7 @@ max_cells int = 65536
 
 resolution_mode str = "adaptive"
 
-fixed_resolution_percent int = 100
+fixed_resolution int = 100
 
 # Legacy compatibility values; shared width is in settings/build/gui_spacing.dip.
 legend_width int = 112

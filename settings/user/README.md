@@ -11,6 +11,8 @@ Existing override files and edited switches are preserved across upgrades.
 
 - `overrides.dip` changes values in the bundled runtime defaults, such as
   dataset roots, source visibility, appearance choices, and file shortcuts.
+  Unit-suffixed runtime parameter names from older versions are migrated to
+  the current unitless names automatically when the file is loaded.
   The Appearance menu updates `viewer.appearance.profile` and
   `viewer.data_colors.profile` here automatically. GUI colors and data colors
   are independent selections. The high-resolution Earth background download

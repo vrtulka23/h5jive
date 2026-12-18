@@ -112,6 +112,20 @@ directions. Preserve them when adding code.
     `conformance/standards/cf-1.13/README.md`. Before adding a workflow, extend
     its applicable requirements and tests. Do not equate opening a file with
     interpreting all its CF constructs or certifying that the file conforms.
+15. Every DIPL setting with a physical or spatial dimension must declare an
+    explicit DIPL/PUEL unit in its schema declaration. Use `s` or `ms` for
+    time, `Hz` for rates, `deg` or `rad` for angles, `m` or `km` for
+    distances, `%` for percentages, and the project custom unit `px` for
+    logical pixel geometry. Register custom units in each `DIPfile` that uses
+    them and give matching units to numeric literals in `!condition`
+    comparisons. Keep counts, indices, fractions, magnification factors,
+    opacities, and dataset-defined numeric color limits unitless.
+16. Do not encode units in DIPL parameter names. Prefer unitless quantity
+    names such as `timeout`, `delay`, `fixed_resolution`, `box_zoom_min`, or
+    `texture_error`, and declare the unit on the DIPL leaf instead of adding
+    suffixes such as `_ms`, `_secs`, `_px`, `_pixels`, `_hz`, `_percent`,
+    `_km`, `_m`, `_deg`, or `_rad`. Keep existing user overrides working when
+    such a name changes.
 
 Windows/MSYS2 builds have several recurring traps:
 

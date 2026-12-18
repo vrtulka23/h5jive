@@ -191,9 +191,9 @@ fn dual_layout_geometry_is_loaded_from_dipl() {
 
 #[test]
 fn notice_display_is_loaded_from_build_dipl() {
-    assert_eq!(NOTICE_DISPLAY.info_timeout_secs, 5);
-    assert_eq!(NOTICE_DISPLAY.success_timeout_secs, 4);
-    assert_eq!(NOTICE_DISPLAY.warning_timeout_secs, 10);
+    assert_eq!(NOTICE_DISPLAY.info_timeout, 5);
+    assert_eq!(NOTICE_DISPLAY.success_timeout, 4);
+    assert_eq!(NOTICE_DISPLAY.warning_timeout, 10);
     assert!((NOTICE_DISPLAY.padding_x - 12.0).abs() < f32::EPSILON);
     assert!((NOTICE_DISPLAY.padding_y - 7.0).abs() < f32::EPSILON);
     assert!((NOTICE_DISPLAY.icon_width - 18.0).abs() < f32::EPSILON);
@@ -636,24 +636,102 @@ fn viewer_schema_bounds_hover_tooltip_delay() {
 
     let with_delay = original.replacen(
         "viewer : h5jive_settings\n",
-        "viewer : h5jive_settings\n  labels\n    hover_tooltip_delay_ms int = 0\n",
+        "viewer : h5jive_settings\n  labels\n    hover_tooltip_delay int = 0\n",
         1,
     );
     assert_ne!(with_delay, original);
     for (value, valid) in [(0, true), (2000, true), (2001, false)] {
         let edited = with_delay.replacen(
-            "hover_tooltip_delay_ms int = 0",
-            &format!("hover_tooltip_delay_ms int = {value}"),
+            "hover_tooltip_delay int = 0",
+            &format!("hover_tooltip_delay int = {value}"),
             1,
         );
         std::fs::write(&viewer, edited).unwrap();
         assert_eq!(
             Project::load(temporary.join("DIPfile")).is_ok(),
             valid,
-            "viewer.labels.hover_tooltip_delay_ms = {value}"
+            "viewer.labels.hover_tooltip_delay = {value}"
         );
     }
     std::fs::remove_dir_all(temporary).unwrap();
+}
+
+#[test]
+fn dimensional_settings_declare_dipl_units() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let runtime = Project::load(root.join("settings/runtime/DIPfile")).unwrap();
+    for (path, unit) in [
+        ("viewer.graphics.forwarded_x11_redraw_rate", "Hz"),
+        ("viewer.layout.sidebar_width", "px"),
+        ("viewer.labels.hover_tooltip_delay", "ms"),
+        ("viewer.views.data.table.row_header_width", "px"),
+        ("viewer.views.earth_background.max_width", "px"),
+        ("viewer.views.globe.texture_error", "px"),
+        ("viewer.views.profiles_1d.min_width", "px"),
+        ("viewer.views.profiles_1d.refinement_delay", "ms"),
+        ("viewer.views.profiles_1d.fixed_resolution", "%"),
+        ("viewer.views.slice_2d.cell_size", "px"),
+        ("viewer.views.spatial_3d.axis_tick_length", "px"),
+        ("viewer.views.world_map.point_radius", "px"),
+        ("themes[h5jive].rounding", "px"),
+        ("pics[algeria_3].center_latitude", "deg"),
+        ("pics[algeria_3].usable_width", "km"),
+        ("pics[algeria_3].usable_height", "km"),
+        ("pics[algeria_3].altitude", "m"),
+    ] {
+        assert_eq!(
+            runtime.node(path).unwrap().units().unwrap().as_deref(),
+            Some(unit),
+            "{path}"
+        );
+    }
+    for path in [
+        "data_color_profiles[viridis_high_contrast].min_special_chroma",
+        "dataset_formats[gridmet].default_time",
+        "viewer.layout.details_fraction",
+        "viewer.views.slice_2d.value_min",
+        "viewer.views.world_map.max_points",
+    ] {
+        assert_eq!(runtime.node(path).unwrap().units().unwrap(), None, "{path}");
+    }
+
+    let build = Project::load(root.join("settings/build/DIPfile")).unwrap();
+    for (path, unit) in [
+        ("gui_spacing.table_cell_padding_x", "px"),
+        ("notice_display.info_timeout", "s"),
+        ("notice_display.padding_x", "px"),
+        ("plugin_layout.rail_width", "px"),
+    ] {
+        assert_eq!(
+            build.node(path).unwrap().units().unwrap().as_deref(),
+            Some(unit),
+            "{path}"
+        );
+    }
+    assert_eq!(
+        build
+            .node("resource_limits.tree_max_depth")
+            .unwrap()
+            .units()
+            .unwrap(),
+        None
+    );
+
+    let scenes = Project::load(root.join("settings/scenes/DIPfile")).unwrap();
+    for (path, unit) in [
+        ("scenes[view-data].width", "px"),
+        ("scenes[feature-distribution].sidebar_width", "px"),
+        ("scenes[plugin-spatiotemporal-subset].west", "deg"),
+        ("scenes[view-3d-volume].pane_a.volume_yaw", "rad"),
+        ("scenes[view-data].settle", "ms"),
+        ("scenes[view-data].timeout", "s"),
+    ] {
+        assert_eq!(
+            scenes.node(path).unwrap().units().unwrap().as_deref(),
+            Some(unit),
+            "{path}"
+        );
+    }
 }
 
 #[test]
