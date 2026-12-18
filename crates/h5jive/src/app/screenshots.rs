@@ -51,6 +51,7 @@ pub(super) struct ScreenshotPane {
     log_scale: bool,
     show_sites: bool,
     opacity: f32,
+    show_fill: bool,
     globe_zoom: f32,
     volume_zoom: f32,
     volume_yaw: f32,
@@ -192,6 +193,7 @@ pub(super) fn load_scenes(path: &Path) -> Result<Vec<ScreenshotScene>, AnyError>
                 log_scale: boolean("log_scale")?,
                 show_sites: boolean("show_sites")?,
                 opacity: decimal(&format!("{key}.opacity"))?,
+                show_fill: boolean("show_fill")?,
                 globe_zoom: decimal(&format!("{key}.globe_zoom"))?,
                 volume_zoom: decimal(&format!("{key}.volume_zoom"))?,
                 volume_yaw: decimal(&format!("{key}.volume_yaw"))?,
@@ -843,6 +845,11 @@ impl App {
         });
         self.pane.volume.opacity = pane.opacity;
         self.pane.volume.draft_opacity = pane.opacity;
+        if pane.show_fill {
+            self.pane.value_visibility.fill = true;
+            self.pane.volume.visibility.fill = true;
+            self.pane.geo.visibility.fill = true;
+        }
         self.pane.geo.map_log_scale = pane.log_scale;
         self.pane.geo.globe_log_scale = pane.log_scale;
         self.pane.geo.globe_zoom = pane.globe_zoom;
@@ -1550,7 +1557,7 @@ mod tests {
         let path = bundled_scenes();
         let standalone = load_scenes(&path).unwrap();
         let project = load_scenes(&path.with_file_name("DIPfile")).unwrap();
-        assert_eq!(standalone.len(), 22);
+        assert_eq!(standalone.len(), 23);
         assert_eq!(
             standalone
                 .iter()
@@ -1996,6 +2003,16 @@ mod tests {
         assert_eq!(app.pane.applied_table.as_ref().unwrap().row_axis, Some(0));
         assert_eq!(app.pane.applied_table.as_ref().unwrap().column_axis, 1);
 
+        let statistics = find("feature-statistics");
+        assert_eq!(statistics.region, "details");
+        assert_eq!(statistics.details_tab, "statistics");
+        assert!(statistics.details_fraction > 0.0);
+        assert_eq!(statistics.settings_files.len(), 2);
+        assert_eq!(statistics.settings().unwrap().details_max_width, 540.0);
+        let mut app = scene_app(statistics);
+        app.configure_screenshot(statistics.clone()).unwrap();
+        assert_eq!(app.dataset.details_tab, DetailsTab::Statistics);
+
         let color_range = find("feature-color-range");
         assert_eq!(color_range.region, "figure");
         assert_eq!(color_range.settings_files.len(), 2);
@@ -2015,6 +2032,8 @@ mod tests {
         assert_eq!(app.pane.view, ViewMode::Slice2d);
         assert_eq!(app.pane.applied_table.as_ref().unwrap().row_axis, Some(0));
         assert_eq!(app.pane.applied_table.as_ref().unwrap().column_axis, 1);
+        assert!(app.pane.heatmap.log_scale);
+        assert!(app.pane.value_visibility.fill);
 
         let drag = find("feature-drag-and-drop");
         assert!(drag.file_drop);

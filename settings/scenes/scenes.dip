@@ -244,12 +244,12 @@ scenes[feature-statistics] : screenshot_scene
   dataset = "/air_temperature"
   details_tab = "statistics"
   details_fraction = 0.90
-  sidebar_width = 450
+  sidebar_width = 580
   region = "details"
   output = "../../assets/feature-statistics.png"
-  settings_file = "viewer.dip"
+  settings_file = "viewer.dip, statistics_wide.dip"
   width = 1600
-  height = 1750
+  height = 1320
   gui_scale = 1.5
   pane_a
     view = "data"
@@ -281,6 +281,7 @@ scenes[feature-value-filters] : screenshot_scene
     row_axis = 0
     column_axis = 1
     log_scale = true
+    show_fill = true
 
 scenes[feature-drag-and-drop] : screenshot_scene
   file = "../../examples/satellite/gome2_band3_20130106_gome.nc"

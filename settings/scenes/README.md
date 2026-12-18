@@ -19,6 +19,8 @@ configuration, and scene files are not merged into released settings.
   local layout.
 - `quart_color_range.dip` supplies the Quart color-range override for the
   color-range feature capture.
+- `statistics_wide.dip` widens the capture-only details table so every
+  statistics row and long label fits without wrapping.
 
 The runner drives the normal GUI into an offscreen texture, loads the requested
 files read-only, waits for the view to settle, and writes the PNG. It does not
@@ -35,7 +37,8 @@ for the full set of options and ranges.
 `settings_file` accepts a comma-separated list of DIPL files applied in order.
 For example, `feature-color-range` loads `viewer.dip, quart_color_range.dip` so
 the shared appearance remains consistent while the colorbar starts in Quart
-mode.
+mode. Figure panes can set `show_fill = true` when a capture should start with
+fill-value cells visible instead of the viewer's hidden-by-default state.
 
 ## Semantic regions
 

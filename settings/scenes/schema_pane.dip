@@ -31,6 +31,9 @@ opacity float = 0.5
   ?descr "Map/globe data opacity and 3D voxel opacity."
   !condition ({.} > 0 && {.} <= 1)
 
+show_fill bool = false
+  ?descr "Start figure screenshots with fill-value cells visible. Fill cells are hidden by default in the viewer."
+
 globe_zoom float = 1.0
   ?descr "Globe camera magnification."
   !condition ({.} >= 0.55 && {.} <= 64)
