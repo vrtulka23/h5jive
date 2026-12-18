@@ -1,7 +1,26 @@
 # Plugin Lab
 
-Plugin Lab is H5Jive's collection of optional, source-level extensions. The
-path comparison plugin compares paths in the loaded files A and B. It labels a
+Plugin Lab is H5Jive's collection of optional, source-level extensions. Plugins
+use the same File A and File B slots, file trees, and dataset access as the
+inspector, so a plugin result can be opened in the core views or used as the
+next selection.
+
+Open **Plugin Lab** in the top mode bar. Choose a plugin using its icon in the
+vertical tab rail on the left. Use **Help → Help for current section** for the
+active plugin's instructions. The help is grouped into broad task-focused
+sections, and plugin-specific colors and icons are explained there.
+
+## Bundled tools
+
+- [A/B path comparison](#ab-path-comparison): align two files by path, inspect differences, verify values, and copy selected content.
+- [Dataset value comparison](#dataset-value-comparison): compare matching numeric arrays as a difference or ratio heatmap.
+- [Dataset manipulation](#dataset-manipulation): slice an array or combine two compatible arrays into a new dataset.
+- [Spatiotemporal subset](#spatiotemporal-subset): select indexed products, preview coverage, and export a smaller NetCDF-4 file.
+- [DIPL data pattern](#dipl-data-pattern): export a strict structural pattern and compare a file against it.
+
+## A/B path comparison
+
+The path comparison plugin compares paths in the loaded files A and B. It labels a
 path **Same metadata** when object kind, dataset shape and datatype, and
 displayed attribute values match, **Different metadata** when they do not, and
 **Only A/B** when the path is absent from one file. The path status never reads
@@ -19,7 +38,7 @@ shows the combined state: use it to compare unchecked values or to resolve a
 difference by replacing the whole object. An equal value check adds a compact
 content hash beside Values; hover it for the full hash.
 
-## Try the demo
+### Try the A/B demo
 
 From the repository root:
 
@@ -31,13 +50,6 @@ cargo run -p h5jive -- examples/plugins/path_comparison/plugin_demo_a.hdf5 examp
 When fewer than two files are loaded, the path comparison panel's **Load
 example files A and B** button loads both demo files into the A and B slots.
 
-Open **Plugin Lab** in the top mode bar. Both files are loaded through H5Jive's
-normal file slots, so plugins use the same file trees and dataset access as the
-inspector. Choose a plugin using its icon in the vertical tab rail on the left.
-Use **Help → Help for current section** for the active plugin's instructions.
-The help is grouped into a few broad task-focused sections, and the path
-comparison help includes an icon and color legend for every path kind and
-comparison status.
 The A and B panels share one scrollable row grid, keeping matching paths aligned
 as you scroll. Status icons indicate a match, a metadata difference, a path
 present on only one side, or metadata that could not be read. Hover an icon for
@@ -90,7 +102,7 @@ rather than merging individual attributes. Use the per-attribute status icons
 for attribute-only resolution. References elsewhere in the destination file to
 the old object may need review.
 
-## Compare dataset values
+## Dataset value comparison
 
 The second plugin compares numerical datasets from either loaded file: A/B,
 A/A, and B/B are all supported. It shows only datasets with the same shape as
@@ -128,7 +140,7 @@ cargo run -p h5jive -- examples/plugins/value_comparison/value_demo_a.hdf5 examp
 When fewer than two files are loaded, the value comparison panel's **Load
 example files A and B** button loads both demo files into the A and B slots.
 
-## Export a DIPL data pattern
+## DIPL data pattern
 
 The DIPL data pattern plugin exports a strict Level 1 view of an HDF5 or NetCDF
 file: groups, primitive datatypes, exact shapes, attributes, NetCDF dimensions,
@@ -186,7 +198,7 @@ cargo run -p h5jive --example generate_dipl_data_pattern_demo
 cargo run -p h5jive -- examples/plugins/dipl_data_pattern/data_pattern_demo_a.hdf5 examples/plugins/dipl_data_pattern/data_pattern_demo_b.hdf5
 ```
 
-## Create a dataset
+## Dataset manipulation
 
 The Dataset manipulation plugin has its own dataset selection and slice controls.
 Choose **Slice** and set a start (inclusive), stop (exclusive), and step for
@@ -290,7 +302,7 @@ folder button. Typing remains available; the button opens the Files picker.
 For output paths, the picker chooses a folder and filename and returns to the
 calling tool before saving.
 
-## Add a plugin
+## Build a plugin
 
 Coding agents should also read the [plugin agent notes](https://github.com/vrtulka23/h5jive/blob/main/crates/h5jive/src/plugins/AGENTS.md)
 before editing the plugin registry or adding a module.

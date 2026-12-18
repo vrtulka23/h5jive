@@ -18,6 +18,7 @@ use std::{
     error::Error,
     fmt,
     path::{Component, Path, PathBuf},
+    sync::{OnceLock, RwLock},
 };
 pub mod cf;
 mod crs;
@@ -117,7 +118,69 @@ pub fn canonical_path(path: &Path) -> PathBuf {
 
 /// Format a filesystem path for user-visible messages.
 pub fn display_path(path: &Path) -> String {
-    canonical_path(path).display().to_string()
+    let canonical = canonical_path(path);
+    match display_path_replacement()
+        .read()
+        .ok()
+        .and_then(|replacement| replacement.clone())
+    {
+        Some(replacement) => apply_display_path_replacement(&canonical, &replacement)
+            .display()
+            .to_string(),
+        None => canonical.display().to_string(),
+    }
+}
+
+#[derive(Clone)]
+struct DisplayPathReplacement {
+    home_prefix: PathBuf,
+    neutral_prefix: PathBuf,
+}
+
+static DISPLAY_PATH_REPLACEMENT: OnceLock<RwLock<Option<DisplayPathReplacement>>> =
+    OnceLock::new();
+
+fn display_path_replacement() -> &'static RwLock<Option<DisplayPathReplacement>> {
+    DISPLAY_PATH_REPLACEMENT.get_or_init(|| RwLock::new(None))
+}
+
+fn apply_display_path_replacement(
+    canonical: &Path,
+    replacement: &DisplayPathReplacement,
+) -> PathBuf {
+    let Ok(relative) = canonical.strip_prefix(&replacement.home_prefix) else {
+        return canonical.to_path_buf();
+    };
+    if relative.as_os_str().is_empty() {
+        replacement.neutral_prefix.clone()
+    } else {
+        replacement.neutral_prefix.join(relative)
+    }
+}
+
+/// Replace a local home-directory prefix in user-visible paths.
+///
+/// Screenshot processes install this before constructing UI state so captures
+/// never contain the machine's real home directory. Normal launches leave the
+/// replacement unset.
+pub fn set_display_path_replacement(home_prefix: &Path, neutral_prefix: &Path) {
+    let home_prefix = canonical_path(home_prefix);
+    if home_prefix.as_os_str().is_empty() || home_prefix.parent().is_none() {
+        return;
+    }
+    if let Ok(mut replacement) = display_path_replacement().write() {
+        *replacement = Some(DisplayPathReplacement {
+            home_prefix,
+            neutral_prefix: neutral_prefix.to_path_buf(),
+        });
+    }
+}
+
+/// Remove any configured home-directory display replacement.
+pub fn clear_display_path_replacement() {
+    if let Ok(mut replacement) = display_path_replacement().write() {
+        *replacement = None;
+    }
 }
 
 fn lexical_path(path: &Path) -> PathBuf {
@@ -231,6 +294,58 @@ mod path_tests {
         assert!(!displayed
             .components()
             .any(|part| part == Component::ParentDir));
+    }
+
+    struct ReplacementGuard;
+
+    impl Drop for ReplacementGuard {
+        fn drop(&mut self) {
+            clear_display_path_replacement();
+        }
+    }
+
+    #[test]
+    fn display_path_replacement_preserves_suffix_and_component_boundaries() {
+        let home = std::env::temp_dir().join(format!(
+            "h5jive-display-home-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let neutral = if cfg!(windows) {
+            PathBuf::from(r"C:\Users\user")
+        } else {
+            PathBuf::from("/home/user")
+        };
+        set_display_path_replacement(&home, &neutral);
+        let _guard = ReplacementGuard;
+        let canonical_home = canonical_path(&home);
+        let nested = canonical_home.join("Projects").join("h5jive").join("examples");
+        assert_eq!(
+            display_path(&nested),
+            neutral
+                .join("Projects")
+                .join("h5jive")
+                .join("examples")
+                .display()
+                .to_string()
+        );
+        assert_eq!(
+            display_path(&canonical_home),
+            neutral.display().to_string()
+        );
+        let sibling = PathBuf::from(format!("{}2", canonical_home.display()));
+        assert_eq!(
+            display_path(&sibling),
+            canonical_path(&sibling).display().to_string()
+        );
+        let outside = std::env::temp_dir().join("h5jive-display-outside.nc");
+        assert_eq!(
+            display_path(&outside),
+            canonical_path(&outside).display().to_string()
+        );
     }
 
     #[cfg(windows)]

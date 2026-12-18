@@ -1350,7 +1350,7 @@ pub(super) struct Settings {
     pub(super) view_defaults: ViewDefaults,
 }
 
-fn load_runtime_project() -> Result<(Project, PathBuf), Box<dyn std::error::Error>> {
+fn runtime_project_path() -> Result<PathBuf, Box<dyn std::error::Error>> {
     let local_project = std::path::Path::new("settings/runtime/DIPfile");
     // An extracted release keeps its settings tree beside the executable.
     let executable = std::env::current_exe()?;
@@ -1383,10 +1383,15 @@ fn load_runtime_project() -> Result<(Project, PathBuf), Box<dyn std::error::Erro
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile")
     };
     let project = dunce::simplified(&project);
-    let user_directory = user_settings_directory(project);
-    ensure_user_project(project, &user_directory)?;
-    let project_data = load_project_with_user_resources(project, &user_directory)?;
-    Ok((project_data, project.to_path_buf()))
+    Ok(canonical_path(project))
+}
+
+fn load_runtime_project() -> Result<(Project, PathBuf), Box<dyn std::error::Error>> {
+    let project = runtime_project_path()?;
+    let user_directory = user_settings_directory(&project);
+    ensure_user_project(&project, &user_directory)?;
+    let project_data = load_project_with_user_resources(&project, &user_directory)?;
+    Ok((project_data, project))
 }
 
 const USER_DIPFILE: &str = "DIPfile";
@@ -1626,6 +1631,25 @@ pub(super) fn settings_help(path: &str) -> Result<String, Box<dyn std::error::Er
 impl Settings {
     pub(super) fn load() -> Result<Self, Box<dyn std::error::Error>> {
         let (dip, project) = load_runtime_project()?;
+        Self::from_project(dip, project, true)
+    }
+
+    /// Capture scenes use release defaults plus explicit scene overrides,
+    /// without importing or writing personal preferences and resources.
+    pub(super) fn for_screenshot(overrides: &str) -> Result<Self, Box<dyn std::error::Error>> {
+        let project = runtime_project_path()?;
+        let mut dip = Project::new()?;
+        dip.add_project(&project)?;
+        dip.add_override(overrides)?;
+        dip.parse()?;
+        Self::from_project(dip, project, false)
+    }
+
+    fn from_project(
+        dip: Project,
+        project: PathBuf,
+        load_user_state: bool,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         let user_directory = user_settings_directory(&project);
         let values = ViewerValues(&dip);
         let default_view = values.string("application.default_view")?;
@@ -1679,7 +1703,11 @@ impl Settings {
         apply_data_colors(&mut palette, &data_color_profiles[active_data_colors]);
         let settings_root = project.parent().unwrap_or(std::path::Path::new("."));
         let recent_files_cache_path = recent_files_cache_path(&user_directory);
-        let recent_files = read_recent_files_cache(&recent_files_cache_path, RECENT_FILES_LIMIT);
+        let recent_files = if load_user_state {
+            read_recent_files_cache(&recent_files_cache_path, RECENT_FILES_LIMIT)
+        } else {
+            Vec::new()
+        };
         let file_shortcuts = read_file_shortcuts(&dip, settings_root)?;
         let example_files = read_example_files(&project);
         let example_pairs = read_example_pairs(&project);

@@ -28,8 +28,16 @@ the guide at `/guide/`. It runs when the root README, documentation, or website
 changes on `main`.
 
 Page copy for views, features, and plugins lives in `src/data/`; the page
-templates render those catalogs. Keep descriptions aligned with the app and
-link scientific methods to the guide's central methodologies reference.
+templates render those list-based catalogs. The website is the product tour:
+keep catalog entries concise and user-facing, and link task steps, settings,
+format details, and scientific methods to the corresponding guide page. Put
+implementation details, DIPL paths, and source workflows in the guide rather
+than repeating them on the site.
+
+Guide links use the mdBook output under `../guide/` (for example
+`../guide/views.html#3d-projection` and `../guide/dataset-browser.html`).
+When a guide heading changes, update the matching `guide` field in `src/data/`
+and the page templates.
 
 ## Keeping screenshots in sync
 

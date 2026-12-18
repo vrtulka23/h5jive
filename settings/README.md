@@ -16,8 +16,9 @@ a source checkout, while the build project stays in the source tree.
 Start at a project's README to follow the configuration from schema to value
 to Rust consumer. DIPL schemas define types, defaults, and constraints; source
 files provide concrete values. The runtime project also links dataset formats
-to browser sources. See [Settings and formats](../docs/src/settings-and-formats.md)
-for the user-facing workflow.
+to browser sources. See [Find data in the browser](../docs/src/dataset-browser.md)
+for sources and formats and the [settings reference](../docs/src/settings-and-formats.md)
+for user-facing configuration.
 
 With `snt dip format` on `PATH`, compilation checks and formats the `.dip`
 files and `DIPfile`s in `build/` and `runtime/`; local `user/` files are left

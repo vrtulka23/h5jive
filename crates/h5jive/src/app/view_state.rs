@@ -1,4 +1,5 @@
 //! State groups owned by the application shell.
+use super::view_gpu::ViewTexture;
 use super::update::{ReleaseInfo, UpdateCheckRequest, UpdateInstallRequest};
 use super::*;
 use crate::platform::update::InstallOutcome;
@@ -331,8 +332,8 @@ pub(super) struct VolumeState {
     pub(super) refine_generation: Arc<AtomicU64>,
     pub(super) raster_generation: Arc<AtomicU64>,
     pub(super) navigation_at: Option<Instant>,
-    pub(super) raster: Option<(VolumeRasterKey, RegisteredTexture)>,
-    pub(super) overview_raster: Option<(VolumeRasterKey, RegisteredTexture)>,
+    pub(super) raster: Option<(VolumeRasterKey, RegisteredTexture<ViewTexture>)>,
+    pub(super) overview_raster: Option<(VolumeRasterKey, RegisteredTexture<ViewTexture>)>,
     pub(super) raster_job: Option<VolumeRasterJob>,
     pub(super) raster_cancelled: Option<VolumeRasterKey>,
     pub(super) draft_slice: Option<VolumeSlice>,

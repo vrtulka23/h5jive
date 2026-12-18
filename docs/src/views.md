@@ -1,0 +1,362 @@
+# Views and figures
+
+Each view keeps the selected dataset in reach while changing how it is
+displayed. Use [Explore a dataset](exploring-data.md) for the tree, data table,
+metadata, statistics, and Single/Mirror/Dual layouts. Sampling, aggregation, and
+rendering rules live in [Methodologies](methodologies.md).
+
+## Choose a view
+
+| View | Best for |
+| --- | --- |
+| [Data table](exploring-data.md#data-table) | Reading and editing exact source values, sorting axes, and opening statistics or metadata |
+| [3D projection](#3d-projection) | Exploring a numeric volume with depth, rotation, opacity, and axis remapping |
+| [2D slice](#2d-slice) | Reading one plane of an array as a color image |
+| [1D profiles](#1d-profiles) | Following trends, peaks, and gaps along one dimension or comparing several lines |
+| [World map](#world-map) | Viewing geolocated observations on a flat map as points, edges, or filled footprints |
+| [Globe](#globe) | Seeing the global context and rotating a swath on a sphere |
+
+## Shared figure controls
+
+### Value filters and encodings
+
+The value buttons in the right panel filter positive, zero, negative, NaN,
+infinite, and fill values in plot views. They sit above the zoom and legend
+controls. The first row contains **None/All** on the left and **Zero** on the
+right; the second contains **Positive** and **Negative**. **All** shows every
+value class, then changes to **None** to hide them all. The data table always
+shows all values. The colored buttons also identify the special-value colors.
+
+Numeric datasets that declare `scale_factor` or `add_offset` also show a
+**Physical** / **Stored** two-segment selector. Physical mode displays
+`stored * scale_factor + add_offset`; fill and missing markers stay untouched.
+Both options remain visible, the selected segment is highlighted, and clicking
+either segment selects it directly. Plot views place it immediately above the
+**Linear** / **Log** selector beside the color scale. The data table places the
+encoding selector beside **Update**. The initial mode comes from
+`viewer.data.value_encoding` (`physical` by default). Cell edits, Find, and
+Replace require Stored mode so writes remain exact.
+
+### Linear and logarithmic scales
+
+The **Linear** / **Log** selector above the legend or colorbar changes the value
+scale. Logarithmic mode uses positive finite values. Changing the scale resets
+the color range to **Auto** for the newly selected scale.
+
+### Color ranges
+
+In the 2D slice, 3D projection, flat map, and globe, choose **Auto**, **Quart**,
+or **Custom** above the colorbar:
+
+- **Auto** uses the data-derived range.
+- **Quart** uses whole-dataset Q1-Q3 quartiles from the shared statistics
+  calculation. Large datasets may use approximate quartiles.
+- **Custom** opens a compact editor for exact **Vmin** and **Vmax** values.
+
+Clicking the upper or lower numeric limit beside the colorbar opens the same
+editor; **Apply** or Enter commits, **Auto** returns to the automatic range,
+and Esc or clicking outside closes without applying changes. This works even
+when the colorbar drag handles are hidden. Dragging a handle also sets a custom
+range and stretches the colormap between the handles, so values outside clamp
+to the endpoint colors and features inside gain contrast.
+
+A finite dataset whose values are all equal keeps its colorbar: in Linear and
+(for positive values) Log it is drawn as a solid middle-color swatch with one
+exact value label. Missing-value messages appear only when there are no finite
+values, or no positive finite values in Log. Opening Custom on a constant range
+seeds centered `Vmin`/`Vmax` bounds around that value. Changing the selected
+dataset, reloading it, or clearing the selection resets every graphical colorbar
+to **Auto**.
+
+### Resolution
+
+Each graphical view (profiles, 2D slice, 3D projection, flat map, and globe)
+shows a status badge in its upper-right corner. Hovering the badge expands a
+control that switches between **Adaptive** (default) and **Fixed** resolution
+and sets a fixed percentage of native resolution from 1% to 100%. The choice
+applies immediately when a mode button is clicked and when the slider is
+released, and the displayed data reloads.
+
+Adaptive follows zoom and uses coarse overview data while finer detail loads.
+Fixed keeps the requested share of native detail regardless of zoom, which can
+sharpen a zoomed-out view at the cost of wait time. When a compiled resource
+ceiling caps full native resolution, the fixed slider stops at the highest
+available percentage and the expanded control notes that the ceiling must be
+lifted to allow 100%. Initial values come from `resolution_mode` and
+`fixed_resolution_percent` under each view in DIPL.
+
+### Zoom and centering
+
+Each plot view has **Zoom reset** and zoom controls below the value buttons and
+above its legend. They act immediately. **Zoom reset** restores the initial plot
+limits or camera position and orientation. The map and globe also provide
+**Center** to refit the selected dataset extent.
+
+### Labels and hover values
+
+Colorbar headings use the dataset's `long_name`, falling back to **Data
+values**, and append available units in parentheses. Profiles use the same
+value label. Discovered coordinate units appear beside 2D/profile axis names,
+for example **distance (km)**. 3D axes use short labels such as **X: day**,
+**Y: lat**, and **Z: lon**. Dimension selectors and slice controls use short
+coordinate names such as **day**, **lat**, and **lon**. Hover over these
+controls to see the full coordinate long name and units, including long
+time-unit definitions. These metadata tooltips remain available with Tutorial
+tips turned off. Saved figures retain these names and units; long labels wrap
+within the compact legend. Logarithmic scaling is shown by the **Linear / Log**
+selector without adding a suffix to the heading.
+
+Numeric data-value hover tooltips use one structured layout across table cells,
+2D slices, 3D voxels, the world map and globe, and plugin comparison plots. A
+short heading identifies the sample class where relevant, for example
+**Pixel**, **Sampled voxel**, or **Mean map cell**; it is omitted for table cells
+because the cell supplies context. The remaining lines use `Value:`, an optional
+`Unit:`, coordinate lines with the axis name, source index, and cached coordinate
+value where available, and any path-specific details:
+
+```text
+Sampled pixel
+Value: 283.15
+Unit: K
+X: scanline 42 (17.5)
+Y: latitude 12 (52.100 degrees_north)
+```
+
+Coordinate values in parentheses are displayed only when they add information:
+an identity coordinate whose value equals the source index appears as the index
+alone in tables, plot ticks, 3D axes, and tooltip lines. A hover coordinate line
+with a non-unity physical unit keeps the value and unit so the unit is not lost.
+
+Special-value labels such as Fill, NaN, +Inf, and -Inf remain unchanged and omit
+the `Unit:` line. A missing, blank, or unity (`1`) unit is treated as no unit
+everywhere: value labels, hover `Unit:` lines, coordinate units, colorbar
+details, and comparison details omit it. `show_value_units` hides dataset units;
+`show_axis_units` controls coordinate units in axis lines and figure axis names.
+Colorbar range tooltips append available dataset units to both endpoints. See
+[Scientific labels](settings-and-formats.md#scientific-labels) for the label
+settings.
+
+Figure data-value tooltips wait briefly after the pointer enters the figure so
+slow mouse movement does not flash them. The default delay is 250 ms; set
+`viewer.labels.hover_tooltip_delay_ms = 0` to show them immediately. Once a
+tooltip is visible, moving within the same figure updates its values without
+restarting the delay; leaving the figure resets it. Metadata and control
+tooltips remain immediate.
+
+## 3D projection
+
+View numeric voxel data with axis remapping, index ranges, opacity, logarithmic
+coloring, and preset orientations. The displayed side lengths follow each axis's
+pixel count, and a perspective camera makes near faces appear larger than
+distant faces.
+
+### Move and inspect
+
+- Left drag rotates the object.
+- Right or middle drag, or Shift+left drag, moves it.
+- Use **Center object** to reset its position.
+- Rotate, zoom, or narrow the axis ranges to inspect a region.
+
+The last sharp image stays visible while a new angle renders. The completed
+image uses native voxel values when the selected volume fits the exact loader.
+Larger selections use a bounded sampled preview, labeled in the view; crop the
+axis ranges to inspect native voxels. The preview limit is
+`viewer.views.spatial_3d.preview_max_voxels` in DIPL, subject to the compiled
+ceiling in `settings/build/resource_limits.dip`.
+
+### Color and visibility
+
+Linear automatic colors use the central 5–95% of ordinary voxel values so rare
+extremes do not flatten the colors; logarithmic colors use the positive finite
+range. The colorbar shows the selected display range and shares the
+[color-range controls](#color-ranges).
+
+Fill values start hidden in this view; NaN and infinite values start visible.
+Use the value buttons to change their visibility. Special values occupy their
+native voxels and keep their own alpha when ordinary values are made
+transparent. Near voxels keep their full color, while distant voxels are dimmed
+for depth. Lower opacity to see special values behind ordinary data.
+
+### Axes and annotations
+
+All three scene axes share the camera-facing corner as their origin and flip to
+the user-facing side as the view rotates, so the shared origin can be the
+minimum or maximum end of an axis. An edge-on axis in a planar projection stays
+on the camera-facing face. Tick lines point inward toward the voxel volume,
+while labels stay immediately on the outward side of their projected axis and
+relax so crowded labels, origin values, and axis names do not overlap. Scene
+axes are drawn above the volume raster so they remain visible. See
+[3D annotation settings](settings-and-formats.md#layout-and-view-defaults) for
+tick length, label spacing, and axis-label gap.
+
+### Hover values
+
+Hover without pressing a mouse button to inspect the outermost visible voxel
+under the pointer. The tooltip uses the shared structured value layout:
+**Outer voxel** or **Sampled outer voxel**, `Value:`, an optional `Unit:`, then
+X/Y/Z lines with source indexes, coordinate labels, and cached coordinate values
+where available, followed by pinned coordinates. Parenthesized values that
+duplicate the source index are omitted unless a physical coordinate unit is
+shown. The tooltip is hidden immediately on a click and throughout rotation,
+translation, or zoom, and waits for the current image before returning. Sampled
+previews identify the picked source sample. It uses the shared figure hover
+delay; set `viewer.views.spatial_3d.hover_tooltip = false` to disable it.
+
+## 2D slice
+
+Turn two dimensions of a numeric array into a color image while keeping source
+indexes and values in reach. Choose the displayed horizontal and vertical axes
+and pin the remaining dimensions.
+
+Large arrays first show a sampled overview; visible zoom tiles load in the
+background. Automatic colors use the overview range for these arrays, avoiding
+a second full-plane read.
+
+The **Linear** / **Log** selector and **Auto** / **Quart** / **Custom** controls
+follow [Shared figure controls](#shared-figure-controls). Set
+`viewer.views.slice_2d.colorbar_range_drag` to `false` to hide the colorbar
+handles.
+
+Row 0 is shown at the top by default so the image matches the data table; set
+`viewer.views.slice_2d.invert_row_axis` to `false` in DIPL for a conventional
+bottom-left origin. Tick labels show the index first and the coordinate value
+below it only when it differs from the index. Zooming out stops at the full
+slice extent; zoom in further to inspect individual cells. Fill values start
+hidden; use the value buttons to show them.
+
+## 1D profiles
+
+Plot a single line from the selected dataset against an index axis while every
+other dimension is pinned. Choose a comparison axis and indexes to plot multiple
+lines from that same dataset. When the first dimension is time, the initial plot
+axis is the second dimension and time starts pinned.
+
+Long profiles first show sampled source positions while the full line loads.
+The plot badge shows the sample count per line and changes from **Overview** to
+**Envelope** (binned extrema) or **Settled** (native samples). Scroll over the
+graph to zoom at the pointer, drag left to pan, or drag right to select a zoom
+rectangle. Both axes stay inside the full domain; **Zoom reset** restores it.
+After navigation stops, the visible region reloads at finer detail.
+
+Profiles always include valid finite values, independently of the value filters
+in other views. See the [methodology](methodologies.md#data-presentation) for
+sampling and limits. The **Linear** / **Log** selector above the line legend
+changes the value-axis scaling; logarithmic mode uses positive finite values.
+The value origin is at the bottom-left by default; set
+`viewer.views.profiles_1d.invert_value_axis` to `true` in DIPL to draw values
+from top to bottom instead. Descending coordinate axes are still drawn in
+increasing coordinate order.
+
+## World map
+
+View geolocated samples as point locations, pixel edges, or filled pixel
+footprints. Footprint modes require geographic bounds, declared projected
+interval bounds, or explicitly enabled coordinate-edge deduction. Filled
+footprints and 80% opacity are the initial settings when bounds are available.
+Fill values start hidden; use the value buttons to show them.
+
+Three- and four-dimensional datasets open on one leading-axis slice (for example
+time or wavelength); the slider label follows the dimension metadata and `0`
+loads every slice. In 4D data the fourth-axis channel is also pinned. Icon
+buttons to the left of **Update** switch pixel styles immediately.
+
+Wheel zoom is centered on the pointer; drag to pan. Use the zoom arrows or
+select a PICS site to zoom in, or select **Center** to refit the selected
+observations. Latitude and longitude labels mark the visible grid lines, with
+crowded labels omitted automatically; disable them with
+`viewer.views.world_map.grid_labels`.
+
+When the dataset format defines a scan direction, icon buttons switch between
+both, forward, and backward scans and filter loaded pixels immediately. The
+both-directions setting also includes pixels with unknown flag codes. Use one
+direction for statistics and aggregated quantities; mixing forward and backward
+pixels can bias means and counts.
+
+**Data opacity** lets the Earth image show through the observations. The
+**Linear** / **Log** and **Auto** / **Quart** / **Custom** controls follow
+[Shared figure controls](#shared-figure-controls). Press **Update** to apply
+color, opacity, PICS visibility, and the selected leading-axis slice (and, for
+4D data, the pinned fourth-axis channel).
+
+## Globe
+
+Rotate geolocated samples and PICS regions on a sphere by dragging, and zoom
+with the wheel or zoom arrows. Select a PICS site to center it, or use
+**Center** to rotate and fit zoom to the selected observations.
+
+Three- and four-dimensional datasets open on one leading-axis slice (plus the
+pinned fourth-axis channel for 4D). Filled footprints and 80% opacity are the
+initial settings when bounds are available. Fill values start hidden; use the
+value buttons to show them. **Data opacity** controls the transparency of the
+observations.
+
+Latitude and longitude labels follow the visible graticule; when zoomed in
+beyond the globe edge, they snap to the viewport border at the grid crossings.
+Grid lines outside the visible viewport are not labeled. Pixel-style buttons
+apply immediately; color, opacity, PICS, and data controls apply when **Update**
+is clicked. Observation colors follow the active **Appearance > Data colors**
+profile. The **Linear** / **Log** and **Auto** / **Quart** / **Custom** controls
+follow [Shared figure controls](#shared-figure-controls). Scan-direction buttons
+work as on the [world map](#world-map).
+
+## Large geospatial data
+
+For large geolocated datasets, the map and globe first show a labeled sampled
+preview, then replace it with the full map. At reduced detail, bounded pixels
+are grouped into display cells using the arithmetic mean of valid source values;
+this display mean is not weighted by footprint area. As zoom increases, cells
+shrink; at full detail, each source pixel is drawn with its own bounds. Datasets
+without bounds keep point sampling.
+
+Both views auto-fit the selected dataset when it opens or when **Center** is
+clicked; disable initial auto-fit with `viewer.views.world_map.auto_fit` or
+`viewer.views.globe.auto_fit`.
+
+At high magnification the bundled 4096 × 2048 Earth texture becomes visibly
+enlarged. Crossing the default thresholds (flat-map zoom 8, globe zoom 2) opens
+a one-time prompt when no higher-resolution background is configured. Choose
+**Download and use** to fetch the public-domain Natural Earth II 1:10m archive
+on request; H5Jive caches the extracted 21600 × 10800 TIFF under
+`settings/user/.cache/earth_background/` and remembers it in
+`settings/user/overrides.dip`. The same action is available later from
+**Appearance > Download high-resolution Earth background...** until a background
+is available. Afterward, **Appearance > High-resolution Earth background** is a
+checkable switch: uncheck it to return to the bundled texture while keeping the
+downloaded file cached. No download starts automatically, and the loading bubble
+can cancel it. You can also configure your own equirectangular 2:1 image; see
+[Layout and view defaults](settings-and-formats.md#layout-and-view-defaults) for
+the path and cache settings.
+
+## Export a figure
+
+Choose **Files > Save current view...** to save the displayed view as PNG, JPEG,
+or PDF. The dialog also chooses a background that matches the rendered figure
+or is white, and whether to include the title. These defaults come from
+`viewer.export.format`, `viewer.export.white_background`, and
+`viewer.export.include_title`.
+
+The exported figure is composed separately from the application chrome: it
+contains the plot, its colorbar or legend, an optional title, and a caption with
+the source file and dataset path on their own lines, followed by one consolidated
+line containing the dataset shape, relevant axes or map settings, and the UTC
+export time. Menus, navigation buttons, visibility switches, and other controls
+are omitted.
+
+Figures are saved in `viewer.export.figure_directory`. When that setting is
+empty, H5Jive uses the system Pictures folder, falling back to your home folder
+if Pictures is unavailable. Relative setting values and relative filenames in
+the save dialog resolve from your home folder and the configured export folder,
+respectively.
+
+## Colors, samples, and scientific notes
+
+Special values such as NaN, infinities, and fill values use the colors shared
+with the 2D view. In the bundled Band 3 sample, select
+`MODE_NADIR/BAND_3/OBSERVATIONS/radiance`. The map and globe use the accompanying
+latitude, longitude, four-corner bounds, and scan direction datasets.
+
+Projected grids preserve their X/Y dimension order. They use declared cell
+bounds when present and otherwise show centers as points; midpoint footprints
+require the format/layout `deduce_bounds` switch. See the central
+[methodology reference](methodologies.md) for projection validation and
+footprint limitations.

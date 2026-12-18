@@ -23,9 +23,9 @@ H5Jive's file access and visualizations. Try the bundled
 the [Plugin Lab catalog](plugins/README.md).
 
 <p align="center">
-  <a href="assets/readme-dual-view.png"><img src="assets/readme-dual-view.png" width="900" alt="H5Jive dual layout comparing a data table in File A with a globe view in File B, alongside the dataset tree and independent display controls" /></a>
+  <a href="assets/readme-dual-view.png"><img src="assets/readme-dual-view.png" width="900" alt="H5Jive Mirror layout showing the same GOME-2 dataset as a data table and a globe side by side, alongside the dataset tree and independent display controls" /></a>
 </p>
-<p align="center"><small>H5Jive dual layout · <a href="#screenshot-credit">data credit</a></small></p>
+<p align="center"><small>H5Jive Mirror layout · <a href="#screenshot-credit">data credit</a></small></p>
 
 ## Install
 
@@ -182,8 +182,9 @@ The top mode bar offers a dataset browser, a data inspector, and Plugin Lab.
 The [Plugin Lab guide](docs/src/plugin-lab.md) covers A/B path comparison,
 dataset value comparison, dataset manipulation, spatiotemporal subsetting,
 and DIPL data pattern export and comparison.
-The [exploring data guide](docs/src/exploring-data.md) explains the available
-views and controls.
+The [Explore a dataset guide](docs/src/exploring-data.md) covers the tree,
+table, metadata, statistics, and layouts, while [Views and figures](docs/src/views.md)
+explains profiles, slices, 3D projections, maps, globes, and export.
 
 ## Configure data sources
 
@@ -199,8 +200,8 @@ dataset_sources[gome2].root = "/data/GOME2"
 
 Use forward slashes in Windows paths, such as `D:/satellite/GOME`. Dataset
 sources with missing roots remain visible and are marked unavailable. See
-[settings and data formats](docs/src/settings-and-formats.md) for adding
-sources, formats, tags, and product discovery rules.
+[Find data in the browser](docs/src/dataset-browser.md) for adding sources,
+formats, tags, product discovery rules, and supported coordinate layouts.
 
 To hide a bundled source without editing the release-owned defaults, add
 `dataset_sources[<id>].enabled = false` to `settings/user/overrides.dip`.
@@ -248,13 +249,15 @@ cargo run -p h5jive -- --inspect examples/arrays/space_demo.hdf5
 
 ## Documentation
 
-- [Getting started](docs/src/getting-started.md): build, launch, and examples
-- [Exploring data](docs/src/exploring-data.md): views and controls
+- [Getting started](docs/src/getting-started.md): install, update, launch, and examples
+- [Find data in the browser](docs/src/dataset-browser.md): sources, product search, formats, and coordinate requirements
+- [Explore a dataset](docs/src/exploring-data.md): tree, table, editing, statistics, and layouts
+- [Views and figures](docs/src/views.md): profiles, slices, 3D projections, maps, globes, and export
 - [Methodologies](docs/src/methodologies.md): numeric interpretation, coordinates, sampling, aggregation, color mapping, and figure export
 - [Plugin Lab](docs/src/plugin-lab.md): bundled tools and source extensions
 - [View contracts](contracts/README.md): expected behavior and regression sequences for every view
 - [Conformance and scientific assurance](conformance/README.md): versioned requirements, implementation links, named tests, and verification reports
-- [Settings and data formats](docs/src/settings-and-formats.md): DIPL, dataset sources, and format discovery
+- [Settings reference](docs/src/settings-and-formats.md): DIPL, labels, appearance, and view defaults
 - [Architecture](docs/src/development.md): crates, core logic, UI, and performance checks
 - [Troubleshooting](docs/src/troubleshooting.md): common build and data issues
 

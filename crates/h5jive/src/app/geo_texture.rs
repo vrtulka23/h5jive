@@ -1,4 +1,5 @@
 //! App-owned Earth background download, cache, job, and texture lifecycle.
+use super::view_gpu::{ViewGpu, ViewTexture};
 use super::*;
 use crate::rendering::{
     earth::{
@@ -9,7 +10,7 @@ use crate::rendering::{
     },
     textures::{upload_earth_rgba as upload_earth_texture, RegisteredTexture, TextureUploadError},
 };
-use dear_app::{GpuApi, GpuGeneration};
+use dear_app::GpuGeneration;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -24,14 +25,14 @@ const EARTH_BACKGROUND_DOWNLOAD_CANCELLED: &str =
     "High-resolution Earth background download cancelled.";
 
 struct EarthDetailTexture {
-    texture: RegisteredTexture,
+    texture: RegisteredTexture<ViewTexture>,
     bounds: EarthBounds,
     pixels_per_degree: f64,
     requested_pixels_per_degree: f64,
 }
 
 pub(super) struct EarthTexture {
-    base: Option<RegisteredTexture>,
+    base: Option<RegisteredTexture<ViewTexture>>,
     detail: Option<EarthDetailTexture>,
     generation: GpuGeneration,
 }
@@ -48,7 +49,7 @@ pub(super) struct EarthBackgroundDownload {
 }
 
 impl App {
-    pub(super) fn ensure_earth_texture(&mut self, gpu: &mut GpuApi<'_>) {
+    pub(super) fn ensure_earth_texture<G: ViewGpu>(&mut self, gpu: &mut G) {
         self.pane.geo.earth_texture_limit = gpu.device().limits().max_texture_dimension_2d.max(1);
         self.poll_earth_background_download();
         let generation = gpu.generation();
@@ -188,7 +189,7 @@ impl App {
         self.workspace.show_earth_background_download = true;
     }
 
-    fn poll_earth_background(&mut self, gpu: &mut GpuApi<'_>) {
+    fn poll_earth_background<G: ViewGpu>(&mut self, gpu: &mut G) {
         let Some((request, result)) = self
             .pane
             .geo
@@ -722,7 +723,9 @@ fn unique_temp_path(directory: &Path, stem: &str, extension: &str) -> PathBuf {
     ))
 }
 
-fn upload_embedded_earth_texture(gpu: &mut GpuApi<'_>) -> Result<RegisteredTexture, String> {
+fn upload_embedded_earth_texture<G: ViewGpu>(
+    gpu: &mut G,
+) -> Result<RegisteredTexture<ViewTexture>, String> {
     let (width, height, rgba) = embedded_earth_rgba()?;
     upload_earth_rgba(
         gpu,
@@ -733,13 +736,13 @@ fn upload_embedded_earth_texture(gpu: &mut GpuApi<'_>) -> Result<RegisteredTextu
     )
 }
 
-fn upload_earth_rgba(
-    gpu: &mut GpuApi<'_>,
+fn upload_earth_rgba<G: ViewGpu>(
+    gpu: &mut G,
     width: u32,
     height: u32,
     rgba: &[u8],
     label: &'static str,
-) -> Result<RegisteredTexture, String> {
+) -> Result<RegisteredTexture<ViewTexture>, String> {
     upload_earth_texture(gpu, width, height, rgba, label).map_err(|error| match error {
         TextureUploadError::InvalidSize => {
             "the Earth texture pixel buffer has an invalid size".to_owned()

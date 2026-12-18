@@ -9,7 +9,7 @@ import TopNav from '../../components/TopNav.astro';
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#081b2d" />
-    <meta name="description" content="Plugin Lab: extend the open source H5Jive scientific data explorer with your own analysis." />
+    <meta name="description" content="Plugin Lab: compare files, create datasets, export spatiotemporal subsets, and extend H5Jive with your own analysis." />
     <link rel="icon" type="image/png" href="../h5jive-icon.png" />
     <link rel="stylesheet" href="../site.css" />
     <link rel="stylesheet" href="../layout.css" />
@@ -32,14 +32,14 @@ import TopNav from '../../components/TopNav.astro';
           <div class="lab-actions"><a class="button primary" href="#catalog">Explore plugins <span>↓</span></a><a class="text-link" href="#create">Create a plugin <span>→</span></a></div>
         </div>
         <div class="lab-flow" aria-label="Plugin Lab builds on H5Jive's core">
-          <div><span>01 / LOAD</span><strong>HDF5 + NetCDF</strong><small>Use file slots or indexed products</small></div>
-          <div><span>02 / EXTEND</span><strong>Your analysis</strong><small>Keep each tool in its own module</small></div>
-          <div><span>03 / EXPLORE</span><strong>Core views</strong><small>Open a result in the inspector</small></div>
+          <div><span>01 / LOAD</span><strong>HDF5 + NetCDF</strong><small>Use File A and B or indexed products</small></div>
+          <div><span>02 / ANALYZE</span><strong>Your question</strong><small>Add a focused analysis tool</small></div>
+          <div><span>03 / EXPLORE</span><strong>Core views</strong><small>Open and inspect the result</small></div>
         </div>
       </section>
 
       <section id="catalog" class="wrap lab-catalog">
-        <div class="lab-section-heading"><div><p class="eyebrow">THE COLLECTION</p><h2>Available plugins.</h2></div><p>Enable each tool centrally with DIPL. Plugins are compiled from source and kept separate from the core views.</p></div>
+        <div class="lab-section-heading"><div><p class="eyebrow">THE COLLECTION</p><h2>Available plugins.</h2></div><p>All bundled tools are enabled by default. Each one works with the active files and selections, then returns results you can inspect in the core views.</p></div>
         <div class="lab-plugin-sections">
           {pluginPages.map((plugin, index) => (
             <section class={`lab-plugin-section${index % 2 === 1 ? ' lab-plugin-section--reverse' : ''}`} id={plugin.id} aria-labelledby={`plugin-title-${plugin.id}`}>
@@ -53,27 +53,31 @@ import TopNav from '../../components/TopNav.astro';
                 <p class="eyebrow">PLUGIN {String(index + 1).padStart(2, '0')} / {String(pluginPages.length).padStart(2, '0')}</p>
                 <h2 id={`plugin-title-${plugin.id}`}>{plugin.name}<span class="lab-plugin-dot">.</span></h2>
                 <p class="lab-plugin-summary">{plugin.summary}</p>
+                <div class="lab-plugin-workflow-block">
+                  <p class="list-label">TRY IT</p>
+                  <ol class="lab-plugin-workflow">
+                    {plugin.workflow.map((step) => <li>{step}</li>)}
+                  </ol>
+                </div>
                 <ul class="lab-plugin-highlights">
                   {plugin.points.map(([title, body]) => (
                     <li><strong>{title}</strong><span>{body}</span></li>
                   ))}
                 </ul>
-                <div class="lab-plugin-links"><a class="text-link" href={plugin.source}>View source <span aria-hidden="true">↗</span></a><a class="text-link" href={plugin.demo}>Try the demo <span aria-hidden="true">↗</span></a></div>
-                <p class="lab-plugin-setting"><span>USER OVERRIDE</span><code>viewer.plugins.{plugin.setting} = true</code></p>
+                <p class="lab-plugin-note">{plugin.note}</p>
+                <div class="lab-plugin-links"><a class="text-link" href={plugin.guide}>How to use in the guide <span aria-hidden="true">↗</span></a><a class="text-link" href={plugin.demo}>Try the demo <span aria-hidden="true">↗</span></a></div>
               </div>
             </section>
           ))}
         </div>
-        <p class="lab-catalog-note">All bundled plugins are enabled by default. Change their switches in <code>settings/user/overrides.dip</code>. Plugins are compiled into H5Jive; each has its own settings and example workflow. Scientific methods and limitations are documented in the <a href="../guide/methodologies.html">methodologies reference</a>.</p>
+        <p class="lab-catalog-note">Turn tools on or off in the <a href="../guide/settings-and-formats.html#dipl-settings">settings reference</a>. Scientific methods and limitations are documented in the <a href="../guide/methodologies.html">methodologies reference</a>.</p>
       </section>
 
       <section id="create" class="lab-create">
-        <div class="wrap lab-create-grid"><div><p class="eyebrow">FOR SCIENTISTS AND BUILDERS</p><h2>Make the tool<br />you wish existed.</h2><p>You can start with a sample file and a question, even if Rust is new to you. Download the source, add a focused plugin module, give it a DIPL switch, and share it through the Plugin Lab catalog.</p><div class="lab-actions"><a class="button primary" href="https://github.com/vrtulka23/h5jive">Download source <span>↗</span></a><a class="text-link" href="../guide/plugin-lab.html">Read the full plugin guide <span>→</span></a></div></div>
-          <div class="lab-steps"><div><b>01</b><p><strong>Start with one result.</strong> Describe the calculation or comparison you need and the dataset it should use.</p></div><div><b>02</b><p><strong>Build inside Plugin Lab.</strong> Use the shared file API, keep UI and state in <code>crates/h5jive/src/plugins/</code>, and return a selection to reuse core views.</p></div><div><b>03</b><p><strong>Test and submit.</strong> Add a small demo, check known results, then open a pull request for the <a href="https://github.com/vrtulka23/h5jive/tree/main/plugins">small app store</a>.</p></div></div>
+        <div class="wrap lab-create-grid"><div><p class="eyebrow">FOR SCIENTISTS AND BUILDERS</p><h2>Build the tool<br />you wish existed.</h2><p>Start with a sample file and a question, even if Rust is new to you. Add a focused plugin, test it against a result you already know, and share it through the Plugin Lab catalog.</p><div class="lab-actions"><a class="button primary" href="https://github.com/vrtulka23/h5jive">Download source <span>↗</span></a><a class="text-link" href="../guide/plugin-lab.html#build-a-plugin">Read the plugin guide <span>→</span></a></div></div>
+          <div class="lab-steps"><div><b>01</b><p><strong>Start with one result.</strong> Describe the calculation or comparison you need and the dataset it should use.</p></div><div><b>02</b><p><strong>Build inside Plugin Lab.</strong> Reuse H5Jive's file access, selection, and inspector views so the result fits the rest of the app.</p></div><div><b>03</b><p><strong>Test and submit.</strong> Add a small demo, verify known results, then open a pull request for the <a href="https://github.com/vrtulka23/h5jive/tree/main/plugins">Plugin Lab catalog</a>.</p></div></div>
         </div>
       </section>
-
-      <section class="wrap lab-agent"><div><p class="eyebrow">WORKING WITH AN AI CODING AGENT</p><h2>A useful first prompt.</h2><p>Give the agent your goal, a small file, and an expected result. Review the generated code and compare its output with a value you already know.</p></div><blockquote>“Add a Plugin Lab tool that computes the mean of my selected numeric dataset. Reuse H5Jive's data access and inspector views. Keep the code in <code>crates/h5jive/src/plugins/</code>, add a separate DIPL settings file and central enabled switch, create a small demo, and test the result against a known mean.”</blockquote><p class="lab-agent-note">Future coding agents can follow the repository's <a href="https://github.com/vrtulka23/h5jive/blob/main/crates/h5jive/src/plugins/AGENTS.md">plugin notes</a>; humans can start with the <a href="../guide/plugin-lab.html">Plugin Lab guide</a>.</p></section>
     </main>
     <footer class="footer wrap"><a class="brand" href="../"><img class="brand-icon" src="../h5jive.png" width="32" height="32" alt="" /> H5Jive</a><span>Dig into your data.</span><span>© H5Jive contributors</span></footer>
   </body>

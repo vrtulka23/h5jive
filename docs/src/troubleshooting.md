@@ -48,6 +48,10 @@ bounds arrays, declared projected interval bounds, or a format/layout with
 `deduce_bounds = true`. The bundled GOME-2 Band 3 sample is at
 `MODE_NADIR/BAND_3/OBSERVATIONS/radiance`.
 
+See [Coordinate requirements and geography](dataset-browser.md#coordinate-requirements-and-geography)
+for how coordinates and footprints are discovered, and [World map](views.md#world-map)
+for the view controls.
+
 ## Generate API documentation
 
 ```sh

@@ -158,6 +158,7 @@ fn product_column_header(column: ProductColumn) -> (&'static str, f32) {
 }
 
 pub(in crate::app) struct DatasetBrowser {
+    persist_cache: bool,
     sources: Vec<SourceIndex>,
     products_revision: u64,
     selected_source: usize,
@@ -189,7 +190,40 @@ impl DatasetBrowser {
         self.products_revision
     }
 
+    pub(super) fn select_snapshot_source(&mut self, source: usize) {
+        if self.selected_source != source {
+            self.selected_source = source;
+            self.selected_product = None;
+            self.dirty = true;
+        }
+        if self.selected_product.is_none() {
+            self.selected_product = self
+                .products(source)
+                .first()
+                .map(|product| product.relative_path.clone());
+        }
+    }
+
+    pub(super) fn snapshot_ready(&self, source: usize) -> bool {
+        self.selected_source == source
+            && self.selected_product.is_some()
+            && self.sources.get(source).is_some_and(|index| {
+                !index.scan_job.is_busy()
+                    && !index.metadata_job.is_busy()
+                    && index.error.is_none()
+                    && !index.products.is_empty()
+            })
+    }
+
     pub fn new(sources: &[DatasetSource]) -> Self {
+        Self::with_cache(sources, true)
+    }
+
+    pub(super) fn transient(sources: &[DatasetSource]) -> Self {
+        Self::with_cache(sources, false)
+    }
+
+    fn with_cache(sources: &[DatasetSource], persist_cache: bool) -> Self {
         let mut tags: Vec<String> = sources
             .iter()
             .flat_map(|source| source.tags.iter().cloned())
@@ -200,7 +234,7 @@ impl DatasetBrowser {
         let indexes = sources
             .iter()
             .map(|source| {
-                let cached = read_cache(source);
+                let cached = persist_cache.then(|| read_cache(source)).flatten();
                 SourceIndex {
                     products: cached.unwrap_or_default(),
                     fields: source.path_fields,
@@ -218,6 +252,7 @@ impl DatasetBrowser {
             })
             .collect();
         Self {
+            persist_cache,
             sources: indexes,
             products_revision: 0,
             selected_source: 0,
@@ -398,7 +433,7 @@ impl DatasetBrowser {
                     notices.error(format!("Could not save dataset index cache: {error}"));
                 }
             }
-            if index.cache_dirty && !index.cache_write_job.is_busy() {
+            if self.persist_cache && index.cache_dirty && !index.cache_write_job.is_busy() {
                 let config = config.clone();
                 let products = index.products.clone();
                 index

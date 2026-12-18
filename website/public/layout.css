@@ -165,6 +165,13 @@
   color: #5fcfe2;
 }
 
+.list-label {
+  margin: 24px 0 10px;
+  color: #72bcca;
+  font: 10px 'DM Mono', monospace;
+  letter-spacing: .12em;
+}
+
 .section {
   display: block;
   padding-block: 100px 110px;

@@ -1257,6 +1257,7 @@ version = "0.3.1"
 dependencies = [
  "ab_glyph",
  "dear-app",
+ "dear-imgui-wgpu",
  "dear-implot",
  "dunce",
  "flate2",
@@ -1264,6 +1265,7 @@ dependencies = [
  "hdf5-metno",
  "image",
  "libc",
+ "pollster",
  "regex",
  "scinumtools3",
  "scinumtools3-build",

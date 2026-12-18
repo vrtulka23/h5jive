@@ -1,6 +1,22 @@
 //! GPU texture registration and resource lifetime shared by renderers.
 
-use dear_app::{wgpu, ExternalTextureHandle, GpuApi, GpuGeneration};
+use dear_app::{wgpu, GpuGeneration};
+
+pub(crate) trait TextureGpu {
+    type Handle: Copy;
+
+    fn device(&self) -> &wgpu::Device;
+    fn queue(&self) -> &wgpu::Queue;
+    fn generation(&self) -> GpuGeneration;
+    fn register_external_texture(
+        &mut self,
+        view: &wgpu::TextureView,
+    ) -> Result<Self::Handle, String>;
+    fn resolve_external_texture(
+        &self,
+        handle: Self::Handle,
+    ) -> Result<dear_app::imgui::TextureId, String>;
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TextureUploadError {
@@ -9,15 +25,15 @@ pub(crate) enum TextureUploadError {
     Resolve,
 }
 
-pub(crate) struct RegisteredTexture {
+pub(crate) struct RegisteredTexture<H> {
     _texture: wgpu::Texture,
     _view: wgpu::TextureView,
-    _handle: ExternalTextureHandle,
+    _handle: H,
     id: dear_app::imgui::TextureId,
     generation: GpuGeneration,
 }
 
-impl RegisteredTexture {
+impl<H> RegisteredTexture<H> {
     pub(crate) fn id(&self) -> dear_app::imgui::TextureId {
         self.id
     }
@@ -35,10 +51,10 @@ pub(crate) struct RgbaTextureUpload<'a> {
     pub(crate) format: wgpu::TextureFormat,
 }
 
-pub(crate) fn upload_rgba_texture(
-    gpu: &mut GpuApi<'_>,
+pub(crate) fn upload_rgba_texture<G: TextureGpu>(
+    gpu: &mut G,
     upload: RgbaTextureUpload<'_>,
-) -> Result<RegisteredTexture, TextureUploadError> {
+) -> Result<RegisteredTexture<G::Handle>, TextureUploadError> {
     let RgbaTextureUpload {
         label,
         width,
@@ -89,11 +105,11 @@ pub(crate) fn upload_rgba_texture(
     })
 }
 
-pub(crate) fn upload_volume_raster(
-    gpu: &mut GpuApi<'_>,
+pub(crate) fn upload_volume_raster<G: TextureGpu>(
+    gpu: &mut G,
     size: [u32; 2],
     rgba: &[u8],
-) -> Result<RegisteredTexture, TextureUploadError> {
+) -> Result<RegisteredTexture<G::Handle>, TextureUploadError> {
     let [width, height] = size;
     upload_rgba_texture(
         gpu,
@@ -109,13 +125,13 @@ pub(crate) fn upload_volume_raster(
     )
 }
 
-pub(crate) fn upload_earth_rgba(
-    gpu: &mut GpuApi<'_>,
+pub(crate) fn upload_earth_rgba<G: TextureGpu>(
+    gpu: &mut G,
     width: u32,
     height: u32,
     rgba: &[u8],
     label: &'static str,
-) -> Result<RegisteredTexture, TextureUploadError> {
+) -> Result<RegisteredTexture<G::Handle>, TextureUploadError> {
     upload_rgba_texture(
         gpu,
         RgbaTextureUpload {

@@ -14,6 +14,7 @@ mod shell;
 mod state;
 mod update;
 mod value_visibility;
+mod view_gpu;
 mod view_state;
 mod volume_raycast;
 

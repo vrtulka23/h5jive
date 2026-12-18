@@ -103,8 +103,43 @@ The runtime DIPL project is composed with the preserved user project every time
 the application starts. Edit `settings/user/overrides.dip` to change existing
 values such as local dataset roots. Add new sources and formats under
 `settings/user/dataset/` and register them under `code[]` in
-`settings/user/DIPfile`. The
-[settings guide](settings-and-formats.md) explains both workflows.
+`settings/user/DIPfile`. See the [settings reference](settings-and-formats.md)
+and [Find data in the browser](dataset-browser.md) for both workflows.
+
+## Open files
+
+Use **Files** to enter a path or open a file picker, or pass one or two paths on
+the command line. Both file trees remain available in the sidebar, and clicking
+the file name under **File A** or **File B** opens the picker for that tab.
+
+You can also drag one local file at a time over the H5Jive window. Two drop
+panels appear: drop on the left for File A or on the right for File B. If File A
+is empty, a file dropped on B waits until A is loaded. Native file drops are
+supported on macOS, Windows, and Linux X11. The current window library does not
+deliver file-drop events on Wayland; use the file picker there. For an H5Jive
+window forwarded over SSH, the dropped path must exist on the remote machine;
+dragging a file that exists only on your local computer does not transfer its
+contents. See [File drops on Linux](#file-drops-on-linux) for display details.
+
+### Try the examples
+
+Installed releases include the general, metadata, satellite, climate, and
+Plugin Lab fixtures. Open them from **Files → Example files**. Single-file
+examples load into A and clear B; comparison examples fill both A and B.
+
+The bundled `examples/arrays/space_demo.hdf5` contains 1D–4D datasets. The
+bundled `examples/satellite/gome2_band3_20130106_gome.nc` contains a sample
+extracted from a real GOME-2 Level 1B product. Select
+`MODE_NADIR/BAND_3/OBSERVATIONS/radiance` and open the world map or globe to
+inspect its geolocated pixels. The sample retains all 625 scan lines, 32 ground
+pixels, four-corner bounds, scan direction, and 64 radiance channels. See its
+[data attribution and licence](https://github.com/vrtulka23/h5jive/blob/main/examples/satellite/LICENSE.md).
+
+The bundled `examples/climate/tmmn_2025.nc` contains two consecutive full-CONUS
+days of GridMET daily minimum temperature. It preserves the packed `ushort`
+storage, scale factor, offset, fill values, and descending latitude, so it
+exercises both physical/stored value switching and fill handling. See its
+[data licence and citation](https://github.com/vrtulka23/h5jive/blob/main/examples/climate/LICENSE.md).
 
 ## Requirements
 
@@ -222,7 +257,7 @@ older binaries can report `incompatible_surface_backends: Backends(GL)` even
 with working Mesa llvmpipe. Upgrade or rebuild those binaries before repeating
 the software-rendering test. The display still needs EGL window support.
 
-## Build and launch
+## Build and launch from source
 
 From the repository root:
 
@@ -241,36 +276,5 @@ selected.
 available options. `SNT3_PREFIX` and `SNT3_BUILD_DIR` can select an external
 native SNT3 build. On Windows, source `scripts/stage-snt3-sdk.sh` from an MSYS2
 shell before Cargo to build the HDF5 adapter against the same shared HDF5 used by
-the rest of the application.
-You can also set or replace input file A and B from the **Files** menu while
-the viewer is running. Enter a path or click the folder icon to open the file
-picker. Both file trees remain available in the sidebar, where clicking the
-file name also opens the picker for that tab.
-You can also drag one local file at a time over the H5Jive window. Two drop panels appear:
-drop on the left for File A or on the right for File B. If File A is empty,
-a file dropped on B waits until A is loaded. Native file drops are supported
-on macOS, Windows, and Linux X11. The current window library does not deliver
-file-drop events on Wayland; use the file picker there.
-For an H5Jive window forwarded over SSH, the dropped path must exist on the
-remote machine; dragging a file that exists only on your local computer does
-not transfer its contents.
-
-## Try the examples
-
-Installed releases include the general, metadata, satellite, climate, and
-Plugin Lab fixtures. Open them from **Files → Example files**. Single-file
-examples load into A and clear B; comparison examples fill both A and B.
-
-The bundled `examples/arrays/space_demo.hdf5` contains 1D–4D datasets.
-The bundled `examples/satellite/gome2_band3_20130106_gome.nc` contains a
-sample extracted from a real GOME-2 Level 1B product. Select
-`MODE_NADIR/BAND_3/OBSERVATIONS/radiance` and open the world map or globe to
-inspect its geolocated pixels. The sample retains all 625 scan lines, 32 ground
-pixels, four-corner bounds, scan direction, and 64 radiance channels. See its
-[data attribution and licence](https://github.com/vrtulka23/h5jive/blob/main/examples/satellite/LICENSE.md).
-
-The bundled `examples/climate/tmmn_2025.nc` contains two consecutive full-CONUS
-days of GridMET daily minimum temperature. It preserves the packed `ushort`
-storage, scale factor, offset, fill values, and descending latitude, so it
-exercises both physical/stored value switching and fill handling. See its
-[data licence and citation](https://github.com/vrtulka23/h5jive/blob/main/examples/climate/LICENSE.md).
+the rest of the application. For workspace structure and validation commands,
+see [Architecture and development](development.md).

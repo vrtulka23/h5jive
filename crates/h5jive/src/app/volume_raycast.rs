@@ -1,4 +1,5 @@
 //! App-owned job, cache, and preview coordination for exact volume renders.
+use super::view_gpu::{ViewGpu, ViewTexture};
 use super::*;
 use crate::rendering::{
     textures::{
@@ -6,7 +7,6 @@ use crate::rendering::{
     },
     volume::{pick_volume_voxel, render_exact_volume, VolumeRenderRequest, VolumeVoxelHit},
 };
-use dear_app::GpuApi;
 
 #[derive(Clone, PartialEq)]
 pub(super) struct VolumeRasterKey {
@@ -104,10 +104,10 @@ fn prefer_wider_overview(
 }
 
 fn upload_volume_raster(
-    gpu: &mut GpuApi<'_>,
+    gpu: &mut impl ViewGpu,
     key: &VolumeRasterKey,
     rgba: &[u8],
-) -> Result<RegisteredTexture, String> {
+) -> Result<RegisteredTexture<ViewTexture>, String> {
     upload_rendered_volume(gpu, key.render_size, rgba).map_err(|error| match error {
         TextureUploadError::InvalidSize => {
             "the rendered image size did not match the requested size".to_owned()
@@ -120,7 +120,7 @@ fn upload_volume_raster(
 }
 
 impl App {
-    pub(super) fn poll_volume_raster(&mut self, gpu: &mut GpuApi<'_>) {
+    pub(super) fn poll_volume_raster(&mut self, gpu: &mut impl ViewGpu) {
         if self
             .pane
             .volume

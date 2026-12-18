@@ -1,4 +1,14 @@
-# Earth background texture
+# Repository assets
+
+## Screenshots
+
+The PNG files in this directory are captured from the running app and used by
+the README and website. `screenshot-scenes.dip` records the dataset, view,
+layout, appearance, resolution, range, and presentation settings used for
+each capture. It is a validated DIPL recipe, not a runtime settings file;
+runtime values map to `settings/user/overrides.dip`.
+
+## Earth background texture
 
 `h5jive.icns` and `h5jive.ico` are the platform application icons derived from
 `website/public/h5jive.png`. They are used by the macOS app bundle, the Windows

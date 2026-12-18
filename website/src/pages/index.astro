@@ -38,7 +38,7 @@ import TopNav from '../components/TopNav.astro';
               <a class="text-link" href="./browser/">Dataset Browser <span>→</span></a>
               <a class="text-link" href="./features/">Explore features <span>→</span></a>
             </div>
-            <div class="hero-meta"><span>BUILT WITH RUST</span><i></i><span>HDF5 · NETCDF</span><i></i><span>NATIVE DESKTOP</span></div>
+            <div class="hero-meta"><span>LOCAL FILES</span><i></i><span>HDF5 · NETCDF</span><i></i><span>NATIVE DESKTOP</span></div>
           </div>
         </div>
 
@@ -65,7 +65,7 @@ import TopNav from '../components/TopNav.astro';
       <section id="download" class="downloads wrap">
         <div class="download-heading">
           <div><p class="eyebrow">READY TO RUN</p><h2>Install H5Jive for your account.</h2></div>
-          <p>The install scripts fetch a precompiled build, verify its checksum, and keep local settings across upgrades. Bundled defaults stay in <code>settings/runtime/</code>; overrides, caches, and custom sources stay in <code>settings/user/</code>. No administrator rights or Rust toolchain needed. <a data-release-page href="https://github.com/vrtulka23/h5jive/releases/latest">See release notes <span aria-hidden="true">↗</span></a></p>
+          <p>The install scripts fetch a precompiled build, verify its checksum, and preserve your settings when upgrading. No administrator rights or Rust toolchain needed. <a data-release-page href="https://github.com/vrtulka23/h5jive/releases/latest">See release notes <span aria-hidden="true">↗</span></a> · <a href="./guide/getting-started.html">Installation guide</a></p>
         </div>
         <p class="download-version">Installs the latest published release <span data-release-version></span></p>
         <div class="install-grid">
@@ -73,7 +73,7 @@ import TopNav from '../components/TopNav.astro';
             <span>MACOS / LINUX</span>
             <h3>Install from a terminal</h3>
             <pre><code>curl -fsSL https://raw.githubusercontent.com/vrtulka23/h5jive/main/install.sh | sh</code></pre>
-            <p>Requires <code>curl</code> and <code>tar</code>. Installs under your home directory and adds a launcher at <code>~/.local/bin/h5jive</code>. The same Linux archive is intended for Ubuntu and openSUSE; it needs a usable Vulkan or OpenGL driver. See the <a href="./guide/getting-started.html#linux-graphics-on-suse">Linux graphics guide</a> if startup reports <code>AdapterUnavailable</code>.</p>
+            <p>Requires <code>curl</code> and <code>tar</code>. Installs under your home directory and adds a launcher at <code>~/.local/bin/h5jive</code>. The same Linux archive is intended for Ubuntu and openSUSE; it needs a usable Vulkan or OpenGL driver. See the <a href="./guide/getting-started.html#linux-graphics-on-suse">Linux graphics guide</a> if H5Jive cannot find a graphics adapter.</p>
           </article>
           <article class="install-card">
             <span>WINDOWS / POWERSHELL</span>
@@ -118,9 +118,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\h5jive-install.ps
         <p class="download-note"><strong>Intel Mac support:</strong> v0.2.5 is the final Intel macOS release. Newer releases require Apple Silicon.</p>
         <p class="download-note">All downloads are precompiled. Portable bundles need no installation. <a data-release-checksum href="https://github.com/vrtulka23/h5jive/releases/latest/download/SHA256SUMS">Verify downloads with SHA256SUMS ↗</a></p>
         <div class="perks-grid" aria-label="Why H5Jive">
-          <article class="perk"><span>BUILT WITH DEAR IMGUI</span><h3>Native, responsive UI</h3><p>Plugin panels use the same immediate mode desktop interface as H5Jive's data inspector.</p></article>
+          <article class="perk"><span>LOCAL FILES</span><h3>Your data stays in place</h3><p>H5Jive opens local files directly, with no account, upload, or server required.</p></article>
           <article class="perk"><span>NO ADMIN RIGHTS</span><h3>Install in your space</h3><p>Precompiled downloads run from your own directory. The Windows setup installer uses a per-user install.</p></article>
-          <article class="perk"><span>X11 SUPPORT</span><h3>Work remotely</h3><p>On Linux, H5Jive can use OpenGL for SSH forwarded X11 sessions when a compatible graphics stack is available.</p></article>
+          <article class="perk"><span>REMOTE WORK</span><h3>Use it over SSH</h3><p>On Linux, H5Jive can use OpenGL for SSH forwarded X11 sessions when a compatible graphics stack is available.</p></article>
         </div>
       </section>
 
@@ -131,13 +131,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\h5jive-install.ps
       </section>
 
       <section id="plugins" class="section wrap plugin-section">
-        <div class="section-intro"><div><p class="eyebrow">PLUGIN LAB</p><h2>Your science,<br />inside H5Jive.</h2></div><p class="section-note">Reuse H5Jive's HDF5 and NetCDF access, dataset selection, and visualization. Keep your analysis in its own plugin.</p></div>
+        <div class="section-intro"><div><p class="eyebrow">PLUGIN LAB</p><h2>Go beyond<br />the first look.</h2></div><p class="section-note">Compare two products, inspect value differences, create derived datasets, and export smaller geographic subsets without leaving H5Jive.</p></div>
         <div class="feature-list">
-          <article class="feature"><span class="feature-n">01</span><div><h3>Download the source code</h3><p>Clone the open source project and try the A/B path comparison, dataset value comparison, dataset manipulation, spatiotemporal subset, and DIPL data pattern demos in <code>examples/plugins/</code>.</p></div></article>
-          <article class="feature"><span class="feature-n">02</span><div><h3>Implement your plugin</h3><p>You can ask an AI coding agent: “Add a Plugin Lab tool that shows the mean of my selected HDF5 dataset. Reuse H5Jive's file API and visualization views. Add a separate DIPL setting and an example.” Review and test the generated code with your data; Rust experience is not required to begin.</p></div></article>
-          <article class="feature"><span class="feature-n">03</span><div><h3>Share it with scientists</h3><p>Propose your plugin as a pull request to the <a href="https://github.com/vrtulka23/h5jive/tree/main/plugins">Plugin Lab catalog</a> in the source repository. Other researchers can build on your analysis.</p></div></article>
+          <article class="feature"><span class="feature-n">01</span><div><h3>Compare files with confidence</h3><p>Align A and B by path, inspect metadata and selected values, and copy only the attributes or objects you intend to change.</p></div></article>
+          <article class="feature"><span class="feature-n">02</span><div><h3>Turn data into a smaller product</h3><p>Preview coverage, choose products, dates, variables, and bounds, then write a compact NetCDF-4 file for further analysis.</p></div></article>
+          <article class="feature"><span class="feature-n">03</span><div><h3>Bring your own analysis</h3><p>Bundled tools are open source. Add a focused plugin that reuses H5Jive's file access and views, then share it through the catalog.</p></div></article>
         </div>
-        <div class="plugin-actions"><a class="button primary" href="./plugins/">Explore Plugin Lab <span>→</span></a><a class="text-link" href="./guide/plugin-lab.html">Build and submit a plugin <span>→</span></a></div>
+        <div class="plugin-actions"><a class="button primary" href="./plugins/">Explore Plugin Lab <span>→</span></a><a class="text-link" href="./guide/plugin-lab.html">Read the plugin guide <span>→</span></a></div>
       </section>
 
       <section class="closing wrap"><img class="closing-icon" src="./h5jive.png" width="82" height="82" alt="" /><div><p class="eyebrow">OPEN THE PROJECT</p><h2>Start with a dataset.<br /><em>See where it leads.</em></h2></div><div class="closing-actions"><a class="button primary" href="./guide/">Read the guide <span>→</span></a><a class="text-link" href="https://github.com/vrtulka23/h5jive">Browse source <span>↗</span></a></div></section>
