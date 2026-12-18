@@ -318,6 +318,26 @@ pub(in crate::app) fn begin_property_table<'ui>(
     key_label: &str,
     max_width: f32,
 ) -> Option<dear_app::imgui::TableToken<'ui>> {
+    begin_property_table_with_min_key_width(ui, id, key_label, max_width, 0.0)
+}
+
+pub(in crate::app) fn required_property_key_width(ui: &Ui, labels: &[&str]) -> f32 {
+    labels
+        .iter()
+        .map(|label| ui.calc_text_size(*label)[0])
+        .fold(0.0, f32::max)
+        + 2.0 * TABLE_CELL_PADDING[0]
+        + 1.0
+}
+
+/// Property table variant for panels with known long labels such as Statistics.
+pub(in crate::app) fn begin_property_table_with_min_key_width<'ui>(
+    ui: &'ui Ui,
+    id: &str,
+    key_label: &str,
+    max_width: f32,
+    min_key_width: f32,
+) -> Option<dear_app::imgui::TableToken<'ui>> {
     let table = ui.begin_table_with_flags(
         id,
         2,
@@ -326,7 +346,13 @@ pub(in crate::app) fn begin_property_table<'ui>(
             .sizing_policy(TableSizingPolicy::FixedFit),
     )?;
     let width = ui.content_region_avail()[0].min(max_width);
-    let key_width = (width * 0.36).clamp(50.0, 108.0);
+    let default_key_width = (width * 0.36).clamp(50.0, 108.0);
+    let key_width = if min_key_width > default_key_width {
+        let available_for_key = (width - 2.0 * PANEL_GAP - 96.0).max(default_key_width);
+        min_key_width.min(available_for_key)
+    } else {
+        default_key_width
+    };
     ui.table_setup_column_fixed_width(key_label, TableColumnFlags::NONE, key_width);
     ui.table_setup_column_fixed_width(
         "Value",
@@ -558,7 +584,7 @@ mod tests {
                     detail_row(&ui, "Shape", "None");
                 }
                 let short_height = ui.cursor_screen_pos()[1] - start[1];
-                for (index, key) in ["Compression / filters", "Outliers (approx.)"]
+                for (index, key) in ["Compression / filters", "# Outliers (approx.)"]
                     .into_iter()
                     .enumerate()
                 {
@@ -571,6 +597,51 @@ mod tests {
                     assert!(
                         long_height > short_height + line_height * 0.5,
                         "long property key {key:?} should wrap instead of clipping"
+                    );
+                }
+            });
+    }
+
+    #[test]
+    fn statistics_key_column_fits_outlier_label_on_one_line() {
+        let mut context = context();
+        let settings = Settings::load().unwrap();
+        let ui = context.frame();
+        let _style = apply_gui_style(&ui, &settings);
+        let outlier = "# Outliers (approx.)";
+        let compression = "Compression / filters";
+        let min_key_width = required_property_key_width(&ui, &[outlier, compression]);
+        ui.window("Statistics key column")
+            .size([300.0, 300.0], Condition::Always)
+            .build(|| {
+                fn height(
+                    ui: &Ui,
+                    start: [f32; 2],
+                    id: &str,
+                    key: &str,
+                    min_key_width: f32,
+                ) -> f32 {
+                    ui.set_cursor_screen_pos(start);
+                    if let Some(_table) = begin_property_table_with_min_key_width(
+                        ui,
+                        id,
+                        "Statistic",
+                        420.0,
+                        min_key_width,
+                    ) {
+                        detail_row(ui, key, "None");
+                    }
+                    ui.cursor_screen_pos()[1] - start[1]
+                }
+
+                let start = ui.cursor_screen_pos();
+                let short_height = height(&ui, start, "Short", "Shape", min_key_width);
+                for (index, key) in [outlier, compression].into_iter().enumerate() {
+                    let long_height =
+                        height(&ui, start, &format!("Long{index}"), key, min_key_width);
+                    assert!(
+                        (long_height - short_height).abs() < 0.5,
+                        "{key:?} should fit on one line in the statistics key column"
                     );
                 }
             });

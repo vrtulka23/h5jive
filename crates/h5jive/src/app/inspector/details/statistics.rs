@@ -46,11 +46,14 @@ impl App {
                 return;
             }
         };
-        if let Some(_table) = begin_property_table(
+        let min_key_width =
+            required_property_key_width(ui, &["Compression / filters", "# Outliers (approx.)"]);
+        if let Some(_table) = begin_property_table_with_min_key_width(
             ui,
             "statistics_rows",
             "Statistic",
             self.settings.details_max_width,
+            min_key_width,
         ) {
             detail_row(ui, "Shape", format!("{:?}", statistics.info.shape));
             detail_row(
