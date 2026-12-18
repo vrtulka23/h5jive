@@ -22,12 +22,13 @@ impl App {
             );
             return;
         }
+        let requested = (selection.clone(), self.dataset_version(selection.file));
         self.poll_statistics(&selection);
-        if self.dataset.statistics_cache.is_none() {
+        let Some(result) = self.dataset.statistics_cache.get(&requested) else {
             return;
-        }
-        let statistics = match self.dataset.statistics_cache.as_ref().unwrap() {
-            Ok(statistics) => statistics,
+        };
+        let analysis = match result {
+            Ok(analysis) => analysis,
             Err(err) => {
                 inline_error(
                     ui,
@@ -37,6 +38,7 @@ impl App {
                 return;
             }
         };
+        let statistics = &analysis.statistics;
         if statistics.valid == 0 {
             empty_state(
                 ui,
@@ -45,17 +47,7 @@ impl App {
             );
             return;
         }
-        if self.dataset.distribution_cache.is_none() {
-            return;
-        }
-        match self.dataset.distribution_cache.as_ref().unwrap() {
-            Ok(distribution) => draw_distribution(ui, &statistics, distribution, &self.settings),
-            Err(err) => inline_error(
-                ui,
-                &self.settings.palette,
-                format!("Distribution unavailable: {err}"),
-            ),
-        }
+        draw_distribution(ui, statistics, &analysis.distribution, &self.settings);
     }
 }
 

@@ -2,7 +2,7 @@
 use super::*;
 
 /// The contents and numeric interpretation of a loaded file.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct DatasetVersion {
     pub(crate) revision: u64,
     pub(crate) encoding: h5jive_data::ValueEncoding,

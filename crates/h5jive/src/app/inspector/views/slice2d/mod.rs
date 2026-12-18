@@ -305,13 +305,23 @@ impl App {
         }
         let captured = resolution_captures_pointer(ui, &self.pane.heatmap.resolution);
         let large_plane = native_cells > max_cells;
-        let automatic = self.pane.heatmap.colorbar.is_auto(&self.settings);
+        let log_scale = self.pane.heatmap.log_scale;
+        let wants_quartiles = self.pane.heatmap.colorbar.wants_quartiles(&self.settings);
+        let quartile_range = if wants_quartiles {
+            self.poll_statistics_quartiles(selection)
+        } else {
+            None
+        };
+        let automatic =
+            self.pane
+                .heatmap
+                .colorbar
+                .needs_auto_range(&self.settings, quartile_range, log_scale);
         if large_plane {
             self.pane.heatmap.range_job.cancel();
         } else {
             self.poll_heatmap_range(selection, shape, &slice, automatic);
         }
-        let log_scale = self.pane.heatmap.log_scale;
         let range_key = HeatmapRangeKey {
             version: self.dataset_version(selection.file),
             file: selection.file,
@@ -345,11 +355,12 @@ impl App {
                 .and_then(|(_, result)| result.as_ref().ok())
                 .and_then(|ranges| ranges.select(log_scale))
         };
-        let mut resolved =
-            self.pane
-                .heatmap
-                .colorbar
-                .resolve(&self.settings, auto_range, log_scale);
+        let mut resolved = self.pane.heatmap.colorbar.resolve(
+            &self.settings,
+            auto_range,
+            quartile_range,
+            log_scale,
+        );
         let mut display_range = resolved.range;
         let idle_plot_bg = self.settings.palette.background;
         let axis_hover = self.settings.palette.view_selected;
@@ -989,7 +1000,6 @@ impl App {
                 id: "heatmap",
                 origin: legend.origin,
                 size: legend.size,
-                bottom_reserve: 0.0,
                 value_units: value_units.as_deref(),
                 state: &mut self.pane.heatmap.colorbar,
                 resolved: &mut resolved,
@@ -1175,7 +1185,7 @@ mod tests {
             .unwrap();
         drop(file);
         let mut settings = Settings::load().unwrap();
-        settings.heatmap_auto_range = false;
+        settings.heatmap_range_preference = ColorRangePreference::Fixed;
         let selection = Selection {
             file: 0,
             path: "/values".into(),

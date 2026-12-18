@@ -16,13 +16,13 @@ invert_row_axis bool = true
   !setup
 
 range_mode str = "auto"
-  ?descr "Choose the data-derived or fixed numeric color range."
-  !options ["auto", "fixed"]
-  !labels ["Automatic data range", "Fixed numeric range"]
+  ?descr "Choose the data-derived, Q1-Q3 quartile, or custom numeric color range."
+  !options ["auto", "quart", "fixed"]
+  !labels ["Automatic data range", "Q1-Q3 quartile range", "Custom numeric range"]
   !setup
 
 colorbar_range_drag bool = true
-  ?descr "Allow dragging the upper and lower colorbar handles to set a fixed display range in figure views."
+  ?descr "Allow dragging the upper and lower colorbar handles to set a custom display range in figure views."
   !setup
 
 cell_size int = 2
@@ -30,12 +30,12 @@ cell_size int = 2
   !condition ({.} >= 1 && {.} <= 64)
 
 value_min float = -1.0
-  ?descr "Lower color limit when range_mode is fixed."
+  ?descr "Lower custom color limit when range_mode is fixed."
   !condition (all_finite({.}) && {.} < {.value_max})
   !setup
 
 value_max float = 1.0
-  ?descr "Upper color limit when range_mode is fixed."
+  ?descr "Upper custom color limit when range_mode is fixed."
   !condition (all_finite({.}) && {.} > {.value_min})
   !setup
 

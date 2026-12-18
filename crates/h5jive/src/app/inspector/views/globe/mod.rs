@@ -666,6 +666,14 @@ impl App {
             max_points,
             key,
         } = self.prepare_geo_figure(GeoFigureKind::Globe);
+        let quartile_selection = source.as_ref().map(|source| source.selection.clone());
+        let quartile_range = if self.pane.geo.globe_colorbar.wants_quartiles(&self.settings) {
+            quartile_selection
+                .as_ref()
+                .and_then(|selection| self.poll_statistics_quartiles(selection))
+        } else {
+            None
+        };
         let Some(layout) = geo_figure_layout(
             ui,
             &self.settings,
@@ -902,11 +910,12 @@ impl App {
         let auto_range = map_data
             .and_then(|result| result.as_ref().ok())
             .and_then(|data| data.ranges.select(log_scale));
-        let mut resolved =
-            self.pane
-                .geo
-                .globe_colorbar
-                .resolve(&self.settings, auto_range, log_scale);
+        let mut resolved = self.pane.geo.globe_colorbar.resolve(
+            &self.settings,
+            auto_range,
+            quartile_range,
+            log_scale,
+        );
         let range = resolved.range;
         let hover_heading = map_data
             .and_then(|result| result.as_ref().ok())

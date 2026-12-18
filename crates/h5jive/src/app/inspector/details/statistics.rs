@@ -29,13 +29,14 @@ impl App {
             }
             Kind::Dataset { .. } => {}
         }
+        let requested = (selection.clone(), self.dataset_version(selection.file));
         self.poll_statistics(&selection);
         self.ensure_attributes_loaded(&selection);
-        let Some(result) = &self.dataset.statistics_cache else {
+        let Some(result) = self.dataset.statistics_cache.get(&requested) else {
             return;
         };
         let statistics = match result {
-            Ok(statistics) => statistics,
+            Ok(analysis) => &analysis.statistics,
             Err(err) => {
                 inline_error(
                     ui,

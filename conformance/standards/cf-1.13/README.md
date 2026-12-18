@@ -19,7 +19,7 @@ or a requirement to add unsupported scientific workflows.
 | NetCDF default fills and implicit validity | Tested for backend interpretation | Type-specific NUG rules, floating-point spacing, signed-byte exception; plain HDF5 remains unaffected |
 | Exact 64-bit missing markers / validity | Tested in CF region API and statistics | Masking occurs before f64 conversion; returned numeric values remain f64 and may be rounded |
 | Wide integer subset exports | Restricted and tested | Masks are compared as integers. Valid 64-bit values not exactly representable as doubles are rejected before publication |
-| Scientific figure labels | Tested for existing inspector workflows | Available long names, dataset units, and discovered axis units are displayed and retained in figures; unity (`1`) and blank units are treated as absent; coordinate values equal to their source index are omitted from table, plot, 3D-axis, and hover labels; the shared structured data-value hover layout, delayed figure hover dwell/reset behavior, tree metadata tooltips, wrapping, pane isolation, and reloads are covered. No unit conversion or validation |
+| Scientific figure labels | Tested for existing inspector workflows | Available long names, dataset units, and discovered axis units are displayed and retained in figures; unity (`1`) and blank units are treated as absent; coordinate values equal to their source index are omitted from table, plot, 3D-axis, and hover labels; the shared structured data-value hover layout, delayed figure hover dwell/reset behavior, tree metadata tooltips, wrapping, pane isolation, and reloads are covered. Figure colorbars use shared Auto/Quart/Custom range modes; Quart reuses the Statistics/Distribution cache, and the control spacing and bottom alignment apply to all figure views, including 3D. No unit conversion or validation |
 | GUI missing-value classification | Tested | Tables/scalars, profiles, heatmaps, volumes, and shared world/globe data use explicit validity. Sampling, profile zoom-window reads, aggregation, and map caches preserve it |
 | Regular 1D geographic axes and static geolocated swaths | Supported, with focused tests | Generic NetCDF/CF dimension coordinates, geographic aliases and explicit / ancestor references take precedence; DIPL fills nonstandard metadata. No dimension-aware lateral lookup |
 | Projected Transverse Mercator / UTM grids | Supported for map and globe geolocation | Reads CF `grid_mapping` WKT or CF Transverse Mercator parameters and 1D projected x/y axes, then converts cell centers and corners to longitude/latitude. Both spatial orders use dimension identity. Declared bounds take precedence; midpoint deduction requires `deduce_bounds = true`, and gaps are not aggregated into rectangles. Axis units must be metres or kilometres; CF offsets follow each axis's units. WKT uses metres/degrees, WGS 84 and Greenwich. Other datums, units, ellipsoids and projections are rejected rather than transformed |
@@ -207,6 +207,22 @@ hover lines, while distinct values and physical units remain visible.
 `hover_tooltip_delay_defaults_to_250_ms` and
 `viewer_schema_bounds_hover_tooltip_delay` check the DIPL default and 0–2000
 range.
+
+Colorbar range-mode evidence includes
+`colorbar_range_buttons_select_auto_quartile_and_custom`,
+`quartile_color_range_uses_q1_q3_and_falls_back_while_pending`,
+`switching_linear_and_log_resets_fixed_colorbar_limits`, and
+`colorbar_handles_drag_independently_and_scale_the_colormap`.
+`quartile_range_reuses_the_shared_statistics_cache` and
+`quartile_cache_isolates_dual_selections_and_invalidates` check that Quart
+reuses the Statistics tab analysis, isolates dual-pane selections, and
+invalidates with the dataset version and value encoding.
+`changing_dataset_resets_all_colorbar_ranges_to_auto` and
+`reloading_or_clearing_the_dataset_resets_colorbar_ranges_to_auto` check reset
+behavior. `colorbar_controls_keep_padding_and_align_with_the_figure_bottom`
+checks the shared control padding and bottom alignment used by the 3D view,
+and `colorbar_range_mode_accepts_quart_via_dipl` checks the `quart` schema
+value. These controls change presentation only.
 
 Profile navigation evidence includes
 `profile_zoom_window_recovers_native_samples_and_preserves_cf_masks`, the three

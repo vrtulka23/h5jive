@@ -220,13 +220,13 @@ pub(super) fn draw_value_encoding_toggle(
     tutorial_tips: bool,
     id: &str,
 ) -> bool {
-    let mut stored = *encoding == ValueEncoding::Stored;
-    let changed = draw_segmented_toggle(
+    let current = usize::from(*encoding == ValueEncoding::Stored);
+    let clicked = draw_segmented_toggle(
         ui,
         id,
         ui.cursor_screen_pos(),
         width,
-        &mut stored,
+        current,
         VALUE_ENCODING_LABELS,
         [
             "Apply scale_factor and add_offset to stored samples.",
@@ -234,20 +234,21 @@ pub(super) fn draw_value_encoding_toggle(
         ],
         tutorial_tips,
     );
-    if changed {
-        *encoding = if stored {
+    if let Some(index) = clicked.filter(|&index| index != current) {
+        *encoding = if index == 1 {
             ValueEncoding::Stored
         } else {
             ValueEncoding::Physical
         };
+        true
+    } else {
+        false
     }
-    changed
 }
 
 impl App {
     pub(super) fn invalidate_value_encoding_caches(&mut self) {
-        self.dataset.statistics_cache = None;
-        self.dataset.distribution_cache = None;
+        self.dataset.statistics_cache.clear();
         self.dataset.statistics_job.reset();
         self.clear_selected_dataset_views();
     }

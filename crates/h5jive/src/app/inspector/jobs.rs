@@ -554,23 +554,19 @@ impl App {
             .statistics_job
             .poll("Statistics worker stopped")
         {
-            if key == requested {
-                match result {
-                    Ok(analysis) => {
-                        self.dataset.statistics_cache = Some(Ok(analysis.statistics));
-                        self.dataset.distribution_cache = Some(Ok(analysis.distribution));
-                    }
-                    Err(error) => {
-                        self.session
-                            .notices
-                            .error(format!("Could not calculate statistics: {error}"));
-                        self.dataset.statistics_cache = Some(Err(error.clone()));
-                        self.dataset.distribution_cache = Some(Err(error));
-                    }
+            match result {
+                Ok(analysis) => {
+                    self.dataset.statistics_cache.insert(key, Ok(analysis));
+                }
+                Err(error) => {
+                    self.session
+                        .notices
+                        .error(format!("Could not calculate statistics: {error}"));
+                    self.dataset.statistics_cache.insert(key, Err(error));
                 }
             }
         }
-        if self.dataset.statistics_cache.is_none()
+        if !self.dataset.statistics_cache.contains_key(&requested)
             && !self.dataset.statistics_job.is_busy()
             && !self.dataset.statistics_job.is_cancelled_for(&requested)
         {
@@ -594,6 +590,24 @@ impl App {
                     })
                 });
         }
+    }
+
+    pub(in crate::app) fn poll_statistics_quartiles(
+        &mut self,
+        selection: &Selection,
+    ) -> Option<(f64, f64)> {
+        self.poll_statistics(selection);
+        let requested = (selection.clone(), self.dataset_version(selection.file));
+        let analysis = self
+            .dataset
+            .statistics_cache
+            .get(&requested)?
+            .as_ref()
+            .ok()?;
+        Some((
+            analysis.statistics.first_quartile?,
+            analysis.statistics.third_quartile?,
+        ))
     }
 
     pub(in crate::app) fn refresh_selection(&mut self) {

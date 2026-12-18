@@ -573,7 +573,7 @@ fn draw_inspector_help_details(view: ViewMode, ui: &Ui, palette: &Palette) {
             help_paragraph(
                 ui,
                 palette,
-                "Drag the upper or lower handle on the colorbar to set a fixed display range. The colormap stretches between the handles so features inside the range gain contrast; values outside clamp to the endpoint colors. Click Auto to restore the automatic range. Switching Linear/Log resets the fixed limits for the new scale. Set viewer.views.slice_2d.colorbar_range_drag to false to disable the handles.",
+                "Choose Auto, Quart, or Custom above the colorbar. Auto uses the data-derived range; Quart uses whole-dataset Q1-Q3 statistics and reuses the Statistics tab calculation; Custom opens the exact Vmin/Vmax editor. Dragging the upper or lower handle also sets a custom range: the colormap stretches between the handles so features inside the range gain contrast, and values outside clamp to the endpoint colors. Switching Linear/Log resets to Auto. Set viewer.views.slice_2d.colorbar_range_drag to false to disable dragging.",
             );
         }
         ViewMode::Profiles1d => {
@@ -597,7 +597,7 @@ fn draw_inspector_help_details(view: ViewMode, ui: &Ui, palette: &Palette) {
             help_paragraph(
                 ui,
                 palette,
-                "Drag the upper or lower handle on the colorbar to set a fixed display range. The colormap stretches between the handles so features inside the range gain contrast; values outside clamp to the endpoint colors. Click Auto to restore the automatic range. Switching Linear/Log resets the fixed limits for the new scale.",
+                "Choose Auto, Quart, or Custom above the colorbar. Auto uses the data-derived range; Quart uses whole-dataset Q1-Q3 statistics and reuses the Statistics tab calculation; Custom opens the exact Vmin/Vmax editor. Dragging the upper or lower handle also sets a custom range: the colormap stretches between the handles so features inside the range gain contrast, and values outside clamp to the endpoint colors. Switching Linear/Log resets to Auto.",
             );
         }
         ViewMode::WorldMap | ViewMode::Globe => {
@@ -615,7 +615,7 @@ fn draw_inspector_help_details(view: ViewMode, ui: &Ui, palette: &Palette) {
             help_paragraph(
                 ui,
                 palette,
-                "Drag the upper or lower handle on the colorbar to set a fixed display range. The colormap stretches between the handles so features inside the range gain contrast; values outside clamp to the endpoint colors. Click Auto to restore the automatic range. Switching Linear/Log resets the fixed limits for the new scale.",
+                "Choose Auto, Quart, or Custom above the colorbar. Auto uses the data-derived range; Quart uses whole-dataset Q1-Q3 statistics and reuses the Statistics tab calculation; Custom opens the exact Vmin/Vmax editor. Dragging the upper or lower handle also sets a custom range: the colormap stretches between the handles so features inside the range gain contrast, and values outside clamp to the endpoint colors. Switching Linear/Log resets to Auto.",
             );
         }
         ViewMode::Metadata => {

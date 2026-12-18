@@ -291,19 +291,20 @@ pub(super) fn draw_resolution_control(
 
         let panel_id = format!("resolution_control_{control_id}");
         let _id = ui.push_id(panel_id.as_str());
-        let mut fixed = state.mode == ResolutionMode::Fixed;
+        let current = usize::from(state.mode == ResolutionMode::Fixed);
         let toggled = draw_segmented_toggle(
             ui,
             &panel_id,
             [panel_left + panel_padding, segmented_y],
             panel_width - 2.0 * panel_padding,
-            &mut fixed,
+            current,
             RESOLUTION_MODE_LABELS,
             RESOLUTION_MODE_TIPS,
             tutorial_tips,
-        );
-        if toggled {
-            let next_mode = if fixed {
+        )
+        .filter(|&index| index != current);
+        if let Some(index) = toggled {
+            let next_mode = if index == 1 {
                 ResolutionMode::Fixed
             } else {
                 ResolutionMode::Adaptive

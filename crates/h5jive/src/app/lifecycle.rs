@@ -40,9 +40,8 @@ impl App {
     /// Clear metadata derived from the currently selected file entry.
     pub(super) fn clear_selection_details(&mut self) {
         self.dataset.details_default_pending = true;
-        self.dataset.statistics_cache = None;
+        self.dataset.statistics_cache.clear();
         self.dataset.statistics_job.reset();
-        self.dataset.distribution_cache = None;
         self.dataset.attributes_cache = None;
         self.pane.coordinates_cache = None;
         self.pane.coordinate_value_cache.clear();

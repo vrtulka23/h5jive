@@ -667,7 +667,6 @@ pub(super) fn draw_geo_figure_legend(
             id,
             origin: geometry.origin,
             size: geometry.size,
-            bottom_reserve: 0.0,
             value_units,
             state,
             resolved,

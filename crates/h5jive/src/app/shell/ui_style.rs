@@ -202,56 +202,63 @@ pub(in crate::app) fn draw_choice_button(
 pub(in crate::app) const PLOT_CONTROL_GAP: f32 = CONTROL_INLINE_GAP;
 pub(in crate::app) const SEGMENTED_TOGGLE_GAP: f32 = PLOT_CONTROL_GAP;
 
-pub(in crate::app) fn segmented_toggle_min_width(ui: &Ui, labels: [&str; 2]) -> f32 {
-    let label_widths =
-        labels.map(|label| ui.calc_text_size(label)[0] + 2.0 * ui.clone_style().frame_padding()[0]);
-    label_widths[0] + label_widths[1] + SEGMENTED_TOGGLE_GAP
+pub(in crate::app) fn segmented_toggle_min_width<const N: usize>(
+    ui: &Ui,
+    labels: [&str; N],
+) -> f32 {
+    let padding = 2.0 * ui.clone_style().frame_padding()[0];
+    let label_widths = labels.map(|label| ui.calc_text_size(label)[0] + padding);
+    label_widths.iter().sum::<f32>() + SEGMENTED_TOGGLE_GAP * (N.saturating_sub(1) as f32)
 }
 
-pub(in crate::app) fn segmented_toggle_segment_widths(
+pub(in crate::app) fn segmented_toggle_segment_widths<const N: usize>(
     ui: &Ui,
     width: f32,
-    labels: [&str; 2],
-) -> [f32; 2] {
+    labels: [&str; N],
+) -> [f32; N] {
     let padding = 2.0 * ui.clone_style().frame_padding()[0];
     let minimum = labels.map(|label| ui.calc_text_size(label)[0] + padding);
-    let available = (width - SEGMENTED_TOGGLE_GAP).max(2.0);
-    let required = minimum[0] + minimum[1];
+    let available = (width - SEGMENTED_TOGGLE_GAP * (N.saturating_sub(1) as f32)).max(2.0);
+    let required: f32 = minimum.iter().sum();
+    if required <= 0.0 {
+        return minimum;
+    }
     if available >= required {
-        let extra = (available - required) * 0.5;
-        [minimum[0] + extra, minimum[1] + extra]
+        let extra = (available - required) / N.max(1) as f32;
+        minimum.map(|width| width + extra)
     } else {
         let scale = available / required;
-        [minimum[0] * scale, minimum[1] * scale]
+        minimum.map(|width| width * scale)
     }
 }
 
-/// The same fixed width in every figure view, with room for both segmented labels.
+/// The same fixed width in every figure view, with room for every segmented label.
 pub(in crate::app) fn plot_value_panel_width(ui: &Ui) -> f32 {
     GUI_SPACING
         .plot_value_panel_width
         .max(segmented_toggle_min_width(ui, VALUE_ENCODING_LABELS))
         .max(segmented_toggle_min_width(ui, COLOR_SCALE_LABELS))
+        .max(segmented_toggle_min_width(ui, COLOR_RANGE_LABELS))
 }
 
-/// Two native segmented buttons show both modes and highlight the selected one.
-/// Clicking either segment selects it directly instead of cycling.
-pub(in crate::app) fn draw_segmented_toggle(
+/// Native segmented buttons show every option and highlight the selected one.
+/// Returns the segment clicked this frame, including an already selected one.
+pub(in crate::app) fn draw_segmented_toggle<const N: usize>(
     ui: &Ui,
     id: &str,
     origin: [f32; 2],
     width: f32,
-    selected: &mut bool,
-    labels: [&str; 2],
-    tips: [&str; 2],
+    selected: usize,
+    labels: [&str; N],
+    tips: [&str; N],
     tutorial_tips: bool,
-) -> bool {
+) -> Option<usize> {
     let _id = ui.push_id(id);
     let _padding = ui.push_style_var(StyleVar::FramePadding(CONTROL_FRAME_PADDING));
     ui.set_cursor_screen_pos(origin);
-    let current = usize::from(*selected);
+    let current = selected.min(N.saturating_sub(1));
     let segment_widths = segmented_toggle_segment_widths(ui, width, labels);
-    let mut changed = false;
+    let mut clicked_index = None;
     for (index, label) in labels.into_iter().enumerate() {
         if index > 0 {
             ui.same_line_with_spacing(0.0, SEGMENTED_TOGGLE_GAP);
@@ -268,12 +275,11 @@ pub(in crate::app) fn draw_segmented_toggle(
             format!("Click to select {label}.")
         };
         item_tip(ui, tutorial_tips, tips[index], &tutorial);
-        if clicked && index != current {
-            *selected = index == 1;
-            changed = true;
+        if clicked {
+            clicked_index = Some(index);
         }
     }
-    changed
+    clicked_index
 }
 
 pub(in crate::app) fn section_title(ui: &Ui, palette: &Palette, text: impl AsRef<str>) {

@@ -446,11 +446,17 @@ impl App {
             self.settings.volume_axis_label_gap,
             |text| ui.calc_text_size(text),
         );
+        let log_scale = self.pane.volume.log_scale;
+        let quartile_range = if self.pane.volume.colorbar.wants_quartiles(&self.settings) {
+            self.poll_statistics_quartiles(selection)
+        } else {
+            None
+        };
         let mut resolved =
             self.pane
                 .volume
                 .colorbar
-                .resolve(&self.settings, None, self.pane.volume.log_scale);
+                .resolve(&self.settings, None, quartile_range, log_scale);
         let mut render_status = None;
         let mut hover_hit = None;
         let mut layers = self
@@ -477,7 +483,6 @@ impl App {
         layers.sort_by(|a, b| volume_cell_size(&a.1).total_cmp(&volume_cell_size(&b.1)));
         match layers.first().map(|(_, data)| Arc::clone(data)) {
             Some(data) => {
-                let log_scale = self.pane.volume.log_scale;
                 let overview = self
                     .pane
                     .volume
@@ -497,11 +502,12 @@ impl App {
                 } else {
                     data.color_range
                 });
-                resolved = self
-                    .pane
-                    .volume
-                    .colorbar
-                    .resolve(&self.settings, auto_range, log_scale);
+                resolved = self.pane.volume.colorbar.resolve(
+                    &self.settings,
+                    auto_range,
+                    quartile_range,
+                    log_scale,
+                );
                 let range = resolved.range;
                 let palette = &self.settings.palette;
                 let canvas_size = [
@@ -683,7 +689,6 @@ impl App {
                 id: "volume",
                 origin: legend.origin,
                 size: legend.size,
-                bottom_reserve: 28.0,
                 value_units: value_units.as_deref(),
                 state: &mut self.pane.volume.colorbar,
                 resolved: &mut resolved,

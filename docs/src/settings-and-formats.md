@@ -546,6 +546,16 @@ true` only when midpoint-derived cells are appropriate. Disconnected or
 overlapping interval cells retain native sampled footprints rather than
 becoming rectangular aggregate cells. See [Methodologies](methodologies.md).
 
+The colorbar range selector shared by the 2D slice, 3D projection, flat map,
+and globe uses `viewer.views.slice_2d.range_mode` (`auto`, `quart`, or `fixed`)
+and the stored custom bounds in `value_min` and `value_max`. `quart` reuses the
+same whole-dataset statistics as the Statistics tab and may be approximate for
+large datasets; `fixed` uses the configured custom numeric bounds. Dragging
+the colorbar handles is controlled by `viewer.views.slice_2d.colorbar_range_drag`
+(default `true`). Mode choices are local to each view and reset to **Auto** when
+the selected dataset changes, is reloaded, or is cleared. See
+[Methodologies](methodologies.md).
+
 3D ticks use a constant inward screen-space length, controlled by
 `viewer.views.spatial_3d.axis_tick_length` (7 logical pixels by default). Tick
 labels stay immediately on the outward side of their projected axis,

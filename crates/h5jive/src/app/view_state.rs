@@ -210,9 +210,9 @@ pub(super) struct DatasetState {
     pub(super) details_key: Option<Selection>,
     pub(super) details_default_pending: bool,
     pub(super) details_tab: DetailsTab,
-    pub(super) statistics_cache: Option<Result<DatasetStatistics, String>>,
+    pub(super) statistics_cache:
+        HashMap<(Selection, DatasetVersion), Result<DatasetAnalysis, String>>,
     pub(super) statistics_job: BackgroundJob<(Selection, DatasetVersion), DatasetAnalysis>,
-    pub(super) distribution_cache: Option<Result<DatasetDistribution, String>>,
     pub(super) attributes_cache: Option<Result<Vec<AttributeValue>, String>>,
     pub(super) tree_geolocation_cache: HashMap<(usize, String), Option<Geolocation>>,
     pub(super) tree_label_cache: HashMap<(usize, String), Result<DatasetLabelMetadata, String>>,

@@ -307,7 +307,7 @@
     {
       "id": "H5-CF-VIEW-002",
       "level": "required",
-      "statement": "Supported inspector figures preserve available dataset long_name and units in value labels, including exported figures, append discovered coordinate units to 2D/profile axis names, expose dataset labels in tree tooltips, and append available units to ordinary numeric hover values without changing displayed number text or special-value labels. Table-cell, 2D-slice, 3D-voxel, map, globe, and Dataset value comparison hover values use a shared structured layout with an optional sample-class heading, Value, optional Unit, coordinate or position lines with cached coordinate values when available, and plugin-specific detail lines; special-value labels omit units. Coordinate values in table labels, plot ticks, 3D axes, and hover lines appear in parentheses only when they differ from the source index; an identity coordinate displays as the index alone, except that a hover coordinate line with a non-unity physical unit keeps the value and unit. Missing, blank, and unity (1) units are treated as absent across value labels, hover Unit lines, coordinate units, colorbar details, and comparison details. Missing long names fall back to Data values. Label preferences, wrapping, pane changes, and reloads do not change samples or claim unit conversion or validation. Figure data-value tooltips in 2D slices, 3D volumes, maps, globes, and the Dataset value comparison plugin wait for viewer.labels.hover_tooltip_delay_ms (default 250 ms, schema range 0-2000; 0 is immediate) after the pointer enters the figure, update visible content without restarting the delay while movement stays within the figure, and reset when the pointer leaves or interaction begins; metadata, control, and status tooltips remain immediate. 3D hover reports the outermost visible voxel using renderer-consistent ray traversal, source sample indexes, and masked source values; clicks, camera interaction, stale rasters, and exports suppress hover details. Interactive dimension controls use coordinate names without long names or units; source coordinate long names and units remain available in control hover tooltips independently of figure label preferences and Tutorial tips. 3D scene axes use short coordinate names with X/Y/Z prefixes, including rendered figure exports; full coordinate metadata remains available in hover details and value badges retain dataset units. 3D tick annotations point inward in screen space on all axes with a camera- and thickness-independent length; tick text stays immediately on the exterior side of its projected axis for centered and cropped volumes, including long-thin perspective projections without sliding to the opposite silhouette edge, and tick labels relax outward so origin and crowded tick labels clear each other and axis names; all scene axes share the camera-facing corner of the visible volume as their origin and flip to the user-facing side as the view rotates, so the shared origin can carry the minimum or maximum bound of an axis depending on rotation, while edge-on planar axes keep the preferred camera-facing bound, and scene axes are composited above the volume raster so they remain visible; axis-name rectangles clear all tick-label rectangles and previously placed axis names.",
+      "statement": "Supported inspector figures preserve available dataset long_name and units in value labels, including exported figures, append discovered coordinate units to 2D/profile axis names, expose dataset labels in tree tooltips, and append available units to ordinary numeric hover values without changing displayed number text or special-value labels. Table-cell, 2D-slice, 3D-voxel, map, globe, and Dataset value comparison hover values use a shared structured layout with an optional sample-class heading, Value, optional Unit, coordinate or position lines with cached coordinate values when available, and plugin-specific detail lines; special-value labels omit units. Coordinate values in table labels, plot ticks, 3D axes, and hover lines appear in parentheses only when they differ from the source index; an identity coordinate displays as the index alone, except that a hover coordinate line with a non-unity physical unit keeps the value and unit. Missing, blank, and unity (1) units are treated as absent across value labels, hover Unit lines, coordinate units, colorbar details, and comparison details. Missing long names fall back to Data values. Label preferences, wrapping, pane changes, and reloads do not change samples or claim unit conversion or validation. Figure data-value tooltips in 2D slices, 3D volumes, maps, globes, and the Dataset value comparison plugin wait for viewer.labels.hover_tooltip_delay_ms (default 250 ms, schema range 0-2000; 0 is immediate) after the pointer enters the figure, update visible content without restarting the delay while movement stays within the figure, and reset when the pointer leaves or interaction begins; metadata, control, and status tooltips remain immediate. 3D hover reports the outermost visible voxel using renderer-consistent ray traversal, source sample indexes, and masked source values; clicks, camera interaction, stale rasters, and exports suppress hover details. Interactive dimension controls use coordinate names without long names or units; source coordinate long names and units remain available in control hover tooltips independently of figure label preferences and Tutorial tips. 3D scene axes use short coordinate names with X/Y/Z prefixes, including rendered figure exports; full coordinate metadata remains available in hover details and value badges retain dataset units. 3D tick annotations point inward in screen space on all axes with a camera- and thickness-independent length; tick text stays immediately on the exterior side of its projected axis for centered and cropped volumes, including long-thin perspective projections without sliding to the opposite silhouette edge, and tick labels relax outward so origin and crowded tick labels clear each other and axis names; all scene axes share the camera-facing corner of the visible volume as their origin and flip to the user-facing side as the view rotates, so the shared origin can carry the minimum or maximum bound of an axis depending on rotation, while edge-on planar axes keep the preferred camera-facing bound, and scene axes are composited above the volume raster so they remain visible; axis-name rectangles clear all tick-label rectangles and previously placed axis names. Figure colorbars in the 2D slice, 3D projection, map, and globe views expose three mutually exclusive range modes above the bar - Auto, Quart, and Custom - with standard control padding before the bar and its Vmax/Vmin labels, and the vertical bar and lower numeric limit align to the bottom of the figure in every view, including 3D. Auto uses the data-derived range; Quart uses whole-dataset Q1-Q3 from the same cached statistics analysis as the Statistics and Distribution tabs without loading statistics separately, falling back temporarily to Auto while quartiles are pending, missing, not strictly increasing, or unusable on the selected scale; Custom opens the exact Vmin/Vmax editor and is also selected by dragging a colorbar handle. Switching Linear/Log resets the colorbar range mode to Auto; changing, reloading, or clearing the dataset resets every figure colorbar to Auto; range controls and handles are interactive-only and omitted from exports, and range modes and logarithmic spacing change presentation only, not samples or derived statistics. The shared DIPL preference viewer.views.slice_2d.range_mode accepts auto, quart, and fixed.",
       "status": "implemented",
       "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#long-name",
       "implementation": [
@@ -318,7 +318,11 @@
         "crates/h5jive/src/app/view_state.rs",
         "crates/h5jive/src/app/lifecycle.rs",
         "crates/h5jive/src/app/inspector/jobs.rs",
+        "crates/h5jive/src/app/inspector/details/statistics.rs",
+        "crates/h5jive/src/app/inspector/details/distribution.rs",
         "crates/h5jive/src/app/shell/ui.rs",
+        "crates/h5jive/src/app/shell/ui/controls.rs",
+        "crates/h5jive/src/app/shell/ui_style.rs",
         "crates/h5jive/src/app/shell/tutorial_tips.rs",
         "crates/h5jive/src/app/inspector/views/colorbar.rs",
         "crates/h5jive/src/app/inspector/views/figure_chrome.rs",
@@ -338,7 +342,8 @@
         "crates/h5jive/src/app/inspector/views/spatial3d/controls.rs",
         "crates/h5jive/src/app/inspector/views/geospatial.rs",
         "crates/h5jive/src/app/inspector/views/spatial3d/rendering.rs",
-        "settings/runtime/schemas/viewer.dip"
+        "settings/runtime/schemas/viewer.dip",
+        "settings/runtime/schemas/views/slice_2d.dip"
       ],
       "checks": [
         "gui-dataset-labels",
@@ -362,7 +367,12 @@
         "gui-3d-tick-label-sides",
         "gui-3d-shared-origin",
         "gui-3d-label-relaxation",
-        "gui-3d-axis-name-spacing"
+        "gui-3d-axis-name-spacing",
+        "gui-colorbar-range-modes",
+        "gui-colorbar-layout",
+        "gui-colorbar-statistics-reuse",
+        "gui-colorbar-range-reset",
+        "gui-colorbar-range-settings"
       ]
     }
   ],
@@ -1663,6 +1673,109 @@
       ],
       "test_files": [
         "crates/h5jive/src/app/shell/layout.rs"
+      ]
+    },
+    {
+      "id": "gui-colorbar-range-modes",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::colorbar::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::colorbar::tests::colorbar_range_buttons_select_auto_quartile_and_custom",
+        "app::inspector::views::colorbar::tests::quartile_color_range_uses_q1_q3_and_falls_back_while_pending",
+        "app::inspector::views::colorbar::tests::switching_linear_and_log_resets_fixed_colorbar_limits",
+        "app::inspector::views::colorbar::tests::colorbar_handles_drag_independently_and_scale_the_colormap",
+        "app::inspector::views::colorbar::tests::auto_reset_restores_the_data_range_after_fixed_settings"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/colorbar.rs"
+      ]
+    },
+    {
+      "id": "gui-colorbar-layout",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::colorbar::tests::colorbar_controls_keep_padding_and_align_with_the_figure_bottom",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::colorbar::tests::colorbar_controls_keep_padding_and_align_with_the_figure_bottom"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/colorbar.rs"
+      ]
+    },
+    {
+      "id": "gui-colorbar-statistics-reuse",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::shell::layout::dual_view_tests::quartile_",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::shell::layout::dual_view_tests::quartile_range_reuses_the_shared_statistics_cache",
+        "app::shell::layout::dual_view_tests::quartile_cache_isolates_dual_selections_and_invalidates"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/shell/layout.rs"
+      ]
+    },
+    {
+      "id": "gui-colorbar-range-reset",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "colorbar_ranges_to_auto",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::shell::layout::dual_view_tests::changing_dataset_resets_all_colorbar_ranges_to_auto",
+        "app::shell::layout::dual_view_tests::reloading_or_clearing_the_dataset_resets_colorbar_ranges_to_auto"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/shell/layout.rs"
+      ]
+    },
+    {
+      "id": "gui-colorbar-range-settings",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::settings::package_tests::colorbar_range_mode_accepts_quart_via_dipl",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::settings::package_tests::colorbar_range_mode_accepts_quart_via_dipl"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/settings.rs"
       ]
     }
   ]

@@ -201,12 +201,15 @@ the splitter is dragged.
   zoom tiles load in the background. Automatic colors use the overview range
   for these arrays, avoiding a second full-plane read. The **Linear** / **Log** selector
   above the colorbar changes the color scale; logarithmic mode uses positive
-  finite values and limits. Drag the upper or lower handle on the colorbar to
-  set a fixed display range; the colormap stretches between the two handles, so
-  values outside that range clamp to the endpoint colors and features inside it
-  gain contrast. **Auto** restores the automatic data range, and switching
-  **Linear** / **Log** resets any fixed limits for the newly selected scale. Set
-  `viewer.views.slice_2d.colorbar_range_drag` to `false` to hide the handles.
+  finite values and limits. Below it, **Auto**, **Quart**, and **Custom** select
+  the color range: **Auto** uses the data-derived range, **Quart** uses
+  whole-dataset Q1-Q3 quartiles from the shared statistics calculation, and
+  **Custom** opens the Vmin/Vmax editor. Dragging the upper or lower colorbar
+  handle also sets a custom range; the colormap stretches between the handles,
+  so values outside that range clamp to the endpoint colors and features inside
+  it gain contrast. Switching **Linear** / **Log** resets to **Auto** for the
+  newly selected scale. Set `viewer.views.slice_2d.colorbar_range_drag` to
+  `false` to hide the handles.
   Row 0 is shown at the top by default so the image
   matches the data table; set `viewer.views.slice_2d.invert_row_axis` to
   `false` in DIPL for a conventional bottom-left origin. Tick labels show the
@@ -228,10 +231,11 @@ the splitter is dragged.
   above the colorbar to change the color scale. Linear automatic colors use
   the central 5–95% of ordinary voxel values so rare extremes do not flatten
   the colors; logarithmic colors use the positive finite range. The colorbar
-  shows the selected display range. Drag its upper and lower handles to set a
-  fixed display range and stretch the colormap between them; **Auto** returns to
-  the automatic range, and switching **Linear** / **Log** resets any fixed display
-  range. Fill values start hidden in this view; NaN
+  shows the selected display range. Use **Auto**, **Quart**, or **Custom** above
+  it: Quart uses whole-dataset Q1-Q3 statistics from the shared calculation,
+  and Custom opens the Vmin/Vmax editor. Dragging its handles also selects
+  Custom and stretches the colormap between them; switching **Linear** / **Log**
+  resets to **Auto**. Fill values start hidden in this view; NaN
   and infinite values start visible. Use the value buttons to change their
   visibility. Special values occupy their native voxels and keep their own
   alpha when ordinary values are made transparent. Near voxels keep their full
@@ -264,10 +268,10 @@ the splitter is dragged.
   automatically; disable them with `viewer.views.world_map.grid_labels`.
   **Data opacity** lets the Earth image show through the observations. The
   **Linear** / **Log** selector above the colorbar changes the color scale;
-  logarithmic mode uses positive finite values. Drag
-  the colorbar handles to set a fixed display range that stretches the colormap
-  between them, use **Auto** to return to the automatic range, and switch
-  **Linear** / **Log** to reset the limits for the new scale. Press
+  logarithmic mode uses positive finite values. **Auto**, **Quart**, and
+  **Custom** select the data range; Quart uses whole-dataset Q1-Q3 statistics
+  from the shared calculation, and dragging the colorbar handles also selects
+  Custom. Switching **Linear** / **Log** resets to **Auto**. Press
   **Update** to apply color, opacity, PICS visibility, and the selected
   leading-axis slice (and, for 4D data, the pinned fourth-axis channel).
 - **Globe:** rotate the geolocated samples and PICS regions on a sphere by
@@ -285,9 +289,10 @@ the splitter is dragged.
   controls apply when **Update** is clicked. Observation colors follow the active
   **Appearance > Data colors** profile. The **Linear** / **Log** selector above
   the colorbar changes the color scale; logarithmic mode uses positive finite
-  values. Drag the colorbar handles to set a fixed display range that stretches
-  the colormap between them, use **Auto** to return to the automatic range, and
-  switch **Linear** / **Log** to reset the limits for the new scale.
+  values. **Auto**, **Quart**, and **Custom** select the data range; Quart uses
+  whole-dataset Q1-Q3 statistics from the shared calculation, and dragging the
+  colorbar handles also selects Custom. Switching **Linear** / **Log** resets
+  to **Auto**.
 
 For large geolocated datasets, the map and globe first show a labeled sampled
 preview, then replace it with the full map. At reduced detail, bounded pixels
@@ -343,13 +348,17 @@ expanded control notes that the ceiling must be lifted to allow 100%. Initial
 values come from `resolution_mode` and `fixed_resolution_percent` under each
 view in DIPL.
 
-In the 2D slice, 3D projection, flat map, and globe views, clicking the upper
-or lower numeric limit beside the colorbar opens a compact editor for exact
-**Vmin** and **Vmax** values. **Apply** or Enter commits the fixed display
-range, **Auto** returns to the automatic range, and Esc or clicking outside
-closes the editor without applying changes. This works even when the
-colorbar drag handles are hidden. Changing the selected dataset, reloading it,
-or clearing the selection resets every graphical colorbar to **Auto**.
+In the 2D slice, 3D projection, flat map, and globe views, choose **Auto**,
+**Quart**, or **Custom** above the colorbar. Auto uses the data-derived range,
+Quart uses whole-dataset Q1-Q3 quartiles from the shared statistics calculation
+(large datasets may use approximate quartiles), and Custom opens a compact
+editor for exact **Vmin** and **Vmax** values. Clicking the upper or lower
+numeric limit beside the colorbar opens the same editor; **Apply** or Enter
+commits the custom range, **Auto** returns to the automatic range, and Esc or
+clicking outside closes the editor without applying changes. This works even
+when the colorbar drag handles are hidden. Changing the selected dataset,
+reloading it, or clearing the selection resets every graphical colorbar to
+**Auto**.
 
 Choose **Files > Save current view...** to save the displayed view as PNG, JPEG,
 or PDF. The dialog also chooses a background that matches the rendered figure

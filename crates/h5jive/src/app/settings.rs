@@ -103,6 +103,24 @@ pub(super) enum ViewMode {
     Data,
     Metadata,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ColorRangePreference {
+    Auto,
+    Quartile,
+    Fixed,
+}
+
+impl ColorRangePreference {
+    pub(super) fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "auto" => Some(Self::Auto),
+            "quart" => Some(Self::Quartile),
+            "fixed" => Some(Self::Fixed),
+            _ => None,
+        }
+    }
+}
 impl ViewMode {
     pub(super) const ALL: [Self; 7] = [
         Self::Spatial3d,
@@ -1278,7 +1296,7 @@ pub(super) struct Settings {
     pub(super) table_scrollbar_padding: f32,
     pub(super) heatmap_cell_size: f32,
     pub(super) heatmap_invert_row_axis: bool,
-    pub(super) heatmap_auto_range: bool,
+    pub(super) heatmap_range_preference: ColorRangePreference,
     pub(super) heatmap_value_min: f64,
     pub(super) heatmap_value_max: f64,
     pub(super) colorbar_range_drag: bool,
@@ -1630,11 +1648,9 @@ impl Settings {
         };
         let heatmap_value_min = values.decimal("views.slice_2d.value_min")?;
         let heatmap_value_max = values.decimal("views.slice_2d.value_max")?;
-        let heatmap_auto_range = match values.string("views.slice_2d.range_mode")?.as_str() {
-            "auto" => true,
-            "fixed" => false,
-            _ => unreachable!("DIPL validates viewer.views.slice_2d.range_mode"),
-        };
+        let heatmap_range_preference =
+            ColorRangePreference::from_key(&values.string("views.slice_2d.range_mode")?)
+                .expect("DIPL validates viewer.views.slice_2d.range_mode");
         let colorbar_range_drag = values.boolean("views.slice_2d.colorbar_range_drag")?;
         let sidebar_min_width = values.pixels("layout.sidebar_min_width")?;
         let sidebar_max_width = values.pixels("layout.sidebar_max_width")?;
@@ -1789,7 +1805,7 @@ impl Settings {
             table_value_column_width: values.pixels("views.data.table.value_column_width")?,
             table_scrollbar_padding: values.pixels("views.data.table.scrollbar_padding")?,
             heatmap_cell_size: values.pixels("views.slice_2d.cell_size")?,
-            heatmap_auto_range,
+            heatmap_range_preference,
             heatmap_value_min,
             heatmap_value_max,
             colorbar_range_drag,
@@ -2778,6 +2794,26 @@ mod package_tests {
             project.parse()
         };
         assert!(parse("viewer.data_colors.profile = \"cividis_accessible\"\n").is_ok());
+    }
+
+    #[test]
+    fn colorbar_range_mode_accepts_quart_via_dipl() {
+        use super::{ColorRangePreference, ViewerValues};
+        use scinumtools3::Project;
+
+        let runtime =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile");
+        let mut project = Project::new().unwrap();
+        project.add_project(&runtime).unwrap();
+        project
+            .add_override("viewer.views.slice_2d.range_mode = \"quart\"\n")
+            .unwrap();
+        project.parse().unwrap();
+        let values = ViewerValues(&project);
+        assert_eq!(
+            ColorRangePreference::from_key(&values.string("views.slice_2d.range_mode").unwrap()),
+            Some(ColorRangePreference::Quartile)
+        );
     }
 
     #[test]

@@ -3034,6 +3034,110 @@ mod dual_view_tests {
             .any(|bubble| bubble.id == "statistics"));
     }
 
+    fn poll_quartiles_until_ready(app: &mut App, selection: &Selection) -> (f64, f64) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(range) = app.poll_statistics_quartiles(selection) {
+                return range;
+            }
+            assert!(Instant::now() < deadline, "statistics worker timed out");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn quartile_range_reuses_the_shared_statistics_cache() {
+        let selection = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let mut app = test_app(Some(selection.clone()));
+        app.refresh_selected_view();
+        let key = (selection.clone(), app.dataset_version(selection.file));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while app.dataset.statistics_cache.get(&key).is_none()
+            || app.dataset.statistics_job.is_busy()
+        {
+            app.poll_statistics(&selection);
+            assert!(Instant::now() < deadline, "statistics worker timed out");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(app.dataset.statistics_cache.get(&key).unwrap().is_ok());
+        let cached_before = app.dataset.statistics_cache.len();
+        assert!(!app.dataset.statistics_job.is_busy());
+
+        let quartiles = app
+            .poll_statistics_quartiles(&selection)
+            .expect("statistics tab result should provide quartiles");
+        assert!(quartiles.1 > quartiles.0);
+        assert_eq!(app.dataset.statistics_cache.len(), cached_before);
+        assert!(!app.dataset.statistics_job.is_busy());
+        assert_eq!(app.poll_statistics_quartiles(&selection), Some(quartiles));
+        assert_eq!(app.dataset.statistics_cache.len(), cached_before);
+    }
+
+    #[test]
+    fn quartile_cache_isolates_dual_selections_and_invalidates() {
+        let selection_a = Selection {
+            file: 0,
+            path: "/observations/swath_2d".into(),
+        };
+        let selection_b = Selection {
+            file: 1,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let mut app = test_app(Some(selection_a.clone()));
+        app.set_dual_view(true);
+        app.sync_dual_inactive();
+
+        let quartiles_a = poll_quartiles_until_ready(&mut app, &selection_a);
+        let quartiles_b = poll_quartiles_until_ready(&mut app, &selection_b);
+        assert_eq!(app.dataset.statistics_cache.len(), 2);
+        let key_a = (selection_a.clone(), app.dataset_version(0));
+        let key_b = (selection_b.clone(), app.dataset_version(1));
+        let stats_a = app
+            .dataset
+            .statistics_cache
+            .get(&key_a)
+            .unwrap()
+            .as_ref()
+            .unwrap();
+        assert_eq!(stats_a.statistics.first_quartile, Some(quartiles_a.0));
+        assert_eq!(stats_a.statistics.third_quartile, Some(quartiles_a.1));
+        let stats_b = app
+            .dataset
+            .statistics_cache
+            .get(&key_b)
+            .unwrap()
+            .as_ref()
+            .unwrap();
+        assert_eq!(stats_b.statistics.first_quartile, Some(quartiles_b.0));
+        assert_eq!(stats_b.statistics.third_quartile, Some(quartiles_b.1));
+        assert_eq!(
+            app.poll_statistics_quartiles(&selection_a),
+            Some(quartiles_a)
+        );
+        assert_eq!(
+            app.poll_statistics_quartiles(&selection_b),
+            Some(quartiles_b)
+        );
+        assert!(!app.dataset.statistics_job.is_busy());
+
+        app.session.selection = Some(selection_b.clone());
+        app.refresh_selection();
+        assert!(app.dataset.statistics_cache.is_empty());
+
+        let _ = poll_quartiles_until_ready(&mut app, &selection_b);
+        assert!(!app.dataset.statistics_cache.is_empty());
+        app.pane.value_visibility.encoding = match app.pane.value_visibility.encoding {
+            h5jive_data::ValueEncoding::Stored => h5jive_data::ValueEncoding::Physical,
+            h5jive_data::ValueEncoding::Physical => h5jive_data::ValueEncoding::Stored,
+        };
+        app.invalidate_value_encoding_caches();
+        assert!(app.dataset.statistics_cache.is_empty());
+        assert!(!app.dataset.statistics_job.is_busy());
+    }
+
     #[test]
     fn mirror_layout_starts_both_panes_on_the_selected_file() {
         let file_a = Selection {
