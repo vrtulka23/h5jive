@@ -56,8 +56,8 @@ conformance/independent/ioos/.venv/bin/python -m pip install \
   -r conformance/independent/ioos/requirements.txt
 ```
 
-The verifier executes 51 Rust checks covering 60 distinct named tests, plus
-the independent `ioos-json` adapter over 14 generated exports: 52 checks in
+The verifier executes 54 Rust checks covering 63 distinct named tests, plus
+the independent `ioos-json` adapter over 14 generated exports: 55 checks in
 total. The JSON catalog contains every exact command and
 implementation link. Tests create deterministic local fixtures and include
 classic NetCDF, NetCDF-4 and CDF-5 where relevant. A passing test is evidence

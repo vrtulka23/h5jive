@@ -27,6 +27,501 @@ fn ticks_stay_visible_and_inward_on_all_axes_for_thin_and_rotated_volumes() {
 }
 
 #[test]
+fn tick_labels_stay_on_the_exterior_side_of_their_axes() {
+    let measure = |text: &str| {
+        [
+            text.lines().map(str::len).max().unwrap_or(0) as f32 * 7.0,
+            text.lines().count() as f32 * 16.0,
+        ]
+    };
+    let label = "12345.67\ncoordinate value";
+    let axis_label = "X: coordinate";
+    let screen_center = [400.0, 300.0];
+    let shape = [20, 40, 80];
+    let full = VolumeSlice::new(&shape, false, PinnedDefault::Start);
+    let mut cropped = full.clone();
+    cropped.ranges = vec![[4, 7], [31, 79], [7, 14]];
+    for slice in [full, cropped] {
+        let bounds = volume_visible_bounds(&slice, &shape);
+        let pivot = volume_visible_center(&slice, &shape);
+        for scale in [
+            [200.0, 180.0, 120.0],
+            [0.2, 200.0, 300.0],
+            [40.0, 80.0, 160.0],
+        ] {
+            for rotation in [
+                VolumeRotation::identity(),
+                VolumeRotation::from_angles(0.65, 0.45),
+                VolumeRotation::from_angles(-1.2, 0.8),
+                VolumeRotation::from_angles(1.57, -0.6),
+                VolumeRotation::from_angles(-2.9, 0.94),
+            ] {
+                let center = volume_projection_center(screen_center, pivot, scale, rotation);
+                let hull = projected_volume_hull(bounds, center, scale, rotation);
+                let visible_screen = project_rotated(pivot, center, scale, rotation).0;
+                let origin = front_axis_corner(rotation, [0.5; 3], bounds);
+                let mut axis_edges = [[0.0; 2]; 3];
+                let mut axis_midpoints = [[0.0; 2]; 3];
+                for slot in 0..slice.visible_count() {
+                    let mut end = origin;
+                    end[slot] = if origin[slot] == bounds[slot][0] {
+                        bounds[slot][1]
+                    } else {
+                        bounds[slot][0]
+                    };
+                    let from = project_rotated(origin, center, scale, rotation).0;
+                    let to = project_rotated(end, center, scale, rotation).0;
+                    axis_edges[slot] = [to[0] - from[0], to[1] - from[1]];
+                    axis_midpoints[slot] = [(from[0] + to[0]) * 0.5, (from[1] + to[1]) * 0.5];
+                }
+                let mut marks = Vec::new();
+                let mut tick_checks = Vec::new();
+                let mut axis_name_checks = Vec::new();
+                for element in
+                    volume_axis_elements(&slice, &shape, bounds, rotation, [0.5; 3], center, scale)
+                {
+                    match element {
+                        VolumeAxisElement::Line { .. } => {}
+                        VolumeAxisElement::AxisName {
+                            point,
+                            outward,
+                            slot,
+                            ..
+                        } => {
+                            marks.push(AxisMark::AxisName {
+                                point,
+                                outward,
+                                label: axis_label.into(),
+                            });
+                            axis_name_checks.push((marks.len() - 1, outward, slot));
+                        }
+                        VolumeAxisElement::Tick {
+                            point,
+                            outward,
+                            slot,
+                            index,
+                        } => {
+                            marks.push(AxisMark::Tick { point, outward });
+                            marks.push(AxisMark::Text {
+                                point,
+                                outward,
+                                label: label.into(),
+                            });
+                            let screen = project_rotated(point, center, scale, rotation).0;
+                            tick_checks.push((marks.len() - 1, screen, outward, slot, index));
+                        }
+                    }
+                }
+                let positions =
+                    axis_label_positions(&marks, center, scale, rotation, &hull, 6.0, measure);
+                for (mark_index, outward, slot) in axis_name_checks {
+                    let label_position = positions[mark_index].unwrap();
+                    let size = measure(axis_label);
+                    let label_center = [
+                        label_position[0] + size[0] * 0.5,
+                        label_position[1] + size[1] * 0.5,
+                    ];
+                    assert!(
+                        !point_in_convex_polygon(&hull, label_center),
+                        "axis name center entered the volume hull at slot {slot}, scale {scale:?}"
+                    );
+                    for corner in [
+                        label_position,
+                        [label_position[0] + size[0], label_position[1]],
+                        [label_position[0], label_position[1] + size[1]],
+                        [label_position[0] + size[0], label_position[1] + size[1]],
+                    ] {
+                        assert!(
+                            (corner[0] - axis_midpoints[slot][0]) * outward[0]
+                                + (corner[1] - axis_midpoints[slot][1]) * outward[1]
+                                > 0.0,
+                            "axis name crossed its axis at slot {slot}, scale {scale:?}"
+                        );
+                    }
+                }
+                for (mark_index, tick_screen, outward, slot, index) in tick_checks {
+                    let edge = axis_edges[slot];
+                    let edge_length = edge[0].hypot(edge[1]);
+                    let center_offset = [
+                        axis_midpoints[slot][0] - visible_screen[0],
+                        axis_midpoints[slot][1] - visible_screen[1],
+                    ];
+                    let center_offset_length = center_offset[0].hypot(center_offset[1]);
+                    if edge_length >= 0.5 {
+                        assert!(
+                            (outward[0] * edge[0] + outward[1] * edge[1]).abs() < 1e-4,
+                            "outward is not perpendicular to axis {slot}"
+                        );
+                        assert!(
+                            outward[0] * center_offset[0] + outward[1] * center_offset[1] >= -1e-4,
+                            "outward points toward the visible volume center at slot {slot}"
+                        );
+                    } else if center_offset_length >= 0.5 {
+                        assert!(
+                            (outward[0] - center_offset[0] / center_offset_length).abs() < 1e-4
+                                && (outward[1] - center_offset[1] / center_offset_length).abs()
+                                    < 1e-4,
+                            "edge-on axis {slot} does not point away from the visible center"
+                        );
+                    }
+
+                    let label_position = positions[mark_index].unwrap();
+                    let size = measure(label);
+                    let corners = [
+                        label_position,
+                        [label_position[0] + size[0], label_position[1]],
+                        [label_position[0], label_position[1] + size[1]],
+                        [label_position[0] + size[0], label_position[1] + size[1]],
+                    ];
+                    for corner in corners {
+                        assert!(
+                            (corner[0] - tick_screen[0]) * outward[0]
+                                + (corner[1] - tick_screen[1]) * outward[1]
+                                > 0.0,
+                            "tick label crossed its axis at slot {slot}, index {index}, scale {scale:?}"
+                        );
+                    }
+                    let minimum_outward = corners
+                        .into_iter()
+                        .map(|corner| {
+                            (corner[0] - tick_screen[0]) * outward[0]
+                                + (corner[1] - tick_screen[1]) * outward[1]
+                        })
+                        .fold(f32::INFINITY, f32::min);
+                    assert!(
+                        minimum_outward >= 2.0 - 1e-3,
+                        "tick label did not stay beside its axis at slot {slot}, index {index}, scale {scale:?}"
+                    );
+
+                    let tip = inward_axis_tick_tip(tick_screen, outward, 7.0);
+                    let delta = [tip[0] - tick_screen[0], tip[1] - tick_screen[1]];
+                    assert!((delta[0].hypot(delta[1]) - 7.0).abs() < 0.0001);
+                    assert!(
+                        delta[0] * outward[0] + delta[1] * outward[1] < 0.0,
+                        "tick stroke does not point inward at slot {slot}, index {index}"
+                    );
+                }
+            }
+        }
+    }
+
+    // S5P radiance is much longer than its ground-pixel and spectral thickness.
+    // Its X and Y axes share a near corner that projects inside the silhouette;
+    // hull ray exits used to slide those labels to the opposite cross-section edge.
+    let shape = [1, 3736, 450, 497];
+    let slice = VolumeSlice::new(&shape, true, PinnedDefault::Middle);
+    let bounds = volume_visible_bounds(&slice, &shape);
+    let viewport = [900.0_f32, 600.0_f32];
+    let base_scale = viewport[0].min(viewport[1]) * 0.53;
+    let scale = volume_axis_ratios(&slice, &shape).map(|ratio| base_scale * ratio);
+    let rotation = VolumeRotation::from_angles(0.65, 0.45);
+    let center = volume_projection_center(
+        [viewport[0] * 0.5, viewport[1] * 0.5],
+        volume_visible_center(&slice, &shape),
+        scale,
+        rotation,
+    );
+    let hull = projected_volume_hull(bounds, center, scale, rotation);
+    let mut marks = Vec::new();
+    let mut tick_checks = Vec::new();
+    for element in volume_axis_elements(&slice, &shape, bounds, rotation, [0.5; 3], center, scale) {
+        let VolumeAxisElement::Tick {
+            point,
+            outward,
+            slot,
+            index,
+        } = element
+        else {
+            continue;
+        };
+        let screen = project_rotated(point, center, scale, rotation).0;
+        marks.push(AxisMark::Text {
+            point,
+            outward,
+            label: label.into(),
+        });
+        tick_checks.push((marks.len() - 1, screen, outward, slot, index));
+    }
+    for slot in 0..slice.visible_count() {
+        assert!(tick_checks
+            .iter()
+            .any(|(_, _, _, tick_slot, _)| *tick_slot == slot));
+    }
+    let positions = axis_label_positions(&marks, center, scale, rotation, &hull, 6.0, measure);
+    for &(mark_index, tick_screen, outward, slot, index) in &tick_checks {
+        assert!(
+            point_in_convex_polygon(&hull, tick_screen),
+            "expected S5P axis {slot} tick {index} to project inside the hull"
+        );
+        let label_position = positions[mark_index].unwrap();
+        let size = measure(label);
+        let corners = [
+            label_position,
+            [label_position[0] + size[0], label_position[1]],
+            [label_position[0], label_position[1] + size[1]],
+            [label_position[0] + size[0], label_position[1] + size[1]],
+        ];
+        let minimum_outward = corners
+            .into_iter()
+            .map(|corner| {
+                (corner[0] - tick_screen[0]) * outward[0]
+                    + (corner[1] - tick_screen[1]) * outward[1]
+            })
+            .fold(f32::INFINITY, f32::min);
+        assert!(
+            minimum_outward >= 2.0 - 1e-3,
+            "S5P axis {slot} tick {index} label slid away from its axis"
+        );
+    }
+    let size = measure(label);
+    for first in 0..tick_checks.len() {
+        let (_, _, _, slot_a, index_a) = tick_checks[first];
+        let a = positions[tick_checks[first].0].unwrap();
+        for second in first + 1..tick_checks.len() {
+            let (_, _, _, slot_b, index_b) = tick_checks[second];
+            let b = positions[tick_checks[second].0].unwrap();
+            assert!(
+                a[0] + size[0] + 6.0 <= b[0] + 1e-3
+                    || b[0] + size[0] + 6.0 <= a[0] + 1e-3
+                    || a[1] + size[1] + 6.0 <= b[1] + 1e-3
+                    || b[1] + size[1] + 6.0 <= a[1] + 1e-3,
+                "S5P tick labels overlap: slot {slot_a} index {index_a} and slot {slot_b} index {index_b}"
+            );
+        }
+    }
+}
+
+#[test]
+fn volume_axes_share_the_user_facing_origin_after_rotation() {
+    let shape = [10, 20, 80];
+    let mut slice = VolumeSlice::new(&shape, false, PinnedDefault::Start);
+    slice.ranges = vec![[2, 7], [5, 18], [10, 69]];
+    let bounds = volume_visible_bounds(&slice, &shape);
+    let scale = [400.0, 320.0, 280.0];
+    let center = [500.0, 350.0];
+    let mut origins = Vec::new();
+    for rotation in [
+        VolumeRotation::from_angles(0.65, 0.45),
+        VolumeRotation::from_angles(-1.2, 0.8),
+        VolumeRotation::from_angles(-2.9, 0.94),
+        VolumeRotation::from_angles(std::f32::consts::PI + 0.65, -0.45),
+    ] {
+        let expected = front_axis_corner(rotation, [0.5; 3], bounds);
+        let depth = project_rotated(expected, center, scale, rotation).1;
+        for mask in 0..8 {
+            let other = std::array::from_fn(|axis| bounds[axis][(mask >> axis) & 1]);
+            assert!(
+                depth + 1e-5 >= project_rotated(other, center, scale, rotation).1,
+                "shared axis origin is not the camera-facing corner"
+            );
+        }
+        let elements =
+            volume_axis_elements(&slice, &shape, bounds, rotation, [0.5; 3], center, scale);
+        for slot in 0..slice.visible_count() {
+            let axis = slice.axes[slot].unwrap();
+            let [first, last] = slice.ranges[axis];
+            let starts_at_origin = elements.iter().any(|element| match element {
+                VolumeAxisElement::Line { from, to, .. } => (0..3).all(|axis| {
+                    if axis == slot {
+                        (to[axis] - from[axis]).abs() > 1e-6
+                    } else {
+                        (from[axis] - expected[axis]).abs() < 1e-6
+                            && (to[axis] - from[axis]).abs() < 1e-6
+                    }
+                }),
+                _ => false,
+            });
+            assert!(
+                starts_at_origin,
+                "axis {slot} does not start at the user-facing shared origin"
+            );
+            let origin_index = if (expected[slot] - bounds[slot][0]).abs() < 1e-6 {
+                last
+            } else {
+                first
+            };
+            let origin_tick = elements
+                .iter()
+                .find_map(|element| match element {
+                    VolumeAxisElement::Tick {
+                        point,
+                        slot: tick_slot,
+                        index,
+                        ..
+                    } if *tick_slot == slot && *index == origin_index => Some(*point),
+                    _ => None,
+                })
+                .expect("origin tick");
+            for other in 0..3 {
+                if other != slot {
+                    assert_eq!(origin_tick[other], expected[other]);
+                }
+            }
+            let half_voxel = 0.5 / shape[axis] as f32;
+            assert!(
+                (origin_tick[slot] - expected[slot]).abs() <= half_voxel + 1e-5,
+                "axis {slot} origin tick is not beside the shared user-facing corner"
+            );
+        }
+        origins.push(expected);
+    }
+    let low_corner = std::array::from_fn(|axis| bounds[axis][0]);
+    let high_corner = std::array::from_fn(|axis| bounds[axis][1]);
+    assert!(origins.iter().any(|&origin| origin == low_corner));
+    assert!(origins.iter().any(|&origin| origin == high_corner));
+    assert!(
+        origins
+            .iter()
+            .any(|&origin| origin != low_corner && origin != high_corner),
+        "expected mixed rotations to flip only the axes facing the camera"
+    );
+}
+
+#[test]
+fn axes_flip_their_origin_to_the_maximum_end_when_facing_the_user() {
+    let shape = [10, 20, 80];
+    let mut slice = VolumeSlice::new(&shape, false, PinnedDefault::Start);
+    slice.ranges = vec![[2, 7], [5, 18], [10, 69]];
+    let bounds = volume_visible_bounds(&slice, &shape);
+    let scale = [400.0, 320.0, 280.0];
+    let center = [500.0, 350.0];
+    let rotation = VolumeRotation::from_angles(std::f32::consts::PI + 0.65, -0.45);
+    let origin = front_axis_corner(rotation, [0.5; 3], bounds);
+    assert_eq!(origin, std::array::from_fn(|axis| bounds[axis][0]));
+    let elements = volume_axis_elements(&slice, &shape, bounds, rotation, [0.5; 3], center, scale);
+    for slot in 0..slice.visible_count() {
+        let axis = slice.axes[slot].unwrap();
+        let [first, last] = slice.ranges[axis];
+        let tick = |index: usize| {
+            elements.iter().find_map(|element| match element {
+                VolumeAxisElement::Tick {
+                    point,
+                    slot: tick_slot,
+                    index: tick_index,
+                    ..
+                } if *tick_slot == slot && *tick_index == index => Some(*point),
+                _ => None,
+            })
+        };
+        let origin_tick = tick(last).expect("maximum-index origin tick");
+        let opposite_tick = tick(first).expect("minimum-index opposite tick");
+        let half_voxel = 0.5 / shape[axis] as f32;
+        assert!(
+            (origin_tick[slot] - origin[slot]).abs() <= half_voxel + 1e-5,
+            "axis {slot} did not flip its origin to the user-facing maximum end"
+        );
+        assert!(
+            (opposite_tick[slot] - origin[slot]).abs() > half_voxel,
+            "axis {slot} kept its origin at the opposite end"
+        );
+    }
+}
+
+#[test]
+fn shared_origin_tick_labels_relax_without_overlapping() {
+    let measure = |text: &str| {
+        [
+            text.lines().map(str::len).max().unwrap_or(0) as f32 * 7.0,
+            text.lines().count() as f32 * 16.0,
+        ]
+    };
+    let label = "0.000 (coordinate value)";
+    let shape = [10, 10, 10];
+    let slice = VolumeSlice::new(&shape, false, PinnedDefault::Start);
+    let bounds = volume_visible_bounds(&slice, &shape);
+    let scale = [220.0, 200.0, 180.0];
+    let screen_center = [400.0, 300.0];
+    for rotation in [
+        VolumeRotation::from_angles(0.65, 0.45),
+        VolumeRotation::from_angles(-2.9, 0.94),
+    ] {
+        let center = volume_projection_center(
+            screen_center,
+            volume_visible_center(&slice, &shape),
+            scale,
+            rotation,
+        );
+        let hull = projected_volume_hull(bounds, center, scale, rotation);
+        let origin = front_axis_corner(rotation, [0.5; 3], bounds);
+        let mut marks = Vec::new();
+        let mut checks = Vec::new();
+        for element in
+            volume_axis_elements(&slice, &shape, bounds, rotation, [0.5; 3], center, scale)
+        {
+            if let VolumeAxisElement::Tick {
+                point,
+                outward,
+                slot,
+                index,
+            } = element
+            {
+                let screen = project_rotated(point, center, scale, rotation).0;
+                marks.push(AxisMark::Text {
+                    point,
+                    outward,
+                    label: label.into(),
+                });
+                checks.push((marks.len() - 1, screen, outward, slot, index));
+            }
+        }
+        let positions = axis_label_positions(&marks, center, scale, rotation, &hull, 6.0, measure);
+        let size = measure(label);
+        let mut origin_labels = Vec::new();
+        let mut rects = Vec::new();
+        for &(mark_index, tick_screen, outward, slot, index) in &checks {
+            let position = positions[mark_index].unwrap();
+            let corners = [
+                position,
+                [position[0] + size[0], position[1]],
+                [position[0], position[1] + size[1]],
+                [position[0] + size[0], position[1] + size[1]],
+            ];
+            let minimum_outward = corners
+                .iter()
+                .map(|corner| {
+                    (corner[0] - tick_screen[0]) * outward[0]
+                        + (corner[1] - tick_screen[1]) * outward[1]
+                })
+                .fold(f32::INFINITY, f32::min);
+            assert!(
+                minimum_outward >= 2.0 - 1e-3,
+                "tick label crossed its axis at slot {slot}, index {index}"
+            );
+            rects.push((slot, index, position, size));
+            let [first, last] = slice.ranges[slice.axes[slot].unwrap()];
+            let origin_index = if (origin[slot] - bounds[slot][0]).abs() < 1e-6 {
+                last
+            } else {
+                first
+            };
+            if index == origin_index {
+                origin_labels.push((position, minimum_outward));
+            }
+        }
+        assert_eq!(origin_labels.len(), 3);
+        assert!(
+            origin_labels
+                .iter()
+                .any(|(_, minimum_outward)| *minimum_outward > 2.0 + 0.5),
+            "origin labels did not need relaxation"
+        );
+        for first in 0..rects.len() {
+            for second in first + 1..rects.len() {
+                let (slot_a, index_a, a, a_size) = rects[first];
+                let (slot_b, index_b, b, b_size) = rects[second];
+                assert!(
+                    a[0] + a_size[0] + 6.0 <= b[0] + 1e-3
+                        || b[0] + b_size[0] + 6.0 <= a[0] + 1e-3
+                        || a[1] + a_size[1] + 6.0 <= b[1] + 1e-3
+                        || b[1] + b_size[1] + 6.0 <= a[1] + 1e-3,
+                    "tick labels overlap: slot {slot_a} index {index_a} and slot {slot_b} index {index_b}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn axis_names_clear_all_measured_tick_labels_and_other_axis_names() {
     let bounds = [[-0.5, 0.5]; 3];
     let center = [400., 300.];
@@ -102,29 +597,27 @@ fn axis_names_clear_all_measured_tick_labels_and_other_axis_names() {
 
 #[test]
 fn axis_tick_labels_stay_outside_the_projected_tick() {
-    let hull = [[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]];
     let screen = [150.0, 50.0];
     let size = [60.0, 20.0];
 
-    let right = axis_text_position(screen, size, [1.0, 0.0], &hull, 2.0);
+    let right = axis_tick_label_position(screen, size, [1.0, 0.0], 2.0);
     assert!(right[0] >= screen[0] + 2.0);
     assert!((right[1] + size[1] * 0.5 - screen[1]).abs() < 0.001);
 
     let screen = [-50.0, 50.0];
-    let left = axis_text_position(screen, size, [-1.0, 0.0], &hull, 2.0);
+    let left = axis_tick_label_position(screen, size, [-1.0, 0.0], 2.0);
     assert!(left[0] + size[0] <= screen[0] - 2.0 + 0.001);
 
     let screen = [50.0, -50.0];
-    let up = axis_text_position(screen, size, [0.0, -1.0], &hull, 2.0);
+    let up = axis_tick_label_position(screen, size, [0.0, -1.0], 2.0);
     assert!(up[1] + size[1] <= screen[1] - 2.0 + 0.001);
 }
 
 #[test]
-fn axis_tick_labels_clear_the_volume_hull() {
-    let hull = [[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]];
-    let position = axis_text_position([50.0, 50.0], [20.0, 10.0], [1.0, 0.0], &hull, 2.0);
-    assert!(position[0] >= 102.0);
-    assert!(position[1] >= 0.0 && position[1] + 10.0 <= 100.0);
+fn axis_tick_labels_stay_beside_an_interior_tick() {
+    let position = axis_tick_label_position([50.0, 50.0], [20.0, 10.0], [1.0, 0.0], 2.0);
+    assert!((position[0] - 52.0).abs() < 1e-4);
+    assert!((position[1] - 45.0).abs() < 1e-4);
 }
 
 #[test]
@@ -136,7 +629,7 @@ fn axis_label_direction_points_away_from_the_volume_center() {
 }
 
 #[test]
-fn z_axis_labels_clear_the_rotated_volume_hull() {
+fn z_axis_labels_stay_beside_the_rotated_axis() {
     let bounds = [[-0.5, 0.5]; 3];
     let scale = [200.0; 3];
     let center = [200.0, 150.0];
@@ -158,8 +651,7 @@ fn z_axis_labels_clear_the_rotated_volume_hull() {
     tip[0] += direction * 18.0 / scale[0].max(1.0);
     let screen = project_rotated(tip, center, scale, rotation).0;
     let size = [40.0, 20.0];
-    let hull = projected_volume_hull(bounds, center, scale, rotation);
-    let position = axis_text_position(screen, size, outward, &hull, 2.0);
+    let position = axis_tick_label_position(screen, size, outward, 2.0);
 
     for corner in [
         position,
@@ -167,7 +659,7 @@ fn z_axis_labels_clear_the_rotated_volume_hull() {
         [position[0], position[1] + size[1]],
         [position[0] + size[0], position[1] + size[1]],
     ] {
-        assert!(!point_in_convex_polygon(&hull, corner));
+        assert!((corner[0] - screen[0]) * outward[0] + (corner[1] - screen[1]) * outward[1] > 0.0);
     }
 }
 

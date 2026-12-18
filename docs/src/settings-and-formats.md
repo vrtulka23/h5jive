@@ -530,7 +530,15 @@ overlapping interval cells retain native sampled footprints rather than
 becoming rectangular aggregate cells. See [Methodologies](methodologies.md).
 
 3D ticks use a constant inward screen-space length, controlled by
-`viewer.views.spatial_3d.axis_tick_length` (7 logical pixels by default).
+`viewer.views.spatial_3d.axis_tick_length` (7 logical pixels by default). Tick
+labels stay immediately on the outward side of their projected axis,
+without sliding across long-thin projections to the opposite silhouette edge,
+and relax outward so origin and crowded tick labels clear each other and axis
+names. All three scene axes share the camera-facing corner as their origin and
+flip to the user-facing side as the view rotates, so the shared origin can be
+the minimum or maximum end of an axis; an edge-on axis in a planar projection
+stays on the camera-facing face. Scene axes are drawn above the volume raster
+so they remain visible.
 Axis names clear measured tick-label and other name rectangles by at least
 `viewer.views.spatial_3d.axis_label_gap` (6 logical pixels by default).
 See [Methodologies](methodologies.md) for annotation placement details.

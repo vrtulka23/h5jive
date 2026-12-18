@@ -489,13 +489,30 @@ changes no coordinates, samples or statistics. Tick
 strokes point inward in screen space on all three scene axes, perpendicular
 to the projected axis, so thin or edge-on dimensions do not hide them. They are
 annotation lengths, not physical distances: `viewer.views.spatial_3d.axis_tick_length`
-defaults to 7 logical pixels (selectable 2 to 32). Tick text stays outside the
-volume. Axis names start beyond each axis end, then move outward until their
-font-measured rectangles clear all tick labels and previously placed axis
-names. `viewer.views.spatial_3d.axis_label_gap` sets the minimum separation
-(default 6 logical pixels, selectable 0 to 64). Half a pixel protects against
-raster rounding. Live views and saved figures use the same placement. These
-choices affect annotations only, not samples or derived statistics.
+defaults to 7 logical pixels (selectable 2 to 32). Tick labels stay immediately
+on the outward side of their projected axis, opposite the inward tick stroke,
+using the projected visible-volume center for cropped or panned volumes. They
+are placed as measured screen rectangles beside the axis instead of being
+ray-exited to the volume silhouette, so long thin perspective volumes keep X
+and Y labels beside their axes rather than sliding them across the thin
+cross-section to the opposite edge. Tick labels then move outward until their
+font-measured rectangles clear every previously placed label, so the origin
+labels of X, Y, and Z are relaxed instead of overlapping at the shared corner.
+All three scene axes share the camera-facing corner of the visible volume as
+their origin. Each axis flips to the user-facing side as the view rotates, so
+the shared origin carries the minimum or maximum coordinate value of an axis
+depending on the rotation and coordinate order; an edge-on axis in a planar
+projection keeps the camera-facing bound so the projection frames the front
+face instead of shrinking to the back. Scene axes and their ticks are
+composited above the volume raster so they remain visible. Axis names start
+beyond each axis end, move outside the projected volume hull, and then move
+outward until their font-measured rectangles clear all tick labels and
+previously placed axis names.
+`viewer.views.spatial_3d.axis_label_gap` sets
+the minimum separation between tick labels and axis names (default 6 logical
+pixels, selectable 0 to 64). Half a pixel protects against raster rounding.
+Live views and saved figures use the same placement. These choices affect
+annotations only, not samples or derived statistics.
 Interactive dimension selectors and slice
 controls use coordinate names alone (for example GridMET's `day`, `lat`, and
 `lon`); selector options may also show dimension length. Coordinate long names

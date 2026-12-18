@@ -88,6 +88,114 @@ pub(super) fn visible_volume_slice(
     cropped
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(super) enum VolumeAxisElement {
+    Line {
+        from: [f32; 3],
+        to: [f32; 3],
+        thickness: f32,
+    },
+    AxisName {
+        point: [f32; 3],
+        outward: [f32; 2],
+        slot: usize,
+        axis: usize,
+    },
+    Tick {
+        point: [f32; 3],
+        outward: [f32; 2],
+        slot: usize,
+        index: usize,
+    },
+}
+
+/// Compute axis strokes, names, and ticks on the user-facing volume edges.
+///
+/// All three axes share the camera-facing corner as their origin, so each axis
+/// flips to the user-facing side as the view rotates. The shared corner can
+/// therefore hold the minimum or maximum bound of an axis depending on the
+/// rotation. The outward direction comes from the projected visible-volume
+/// center so cropped or panned volumes keep ticks inward and labels on the
+/// exterior side.
+pub(super) fn volume_axis_elements(
+    slice: &VolumeSlice,
+    shape: &[usize],
+    bounds: [[f32; 2]; 3],
+    rotation: VolumeRotation,
+    axis_corner: [f32; 3],
+    center: [f32; 2],
+    scale: [f32; 3],
+) -> Vec<VolumeAxisElement> {
+    let mut elements = Vec::new();
+    let origin = front_axis_corner(rotation, axis_corner, bounds);
+    let visible_center =
+        project_rotated(volume_visible_center(slice, shape), center, scale, rotation).0;
+    for slot in 0..slice.visible_count() {
+        let Some(axis) = slice.axes[slot] else {
+            continue;
+        };
+        let mut end = origin;
+        end[slot] = if origin[slot] == bounds[slot][0] {
+            bounds[slot][1]
+        } else {
+            bounds[slot][0]
+        };
+        let from_screen = project_rotated(origin, center, scale, rotation).0;
+        let to_screen = project_rotated(end, center, scale, rotation).0;
+        let pixels = (to_screen[0] - from_screen[0]).hypot(to_screen[1] - from_screen[1]);
+        let outward = axis_label_direction(from_screen, to_screen, visible_center);
+        // Short segments let each part of an axis take its own place in depth order.
+        for segment in 0..16 {
+            let mut from = origin;
+            let mut to = origin;
+            from[slot] = origin[slot] + (end[slot] - origin[slot]) * segment as f32 / 16.0;
+            to[slot] = origin[slot] + (end[slot] - origin[slot]) * (segment + 1) as f32 / 16.0;
+            elements.push(VolumeAxisElement::Line {
+                from,
+                to,
+                thickness: 1.5,
+            });
+        }
+        let mut name_point = end;
+        name_point[slot] += (end[slot] - origin[slot]).signum() * 9.0 / scale[slot].max(1.0);
+        elements.push(VolumeAxisElement::AxisName {
+            point: name_point,
+            outward,
+            slot,
+            axis,
+        });
+        let tick_budget = if pixels < 90.0 {
+            1
+        } else if pixels < 180.0 {
+            2
+        } else if pixels < 300.0 {
+            3
+        } else {
+            4
+        };
+        let [first, last] = slice.ranges[axis];
+        let ticks = if tick_budget == 1 {
+            vec![first + (last - first) / 2]
+        } else {
+            axis_ticks(last - first + 1, tick_budget)
+                .into_iter()
+                .map(|index| first + index)
+                .collect()
+        };
+        for index in ticks {
+            let mut point = origin;
+            point[slot] = -axis_center(index, shape[axis]);
+            elements.push(VolumeAxisElement::Tick {
+                point,
+                outward,
+                slot,
+                index,
+            });
+        }
+    }
+    elements
+}
+
 type LabelRect = ([f32; 2], [f32; 2]);
 
 fn labels_overlap(position: [f32; 2], size: [f32; 2], other: LabelRect, gap: f32) -> bool {
@@ -99,13 +207,14 @@ fn labels_overlap(position: [f32; 2], size: [f32; 2], other: LabelRect, gap: f32
 
 /// Move monotonically outward until the measured rectangle clears every label.
 /// Each step permanently clears at least one obstacle, bounding the work by its count.
-fn separate_axis_name(
+fn separate_label(
     mut position: [f32; 2],
     size: [f32; 2],
     outward: [f32; 2],
     obstacles: &[LabelRect],
     gap: f32,
 ) -> [f32; 2] {
+    let outward = normalized_outward(outward);
     for _ in 0..=obstacles.len() {
         let mut advance = 0.0_f32;
         for &other in obstacles {
@@ -156,7 +265,8 @@ pub(super) fn axis_label_positions(
         {
             let screen = project_rotated(*point, center, scale, rotation).0;
             let size = measure(label);
-            let position = axis_text_position(screen, size, *outward, hull, 2.0);
+            let position = axis_tick_label_position(screen, size, *outward, 2.0);
+            let position = separate_label(position, size, *outward, &occupied, gap);
             occupied.push((position, size));
             positions[index] = Some(position);
         }
@@ -170,8 +280,8 @@ pub(super) fn axis_label_positions(
         {
             let screen = project_rotated(*point, center, scale, rotation).0;
             let size = measure(label);
-            let position = axis_text_position(screen, size, *outward, hull, 2.0);
-            let position = separate_axis_name(position, size, *outward, &occupied, gap);
+            let position = axis_name_position(screen, size, *outward, hull, 2.0);
+            let position = separate_label(position, size, *outward, &occupied, gap);
             occupied.push((position, size));
             positions[index] = Some(position);
         }
@@ -181,21 +291,16 @@ pub(super) fn axis_label_positions(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_axis_marks(
-    ui: &Ui,
     draw: &dear_app::imgui::DrawListMut<'_>,
     marks: &[AxisMark],
+    positions: &[Option<[f32; 2]>],
     center: [f32; 2],
     scale: [f32; 3],
     rotation: VolumeRotation,
-    hull: &[[f32; 2]],
     color: [f32; 4],
-    gap: f32,
     tick_length: f32,
 ) {
-    let positions = axis_label_positions(marks, center, scale, rotation, hull, gap, |text| {
-        ui.calc_text_size(text)
-    });
-    for (mark, position) in marks.iter().zip(positions) {
+    for (mark, position) in marks.iter().zip(positions.iter().copied()) {
         match mark {
             AxisMark::Line {
                 from,
@@ -249,20 +354,51 @@ pub(super) fn axis_label_direction(from: [f32; 2], to: [f32; 2], center: [f32; 2
     direction
 }
 
-pub(super) fn axis_text_position(
+fn normalized_outward(outward: [f32; 2]) -> [f32; 2] {
+    let length = outward[0].hypot(outward[1]);
+    if length < 0.5 {
+        [1.0, 0.0]
+    } else {
+        [outward[0] / length, outward[1] / length]
+    }
+}
+
+fn outward_text_position(
+    anchor: [f32; 2],
+    size: [f32; 2],
+    direction: [f32; 2],
+    padding: f32,
+) -> [f32; 2] {
+    let half_extent = size[0] * 0.5 * direction[0].abs() + size[1] * 0.5 * direction[1].abs();
+    let distance = half_extent + padding;
+    [
+        anchor[0] + direction[0] * distance - size[0] * 0.5,
+        anchor[1] + direction[1] * distance - size[1] * 0.5,
+    ]
+}
+
+/// Keep tick labels directly beside their axis, opposite the inward tick stroke.
+///
+/// Ray-exiting the projected volume hull would slide labels across the thin
+/// cross-section of long volumes and anchor them to the opposite silhouette edge.
+pub(super) fn axis_tick_label_position(
+    screen: [f32; 2],
+    size: [f32; 2],
+    outward: [f32; 2],
+    padding: f32,
+) -> [f32; 2] {
+    outward_text_position(screen, size, normalized_outward(outward), padding)
+}
+
+/// Place axis names outside the projected volume hull so they stay readable.
+pub(super) fn axis_name_position(
     screen: [f32; 2],
     size: [f32; 2],
     outward: [f32; 2],
     hull: &[[f32; 2]],
     padding: f32,
 ) -> [f32; 2] {
-    let mut direction = outward;
-    let length = direction[0].hypot(direction[1]);
-    if length < 0.5 {
-        direction = [1.0, 0.0];
-    } else {
-        direction = [direction[0] / length, direction[1] / length];
-    }
+    let direction = normalized_outward(outward);
     let clearance = if point_in_convex_polygon(hull, screen) {
         ray_exit_distance(hull, screen, direction).max(0.0)
     } else {
@@ -272,12 +408,7 @@ pub(super) fn axis_text_position(
         screen[0] + direction[0] * clearance,
         screen[1] + direction[1] * clearance,
     ];
-    let half_extent = size[0] * 0.5 * direction[0].abs() + size[1] * 0.5 * direction[1].abs();
-    let distance = half_extent + padding;
-    [
-        anchor[0] + direction[0] * distance - size[0] * 0.5,
-        anchor[1] + direction[1] * distance - size[1] * 0.5,
-    ]
+    outward_text_position(anchor, size, direction, padding)
 }
 
 pub(super) fn projected_volume_hull(
@@ -384,6 +515,10 @@ pub(super) fn project(
     )
 }
 
+/// Choose the camera-facing corner of the visible volume. It is the shared
+/// origin for all scene axes, so each axis flips to the user-facing side as
+/// the view rotates. Edge-on axes use `preferred` so planar projections frame
+/// the front face instead of shrinking to the back.
 pub(super) fn front_axis_corner(
     rotation: VolumeRotation,
     preferred: [f32; 3],

@@ -417,6 +417,18 @@ impl App {
             &self.settings.palette,
             self.settings.volume_back_brightness,
         );
+        let axis_marks =
+            self.volume_axis_marks(ui, selection, &slice, shape, bounds, center, scale);
+        let hull = projected_volume_hull(bounds, center, scale, self.pane.volume.rotation);
+        let axis_positions = axis_label_positions(
+            &axis_marks,
+            center,
+            scale,
+            self.pane.volume.rotation,
+            &hull,
+            self.settings.volume_axis_label_gap,
+            |text| ui.calc_text_size(text),
+        );
         let mut resolved =
             self.pane
                 .volume
@@ -582,19 +594,14 @@ impl App {
             }
             None => {}
         }
-        let axis_marks =
-            self.volume_axis_marks(ui, selection, &slice, shape, bounds, center, scale);
-        let hull = projected_volume_hull(bounds, center, scale, self.pane.volume.rotation);
         draw_axis_marks(
-            ui,
             &draw,
             &axis_marks,
+            &axis_positions,
             center,
             scale,
             self.pane.volume.rotation,
-            &hull,
             self.settings.palette.text,
-            self.settings.volume_axis_label_gap,
             self.settings.volume_axis_tick_length,
         );
         drop(clip);
@@ -728,85 +735,54 @@ impl App {
         scale: [f32; 3],
     ) -> Vec<AxisMark> {
         let mut marks = Vec::new();
-        // Put the axes on the volume edges and offset only their ticks and labels.
-        let origin = front_axis_corner(
+        for element in volume_axis_elements(
+            slice,
+            shape,
+            bounds,
             self.pane.volume.rotation,
             self.pane.volume.axis_corner,
-            bounds,
-        );
-        for slot in 0..slice.visible_count() {
-            let axis = slice.axes[slot].unwrap();
-            let outward = (slot + 1) % 3;
-            let mut end = origin;
-            end[slot] = if origin[slot] == bounds[slot][0] {
-                bounds[slot][1]
-            } else {
-                bounds[slot][0]
-            };
-            let from_screen = project_rotated(origin, center, scale, self.pane.volume.rotation).0;
-            let to_screen = project_rotated(end, center, scale, self.pane.volume.rotation).0;
-            let pixels = (to_screen[0] - from_screen[0]).hypot(to_screen[1] - from_screen[1]);
-            let label_outward = axis_label_direction(from_screen, to_screen, center);
-            // Short segments let each part of an axis take its own place in depth order.
-            for segment in 0..16 {
-                let mut from = origin;
-                let mut to = origin;
-                from[slot] = origin[slot] + (end[slot] - origin[slot]) * segment as f32 / 16.0;
-                to[slot] = origin[slot] + (end[slot] - origin[slot]) * (segment + 1) as f32 / 16.0;
-                marks.push(AxisMark::Line {
+            center,
+            scale,
+        ) {
+            match element {
+                VolumeAxisElement::Line {
                     from,
                     to,
-                    thickness: 1.5,
-                });
-            }
-            let mut far = end;
-            let offset = |axis: usize, pixels: f32| pixels / scale[axis].max(1.0);
-            far[slot] += (end[slot] - origin[slot]).signum() * offset(slot, 9.0);
-            let outward_direction = if origin[outward] == bounds[outward][1] {
-                1.0
-            } else {
-                -1.0
-            };
-            far[outward] += outward_direction * offset(outward, 18.0);
-            marks.push(AxisMark::AxisName {
-                point: far,
-                outward: label_outward,
-                label: volume_axis_label(&self.pane.coordinate_controls, slot, axis),
-            });
-            let tick_budget = if pixels < 90.0 {
-                1
-            } else if pixels < 180.0 {
-                2
-            } else if pixels < 300.0 {
-                3
-            } else {
-                4
-            };
-            let [first, last] = slice.ranges[axis];
-            let ticks = if tick_budget == 1 {
-                vec![first + (last - first) / 2]
-            } else {
-                axis_ticks(last - first + 1, tick_budget)
-                    .into_iter()
-                    .map(|index| first + index)
-                    .collect()
-            };
-            for index in ticks {
-                let mut point = origin;
-                point[slot] = -axis_center(index, shape[axis]);
-                marks.push(AxisMark::Tick {
+                    thickness,
+                } => {
+                    marks.push(AxisMark::Line {
+                        from,
+                        to,
+                        thickness,
+                    });
+                }
+                VolumeAxisElement::AxisName {
                     point,
-                    outward: label_outward,
-                });
-                // Text keeps its exterior anchor, independently of the inward stroke.
-                let mut label_point = point;
-                label_point[outward] += outward_direction * offset(outward, 18.0);
-                let label = self.coordinate_label(selection, axis, index);
-                marks.push(AxisMark::Text {
-                    point: label_point,
-                    outward: label_outward,
-                    label: super::AxisTickLabel::new(index, &label).centered(ui),
-                });
+                    outward,
+                    slot,
+                    axis,
+                } => {
+                    marks.push(AxisMark::AxisName {
+                        point,
+                        outward,
+                        label: volume_axis_label(&self.pane.coordinate_controls, slot, axis),
+                    });
+                }
+                VolumeAxisElement::Tick {
+                    point,
+                    outward,
+                    slot,
+                    index,
+                } => {
+                    let axis = slice.axes[slot].unwrap();
+                    marks.push(AxisMark::Tick { point, outward });
+                    let label = self.coordinate_label(selection, axis, index);
+                    marks.push(AxisMark::Text {
+                        point,
+                        outward,
+                        label: super::AxisTickLabel::new(index, &label).centered(ui),
+                    });
+                }
             }
         }
         marks

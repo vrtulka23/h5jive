@@ -17,7 +17,7 @@ max_zoom float = 32.0
   !condition ({.} >= 1 && {.} <= 128)
 
 axis_label_gap float = 6.0
-  ?descr "Minimum spacing in logical pixels between 3D axis names and tick labels or other axis names."
+  ?descr "Minimum spacing in logical pixels between 3D tick labels and axis names."
   !condition ({.} >= 0 && {.} <= 64)
 
 axis_tick_length float = 7.0
