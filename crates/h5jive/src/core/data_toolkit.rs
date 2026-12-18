@@ -241,7 +241,8 @@ impl ColorRanges {
 /// Reject nonfinite endpoints and, for logarithmic scales, nonpositive endpoints.
 ///
 /// Colorbars must never print `NaN` or `Inf` as limits. Reversed finite ranges are
-/// normalized so every renderer receives an ordered pair.
+/// normalized so every renderer receives an ordered pair. Equal finite endpoints
+/// are preserved as a constant range.
 pub(crate) fn sanitize_color_range(
     range: Option<(f64, f64)>,
     logarithmic: bool,
@@ -259,6 +260,34 @@ pub(crate) fn sanitize_color_range(
         None
     } else {
         Some((min, max))
+    }
+}
+
+/// Build a non-degenerate presentation range centered on a finite constant value.
+///
+/// Linear ranges receive a symmetric value margin; logarithmic ranges receive
+/// geometric half/double bounds. This is used only to normalize plot scales and
+/// seed the custom-limit editor, never to change source data or statistics.
+pub(crate) fn centered_constant_color_range(value: f64, logarithmic: bool) -> Option<(f64, f64)> {
+    if !value.is_finite() {
+        return None;
+    }
+    if logarithmic {
+        if value <= 0.0 {
+            return None;
+        }
+        let min = value * 0.5;
+        let max = value * 2.0;
+        (min.is_finite() && max.is_finite() && min > 0.0 && max > min).then_some((min, max))
+    } else {
+        let margin = if value == 0.0 {
+            1.0
+        } else {
+            (value.abs() * 0.05).max(f64::MIN_POSITIVE)
+        };
+        let min = value - margin;
+        let max = value + margin;
+        (min.is_finite() && max.is_finite() && max > min).then_some((min, max))
     }
 }
 
@@ -421,6 +450,49 @@ mod tests {
             sanitize_color_range(Some((20.0, 1.0)), true),
             Some((1.0, 20.0))
         );
+        assert_eq!(
+            sanitize_color_range(Some((7.0, 7.0)), false),
+            Some((7.0, 7.0))
+        );
+        assert_eq!(
+            sanitize_color_range(Some((7.0, 7.0)), true),
+            Some((7.0, 7.0))
+        );
+    }
+
+    #[test]
+    fn constant_color_range_maps_to_midpoint_and_seeds_centered_editor() {
+        let mut ranges = ColorRanges::default();
+        ranges.add(1.0, None);
+        assert_eq!(ranges.linear, Some((1.0, 1.0)));
+        assert_eq!(ranges.logarithmic, Some((1.0, 1.0)));
+        assert_eq!(ranges.select(false), Some((1.0, 1.0)));
+        assert_eq!(ranges.select(true), Some((1.0, 1.0)));
+
+        let mut zeros = ColorRanges::default();
+        zeros.add(0.0, None);
+        assert_eq!(zeros.select(false), Some((0.0, 0.0)));
+        assert_eq!(zeros.select(true), None);
+
+        assert_eq!(color_fraction(1.0, Some((1.0, 1.0)), false), 0.5);
+        assert_eq!(color_fraction(1.0, Some((1.0, 1.0)), true), 0.5);
+        assert_eq!(
+            color_value_at_fraction(0.25, Some((2.5, 2.5)), false),
+            Some(2.5)
+        );
+        assert_eq!(
+            color_value_at_fraction(0.75, Some((2.5, 2.5)), true),
+            Some(2.5)
+        );
+
+        assert_eq!(centered_constant_color_range(0.0, false), Some((-1.0, 1.0)));
+        assert_eq!(
+            centered_constant_color_range(100.0, false),
+            Some((95.0, 105.0))
+        );
+        assert_eq!(centered_constant_color_range(10.0, true), Some((5.0, 20.0)));
+        assert_eq!(centered_constant_color_range(0.0, true), None);
+        assert_eq!(centered_constant_color_range(f64::NAN, false), None);
     }
 
     #[test]

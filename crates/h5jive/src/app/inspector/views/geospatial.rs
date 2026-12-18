@@ -703,6 +703,11 @@ mod tests {
                 observation_color(&point, Some((1.0, 100.0)), &settings, &palette, true),
                 settings.data_colormap().sample(0.5, &palette)
             );
+            point.value = 42.0;
+            assert_eq!(
+                observation_color(&point, Some((42.0, 42.0)), &settings, &palette, false),
+                settings.data_colormap().sample(0.5, &palette)
+            );
             point.value = 0.0;
         }
     }

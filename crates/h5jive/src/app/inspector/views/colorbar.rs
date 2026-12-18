@@ -169,6 +169,17 @@ fn usable_color_range(range: Option<(f64, f64)>, logarithmic: bool) -> Option<(f
     sanitize_color_range(range, logarithmic).filter(|(min, max)| max > min)
 }
 
+fn color_range_editor_seed(range: Option<(f64, f64)>, logarithmic: bool) -> (f64, f64) {
+    let fallback = || if logarithmic { (1.0, 10.0) } else { (0.0, 1.0) };
+    match range {
+        Some((min, max)) if max > min => (min, max),
+        Some((value, max)) if value == max => {
+            centered_constant_color_range(value, logarithmic).unwrap_or_else(fallback)
+        }
+        _ => fallback(),
+    }
+}
+
 fn format_editable_limit(value: f64) -> String {
     if value == 0.0 {
         return "0".to_owned();
@@ -447,7 +458,9 @@ pub(crate) fn draw_colorbar(ui: &Ui, context: ColorbarDrawContext<'_>) -> bool {
                 let base_range = local_range
                     .filter(|(min, max)| max > min)
                     .or(local_auto.filter(|(min, max)| max > min))
-                    .unwrap_or((0.0, 1.0));
+                    .unwrap_or_else(|| {
+                        color_range_editor_seed(local_range.or(local_auto), logarithmic)
+                    });
                 let mode = ColorRangeMode::Custom {
                     min: base_range.0,
                     max: base_range.1,
@@ -589,7 +602,7 @@ pub(crate) fn draw_colorbar(ui: &Ui, context: ColorbarDrawContext<'_>) -> bool {
     resolved.fixed = local_fixed;
     resolved.mode = local_mode;
 
-    let Some((min, max)) = local_range.filter(|(min, max)| max > min) else {
+    let Some((min, max)) = local_range else {
         if !pending {
             let message = if local_fixed && logarithmic {
                 "Choose positive fixed limits for log scale"
@@ -602,8 +615,9 @@ pub(crate) fn draw_colorbar(ui: &Ui, context: ColorbarDrawContext<'_>) -> bool {
         }
         return range_changed;
     };
+    let constant = max == min;
 
-    let (lower_fraction, upper_fraction) = if show_toggle && drag_enabled {
+    let (lower_fraction, upper_fraction) = if !constant && show_toggle && drag_enabled {
         let domain = state
             .drag
             .map_or_else(
@@ -614,32 +628,43 @@ pub(crate) fn draw_colorbar(ui: &Ui, context: ColorbarDrawContext<'_>) -> bool {
         let (lower, upper) = colorbar_handle_fractions((min, max), domain, logarithmic);
         (lower, upper)
     } else {
-        (0.0, 1.0)
+        (0.5, 0.5)
     };
     let steps = (bar_height.ceil() as usize).clamp(1, 256);
     let clipped_low = mix_color(continuous_color(0.0, preset, palette), palette.panel, 0.68);
     let clipped_high = mix_color(continuous_color(1.0, preset, palette), palette.panel, 0.68);
-    for step in 0..steps {
-        let y = bar_top + bar_height * step as f32 / steps as f32;
-        let next_y = bar_top + bar_height * (step + 1) as f32 / steps as f32;
-        let domain_fraction = 1.0 - (step as f32 + 0.5) / steps as f32;
-        let color = if show_toggle && drag_enabled {
-            if domain_fraction < lower_fraction as f32 {
-                clipped_low
-            } else if domain_fraction > upper_fraction as f32 {
-                clipped_high
-            } else {
-                let span = (upper_fraction - lower_fraction).max(f64::EPSILON) as f32;
-                let selected_fraction =
-                    ((domain_fraction - lower_fraction as f32) / span).clamp(0.0, 1.0);
-                continuous_color(selected_fraction, preset, palette)
-            }
-        } else {
-            continuous_color(domain_fraction, preset, palette)
-        };
-        draw.add_rect([bar_x, y], [bar_x + bar_width, next_y + 0.5], color)
+    if constant {
+        let color = continuous_color(
+            color_fraction(min, Some((min, max)), logarithmic),
+            preset,
+            palette,
+        );
+        draw.add_rect([bar_x, bar_top], [bar_x + bar_width, bar_bottom], color)
             .filled(true)
             .build();
+    } else {
+        for step in 0..steps {
+            let y = bar_top + bar_height * step as f32 / steps as f32;
+            let next_y = bar_top + bar_height * (step + 1) as f32 / steps as f32;
+            let domain_fraction = 1.0 - (step as f32 + 0.5) / steps as f32;
+            let color = if show_toggle && drag_enabled {
+                if domain_fraction < lower_fraction as f32 {
+                    clipped_low
+                } else if domain_fraction > upper_fraction as f32 {
+                    clipped_high
+                } else {
+                    let span = (upper_fraction - lower_fraction).max(f64::EPSILON) as f32;
+                    let selected_fraction =
+                        ((domain_fraction - lower_fraction as f32) / span).clamp(0.0, 1.0);
+                    continuous_color(selected_fraction, preset, palette)
+                }
+            } else {
+                continuous_color(domain_fraction, preset, palette)
+            };
+            draw.add_rect([bar_x, y], [bar_x + bar_width, next_y + 0.5], color)
+                .filled(true)
+                .build();
+        }
     }
     let text_color = palette.text;
     draw.add_rect(
@@ -651,7 +676,7 @@ pub(crate) fn draw_colorbar(ui: &Ui, context: ColorbarDrawContext<'_>) -> bool {
 
     let upper_y = bar_top + bar_height * (1.0 - upper_fraction as f32);
     let lower_y = bar_top + bar_height * (1.0 - lower_fraction as f32);
-    if show_toggle && drag_enabled {
+    if !constant && show_toggle && drag_enabled {
         let grab = ui.style_color(StyleColor::SliderGrab);
         let grab_active = ui.style_color(StyleColor::SliderGrabActive);
         let grab_rounding = ui.clone_style().grab_rounding();
@@ -684,25 +709,48 @@ pub(crate) fn draw_colorbar(ui: &Ui, context: ColorbarDrawContext<'_>) -> bool {
     }
 
     let label_height = ui.calc_text_size("0")[1].max(1.0);
+    let label_half = label_height * 0.5;
+    let label_min_center = bar_top + label_half;
+    let label_max_center = (bar_bottom - label_half).max(label_min_center);
     let midpoint = color_value_at_fraction(0.5, Some((min, max)), logarithmic).unwrap_or(min);
-    let desired = if show_toggle && drag_enabled {
+    let constant_center = (bar_top + bar_height * 0.5).clamp(label_min_center, label_max_center);
+    let desired = if constant {
+        [constant_center; 3]
+    } else if show_toggle && drag_enabled {
         [upper_y, (upper_y + lower_y) * 0.5, lower_y]
     } else {
         [bar_top, bar_top + bar_height * 0.5, bar_bottom]
     };
-    let centers = colorbar_label_centers(bar_top, bar_bottom, label_height, desired);
-    let values = [max, midpoint, min];
+    let centers = if constant {
+        [Some(constant_center), None, None]
+    } else {
+        colorbar_label_centers(bar_top, bar_bottom, label_height, desired)
+    };
+    let values = if constant {
+        [min, min, min]
+    } else {
+        [max, midpoint, min]
+    };
+    let editable_fields = if constant {
+        [show_toggle.then_some(ColorbarLimitField::Min), None, None]
+    } else {
+        [
+            show_toggle.then_some(ColorbarLimitField::Max),
+            None,
+            show_toggle.then_some(ColorbarLimitField::Min),
+        ]
+    };
+    let editor_range = if constant {
+        color_range_editor_seed(Some((min, max)), logarithmic)
+    } else {
+        (min, max)
+    };
     let label_x = bar_x + bar_width + 8.0;
     let mut opened_editor = None;
-    for (index, (center, value)) in centers.into_iter().zip(values).enumerate() {
+    for ((center, value), editable) in centers.into_iter().zip(values).zip(editable_fields) {
         let Some(center) = center else { continue };
         let text = format_value(value, decimals);
         let label_min = [label_x, center - label_height * 0.5];
-        let editable = match index {
-            0 => show_toggle.then_some(ColorbarLimitField::Max),
-            2 => show_toggle.then_some(ColorbarLimitField::Min),
-            _ => None,
-        };
         let mut hovered = false;
         if let Some(field) = editable {
             let text_size = ui.calc_text_size(&text);
@@ -728,7 +776,7 @@ pub(crate) fn draw_colorbar(ui: &Ui, context: ColorbarDrawContext<'_>) -> bool {
             ui.set_cursor_screen_pos(saved_cursor);
             if clicked {
                 opened_editor = Some(ColorbarLimitsEditor::new(
-                    (min, max),
+                    editor_range,
                     hit_min,
                     [hit_min[0] + hit_size[0], hit_min[1] + hit_size[1]],
                     field,
@@ -1005,6 +1053,110 @@ mod tests {
             auto_range,
             quartile_range,
         )
+    }
+
+    fn render_test_colorbar_midpoint_vertices(
+        context: &mut Context,
+        settings: &Settings,
+        state: &mut ColorbarState,
+        logarithmic: &mut bool,
+        auto_range: Option<(f64, f64)>,
+    ) -> (ResolvedColorRange, usize) {
+        let mut resolved = state.resolve(settings, auto_range, None, *logarithmic);
+        let mut expected_color = 0;
+        let frame = context.begin_frame();
+        {
+            let ui = frame.ui();
+            let _style = apply_gui_style(ui, settings);
+            let _view_padding = ui.push_style_var(StyleVar::WindowPadding(FLUSH_PADDING));
+            ui.window("Colorbar constant rendering")
+                .position([0.0, 0.0], Condition::Always)
+                .size([300.0, 600.0], Condition::Always)
+                .build(|| {
+                    ui.set_cursor_screen_pos([20.0, 20.0]);
+                    draw_colorbar(
+                        ui,
+                        ColorbarDrawContext {
+                            id: "constant",
+                            origin: [20.0, 20.0],
+                            size: [126.0, 500.0],
+                            value_units: None,
+                            state,
+                            resolved: &mut resolved,
+                            logarithmic,
+                            pending: false,
+                            presentation: ColorbarPresentation {
+                                preset: settings.data_colormap(),
+                                palette: &settings.palette,
+                                decimals: 2,
+                                tutorial_tips: false,
+                                show_toggle: true,
+                                drag_enabled: settings.colorbar_range_drag,
+                            },
+                        },
+                    );
+                    expected_color = ui.get_color_u32_from_rgba(continuous_color(
+                        0.5,
+                        settings.data_colormap(),
+                        &settings.palette,
+                    ));
+                });
+        }
+        let rendered = frame.render_legacy();
+        let vertices = rendered
+            .draw_data()
+            .draw_lists()
+            .flat_map(|list| list.vtx_buffer())
+            .filter(|vertex| vertex.col == expected_color)
+            .count();
+        (resolved, vertices)
+    }
+
+    #[test]
+    fn constant_colorbar_range_stays_visible_in_linear_and_log_modes() {
+        assert_eq!(
+            color_range_editor_seed(Some((0.0, 0.0)), false),
+            (-1.0, 1.0)
+        );
+        assert_eq!(
+            color_range_editor_seed(Some((100.0, 100.0)), false),
+            (95.0, 105.0)
+        );
+        assert_eq!(
+            color_range_editor_seed(Some((10.0, 10.0)), true),
+            (5.0, 20.0)
+        );
+        assert_eq!(color_range_editor_seed(Some((1.0, 2.0)), false), (1.0, 2.0));
+        assert_eq!(color_range_editor_seed(None, true), (1.0, 10.0));
+
+        for (value, logarithmic) in [
+            (0.0, false),
+            (1.0, false),
+            (-2.5, false),
+            (1.0, true),
+            (10.0, true),
+        ] {
+            let mut settings = Settings::load().unwrap();
+            settings.heatmap_range_preference = ColorRangePreference::Auto;
+            settings.colorbar_range_drag = true;
+            let mut context = context();
+            let mut state = ColorbarState::default();
+            let mut logarithmic = logarithmic;
+            let (resolved, vertices) = render_test_colorbar_midpoint_vertices(
+                &mut context,
+                &settings,
+                &mut state,
+                &mut logarithmic,
+                Some((value, value)),
+            );
+            assert_eq!(resolved.range, Some((value, value)));
+            assert!(!resolved.fixed);
+            assert_eq!(resolved.mode, ColorRangeMode::Auto);
+            assert!(
+                vertices >= 4,
+                "constant bar {value} (log={logarithmic}) rendered no midpoint swatch"
+            );
+        }
     }
 
     #[test]

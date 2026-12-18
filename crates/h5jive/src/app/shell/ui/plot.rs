@@ -1,5 +1,23 @@
 use super::super::*;
 
+fn plot_color_scale(range: (f64, f64), logarithmic: bool) -> (f64, f64) {
+    let (min, max) = sanitize_color_range(Some(range), logarithmic).unwrap_or(if logarithmic {
+        (1.0, 10.0)
+    } else {
+        (0.0, 1.0)
+    });
+    let (min, max) = if min == max {
+        centered_constant_color_range(min, logarithmic).unwrap_or((min, max))
+    } else {
+        (min, max)
+    };
+    if logarithmic {
+        (min.ln(), max.ln())
+    } else {
+        (min, max)
+    }
+}
+
 /// Draw a sampled or native heatmap with the same ImPlot settings in core views and plugins.
 pub(crate) fn plot_heatmap_grid(
     plot_ui: &PlotScope<'_>,
@@ -10,16 +28,7 @@ pub(crate) fn plot_heatmap_grid(
     bounds: [f64; 4],
     logarithmic: bool,
 ) {
-    let scale = sanitize_color_range(Some(range), logarithmic).unwrap_or(if logarithmic {
-        (1.0, 10.0)
-    } else {
-        (0.0, 1.0)
-    });
-    let scale = if logarithmic {
-        (scale.0.ln(), scale.1.ln())
-    } else {
-        scale
-    };
+    let scale = plot_color_scale(range, logarithmic);
     let transformed = logarithmic.then(|| {
         values
             .iter()
@@ -58,4 +67,33 @@ pub(crate) fn cover_heatmap_cell(
 ) {
     let (min, max) = heatmap_cell_rect(first, last);
     draw.add_rect(min, max, color).filled(true).build();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn constant_color_scale_maps_constant_heatmaps_to_the_midpoint() {
+        for (value, logarithmic) in [
+            (0.0, false),
+            (1.0, false),
+            (100.0, false),
+            (1.0, true),
+            (10.0, true),
+        ] {
+            let (min, max) = plot_color_scale((value, value), logarithmic);
+            let plotted = if logarithmic { value.ln() } else { value };
+            assert!(min < max, "{value} log={logarithmic}: {min}..{max}");
+            let fraction = (plotted - min) / (max - min);
+            assert!(
+                (fraction - 0.5).abs() < 1e-9,
+                "{value} log={logarithmic}: {fraction}"
+            );
+        }
+        assert_eq!(plot_color_scale((1.0, 3.0), false), (1.0, 3.0));
+        let (min, max) = plot_color_scale((1.0, 100.0), true);
+        assert!((min - 0.0).abs() < 1e-9);
+        assert!((max - 100.0_f64.ln()).abs() < 1e-9);
+    }
 }

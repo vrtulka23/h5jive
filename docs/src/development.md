@@ -340,6 +340,10 @@ cargo run -p h5jive-data --example generate_lin_log_example -- \
   examples/scaling/lin_log_scaling.nc
 ```
 
+The fixture includes `constant_2d` (every cell equals `1.0`) so the constant-data
+colorbar behavior can be inspected directly in the 2D slice, flat map, and globe
+views.
+
 ## Performance checks
 
 The ignored release-mode tests measure product filtering with 70,000 rows and

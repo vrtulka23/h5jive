@@ -716,20 +716,31 @@ Shared heatmap registration is in `app/inspector/views/color.rs`, profile render
 Logarithmic color scales use positive finite values only. Automatic 3D linear
 colors use the central 5–95% of ordinary values so rare extremes do not flatten
 the palette; logarithmic colors use the positive finite range. NaN, infinity,
-and fill colors are data-semantic colors, not GUI chrome colors.
+and fill colors are data-semantic colors, not GUI chrome colors. A finite range
+whose minimum equals its maximum is retained as a constant range rather than
+discarded. Views map that value to the middle of the active colormap; the
+colorbar shows a solid middle-color swatch with one exact value label, no drag
+handles, and no missing-value message. 2D and value-comparison heatmap scales
+apply display-only centered padding to a constant range so the rendered value
+matches that midpoint; this padding does not change the reported range, labels,
+samples, or statistics. Missing data still show `No finite values`, and
+nonpositive data in Log still show `No positive finite values`.
 
 In the 2D, 3D, world-map, and globe views, the vertical colorbar sets the
 display range through three mutually exclusive modes above it: **Auto**,
 **Quart**, and **Custom**. **Auto** uses the data-derived range, including the
-2D overview scan when needed. **Quart** uses the whole-dataset first and third
+2D overview scan when needed; finite constant ranges remain valid as described
+above. **Quart** uses the whole-dataset first and third
 quartiles (Q1 and Q3) from the same one-pass statistics analysis used by the
 Statistics and Distribution tabs, reusing that cached analysis instead of
 reloading it separately. Quartiles describe the entire selected dataset rather
 than the current 2D slice, visible map window, or 3D crop; for large datasets
 they can be estimated from the bounded statistics sample in the same way as
-the Statistics tab. If Q1/Q3 are pending, missing, not strictly increasing, or
-nonpositive on a logarithmic scale, **Quart** falls back temporarily to the
-automatic range. **Custom** opens the exact `Vmin`/`Vmax` popover and is also
+the Statistics tab. If Q1/Q3 are pending, missing, not strictly increasing
+(including a constant Q1/Q3 interval), or nonpositive on a logarithmic scale,
+**Quart** falls back temporarily to the automatic range; on a truly constant
+dataset that fallback is the same constant automatic range. **Custom** opens
+the exact `Vmin`/`Vmax` popover and is also
 selected as soon as either colorbar handle is dragged. In custom mode the
 active colormap stretches between the handles so values inside that interval
 use the full color scale; values outside it clamp to the endpoint colors.
@@ -751,14 +762,19 @@ text fields; **Apply** or Enter commits a custom range, **Auto** restores the
 automatic range, and Esc or clicking outside dismisses it without applying
 changes. Entered limits must be finite with `Vmin` below `Vmax` (and positive
 on logarithmic scales); invalid text is reported inline without changing the
-range. The popover occupies no permanent panel space and stays available when
+range. Opening Custom or its limit editor from a constant range seeds centered
+linear or geometric bounds around the constant value, since `Vmin` and `Vmax`
+must still differ. The popover occupies no permanent panel space and stays available when
 the drag handles are hidden. Changing the selected dataset, reloading it, or
 clearing the selection returns every graphical colorbar to **Auto** and
 discards custom `Vmin`/`Vmax` values. Colorbar range modes, clamp colors, and
 logarithmic spacing affect presentation only; they do not change source
 samples, masks, or derived statistics. Statistics collection and caching are
 shared in `app/inspector/jobs.rs` and `app/view_state.rs`; colorbar rendering is
-in `app/inspector/views/colorbar.rs`.
+in `app/inspector/views/colorbar.rs`. Constant range normalization and midpoint
+color mapping are shared in `core/data_toolkit.rs`, with heatmap scale
+normalization in `app/shell/ui/plot.rs` and volume scaling in
+`rendering/volume.rs`.
 
 ## Figure export
 

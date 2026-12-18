@@ -356,7 +356,12 @@ editor for exact **Vmin** and **Vmax** values. Clicking the upper or lower
 numeric limit beside the colorbar opens the same editor; **Apply** or Enter
 commits the custom range, **Auto** returns to the automatic range, and Esc or
 clicking outside closes the editor without applying changes. This works even
-when the colorbar drag handles are hidden. Changing the selected dataset,
+when the colorbar drag handles are hidden. A finite dataset whose values are all
+equal keeps its colorbar: in Linear and (for positive values) Log it is drawn as
+a solid middle-color swatch with one exact value label. The missing-value
+messages appear only when there are no finite values, or no positive finite
+values in Log. Opening Custom on a constant range seeds centered `Vmin`/`Vmax`
+bounds around that value. Changing the selected dataset,
 reloading it, or clearing the selection resets every graphical colorbar to
 **Auto**.
 

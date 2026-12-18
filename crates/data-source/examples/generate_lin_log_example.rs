@@ -145,6 +145,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         "Positive geolocated field spanning nine decades",
     )?;
 
+    let constant_2d = vec![1.0; LAT_COUNT * LON_COUNT];
+    field(
+        &mut file,
+        "constant_2d",
+        &["lat", "lon"],
+        &constant_2d,
+        "Constant geolocated field where every cell equals one",
+    )?;
+
     let lin_log_3d = (0..LEVEL_COUNT)
         .flat_map(|depth| {
             (0..LAT_COUNT).flat_map(move |row| {

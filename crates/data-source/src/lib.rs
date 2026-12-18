@@ -403,6 +403,10 @@ mod dataset_info_tests {
             file.dataset_info("/lin_log_3d").unwrap().shape,
             vec![24, 73, 145]
         );
+        assert_eq!(
+            file.dataset_info("/constant_2d").unwrap().shape,
+            vec![73, 145]
+        );
 
         for path in ["/lin_log_1d", "/lin_log_2d", "/lin_log_3d"] {
             let values = file.values(path, 1_000_000).unwrap();
@@ -415,6 +419,10 @@ mod dataset_info_tests {
             assert!(finite.iter().copied().fold(f64::INFINITY, f64::min) <= 1.01e-3);
             assert!(finite.iter().copied().fold(f64::NEG_INFINITY, f64::max) >= 9.9e5);
         }
+
+        let constant = file.values("/constant_2d", 1_000_000).unwrap();
+        assert_eq!(constant.data.len(), 73 * 145);
+        assert!(constant.data.iter().all(|&value| value == 1.0));
 
         for path in ["/lin_log_2d", "/lin_log_3d"] {
             let geolocation = file.geolocation(path).unwrap().unwrap();

@@ -92,18 +92,13 @@ fn draw_native_heatmap_tile(
     }
     let [r0, r1, c0, c1] = image.bounds;
     let (min, max) = range;
-    let scale_max = if max == min {
-        max + f64::EPSILON.max(max.abs() * 1e-12)
-    } else {
-        max
-    };
     let label = format!("native tile {r0} {r1} {c0} {c1}");
     plot_heatmap_grid(
         plot_ui,
         &label,
         &image.plotted,
         [r1 - r0, c1 - c0],
-        (min, scale_max),
+        (min, max),
         [c0 as f64, r0 as f64, c1 as f64, r1 as f64],
         logarithmic,
     );
@@ -652,18 +647,13 @@ impl App {
                                 visible,
                             ) {
                                 let (min, max) = display_range.unwrap_or((0.0, 1.0));
-                                let scale_max = if max == min {
-                                    max + f64::EPSILON.max(max.abs() * 1e-12)
-                                } else {
-                                    max
-                                };
                                 if self.pane.value_visibility.any_enabled() {
                                     plot_heatmap_grid(
                                         plot_ui,
                                         "overview while loading",
                                         &image.plotted,
                                         image.grid,
-                                        (min, scale_max),
+                                        (min, max),
                                         overview_plot_bounds(image),
                                         log_scale,
                                     );

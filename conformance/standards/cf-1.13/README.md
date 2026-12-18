@@ -19,7 +19,7 @@ or a requirement to add unsupported scientific workflows.
 | NetCDF default fills and implicit validity | Tested for backend interpretation | Type-specific NUG rules, floating-point spacing, signed-byte exception; plain HDF5 remains unaffected |
 | Exact 64-bit missing markers / validity | Tested in CF region API and statistics | Masking occurs before f64 conversion; returned numeric values remain f64 and may be rounded |
 | Wide integer subset exports | Restricted and tested | Masks are compared as integers. Valid 64-bit values not exactly representable as doubles are rejected before publication |
-| Scientific figure labels | Tested for existing inspector workflows | Available long names, dataset units, and discovered axis units are displayed and retained in figures; unity (`1`) and blank units are treated as absent; coordinate values equal to their source index are omitted from table, plot, 3D-axis, and hover labels; the shared structured data-value hover layout, delayed figure hover dwell/reset behavior, tree metadata tooltips, wrapping, pane isolation, and reloads are covered. Figure colorbars use shared Auto/Quart/Custom range modes; Quart reuses the Statistics/Distribution cache, and the control spacing and bottom alignment apply to all figure views, including 3D. No unit conversion or validation |
+| Scientific figure labels | Tested for existing inspector workflows | Available long names, dataset units, and discovered axis units are displayed and retained in figures; unity (`1`) and blank units are treated as absent; coordinate values equal to their source index are omitted from table, plot, 3D-axis, and hover labels; the shared structured data-value hover layout, delayed figure hover dwell/reset behavior, tree metadata tooltips, wrapping, pane isolation, and reloads are covered. Figure colorbars use shared Auto/Quart/Custom range modes; finite constant ranges remain visible as a solid labeled bar and map to the middle colormap color; Quart reuses the Statistics/Distribution cache, and the control spacing and bottom alignment apply to all figure views, including 3D. No unit conversion or validation |
 | GUI missing-value classification | Tested | Tables/scalars, profiles, heatmaps, volumes, and shared world/globe data use explicit validity. Sampling, profile zoom-window reads, aggregation, and map caches preserve it |
 | Regular 1D geographic axes and static geolocated swaths | Supported, with focused tests | Generic NetCDF/CF dimension coordinates, geographic aliases and explicit / ancestor references take precedence; DIPL fills nonstandard metadata. No dimension-aware lateral lookup |
 | Projected Transverse Mercator / UTM grids | Supported for map and globe geolocation | Reads CF `grid_mapping` WKT or CF Transverse Mercator parameters and 1D projected x/y axes, then converts cell centers and corners to longitude/latitude. Both spatial orders use dimension identity. Declared bounds take precedence; midpoint deduction requires `deduce_bounds = true`, and gaps are not aggregated into rectangles. Axis units must be metres or kilometres; CF offsets follow each axis's units. WKT uses metres/degrees, WGS 84 and Greenwich. Other datums, units, ellipsoids and projections are rejected rather than transformed |
@@ -56,8 +56,8 @@ conformance/independent/ioos/.venv/bin/python -m pip install \
   -r conformance/independent/ioos/requirements.txt
 ```
 
-The verifier executes 54 Rust checks covering 63 distinct named tests, plus
-the independent `ioos-json` adapter over 14 generated exports: 55 checks in
+The verifier executes 67 Rust checks covering 88 distinct named tests, plus
+the independent `ioos-json` adapter over 14 generated exports: 68 checks in
 total. The JSON catalog contains every exact command and
 implementation link. Tests create deterministic local fixtures and include
 classic NetCDF, NetCDF-4 and CDF-5 where relevant. A passing test is evidence
@@ -222,7 +222,14 @@ invalidates with the dataset version and value encoding.
 behavior. `colorbar_controls_keep_padding_and_align_with_the_figure_bottom`
 checks the shared control padding and bottom alignment used by the 3D view,
 and `colorbar_range_mode_accepts_quart_via_dipl` checks the `quart` schema
-value. These controls change presentation only.
+value. `constant_colorbar_range_stays_visible_in_linear_and_log_modes`,
+`constant_color_range_maps_to_midpoint_and_seeds_centered_editor`,
+`constant_color_scale_maps_constant_heatmaps_to_the_midpoint`, and
+`constant_color_volume_scale_keeps_middle_color_and_range` check that finite
+zero-span ranges render a solid middle-color bar and matching view colors
+instead of reporting missing data, while preserving samples and statistics.
+The bundled scaling fixture includes `constant_2d` for manual inspection. These
+controls change presentation only.
 
 Profile navigation evidence includes
 `profile_zoom_window_recovers_native_samples_and_preserves_cf_masks`, the three

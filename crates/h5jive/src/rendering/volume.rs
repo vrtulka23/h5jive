@@ -210,7 +210,7 @@ pub(super) struct VolumeColorScale {
 impl VolumeColorScale {
     pub(super) fn new(range: Option<(f64, f64)>, logarithmic: bool) -> Self {
         Self {
-            range: sanitize_color_range(range, logarithmic).filter(|(min, max)| max > min),
+            range: sanitize_color_range(range, logarithmic),
             logarithmic,
         }
     }
@@ -1087,5 +1087,18 @@ mod tests {
             VolumeColorScale::new(Some((-100.0, 100.0)), true).value(0.0),
             None
         );
+    }
+
+    #[test]
+    fn constant_color_volume_scale_keeps_middle_color_and_range() {
+        let linear = VolumeColorScale::new(Some((2.5, 2.5)), false);
+        assert_eq!(linear.fraction(2.5), 0.5);
+        assert_eq!(linear.value(0.0), Some(2.5));
+        assert_eq!(linear.value(1.0), Some(2.5));
+
+        let logarithmic = VolumeColorScale::new(Some((2.5, 2.5)), true);
+        assert_eq!(logarithmic.fraction(2.5), 0.5);
+        assert_eq!(logarithmic.value(0.25), Some(2.5));
+        assert_eq!(logarithmic.value(0.75), Some(2.5));
     }
 }
