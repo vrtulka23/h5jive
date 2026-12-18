@@ -85,8 +85,6 @@ fn draw_distribution(
     let max = stats.max.unwrap();
     let box_min = distribution.lower_whisker;
     let box_max = distribution.upper_whisker;
-    let box_left = left + 5.0;
-    let box_right = right - 5.0;
     let box_position = |value: f64| {
         let fraction = if box_min == box_max {
             0.5
@@ -95,7 +93,7 @@ fn draw_distribution(
         } else {
             (value * 0.5 - box_min * 0.5) / (box_max * 0.5 - box_min * 0.5)
         };
-        box_left + (box_right - box_left) * fraction.clamp(0.0, 1.0) as f32
+        left + (right - left) * fraction.clamp(0.0, 1.0) as f32
     };
     let draw = ui.get_window_draw_list();
     let text = settings.palette.text;

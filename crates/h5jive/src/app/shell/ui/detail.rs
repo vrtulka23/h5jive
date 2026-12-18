@@ -3,7 +3,7 @@ use super::super::*;
 pub(crate) fn detail_row(ui: &Ui, name: &str, value: impl AsRef<str>) {
     ui.table_next_row();
     ui.table_next_column();
-    ui.text(name);
+    ui.text_wrapped(name);
     ui.table_next_column();
     ui.text_wrapped(value);
 }
@@ -33,9 +33,10 @@ pub(crate) fn format_count_percentage(count: u128, total: u128, decimals: usize)
 pub(crate) fn detail_row_tinted(ui: &Ui, name: &str, value: &str, color: [f32; 4]) {
     ui.table_next_row();
     ui.table_next_column();
-    ui.text_colored(color, name);
+    let _color = ui.push_style_color(StyleColor::Text, color);
+    ui.text_wrapped(name);
     ui.table_next_column();
-    ui.text_colored(color, value);
+    ui.text_wrapped(value);
 }
 
 pub(crate) fn table_extent_with_row_height(

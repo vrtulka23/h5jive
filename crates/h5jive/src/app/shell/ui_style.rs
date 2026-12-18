@@ -541,4 +541,38 @@ mod tests {
                 });
         }
     }
+
+    #[test]
+    fn property_row_keys_wrap_instead_of_clipping_in_narrow_panels() {
+        let mut context = context();
+        let settings = Settings::load().unwrap();
+        let ui = context.frame();
+        let _style = apply_gui_style(&ui, &settings);
+        let line_height = ui.text_line_height();
+        ui.window("Narrow property keys")
+            .size([220.0, 300.0], Condition::Always)
+            .build(|| {
+                let start = ui.cursor_screen_pos();
+                if let Some(_table) = begin_property_table(&ui, "ShortKeyTable", "Property", 520.0)
+                {
+                    detail_row(&ui, "Shape", "None");
+                }
+                let short_height = ui.cursor_screen_pos()[1] - start[1];
+                for (index, key) in ["Compression / filters", "Outliers (approx.)"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    ui.set_cursor_screen_pos(start);
+                    let table_id = format!("LongKeyTable{index}");
+                    if let Some(_table) = begin_property_table(&ui, &table_id, "Property", 520.0) {
+                        detail_row(&ui, key, "None");
+                    }
+                    let long_height = ui.cursor_screen_pos()[1] - start[1];
+                    assert!(
+                        long_height > short_height + line_height * 0.5,
+                        "long property key {key:?} should wrap instead of clipping"
+                    );
+                }
+            });
+    }
 }
