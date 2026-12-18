@@ -55,6 +55,39 @@ struct LoadingBubble {
     cancel: Option<LoadingCancel>,
 }
 
+fn draw_dual_pane_header(
+    ui: &Ui,
+    file_label: &str,
+    file_name: &str,
+    dataset_path: Option<&str>,
+    header_color: [f32; 4],
+) {
+    let _header_padding = ui.push_style_var(StyleVar::CellPadding([0.0, 0.0]));
+    if let Some(_table) = ui.begin_table("dual_pane_header", 2) {
+        ui.table_setup_column_fixed_width(
+            "",
+            TableColumnFlags::NONE,
+            DUAL_PANE_ICON_WIDTH + PANEL_GAP,
+        );
+        ui.table_setup_column_stretch_weight("", TableColumnFlags::NONE, 1.0);
+        ui.table_next_row();
+        ui.table_next_column();
+        draw_dual_pane_file_icon(
+            ui,
+            file_label,
+            header_color,
+            if dataset_path.is_some() { 2 } else { 1 },
+        );
+        item_plain_tip(ui, &format!("File {file_label}"));
+        ui.table_next_column();
+        let _header_color = ui.push_style_color(StyleColor::Text, header_color);
+        ui.text_wrapped(file_name);
+        if let Some(dataset_path) = dataset_path {
+            ui.text_wrapped(dataset_path);
+        }
+    }
+}
+
 impl App {
     pub(in crate::app) fn draw(&mut self, ui: &Ui, plot_ui: &PlotUi<'_>, plot_ctx: &PlotContext) {
         let _tooltip_suppression = suppress_tooltips(self.session.pending_export.is_some());
@@ -1092,30 +1125,7 @@ impl App {
             self.settings.palette.muted
         };
         let dataset_path = dual_pane_dataset_path(selection.as_ref(), file_slot);
-        let _header_padding = ui.push_style_var(StyleVar::CellPadding([0.0, 0.0]));
-        if let Some(_table) = ui.begin_table("dual_pane_header", 2) {
-            ui.table_setup_column_fixed_width(
-                "",
-                TableColumnFlags::NONE,
-                DUAL_PANE_ICON_WIDTH + PANEL_GAP,
-            );
-            ui.table_setup_column_stretch_weight("", TableColumnFlags::NONE, 1.0);
-            ui.table_next_row();
-            ui.table_next_column();
-            draw_dual_pane_file_icon(
-                ui,
-                file_label,
-                header_color,
-                if dataset_path.is_some() { 2 } else { 1 },
-            );
-            item_plain_tip(ui, &format!("File {file_label}"));
-            ui.table_next_column();
-            let _header_color = ui.push_style_color(StyleColor::Text, header_color);
-            ui.text_wrapped(&file_name);
-            if let Some(dataset_path) = dataset_path {
-                ui.text_wrapped(dataset_path);
-            }
-        }
+        draw_dual_pane_header(ui, file_label, &file_name, dataset_path, header_color);
         ui.separator();
 
         if self.session.files.get(file_slot).is_none() {
@@ -2514,6 +2524,39 @@ mod dual_view_tests {
             display_backend: None,
             settings,
         }
+    }
+
+    #[test]
+    fn dual_pane_header_restores_table_cell_padding_for_the_view_body() {
+        use dear_app::imgui::{Condition, Context};
+
+        let settings = Settings::load().unwrap();
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([800.0, 500.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let frame = context.begin_frame();
+        let ui = frame.ui();
+        let _style = apply_gui_style(&ui, &settings);
+        ui.window("Dual pane header padding")
+            .position([0.0, 0.0], Condition::Always)
+            .size([600.0, 300.0], Condition::Always)
+            .build(|| {
+                assert_eq!(ui.clone_style().cell_padding(), TABLE_CELL_PADDING);
+                draw_dual_pane_header(
+                    &ui,
+                    "A",
+                    "space_demo.hdf5",
+                    Some("/observations/swath_2d"),
+                    settings.palette.accent,
+                );
+                assert_eq!(ui.clone_style().cell_padding(), TABLE_CELL_PADDING);
+            });
     }
 
     #[test]
