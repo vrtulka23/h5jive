@@ -178,7 +178,7 @@ settings change their initial state or advanced behavior.
 | --- | --- | --- |
 | `viewer.layout.dual_split_fraction` | `0.5` | Initial share of the viewer width used by the left pane |
 | `viewer.layout.dual_min_pane_fraction` | `0.12` | Minimum share kept by each pane while dragging the splitter |
-| `viewer.data.value_encoding` | `physical` | Initial Physical/Stored encoding for packed numeric datasets |
+| `viewer.data.value_encoding` | `physical` | Initial Physical/Stored encoding for packed numeric datasets in inspector views and plugins |
 | `viewer.statistics.sample_values` | schema default | Number of valid values used for exact quartiles; above it quartiles are approximate, while the outlier count still scans every valid value |
 | `viewer.views.profiles_1d.invert_value_axis` | `false` | Draw profile values from top to bottom instead of bottom-left origin |
 | `viewer.views.slice_2d.invert_row_axis` | `true` | Row 0 at the top; set `false` for a bottom-left origin |

@@ -178,6 +178,7 @@ pub(crate) fn finite_value(value: f64, fill: Option<f64>) -> Option<f64> {
         .then_some(value)
 }
 
+#[cfg(test)]
 pub(crate) fn extend_finite_range(
     range: &mut Option<(f64, f64)>,
     values: &[f64],

@@ -19,7 +19,7 @@ or a requirement to add unsupported scientific workflows.
 | NetCDF default fills and implicit validity | Tested for backend interpretation | Type-specific NUG rules, floating-point spacing, signed-byte exception; plain HDF5 remains unaffected |
 | Exact 64-bit missing markers / validity | Tested in CF region API and statistics | Masking occurs before f64 conversion; returned numeric values remain f64 and may be rounded |
 | Wide integer subset exports | Restricted and tested | Masks are compared as integers. Valid 64-bit values not exactly representable as doubles are rejected before publication |
-| Scientific figure labels | Tested for existing inspector workflows | Available long names, dataset units, and discovered axis units are displayed and retained in figures; unity (`1`) and blank units are treated as absent; coordinate values equal to their source index are omitted from table, plot, 3D-axis, and hover labels; the shared structured data-value hover layout, delayed figure hover dwell/reset behavior, tree metadata tooltips, wrapping, pane isolation, and reloads are covered. Figure colorbars use shared Auto/Quart/Custom range modes; finite constant ranges remain visible as a solid labeled bar and map to the middle colormap color; Quart reuses the Statistics/Distribution cache, and the control spacing and bottom alignment apply to all figure views, including 3D. No unit conversion or validation |
+| Scientific figure labels | Tested for existing inspector and comparison workflows | Available long names, dataset units, and discovered axis units are displayed and retained in figures; unity (`1`) and blank units are treated as absent; coordinate values equal to their source index are omitted from table, plot, 3D-axis, and hover labels; the shared structured data-value hover layout, delayed figure hover dwell/reset behavior, tree metadata tooltips, wrapping, pane isolation, and reloads are covered. The Dataset value comparison plugin uses the primary dataset's coordinate metadata, long name, and units, offers Physical/Stored encoding for packed inputs, and provides zoom, Linear/Log, and shared Auto/Quart/Custom colorbar ranges; comparison Quart uses preview Q1-Q3 with fallback, and operation-specific auto ranges and result units are covered. Figure colorbars use shared Auto/Quart/Custom range modes; finite constant ranges remain visible as a solid labeled bar and map to the middle colormap color; inspector Quart reuses the Statistics/Distribution cache, and the control spacing and bottom alignment apply to all figure views, including 3D. No unit conversion or validation |
 | GUI missing-value classification | Tested | Tables/scalars, profiles, heatmaps, volumes, and shared world/globe data use explicit validity. Sampling, profile zoom-window reads, aggregation, and map caches preserve it |
 | Regular 1D geographic axes and static geolocated swaths | Supported, with focused tests | Generic NetCDF/CF dimension coordinates, geographic aliases and explicit / ancestor references take precedence; DIPL fills nonstandard metadata. No dimension-aware lateral lookup |
 | Projected Transverse Mercator / UTM grids | Supported for map and globe geolocation | Reads CF `grid_mapping` WKT or CF Transverse Mercator parameters and 1D projected x/y axes, then converts cell centers and corners to longitude/latitude. Both spatial orders use dimension identity. Declared bounds take precedence; midpoint deduction requires `deduce_bounds = true`, and gaps are not aggregated into rectangles. Axis units must be metres or kilometres; CF offsets follow each axis's units. WKT uses metres/degrees, WGS 84 and Greenwich. Other datums, units, ellipsoids and projections are rejected rather than transformed |
@@ -207,6 +207,15 @@ hover lines, while distinct values and physical units remain visible.
 `hover_tooltip_delay_defaults_to_250_ms` and
 `viewer_schema_bounds_hover_tooltip_delay` check the DIPL default and 0–2000
 range.
+Dataset value comparison evidence includes
+`comparison_uses_primary_coordinate_value_and_unit_metadata`,
+`comparison_physical_and_stored_modes_use_packed_values`, and
+`comparison_auto_quartile_ranges_and_result_units`, which check primary axis and
+unit labels, packed-input encoding, operation-specific auto ranges, preview
+Q1-Q3 fallback, and result-unit rules. `comparison_visibility_controls_stay_anchored_in_the_right_rail`
+keeps the comparison value-class controls in the side panel rather than
+overlaying the plot. Comparison Quart calculates Q1-Q3 from finite preview
+results rather than reusing the Statistics tab cache.
 
 Colorbar range-mode evidence includes
 `colorbar_range_buttons_select_auto_quartile_and_custom`,

@@ -34,7 +34,6 @@ pub(crate) use world_map::coastlines;
 #[cfg(test)]
 pub(in crate::app) use profiles::draw_profile_plot;
 pub(in crate::app) use profiles::ProfileNavigation;
-#[cfg(test)]
 pub(in crate::app) use slice2d::{heatmap_axis_ticks, heatmap_zoom_limits};
 pub(in crate::app) struct AxisTickLabel<'a> {
     index: String,

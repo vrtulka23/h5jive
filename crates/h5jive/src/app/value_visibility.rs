@@ -17,85 +17,13 @@ impl ValueVisibility {
         finite_counts: [usize; 3],
         counts: [usize; 4],
     ) -> bool {
-        let mut changed = false;
-        changed |= self.draw_all_button(ui, width, tutorial_tips);
-        ui.text("Normal values");
-        for (index, (count, enabled, label, tooltip)) in [
-            (
-                finite_counts[0],
-                &mut self.positive,
-                "Pos",
-                "Positive results",
-            ),
-            (finite_counts[1], &mut self.zero, "Zero", "Zero results"),
-            (
-                finite_counts[2],
-                &mut self.negative,
-                "Neg",
-                "Negative results",
-            ),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let _disabled = ui.begin_disabled_with_cond(count == 0);
-            changed |= toggle_button(
-                ui,
-                enabled,
-                &format!("{label}  {count}##comparison_normal_{index}"),
-                &format!("{tooltip} ({count} cells)"),
-                ValueButtonColor::Neutral,
-                width,
-                tutorial_tips,
-            );
-        }
-        ui.separator();
-        ui.text("Special values");
-        for (count, enabled, label, tooltip, color) in [
-            (
-                counts[0],
-                &mut self.nan,
-                "NaN",
-                "Undefined comparison or NaN input",
-                palette.nan,
-            ),
-            (
-                counts[1],
-                &mut self.fill,
-                "Fill",
-                "Fill-value input",
-                palette.fill,
-            ),
-            (
-                counts[2],
-                &mut self.positive_inf,
-                "+Inf",
-                "Positive infinity input or result",
-                palette.positive_inf,
-            ),
-            (
-                counts[3],
-                &mut self.negative_inf,
-                "-Inf",
-                "Negative infinity input or result",
-                palette.negative_inf,
-            ),
-        ] {
-            // Availability disables interaction without washing out data colors.
-            let _disabled_alpha = ui.push_style_var(StyleVar::DisabledAlpha(1.0));
-            let _disabled = ui.begin_disabled_with_cond(count == 0);
-            let caption = format!("{label}  {count}##comparison_{label}");
-            changed |= toggle_button(
-                ui,
-                enabled,
-                &caption,
-                tooltip,
-                ValueButtonColor::Special(color),
-                width,
-                tutorial_tips,
-            );
-        }
-        changed
+        self.draw_value_grid(
+            ui,
+            palette,
+            width,
+            tutorial_tips,
+            Some((finite_counts, counts)),
+        )
     }
 
     pub(super) fn draw_panel(
@@ -105,6 +33,20 @@ impl ValueVisibility {
         width: f32,
         tutorial_tips: bool,
     ) -> ValueVisibilityChange {
+        ValueVisibilityChange {
+            changed: self.draw_value_grid(ui, palette, width, tutorial_tips, None),
+            encoding_changed: false,
+        }
+    }
+
+    fn draw_value_grid(
+        &mut self,
+        ui: &Ui,
+        palette: &Palette,
+        width: f32,
+        tutorial_tips: bool,
+        counts: Option<([usize; 3], [usize; 4])>,
+    ) -> bool {
         let mut changed = false;
         let origin = ui.cursor_screen_pos();
         let _padding = ui.push_style_var(StyleVar::FramePadding(CONTROL_FRAME_PADDING));
@@ -112,82 +54,96 @@ impl ValueVisibility {
         let button_width = ((width - PLOT_CONTROL_GAP) * 0.5).max(1.0);
         let row_height = PLOT_BUTTON_HEIGHT + PLOT_CONTROL_GAP;
         let row = |index: f32| [origin[0], origin[1] + index * row_height];
+        let normal_counts = counts.map(|(finite, _)| finite);
+        let special_counts = counts.map(|(_, special)| special);
+
         ui.set_cursor_screen_pos(row(0.0));
         changed |= self.draw_all_button(ui, button_width, tutorial_tips);
         ui.same_line();
-        changed |= toggle_button(
+        changed |= toggle_value_button(
             ui,
             &mut self.zero,
             "0",
             "Zero values",
+            normal_counts.map(|counts| counts[1]),
             ValueButtonColor::Neutral,
             button_width,
             tutorial_tips,
+            false,
         );
         ui.set_cursor_screen_pos(row(1.0));
-        changed |= toggle_button(
+        changed |= toggle_value_button(
             ui,
             &mut self.positive,
             "+",
             "Positive values",
+            normal_counts.map(|counts| counts[0]),
             ValueButtonColor::Neutral,
             button_width,
             tutorial_tips,
+            false,
         );
         ui.same_line();
-        changed |= toggle_button(
+        changed |= toggle_value_button(
             ui,
             &mut self.negative,
             "-",
             "Negative values",
+            normal_counts.map(|counts| counts[2]),
             ValueButtonColor::Neutral,
             button_width,
             tutorial_tips,
+            false,
         );
         ui.set_cursor_screen_pos(row(2.0));
-        changed |= toggle_button(
+        changed |= toggle_value_button(
             ui,
             &mut self.nan,
             "NaN",
             "Not-a-number values",
+            special_counts.map(|counts| counts[0]),
             ValueButtonColor::Special(palette.nan),
             button_width,
             tutorial_tips,
+            true,
         );
         ui.same_line();
-        changed |= toggle_button(
+        changed |= toggle_value_button(
             ui,
             &mut self.fill,
             "Fill",
             "Fill values",
+            special_counts.map(|counts| counts[1]),
             ValueButtonColor::Special(palette.fill),
             button_width,
             tutorial_tips,
+            true,
         );
         ui.set_cursor_screen_pos(row(3.0));
-        changed |= toggle_button(
+        changed |= toggle_value_button(
             ui,
             &mut self.positive_inf,
             "+Inf",
             "Positive infinity values",
+            special_counts.map(|counts| counts[2]),
             ValueButtonColor::Special(palette.positive_inf),
             button_width,
             tutorial_tips,
+            true,
         );
         ui.same_line();
-        changed |= toggle_button(
+        changed |= toggle_value_button(
             ui,
             &mut self.negative_inf,
             "-Inf",
             "Negative infinity values",
+            special_counts.map(|counts| counts[3]),
             ValueButtonColor::Special(palette.negative_inf),
             button_width,
             tutorial_tips,
+            true,
         );
-        ValueVisibilityChange {
-            changed,
-            encoding_changed: false,
-        }
+        changed
     }
 
     fn draw_all_button(&mut self, ui: &Ui, width: f32, tutorial_tips: bool) -> bool {
@@ -339,6 +295,27 @@ fn toggle_button(
         *enabled = !*enabled;
     }
     changed
+}
+
+fn toggle_value_button(
+    ui: &Ui,
+    enabled: &mut bool,
+    label: &str,
+    tooltip: &str,
+    count: Option<usize>,
+    color: ValueButtonColor,
+    width: f32,
+    tutorial_tips: bool,
+    preserve_color_when_disabled: bool,
+) -> bool {
+    let _disabled_alpha =
+        preserve_color_when_disabled.then(|| ui.push_style_var(StyleVar::DisabledAlpha(1.0)));
+    let _disabled = ui.begin_disabled_with_cond(count == Some(0));
+    let tooltip = match count {
+        Some(count) => format!("{tooltip} ({count} cells)"),
+        None => tooltip.to_owned(),
+    };
+    toggle_button(ui, enabled, label, &tooltip, color, width, tutorial_tips)
 }
 
 #[cfg(test)]
@@ -508,6 +485,85 @@ mod tests {
                         );
                         assert!(ui.item_rect_min()[0] >= panel_x);
                     });
+            });
+    }
+
+    #[test]
+    fn comparison_visibility_controls_stay_anchored_in_the_right_rail() {
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([700.0, 450.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let settings = Settings::load().unwrap();
+        let mut visibility = ValueVisibility::default();
+        let ui = context.frame();
+        ui.window("Comparison rail")
+            .size([600.0, 350.0], Condition::Always)
+            .build(|| {
+                let origin = ui.cursor_screen_pos();
+                let available = ui.content_region_avail();
+                let rail_width = 126.0;
+                ui.dummy([(available[0] - rail_width - 8.0).max(1.0), 150.0]);
+                let rail_x = origin[0] + available[0] - rail_width;
+                ui.set_cursor_screen_pos([rail_x, origin[1]]);
+                let _ = visibility.draw_comparison_panel(
+                    ui,
+                    &settings.palette,
+                    rail_width,
+                    settings.tutorial_tips,
+                    [4, 1, 3],
+                    [1, 0, 2, 0],
+                );
+                let last_min = ui.item_rect_min();
+                let last_max = ui.item_rect_max();
+                assert!(
+                    last_min[0] >= rail_x - 0.5,
+                    "last control jumped left: {last_min:?}"
+                );
+                assert!(
+                    last_max[0] <= rail_x + rail_width + 0.5,
+                    "last control overflowed the rail: {last_max:?}"
+                );
+            });
+    }
+
+    #[test]
+    fn comparison_labels_fit_the_shared_view_grid() {
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([1100.0, 800.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .add_font(
+                &[dear_app::imgui::FontSource::default_vector_with_size(13.0)
+                    .with_config(dear_app::imgui::FontConfig::new().rasterizer_density(2.0))],
+            );
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let settings = Settings::load().unwrap();
+        let ui = context.frame();
+        let _style = apply_gui_style(&ui, &settings);
+        ui.window("Compact comparison rail")
+            .size([600.0, 400.0], Condition::Always)
+            .build(|| {
+                let panel = plot_value_panel_width(ui);
+                let padding = 2.0 * ui.clone_style().frame_padding()[0];
+                let button_width = ((panel - PLOT_CONTROL_GAP) / 2.0).max(1.0);
+                for label in ["None", "All", "0", "+", "-", "NaN", "Fill", "+Inf", "-Inf"] {
+                    assert!(
+                        ui.calc_text_size(label)[0] + padding <= button_width + 0.5,
+                        "{label:?} does not fit the shared value grid"
+                    );
+                }
             });
     }
 }

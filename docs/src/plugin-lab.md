@@ -106,7 +106,9 @@ the old object may need review.
 
 The second plugin compares numerical datasets from either loaded file: A/B,
 A/A, and B/B are all supported. It shows only datasets with the same shape as
-the first selection in the second picker. Choose **Left − Right** or
+the first selection in the second picker. The switch button beside both
+selectors swaps the Left and Right datasets, reversing the operand order for
+either operation. Choose **Left − Right** or
 **Left ÷ Right**, then select two displayed dimensions; every other dimension
 gets a pinned index. The 2D view uses the same bounded sampling and heatmap
 drawing components as the inspector while keeping its own selection and cache.
@@ -116,13 +118,32 @@ contribute to the numeric color range. For large planes, the preview samples mat
 datasets, up to `plugins.value_comparison.preview_max_cells` in DIPL.
 The buttons beside the heatmap filter positive, zero, and negative finite
 results, as well as NaN, fill, and infinite values.
+
+The left (primary) dataset supplies the figure metadata: its axis names,
+coordinate values, and coordinate units label the plot and hover coordinates,
+and its long name and units name the value badge and result. A **Physical** /
+**Stored** selector appears when either dataset declares CF packing; both
+inputs are read with the selected encoding, initially from
+`viewer.data.value_encoding`. Zoom controls and a shared **Linear** / **Log**
+selector sit below the value buttons. The vertical colorbar provides the same
+**Auto**, **Quart**, and **Custom** range modes as the inspector: **Auto** uses
+the finite comparison result (symmetric around zero for **Left − Right**, the
+finite range for **Left ÷ Right**, and positive finite results only in
+Logarithmic mode), **Quart** uses Q1–Q3 from the finite comparison results in
+the preview worker (falling back to **Auto** when unavailable or unusable on
+the selected scale), and **Custom** opens the Vmin/Vmax editor or activates
+when a colorbar handle is dragged. Switching **Linear** / **Log** resets the
+range to **Auto**.
+
 Each hovered comparison cell uses the shared structured value layout. Its
 heading distinguishes native, sampled, and excluded cells. It reports the result
 under `Value:`, the common result unit under `Unit:` for `Left - Right` when
-both inputs share units, the row and column source indexes as `X` and `Y`, and
-`Left`, `Right`, and `Operation` detail lines with input units when enabled.
-The shared figure hover delay applies to this comparison plot, and unity (`1`)
-input units are treated as absent in the result and detail lines.
+both inputs share physical units (ratios are dimensionless), the primary
+dataset's row and column coordinate names with source indexes and coordinate
+values as `X` and `Y`, and `Left`, `Right`, and `Operation` detail lines with
+input units when enabled. Coordinate values equal to their source index are
+omitted, as are unity (`1`) units. The shared figure hover delay applies to
+this comparison plot.
 Comparison heatmaps follow the active **Data colors** profile. Difference
 ranges remain centered on zero; choose an RdBu profile for a diverging color
 presentation. See [Visualizations and color](methodologies.md#visualizations-and-color)

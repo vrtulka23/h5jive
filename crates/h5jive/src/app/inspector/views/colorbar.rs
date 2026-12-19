@@ -44,7 +44,7 @@ struct ColorbarDrag {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ResolvedColorRange {
-    pub(super) range: Option<(f64, f64)>,
+    pub(in crate::app) range: Option<(f64, f64)>,
     pub(super) fixed: bool,
     pub(super) auto_range: Option<(f64, f64)>,
     quartile_range: Option<(f64, f64)>,
@@ -99,7 +99,7 @@ impl ColorbarState {
             })
     }
 
-    pub(super) fn resolve(
+    pub(in crate::app) fn resolve(
         &self,
         settings: &Settings,
         auto_range: Option<(f64, f64)>,
@@ -529,8 +529,11 @@ pub(crate) fn draw_colorbar(ui: &Ui, context: ColorbarDrawContext<'_>) -> bool {
             let (lower_fraction, upper_fraction) =
                 colorbar_handle_fractions(range, domain, logarithmic);
             let saved_cursor = ui.cursor_screen_pos();
-            let hit_origin = [bar_x - 4.0, bar_top - 4.0];
-            let hit_size = [bar_width + 8.0, bar_height + 8.0];
+            let plot_bottom = origin[1] + size[1];
+            let hit_top = bar_top - 4.0;
+            let hit_bottom = (bar_bottom + 4.0).min(plot_bottom).max(hit_top + 1.0);
+            let hit_origin = [bar_x - 4.0, hit_top];
+            let hit_size = [bar_width + 8.0, hit_bottom - hit_top];
             ui.set_cursor_screen_pos(hit_origin);
             ui.invisible_button("##range_track", hit_size);
             let hovered = ui.is_item_hovered();

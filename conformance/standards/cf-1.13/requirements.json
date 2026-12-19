@@ -307,7 +307,7 @@
     {
       "id": "H5-CF-VIEW-002",
       "level": "required",
-      "statement": "Supported inspector figures preserve available dataset long_name and units in value labels, including exported figures, append discovered coordinate units to 2D/profile axis names, expose dataset labels in tree tooltips, and append available units to ordinary numeric hover values without changing displayed number text or special-value labels. Table-cell, 2D-slice, 3D-voxel, map, globe, and Dataset value comparison hover values use a shared structured layout with an optional sample-class heading, Value, optional Unit, coordinate or position lines with cached coordinate values when available, and plugin-specific detail lines; special-value labels omit units. Coordinate values in table labels, plot ticks, 3D axes, and hover lines appear in parentheses only when they differ from the source index; an identity coordinate displays as the index alone, except that a hover coordinate line with a non-unity physical unit keeps the value and unit. Missing, blank, and unity (1) units are treated as absent across value labels, hover Unit lines, coordinate units, colorbar details, and comparison details. Missing long names fall back to Data values. Label preferences, wrapping, pane changes, and reloads do not change samples or claim unit conversion or validation. Figure data-value tooltips in 2D slices, 3D volumes, maps, globes, and the Dataset value comparison plugin wait for viewer.labels.hover_tooltip_delay (default 250 ms, schema range 0-2000; 0 is immediate) after the pointer enters the figure, update visible content without restarting the delay while movement stays within the figure, and reset when the pointer leaves or interaction begins; metadata, control, and status tooltips remain immediate. 3D hover reports the outermost visible voxel using renderer-consistent ray traversal, source sample indexes, and masked source values; clicks, camera interaction, stale rasters, and exports suppress hover details. Interactive dimension controls use coordinate names without long names or units; source coordinate long names and units remain available in control hover tooltips independently of figure label preferences and Tutorial tips. 3D scene axes use short coordinate names with X/Y/Z prefixes, including rendered figure exports; full coordinate metadata remains available in hover details and value badges retain dataset units. 3D tick annotations point inward in screen space on all axes with a camera- and thickness-independent length; tick text stays immediately on the exterior side of its projected axis for centered and cropped volumes, including long-thin perspective projections without sliding to the opposite silhouette edge, and tick labels relax outward so origin and crowded tick labels clear each other and axis names; all scene axes share the camera-facing corner of the visible volume as their origin and flip to the user-facing side as the view rotates, so the shared origin can carry the minimum or maximum bound of an axis depending on rotation, while edge-on planar axes keep the preferred camera-facing bound, and scene axes are composited above the volume raster so they remain visible; axis-name rectangles clear all tick-label rectangles and previously placed axis names. Figure colorbars in the 2D slice, 3D projection, map, and globe views expose three mutually exclusive range modes above the bar - Auto, Quart, and Custom - with standard control padding before the bar and its Vmax/Vmin labels, and the vertical bar and lower numeric limit align to the bottom of the figure in every view, including 3D. Auto uses the data-derived range and retains finite constant ranges as a solid middle-color bar with one exact value label rather than reporting missing data, in both linear and positive logarithmic modes; 2D heatmap scales apply display-only centered padding to constant ranges so the rendered value matches that midpoint without changing the reported range, samples, or statistics. Quart uses whole-dataset Q1-Q3 from the same cached statistics analysis as the Statistics and Distribution tabs without loading statistics separately, falling back temporarily to Auto while quartiles are pending, missing, not strictly increasing (including constant Q1/Q3), or unusable on the selected scale; Custom opens the exact Vmin/Vmax editor and is also selected by dragging a colorbar handle, seeding centered bounds when opened from a constant range. Switching Linear/Log resets the colorbar range mode to Auto; changing, reloading, or clearing the dataset resets every figure colorbar to Auto; range controls and handles are interactive-only and omitted from exports, and range modes and logarithmic spacing change presentation only, not samples or derived statistics. The shared DIPL preference viewer.views.slice_2d.range_mode accepts auto, quart, and fixed.",
+      "statement": "Supported inspector figures preserve available dataset long_name and units in value labels, including exported figures, append discovered coordinate units to 2D/profile axis names, expose dataset labels in tree tooltips, and append available units to ordinary numeric hover values without changing displayed number text or special-value labels. Table-cell, 2D-slice, 3D-voxel, map, globe, and Dataset value comparison hover values use a shared structured layout with an optional sample-class heading, Value, optional Unit, coordinate or position lines with cached coordinate values when available, and plugin-specific detail lines; special-value labels omit units. Coordinate values in table labels, plot ticks, 3D axes, and hover lines appear in parentheses only when they differ from the source index; an identity coordinate displays as the index alone, except that a hover coordinate line with a non-unity physical unit keeps the value and unit. Missing, blank, and unity (1) units are treated as absent across value labels, hover Unit lines, coordinate units, colorbar details, and comparison details. Missing long names fall back to Data values. Label preferences, wrapping, pane changes, and reloads do not change samples or claim unit conversion or validation. Figure data-value tooltips in 2D slices, 3D volumes, maps, globes, and the Dataset value comparison plugin wait for viewer.labels.hover_tooltip_delay (default 250 ms, schema range 0-2000; 0 is immediate) after the pointer enters the figure, update visible content without restarting the delay while movement stays within the figure, and reset when the pointer leaves or interaction begins; metadata, control, and status tooltips remain immediate. 3D hover reports the outermost visible voxel using renderer-consistent ray traversal, source sample indexes, and masked source values; clicks, camera interaction, stale rasters, and exports suppress hover details. Interactive dimension controls use coordinate names without long names or units; source coordinate long names and units remain available in control hover tooltips independently of figure label preferences and Tutorial tips. 3D scene axes use short coordinate names with X/Y/Z prefixes, including rendered figure exports; full coordinate metadata remains available in hover details and value badges retain dataset units. 3D tick annotations point inward in screen space on all axes with a camera- and thickness-independent length; tick text stays immediately on the exterior side of its projected axis for centered and cropped volumes, including long-thin perspective projections without sliding to the opposite silhouette edge, and tick labels relax outward so origin and crowded tick labels clear each other and axis names; all scene axes share the camera-facing corner of the visible volume as their origin and flip to the user-facing side as the view rotates, so the shared origin can carry the minimum or maximum bound of an axis depending on rotation, while edge-on planar axes keep the preferred camera-facing bound, and scene axes are composited above the volume raster so they remain visible; axis-name rectangles clear all tick-label rectangles and previously placed axis names. Figure colorbars in the 2D slice, 3D projection, map, and globe views expose three mutually exclusive range modes above the bar - Auto, Quart, and Custom - with standard control padding before the bar and its Vmax/Vmin labels, and the vertical bar and lower numeric limit align to the bottom of the figure in every view, including 3D. Auto uses the data-derived range and retains finite constant ranges as a solid middle-color bar with one exact value label rather than reporting missing data, in both linear and positive logarithmic modes; 2D heatmap scales apply display-only centered padding to constant ranges so the rendered value matches that midpoint without changing the reported range, samples, or statistics. Quart uses whole-dataset Q1-Q3 from the same cached statistics analysis as the Statistics and Distribution tabs without loading statistics separately, falling back temporarily to Auto while quartiles are pending, missing, not strictly increasing (including constant Q1/Q3), or unusable on the selected scale; Custom opens the exact Vmin/Vmax editor and is also selected by dragging a colorbar handle, seeding centered bounds when opened from a constant range. Switching Linear/Log resets the colorbar range mode to Auto; changing, reloading, or clearing the dataset resets every figure colorbar to Auto; range controls and handles are interactive-only and omitted from exports, and range modes and logarithmic spacing change presentation only, not samples or derived statistics. The Dataset value comparison plugin uses the primary (left) dataset's coordinate names, coordinate values, coordinate units, long name, and units; offers Physical/Stored when either input declares CF packing, initialized from viewer.data.value_encoding; provides zoom, Linear/Log, and the same Auto/Quart/Custom colorbar modes; uses a symmetric-around-zero Auto range for Left - Right, the finite result range for Left / Right, and positive finite results on a logarithmic scale; computes Quart Q1-Q3 from finite comparison preview results rather than the Statistics cache; and reports a shared result unit for Left - Right only when both inputs have the same physical unit, with dimensionless ratios. The shared DIPL preference viewer.views.slice_2d.range_mode accepts auto, quart, and fixed.",
       "status": "implemented",
       "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#long-name",
       "implementation": [
@@ -344,6 +344,7 @@
         "crates/h5jive/src/app/inspector/views/spatial3d/rendering.rs",
         "crates/h5jive/src/core/data_toolkit.rs",
         "crates/h5jive/src/app/shell/ui/plot.rs",
+        "crates/h5jive/src/app/value_visibility.rs",
         "settings/runtime/schemas/viewer.dip",
         "settings/runtime/schemas/views/slice_2d.dip"
       ],
@@ -352,6 +353,10 @@
         "gui-hover-value-layout",
         "gui-geo-hover-layout",
         "gui-value-comparison-hover",
+        "gui-value-comparison-metadata",
+        "gui-value-comparison-encoding",
+        "gui-value-comparison-ranges",
+        "gui-value-comparison-visibility-rail",
         "gui-unity-units",
         "gui-coordinate-index-labels",
         "gui-hover-tooltip-delay",
@@ -1072,6 +1077,86 @@
       ],
       "test_files": [
         "crates/h5jive/src/plugins/value_comparison.rs"
+      ]
+    },
+    {
+      "id": "gui-value-comparison-metadata",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::plugins::value_comparison::tests::comparison_uses_primary_coordinate_value_and_unit_metadata",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::plugins::value_comparison::tests::comparison_uses_primary_coordinate_value_and_unit_metadata"
+      ],
+      "test_files": [
+        "crates/h5jive/src/plugins/value_comparison.rs"
+      ]
+    },
+    {
+      "id": "gui-value-comparison-encoding",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::plugins::value_comparison::tests::comparison_physical_and_stored_modes_use_packed_values",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::plugins::value_comparison::tests::comparison_physical_and_stored_modes_use_packed_values"
+      ],
+      "test_files": [
+        "crates/h5jive/src/plugins/value_comparison.rs"
+      ]
+    },
+    {
+      "id": "gui-value-comparison-ranges",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::plugins::value_comparison::tests::comparison_auto_quartile_ranges_and_result_units",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::plugins::value_comparison::tests::comparison_auto_quartile_ranges_and_result_units"
+      ],
+      "test_files": [
+        "crates/h5jive/src/plugins/value_comparison.rs"
+      ]
+    },
+    {
+      "id": "gui-value-comparison-visibility-rail",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::value_visibility::tests::comparison_visibility_controls_stay_anchored_in_the_right_rail",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::value_visibility::tests::comparison_visibility_controls_stay_anchored_in_the_right_rail"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/value_visibility.rs"
       ]
     },
     {

@@ -22,11 +22,12 @@ rendering rules live in [Methodologies](methodologies.md).
 ### Value filters and encodings
 
 The value buttons in the right panel filter positive, zero, negative, NaN,
-infinite, and fill values in plot views. They sit above the zoom and legend
-controls. The first row contains **None/All** on the left and **Zero** on the
-right; the second contains **Positive** and **Negative**. **All** shows every
-value class, then changes to **None** to hide them all. The data table always
-shows all values. The colored buttons also identify the special-value colors.
+infinite, and fill values in plot views and the Dataset value comparison
+plugin. They sit above the zoom and legend controls. The first row contains
+**None/All** on the left and **Zero** on the right; the second contains
+**Positive** and **Negative**. **All** shows every value class, then changes to
+**None** to hide them all. The data table always shows all values. The colored
+buttons also identify the special-value colors.
 
 Numeric datasets that declare `scale_factor` or `add_offset` also show a
 **Physical** / **Stored** two-segment selector. Physical mode displays
@@ -36,7 +37,9 @@ either segment selects it directly. Plot views place it immediately above the
 **Linear** / **Log** selector beside the color scale. The data table places the
 encoding selector beside **Update**. The initial mode comes from
 `viewer.data.value_encoding` (`physical` by default). Cell edits, Find, and
-Replace require Stored mode so writes remain exact.
+Replace require Stored mode so writes remain exact. The Dataset value
+comparison plugin shows the selector when either input declares CF packing and
+applies it to both datasets.
 
 ### Linear and logarithmic scales
 
@@ -46,8 +49,8 @@ the color range to **Auto** for the newly selected scale.
 
 ### Color ranges
 
-In the 2D slice, 3D projection, flat map, and globe, choose **Auto**, **Quart**,
-or **Custom** above the colorbar:
+In the 2D slice, 3D projection, flat map, globe, and Dataset value comparison
+plugin, choose **Auto**, **Quart**, or **Custom** above the colorbar:
 
 - **Auto** uses the data-derived range.
 - **Quart** uses whole-dataset Q1-Q3 quartiles from the shared statistics

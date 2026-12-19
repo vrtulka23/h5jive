@@ -20,7 +20,7 @@ workflow.
 
 ## Numeric interpretation and missing values
 
-Inspector numeric views default to physical values
+Inspector numeric views and the Dataset value comparison plugin default to physical values
 (`viewer.data.value_encoding = "physical"`): stored samples are decoded
 as `stored * scale_factor + add_offset`. The Physical/Stored choice selects
 the alternative stored representation. In plot views a two-segment control
@@ -33,7 +33,9 @@ enlarged only when needed to fit both full labels of the wider segmented
 control with the global button padding; it does not shrink with the canvas.
 This replaces the old per-view legend fractions. Both selectors use the shared
 GUI button theme. The control layout does not change numeric decoding, scale
-defaults, samples, or derived statistics.
+defaults, samples, or derived statistics. In the Dataset value comparison
+plugin the Physical/Stored selector appears when either selected dataset
+declares CF packing and applies the selected encoding to both inputs.
 
 Missing markers and explicit `valid_range`, `valid_min`, and `valid_max` limits
 are recognized in stored space before decoding. Both `_FillValue` and every
@@ -551,7 +553,10 @@ cell`, or `Comparison cell`); table cells omit the heading because the cell
 provides context. Next come `Value:` and an optional `Unit:` line, followed by
 structured coordinate or position lines such as `X: scanline 42 (17.5 km)` and
 `Y: latitude 7`, and any path-specific details. The comparison plugin adds
-`Left`, `Right`, and `Operation` detail lines.
+`Left`, `Right`, and `Operation` detail lines, and uses the primary (left)
+dataset for axis names, coordinate values, coordinate units, long name, and
+units. Its `Unit:` line is shown for `Left - Right` only when both inputs share
+a physical unit; `Left ÷ Right` is dimensionless.
 Coordinate values in parentheses are shown only when they differ from the
 source index, so an identity coordinate displays as the index alone in tables,
 plot ticks, 3D axes, and hover lines. A hover coordinate line with a non-unity
@@ -564,12 +569,13 @@ and add no line or suffix. `show_value_units` controls dataset units in the
 `Unit:` line and comparison details;
 `show_axis_units` controls coordinate units in axis lines and figure axis names.
 Coordinate values appear only when the existing coordinate cache has loaded
-them; otherwise the line keeps the source index. Colorbar range tooltips retain
-their endpoint-unit format. Metadata, control, and status tooltips remain
-narrative rather than using the data-value layout and are not delayed. The
-canonical formatter is `app/inspector/labels.rs`; tooltip chrome, suppression,
-and dwell timing remain in `app/shell/tutorial_tips.rs`; inspector coordinate
-composition is in `app/inspector/data_toolkit.rs`.
+them; otherwise the line keeps the source index. The value comparison plugin
+reads primary coordinate values with its preview. Colorbar range tooltips
+retain their endpoint-unit format. Metadata, control, and status tooltips
+remain narrative rather than using the data-value layout and are not delayed.
+The canonical formatter is `app/inspector/labels.rs`; tooltip chrome,
+suppression, and dwell timing remain in `app/shell/tutorial_tips.rs`; inspector
+coordinate composition is in `app/inspector/data_toolkit.rs`.
 
 Figure data-value tooltips in 2D slices, 3D volumes, the world map, globe, and
 the value comparison plugin wait for `viewer.labels.hover_tooltip_delay`
@@ -732,8 +738,21 @@ matches that midpoint; this padding does not change the reported range, labels,
 samples, or statistics. Missing data still show `No finite values`, and
 nonpositive data in Log still show `No positive finite values`.
 
-In the 2D, 3D, world-map, and globe views, the vertical colorbar sets the
-display range through three mutually exclusive modes above it: **Auto**,
+The Dataset value comparison plugin uses the same vertical colorbar and range
+modes. Its **Auto** range is symmetric around zero for **Left − Right**, the
+finite comparison range for **Left ÷ Right**, and the positive finite range on
+a Logarithmic scale; only ordinary finite comparison results contribute.
+**Quart** uses Q1 and Q3 calculated from finite comparison results in the
+preview worker rather than the Statistics tab cache, with the same fallback
+when the interval is unavailable or unusable. The colorbar and value badge use
+the left dataset's units for **Left − Right** only when both inputs share
+them; **Left ÷ Right** is dimensionless. The switch button beside the dataset
+selectors exchanges the Left and Right inputs, so the displayed operation
+direction and primary metadata change with them.
+
+In the inspector 2D slice, 3D projection, world-map, and globe views, the
+vertical colorbar sets the display range through three mutually exclusive
+modes above it: **Auto**,
 **Quart**, and **Custom**. **Auto** uses the data-derived range, including the
 2D overview scan when needed; finite constant ranges remain valid as described
 above. **Quart** uses the whole-dataset first and third
@@ -780,7 +799,8 @@ shared in `app/inspector/jobs.rs` and `app/view_state.rs`; colorbar rendering is
 in `app/inspector/views/colorbar.rs`. Constant range normalization and midpoint
 color mapping are shared in `core/data_toolkit.rs`, with heatmap scale
 normalization in `app/shell/ui/plot.rs` and volume scaling in
-`rendering/volume.rs`.
+`rendering/volume.rs`. Comparison-specific auto ranges, preview quartiles, and
+result units are in `plugins/value_comparison.rs`.
 
 ## Figure export
 
