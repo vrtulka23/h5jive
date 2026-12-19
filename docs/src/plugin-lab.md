@@ -26,6 +26,9 @@ displayed attribute values match, **Different metadata** when they do not, and
 **Only A/B** when the path is absent from one file. The path status never reads
 dataset payloads. Attribute comparison uses the values exposed by H5Jive's
 metadata reader; large or unsupported attribute values may be summarized.
+The file root `/` is compared as well: it is shown when it has attributes (and
+whenever groups are shown), so file-level global attributes are not skipped
+even when ordinary groups are hidden.
 A metadata-identical dataset path shows a grey tick until its values are checked.
 Click that tick to compare values in bounded chunks. The check reads bounded
 chunks from both files, compares a 128-bit hash per chunk, and stops at the first
@@ -93,6 +96,9 @@ the broader change is intended.
 Click a path-level **Different** status icon to resolve that path by replacing
 the whole object in either direction. The prompt shows the path and differing
 metadata.
+The file root `/` cannot be copied or replaced as a whole because it has no
+parent object. Expand it and click an individual root attribute status icon to
+copy global file metadata in either direction.
 For datasets, replacement also changes values, even though this plugin does
 not compare values during the metadata scan. Click the path tick when a content
 check is needed. Replacing a group removes destination-only children. The
