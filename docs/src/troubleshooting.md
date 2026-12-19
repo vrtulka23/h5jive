@@ -5,9 +5,22 @@
 If H5Jive cannot load its DIPL settings or start the main window, it shows a
 native error dialog with the full error chain. Startup diagnostics are also
 written to standard error where available. Windows GUI launches do not attach
-to the launching terminal; explicit CLI modes such as `--inspect` and
-`--version` attach to a parent console. For DIPL errors, check
+to the launching terminal, and Linux GUI launches start in a new session and
+detach from it. Explicit CLI modes such as `--inspect` and `--version` remain
+attached to their terminal or parent console. For DIPL errors, check
 `settings/runtime/DIPfile` and the machine-local `settings/user/` project.
+
+## Linux application-menu entry or icon is missing
+
+The Linux installer writes
+`${XDG_DATA_HOME:-~/.local/share}/applications/h5jive.desktop` and installs the
+icon to
+`${XDG_DATA_HOME:-~/.local/share}/icons/hicolor/512x512/apps/h5jive.png`,
+referencing it as `Icon=h5jive`. Check that both files exist and that
+`XDG_DATA_HOME` points to the same directory used during installation. Some
+desktop environments cache application menus; log out and back in, or refresh
+the menu, if an older installation had no entry. Ad-hoc AppImage launches may
+need AppImage desktop integration before the menu entry and pin persist.
 
 ## `h5jive update` reports an I/O error
 

@@ -1,4 +1,106 @@
-//! Native console attachment and display-environment integration.
+//! Native launch, console attachment, and display-environment integration.
+
+#[cfg(target_os = "linux")]
+const DETACHED_ENV: &str = "H5JIVE_DETACHED";
+#[cfg(target_os = "linux")]
+const XDG_TOPLEVEL_SET_APP_ID: u32 = 3;
+
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn should_detach_from_terminal(
+    already_detached: bool,
+    attached_to_terminal: bool,
+) -> bool {
+    attached_to_terminal && !already_detached
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn detach_from_terminal() -> bool {
+    use std::io::IsTerminal;
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+
+    let attached = std::io::stdin().is_terminal()
+        || std::io::stdout().is_terminal()
+        || std::io::stderr().is_terminal();
+    if !should_detach_from_terminal(std::env::var_os(DETACHED_ENV).is_some(), attached) {
+        return false;
+    }
+
+    let program = detach_program();
+    let mut command = Command::new(&program);
+    command
+        .args(std::env::args_os().skip(1))
+        .env(DETACHED_ENV, "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    unsafe {
+        command.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    match command.spawn() {
+        Ok(_) => true,
+        Err(error) => {
+            eprintln!("Could not detach H5Jive from the terminal: {error}");
+            false
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn detach_program() -> std::path::PathBuf {
+    let Some(appimage) = std::env::var_os("APPIMAGE") else {
+        return std::env::current_exe().unwrap_or_else(|_| "h5jive".into());
+    };
+    let Some(appdir) = std::env::var_os("APPDIR") else {
+        return std::env::current_exe().unwrap_or_else(|_| "h5jive".into());
+    };
+    let inside_appimage = std::env::current_exe()
+        .ok()
+        .is_some_and(|executable| executable.starts_with(std::path::Path::new(&appdir)));
+    let appimage = std::path::PathBuf::from(appimage);
+    if inside_appimage && appimage.is_absolute() && appimage.is_file() {
+        appimage
+    } else {
+        std::env::current_exe().unwrap_or_else(|_| "h5jive".into())
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn set_wayland_app_id(window: &winit::window::Window, app_id: &str) {
+    use std::ffi::{CStr, CString};
+    use winit::platform::wayland::WindowExtWayland;
+
+    let Some(proxy) = window.xdg_toplevel() else {
+        return;
+    };
+    let Ok(app_id) = CString::new(app_id) else {
+        return;
+    };
+    let proxy = proxy.as_ptr().cast::<wayland_sys::client::wl_proxy>();
+    unsafe {
+        use wayland_sys::client::*;
+
+        let handle = wayland_client_handle();
+        let class = wayland_sys::ffi_dispatch!(handle, wl_proxy_get_class, proxy);
+        if class.is_null() || CStr::from_ptr(class).to_bytes() != b"xdg_toplevel" {
+            return;
+        }
+        let mut argument = wayland_sys::common::wl_argument { s: app_id.as_ptr() };
+        let arguments = std::slice::from_mut(&mut argument).as_mut_ptr();
+        wayland_sys::ffi_dispatch!(
+            handle,
+            wl_proxy_marshal_array,
+            proxy,
+            XDG_TOPLEVEL_SET_APP_ID,
+            arguments
+        );
+    }
+}
 
 #[cfg(target_os = "windows")]
 pub(crate) fn attach_to_parent_console() {
@@ -84,5 +186,17 @@ pub(crate) fn display_backend_name(
         RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_) if wayland_session => Some("XWayland"),
         RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_) => Some("X11"),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_detach_from_terminal;
+
+    #[test]
+    fn terminal_detachment_is_skipped_when_already_detached() {
+        assert!(should_detach_from_terminal(false, true));
+        assert!(!should_detach_from_terminal(true, true));
+        assert!(!should_detach_from_terminal(false, false));
     }
 }

@@ -312,7 +312,7 @@ jobs:
           cp settings/user/dataset/formats/README.md bundle/settings/user/dataset/formats/
           cp settings/user/dataset/sources/README.md bundle/settings/user/dataset/sources/
           cp -R examples bundle/
-          cp README.md LICENSE bundle/
+          cp README.md LICENSE website/public/h5jive.png bundle/
           cp "$RUNNER_TEMP/hdf5-1.10.11/COPYING" bundle/lib/HDF5-LICENSE
           cp "$RUNNER_TEMP/netcdf-c-4.9.3/COPYRIGHT" bundle/lib/NetCDF-LICENSE
           # Copy NetCDF, HDF5, and their compression dependencies from the release build.
@@ -338,6 +338,7 @@ jobs:
           (cd "$(mktemp -d)" && "$bundle_exe" --inspect)
           test -f bundle/settings/user/overrides.dip
           test -f bundle/examples/arrays/space_demo.hdf5
+          test -f bundle/h5jive.png
           tar -C bundle -czf dist/${{ matrix.archive }} .
 
       - name: Package macOS executable and libraries

@@ -321,6 +321,7 @@ fn parent_console_is_used_only_for_cli_invocations() {
     assert!(console(&["--help"]));
     assert!(console(&["--settings-help", "DIPfile"]));
     assert!(console(&["--inspect", "file.h5"]));
+    assert!(console(&["--screenshots", "scenes.dip"]));
     assert!(!console(&[]));
     assert!(!console(&["file.h5"]));
     assert!(!console(&["--", "--inspect"]));

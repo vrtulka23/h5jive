@@ -37,6 +37,13 @@ The Unix command puts a launcher in `~/.local/bin`; add that directory to
 its directory to the user `PATH`; open a new terminal to pick up the change.
 On macOS, the installer also creates `H5Jive.app` beside the bundled settings so
 the Dock and application switcher use the H5Jive icon.
+On Linux, the installer also registers a desktop entry at
+`${XDG_DATA_HOME:-~/.local/share}/applications/h5jive.desktop` and installs the
+H5Jive icon with it. H5Jive then appears in the application menu and can be
+pinned there. GUI launches from a terminal detach and return the shell prompt,
+so closing the terminal does not close the viewer. Explicit CLI modes such as
+`update`, `--inspect`, `--version`, `--help`, `--settings-help`, and
+`--screenshots` stay attached to the terminal.
 No administrator permission is needed for either installer. A specific release
 can be selected on macOS or Linux with:
 
@@ -96,8 +103,9 @@ On Windows, download `install.ps1` as above and run:
 powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\h5jive-install.ps1" -Uninstall
 ```
 
-Uninstall removes the program and bundled libraries, removes the Windows user
-`PATH` entry, and retains `settings/user/` for a later reinstall.
+Uninstall removes the program, bundled libraries, launcher, and Linux
+application-menu entry, removes the Windows user `PATH` entry, and retains
+`settings/user/` for a later reinstall.
 
 The runtime DIPL project is composed with the preserved user project every time
 the application starts. Edit `settings/user/overrides.dip` to change existing

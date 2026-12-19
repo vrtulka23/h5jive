@@ -17,6 +17,7 @@ Exec=h5jive
 Icon=h5jive
 Categories=Science;Education;
 Terminal=false
+StartupWMClass=h5jive
 EOF
 cat > "$appdir/AppRun" <<'EOF'
 #!/bin/sh

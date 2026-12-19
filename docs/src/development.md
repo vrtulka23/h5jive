@@ -16,10 +16,11 @@
   composition/encoding (`figure.rs`). It may use `core` and narrow image or GPU
   APIs, but not `app`, settings, jobs, notices, or widgets.
 - `crates/h5jive/src/platform/` owns native operations with explicit inputs and
-  returned results: console/display integration (`launch.rs`), startup dialogs
-  (`dialogs.rs`), OS directory discovery (`directories.rs`), process counters
-  (`process.rs`), window capture (`capture.rs`), and updater execution
-  (`update.rs`). It must not import `app`, `plugins`, `rendering`, or `core`.
+  returned results: console/display and detached terminal-launch integration
+  (`launch.rs`), startup dialogs (`dialogs.rs`), OS directory discovery
+  (`directories.rs`), process counters (`process.rs`), window capture
+  (`capture.rs`), and updater execution (`update.rs`). It must not import
+  `app`, `plugins`, `rendering`, or `core`.
 - `crates/h5jive/src/app/` contains the native UI, session and pane state,
   settings, notices, and background job coordination. Feature groups keep
   ownership explicit: `app/inspector/` owns views, details, labels, data

@@ -13,7 +13,8 @@ runtime settings; user overrides belong in `settings/user/overrides.dip`.
 
 `h5jive.icns` and `h5jive.ico` are the platform application icons derived from
 `website/public/h5jive.png`. They are used by the macOS app bundle, the Windows
-executable and installer, and the runtime window icon.
+executable and installer, and the runtime window icon. Linux release bundles
+include `website/public/h5jive.png` for the application-menu desktop entry.
 
 `dipl-cheatsheet.pdf` is the source copy of the DIPL cheatsheet appended to
 `settings/settings-report.pdf` by `generate-settings-report.sh`.

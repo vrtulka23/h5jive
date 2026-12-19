@@ -46,6 +46,9 @@ This requires `curl` and `tar`. It places the launcher at
 `~/.local/bin/h5jive`; add `~/.local/bin` to your `PATH` if needed.
 On macOS it also creates `H5Jive.app` in the installation directory so the
 Dock and application switcher use the H5Jive icon.
+On Linux it registers `h5jive.desktop` and the H5Jive icon in the user's
+application menu, so H5Jive can be launched and pinned from there. GUI launches
+from a terminal detach from the terminal instead of keeping it attached.
 The installer prints the downloaded version, both SHA-256 values, and the
 temporary archive path; it removes the archive when installation finishes.
 The same Linux archive is intended for Ubuntu and openSUSE. A desktop session
@@ -59,8 +62,9 @@ To uninstall later:
 curl -fsSL https://raw.githubusercontent.com/vrtulka23/h5jive/main/install.sh | sh -s -- --uninstall
 ```
 
-Uninstall removes the executable and bundled libraries while keeping
-`settings/user/`, so your dataset paths remain available if you reinstall.
+Uninstall removes the executable, bundled libraries, launcher, and Linux
+application-menu entry while keeping `settings/user/`, so your dataset paths
+remain available if you reinstall.
 
 ### Windows PowerShell
 
@@ -168,8 +172,17 @@ Once H5Jive is running, pin it for one-click launches: right-click the taskbar
 icon and choose **Pin to taskbar** on Windows; right-click the Dock icon and
 choose **Options > Keep in Dock** on macOS; on Linux, use your desktop
 environment's pin action (for example **Add to Favorites** in GNOME/Ubuntu or
-**Pin to Task Manager** in KDE Plasma). AppImage launchers may need desktop
-integration before the pin persists.
+**Pin to Task Manager** in KDE Plasma). Native Linux installations register an
+application-menu entry automatically, while AppImage launchers may need desktop
+integration before the menu entry and pin persist.
+
+On Linux, running `h5jive` or `./h5jive.sh --run` from a terminal starts the GUI
+in its own session and returns the shell prompt; closing the terminal does not
+close the viewer. CLI commands such as `h5jive update`, `h5jive --inspect`,
+`h5jive --version`, `h5jive --help`, and `h5jive --screenshots` remain attached
+so their output stays in the terminal. Windows GUI launches use the GUI
+subsystem without a console, and macOS uses the `H5Jive.app` bundle opened with
+`open -n`.
 
 Append `:/dataset/path` to a file path to select that dataset when the viewer
 opens. With two files, the first specified dataset is selected initially. To

@@ -9,7 +9,8 @@ Usage: curl -fsSL .../install.sh | sh -s -- [--version TAG] [--uninstall]
 
 Installs the latest release by default. No administrator access is needed.
 Set H5JIVE_INSTALL_DIR and H5JIVE_BIN_DIR to change the destinations.
---uninstall removes the program and launcher, retaining settings/user/.
+--uninstall removes the program, launcher, and Linux application-menu entry,
+retaining settings/user/.
 EOF
 }
 
@@ -55,6 +56,17 @@ if [ -L "$install_dir" ]; then
     exit 1
 fi
 link="$bin_dir/h5jive"
+platform_os=$(uname -s)
+platform_arch=$(uname -m)
+data_home=${XDG_DATA_HOME:-}
+case "$data_home" in
+    /*) ;;
+    *) data_home="$HOME/.local/share" ;;
+esac
+applications_dir="$data_home/applications"
+desktop_entry="$applications_dir/h5jive.desktop"
+icons_dir="$data_home/icons/hicolor/512x512/apps"
+installed_icon="$icons_dir/h5jive.png"
 make_macos_app() {
     package_dir=$1
     bundle_version=$2
@@ -98,9 +110,58 @@ is_our_launcher() {
         return 1
     fi
 }
+desktop_exec_quote() {
+    printf '%s' "$1" | sed \
+        -e 's/%/%%/g' \
+        -e 's/\\/\\\\/g' \
+        -e 's/"/\\"/g' \
+        -e 's/[$`]/\\&/g'
+}
+desktop_escape_string() {
+    printf '%s' "$1" | sed -e 's/\\/\\\\/g'
+}
+is_our_desktop_entry() {
+    [ "$platform_os" = Linux ] &&
+        [ -f "$desktop_entry" ] &&
+        grep -Fqx '# Installed by the H5Jive installer' "$desktop_entry" &&
+        grep -Fqx "X-H5Jive-InstallDir=$install_dir" "$desktop_entry"
+}
+remove_our_desktop_entry() {
+    if is_our_desktop_entry; then
+        rm -f "$desktop_entry" "$installed_icon"
+        rmdir "$icons_dir" 2>/dev/null || true
+    fi
+}
+write_linux_desktop_entry() {
+    mkdir -p "$applications_dir"
+    quoted_exec=$(desktop_exec_quote "$link")
+    escaped_install_dir=$(desktop_escape_string "$install_dir")
+    if [ -f "$install_dir/h5jive.png" ]; then
+        mkdir -p "$icons_dir"
+        cp "$install_dir/h5jive.png" "$installed_icon"
+        chmod 0644 "$installed_icon"
+    fi
+    cat > "$desktop_entry" <<EOF
+[Desktop Entry]
+# Installed by the H5Jive installer
+Type=Application
+Version=1.0
+Name=H5Jive
+Comment=Explore scientific HDF5 and NetCDF data
+Exec="$quoted_exec"
+Icon=h5jive
+Terminal=false
+Categories=Science;Education;
+Keywords=HDF5;NetCDF;dataset;viewer;science;
+StartupWMClass=h5jive
+X-H5Jive-InstallDir=$escaped_install_dir
+EOF
+    chmod 0644 "$desktop_entry"
+}
 if [ "$uninstall" = true ]; then
     if [ ! -d "$install_dir" ] || [ ! -e "$install_dir/h5jive" ]; then
         if is_our_launcher; then rm -f "$link"; fi
+        remove_our_desktop_entry
         echo 'H5Jive is not installed at the selected location.'
         exit 0
     fi
@@ -109,8 +170,9 @@ if [ "$uninstall" = true ]; then
         exit 1
     fi
     if is_our_launcher; then rm -f "$link"; fi
+    remove_our_desktop_entry
     rm -rf "$install_dir/H5Jive.app" "$install_dir/lib" "$install_dir/examples"
-    rm -f "$install_dir/h5jive" "$install_dir/README.md" "$install_dir/LICENSE"
+    rm -f "$install_dir/h5jive" "$install_dir/h5jive.png" "$install_dir/README.md" "$install_dir/LICENSE"
     echo "Uninstalled H5Jive from $install_dir"
     echo "User settings retained at $install_dir/settings/user"
     exit 0
@@ -121,9 +183,12 @@ if [ -e "$link" ] || [ -L "$link" ]; then
         exit 1
     fi
 fi
+if [ "$platform_os" = Linux ] && { [ -e "$desktop_entry" ] || [ -L "$desktop_entry" ]; } &&
+    ! is_our_desktop_entry; then
+    echo "Existing desktop entry would be replaced: $desktop_entry" >&2
+    exit 1
+fi
 
-platform_os=$(uname -s)
-platform_arch=$(uname -m)
 case "$platform_os:$platform_arch" in
     Linux:x86_64|Linux:amd64) archive=h5jive-linux-x86_64.tar.gz ;;
     Darwin:arm64|Darwin:aarch64) archive=h5jive-macos-aarch64.tar.gz ;;
@@ -291,9 +356,15 @@ EOF
 fi
 chmod +x "$stage/launcher"
 mv -f "$stage/launcher" "$link"
+if [ "$platform_os" = Linux ]; then
+    write_linux_desktop_entry
+fi
 
 echo "Installed H5Jive at $install_dir"
 echo "Executable: $link"
+if [ "$platform_os" = Linux ]; then
+    echo "Application menu entry: $desktop_entry"
+fi
 echo "Dataset paths: $install_dir/settings/user/overrides.dip"
 echo "User DIPL resources: $install_dir/settings/user"
 case ":$PATH:" in

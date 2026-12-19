@@ -206,8 +206,6 @@ impl Application for App {
         _context: &mut dear_app::InitializedContext<'_>,
         gpu: &mut dear_app::GpuContext<'_>,
     ) -> Result<(), RunError> {
-        #[cfg(any(target_os = "linux", target_os = "windows"))]
-        _context.window().set_window_icon(runtime_window_icon());
         self.gpu_initialized.store(true, Ordering::Relaxed);
         self.resource_monitor
             .set_graphics_adapter(gpu.gpu().device().adapter_info());
@@ -224,6 +222,10 @@ impl Application for App {
     fn configure_imgui(&mut self, context: &mut InitContext<'_>) -> Result<(), RunError> {
         self.display_backend =
             crate::platform::launch::display_backend_name(context.window(), self.wayland_session);
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        context.window().set_window_icon(runtime_window_icon());
+        #[cfg(target_os = "linux")]
+        crate::platform::launch::set_wayland_app_id(context.window(), "h5jive");
         context
             .imgui()
             .font_atlas()
@@ -391,6 +393,11 @@ fn runtime_window_icon() -> Option<winit::window::Icon> {
     let image = image::load_from_memory(include_bytes!(concat!(env!("OUT_DIR"), "/h5jive.png")))
         .ok()?
         .into_rgba8();
+    let image = if image.width() > 128 || image.height() > 128 {
+        image::imageops::resize(&image, 128, 128, image::imageops::FilterType::Lanczos3)
+    } else {
+        image
+    };
     let (width, height) = image.dimensions();
     winit::window::Icon::from_rgba(image.into_raw(), width, height).ok()
 }
@@ -615,10 +622,10 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
 
 /// Returns true for command-line invocations that write to stdout or stderr.
 ///
-/// On Windows this decides whether to attach to the parent console. GUI
-/// launches stay detached so closing the launching terminal does not terminate
-/// the application.
-#[cfg(any(target_os = "windows", test))]
+/// On Windows this decides whether to attach to the parent console. On Linux
+/// GUI launches detach from the launching terminal instead. Both keep terminal
+/// closure from terminating the application.
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
 pub(crate) fn uses_parent_console(args: &[String]) -> bool {
     if args.first().is_some_and(|argument| argument == "update") {
         return true;
