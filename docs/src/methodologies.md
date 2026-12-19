@@ -407,8 +407,14 @@ adjacent cells share exact, watertight boundaries at high magnification;
 anti-aliasing remains enabled for point markers, footprint outlines, and
 standalone overlays.
 
-The latitude/longitude graticule labels are presentation aids. Their positions
-follow the visible grid lines and do not change the underlying coordinates.
+The latitude/longitude graticule labels are presentation aids. Meridians label
+where they cross the viewport border, or on the visible equator when the
+meridian stays inside the clipped view. Latitude labels are placed where a
+parallel meets the visible globe silhouette (the left limb, or the right limb
+when the left is clipped) or, when that silhouette is outside the view, where
+the parallel crosses the viewport border. Labels follow the visible grid lines
+and do not change the underlying coordinates. Main implementation:
+`app/inspector/views/globe/mod.rs`.
 
 ### Large 3D volumes
 

@@ -293,7 +293,11 @@ observations.
 
 Latitude and longitude labels follow the visible graticule; when zoomed in
 beyond the globe edge, they snap to the viewport border at the grid crossings.
-Grid lines outside the visible viewport are not labeled. Pixel-style buttons
+Labels for graticule lines that stay inside the clipped view remain on the
+globe: latitude labels on the visible silhouette where a parallel meets it, and
+longitude labels on the visible equator for meridians that do not reach the
+viewport border. This keeps labels on the visible curvature for both top/bottom
+and left/right clipping. Grid lines outside the visible viewport are not labeled. Pixel-style buttons
 apply immediately; color, opacity, PICS, and data controls apply when **Update**
 is clicked. Observation colors follow the active **Appearance > Data colors**
 profile. The **Linear** / **Log** and **Auto** / **Quart** / **Custom** controls

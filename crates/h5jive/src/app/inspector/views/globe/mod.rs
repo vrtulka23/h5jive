@@ -165,30 +165,61 @@ fn visible_equator_marks(
     marks
 }
 
+fn latitude_limb_y(latitude: f32, center_y: f32, radius: f32, pitch: f32) -> Option<f32> {
+    let cos_pitch = pitch.cos();
+    if cos_pitch.abs() < 1e-4 {
+        return None;
+    }
+    let normalized_y = latitude.to_radians().sin() / cos_pitch;
+    if normalized_y.abs() > 1.0 + 1e-4 {
+        return None;
+    }
+    Some(center_y - radius * normalized_y.clamp(-1.0, 1.0))
+}
+
 fn visible_latitude_edge_marks(
     center: [f32; 2],
     radius: f32,
     pitch: f32,
     step: usize,
 ) -> Vec<(f32, i32)> {
-    let cos_pitch = pitch.cos();
-    if cos_pitch.abs() < 1e-4 {
-        return Vec::new();
-    }
     let mut marks = Vec::new();
     for latitude in (-90_i32..=90).step_by(step) {
         if latitude.abs() == 90 {
             continue;
         }
-        let normalized_y = (latitude as f32).to_radians().sin() / cos_pitch;
-        if normalized_y.abs() > 1.0 + 1e-4 {
+        let Some(y) = latitude_limb_y(latitude as f32, center[1], radius, pitch) else {
             continue;
-        }
-        let normalized_y = normalized_y.clamp(-1.0, 1.0);
-        marks.push((center[1] - radius * normalized_y, latitude));
+        };
+        marks.push((y, latitude));
     }
     marks.sort_by(|a, b| b.0.total_cmp(&a.0));
     marks
+}
+
+fn visible_latitude_limb_point(
+    latitude: f32,
+    center: [f32; 2],
+    radius: f32,
+    pitch: f32,
+    min: [f32; 2],
+    max: [f32; 2],
+) -> Option<([f32; 2], ViewBorder)> {
+    let y = latitude_limb_y(latitude, center[1], radius, pitch)?;
+    if y < min[1] || y > max[1] {
+        return None;
+    }
+    let dy = y - center[1];
+    let half = (radius * radius - dy * dy).max(0.0).sqrt();
+    let left_x = center[0] - half;
+    if left_x >= min[0] && left_x <= max[0] {
+        return Some(([left_x, y], ViewBorder::Left));
+    }
+    let right_x = center[0] + half;
+    if right_x >= min[0] && right_x <= max[0] {
+        return Some(([right_x, y], ViewBorder::Right));
+    }
+    None
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -197,6 +228,33 @@ enum ViewBorder {
     Right,
     Top,
     Bottom,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LabelAnchor {
+    Border,
+    Limb,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct LatitudeLabelMark {
+    point: [f32; 2],
+    side: ViewBorder,
+    anchor: LabelAnchor,
+    latitude: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LongitudeAnchor {
+    Border(ViewBorder),
+    Equator,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct LongitudeLabelMark {
+    point: [f32; 2],
+    anchor: LongitudeAnchor,
+    longitude: i32,
 }
 
 const LONGITUDE_BORDERS: [ViewBorder; 4] = [
@@ -388,6 +446,108 @@ fn border_rank(side: ViewBorder, order: [ViewBorder; 4]) -> usize {
         .unwrap_or(order.len())
 }
 
+fn latitude_label_marks(
+    center: [f32; 2],
+    radius: f32,
+    yaw: f32,
+    pitch: f32,
+    min: [f32; 2],
+    max: [f32; 2],
+) -> Vec<LatitudeLabelMark> {
+    let mut marks = Vec::new();
+    for latitude in (-90_i32..=90).step_by(30) {
+        if latitude.abs() == 90 {
+            continue;
+        }
+        let points = parallel_samples(latitude as f32, center, radius, yaw, pitch);
+        if !crosses_visible_interior(&points, min, max) {
+            continue;
+        }
+        if let Some((point, side)) =
+            visible_latitude_limb_point(latitude as f32, center, radius, pitch, min, max)
+        {
+            marks.push(LatitudeLabelMark {
+                point,
+                side,
+                anchor: LabelAnchor::Limb,
+                latitude,
+            });
+            continue;
+        }
+        let crossings = border_crossings(&points, min, max);
+        if let Some((point, side)) = choose_border(&crossings, LATITUDE_BORDERS) {
+            marks.push(LatitudeLabelMark {
+                point,
+                side,
+                anchor: LabelAnchor::Border,
+                latitude,
+            });
+        }
+    }
+    marks.sort_by(|a, b| {
+        border_rank(a.side, LATITUDE_BORDERS)
+            .cmp(&border_rank(b.side, LATITUDE_BORDERS))
+            .then(border_coordinate(a.point, a.side).total_cmp(&border_coordinate(b.point, b.side)))
+    });
+    marks
+}
+
+fn longitude_label_marks(
+    center: [f32; 2],
+    radius: f32,
+    yaw: f32,
+    pitch: f32,
+    min: [f32; 2],
+    max: [f32; 2],
+) -> Vec<LongitudeLabelMark> {
+    let mut marks = Vec::new();
+    for longitude in (-180_i32..180).step_by(30) {
+        if longitude.abs() == 180 {
+            continue;
+        }
+        let points = meridian_samples(longitude as f32, center, radius, yaw, pitch);
+        if !crosses_visible_interior(&points, min, max) {
+            continue;
+        }
+        let crossings = border_crossings(&points, min, max);
+        if let Some((point, side)) = choose_border(&crossings, LONGITUDE_BORDERS) {
+            marks.push(LongitudeLabelMark {
+                point,
+                anchor: LongitudeAnchor::Border(side),
+                longitude,
+            });
+            continue;
+        }
+        let equator = project(longitude as f32, 0.0, center, radius, yaw, pitch);
+        let inside = equator.point[0] >= min[0]
+            && equator.point[0] <= max[0]
+            && equator.point[1] >= min[1]
+            && equator.point[1] <= max[1];
+        if equator.depth >= 0.0 && inside {
+            marks.push(LongitudeLabelMark {
+                point: equator.point,
+                anchor: LongitudeAnchor::Equator,
+                longitude,
+            });
+        }
+    }
+    marks.sort_by(|a, b| {
+        let key = |mark: &LongitudeLabelMark| match mark.anchor {
+            LongitudeAnchor::Border(side) => (
+                border_rank(side, LONGITUDE_BORDERS),
+                border_coordinate(mark.point, side),
+            ),
+            LongitudeAnchor::Equator => (LONGITUDE_BORDERS.len(), mark.point[0]),
+        };
+        let (a_rank, a_coordinate) = key(a);
+        let (b_rank, b_coordinate) = key(b);
+        a_rank
+            .cmp(&b_rank)
+            .then(a_coordinate.total_cmp(&b_coordinate))
+    });
+    marks
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_globe_border_labels(
     ui: &Ui,
@@ -404,79 +564,55 @@ fn draw_globe_border_labels(
     let max = [cursor[0] + area[0], cursor[1] + area[1]];
     let (text_color, background) = grid_label_colors(palette);
     ui.with_font_and_size(Some(ui.current_font()), GRID_LABEL_FONT_SIZE, || {
-        let mut longitude_marks = Vec::new();
-        for longitude in (-180_i32..180).step_by(30) {
-            if longitude.abs() == 180 {
-                continue;
-            }
-            let points = meridian_samples(longitude as f32, center, radius, yaw, pitch);
-            if !crosses_visible_interior(&points, min, max) {
-                continue;
-            }
-            let crossings = border_crossings(&points, min, max);
-            if let Some(mark) = choose_border(&crossings, LONGITUDE_BORDERS) {
-                longitude_marks.push((mark, longitude));
-            }
-        }
-        longitude_marks.sort_by(|a, b| {
-            let (a_point, a_side) = a.0;
-            let (b_point, b_side) = b.0;
-            border_rank(a_side, LONGITUDE_BORDERS)
-                .cmp(&border_rank(b_side, LONGITUDE_BORDERS))
-                .then(
-                    border_coordinate(a_point, a_side)
-                        .total_cmp(&border_coordinate(b_point, b_side)),
-                )
-        });
         let mut last_longitude = [f32::NEG_INFINITY; 4];
-        for ((point, side), longitude) in longitude_marks {
-            let coordinate = border_coordinate(point, side);
-            let slot = border_index(side);
-            if coordinate - last_longitude[slot] < LONGITUDE_LABEL_GAP {
-                continue;
-            }
-            last_longitude[slot] = coordinate;
-            let label = format_longitude(longitude);
+        let mut last_equator = f32::NEG_INFINITY;
+        for mark in longitude_label_marks(center, radius, yaw, pitch, min, max) {
+            let label = format_longitude(mark.longitude);
             let text_size = ui.calc_text_size(&label);
-            let position = border_label_position(point, side, text_size, min, max);
+            let position = match mark.anchor {
+                LongitudeAnchor::Border(side) => {
+                    let coordinate = border_coordinate(mark.point, side);
+                    let slot = border_index(side);
+                    if coordinate - last_longitude[slot] < LONGITUDE_LABEL_GAP {
+                        continue;
+                    }
+                    last_longitude[slot] = coordinate;
+                    border_label_position(mark.point, side, text_size, min, max)
+                }
+                LongitudeAnchor::Equator => {
+                    let x_min = min[0] + 4.0;
+                    let x_max = (max[0] - text_size[0] - 4.0).max(x_min);
+                    let y_min = min[1] + 2.0;
+                    let y_max = (max[1] - text_size[1] - 2.0).max(y_min);
+                    let x = (mark.point[0] - text_size[0] * 0.5).clamp(x_min, x_max);
+                    if x - last_equator < LONGITUDE_LABEL_GAP {
+                        continue;
+                    }
+                    last_equator = x;
+                    [x, (mark.point[1] + 4.0).clamp(y_min, y_max)]
+                }
+            };
             draw_grid_label(draw, position, text_size, &label, text_color, background);
         }
 
-        let mut latitude_marks = Vec::new();
-        for latitude in (-90_i32..=90).step_by(30) {
-            if latitude.abs() == 90 {
-                continue;
-            }
-            let points = parallel_samples(latitude as f32, center, radius, yaw, pitch);
-            if !crosses_visible_interior(&points, min, max) {
-                continue;
-            }
-            let crossings = border_crossings(&points, min, max);
-            if let Some(mark) = choose_border(&crossings, LATITUDE_BORDERS) {
-                latitude_marks.push((mark, latitude));
-            }
-        }
-        latitude_marks.sort_by(|a, b| {
-            let (a_point, a_side) = a.0;
-            let (b_point, b_side) = b.0;
-            border_rank(a_side, LATITUDE_BORDERS)
-                .cmp(&border_rank(b_side, LATITUDE_BORDERS))
-                .then(
-                    border_coordinate(a_point, a_side)
-                        .total_cmp(&border_coordinate(b_point, b_side)),
-                )
-        });
         let mut last_latitude = [f32::NEG_INFINITY; 4];
-        for ((point, side), latitude) in latitude_marks {
-            let coordinate = border_coordinate(point, side);
-            let slot = border_index(side);
+        for mark in latitude_label_marks(center, radius, yaw, pitch, min, max) {
+            let coordinate = border_coordinate(mark.point, mark.side);
+            let slot = border_index(mark.side);
             if coordinate - last_latitude[slot] < LATITUDE_LABEL_GAP {
                 continue;
             }
             last_latitude[slot] = coordinate;
-            let label = format_latitude(latitude);
+            let label = format_latitude(mark.latitude);
             let text_size = ui.calc_text_size(&label);
-            let position = border_label_position(point, side, text_size, min, max);
+            let position = match mark.anchor {
+                LabelAnchor::Border => {
+                    border_label_position(mark.point, mark.side, text_size, min, max)
+                }
+                LabelAnchor::Limb => {
+                    limb_label_position(mark.point, mark.side, text_size, min, max)
+                }
+            };
             draw_grid_label(draw, position, text_size, &label, text_color, background);
         }
     });
@@ -498,6 +634,25 @@ fn border_label_position(
         ViewBorder::Right => [x_max, (point[1] - size[1] * 0.5).clamp(y_min, y_max)],
         ViewBorder::Top => [(point[0] - size[0] * 0.5).clamp(x_min, x_max), y_min],
         ViewBorder::Bottom => [(point[0] - size[0] * 0.5).clamp(x_min, x_max), y_max],
+    }
+}
+
+fn limb_label_position(
+    point: [f32; 2],
+    side: ViewBorder,
+    size: [f32; 2],
+    min: [f32; 2],
+    max: [f32; 2],
+) -> [f32; 2] {
+    let x_min = min[0] + 4.0;
+    let x_max = (max[0] - size[0] - 4.0).max(x_min);
+    let y_min = min[1] + 2.0;
+    let y_max = (max[1] - size[1] - 2.0).max(y_min);
+    let y = (point[1] - size[1] * 0.5).clamp(y_min, y_max);
+    match side {
+        ViewBorder::Left => [(point[0] - size[0] - 8.0).clamp(x_min, x_max), y],
+        ViewBorder::Right => [(point[0] + 8.0).clamp(x_min, x_max), y],
+        ViewBorder::Top | ViewBorder::Bottom => border_label_position(point, side, size, min, max),
     }
 }
 
@@ -1533,5 +1688,140 @@ mod grid_label_tests {
         assert!(!crosses_visible_interior(&tangent, min, max));
         let through = [([0.0, -50.0], 1.0), ([0.0, 0.0], 1.0)];
         assert!(crosses_visible_interior(&through, min, max));
+    }
+
+    #[test]
+    fn top_bottom_clipped_globe_labels_visible_side_limbs() {
+        let min = [-150.0, -60.0];
+        let max = [150.0, 60.0];
+        let marks = latitude_label_marks([0.0, 0.0], 100.0, 0.0, 0.0, min, max);
+        let mut latitudes = marks.iter().map(|mark| mark.latitude).collect::<Vec<_>>();
+        latitudes.sort();
+        assert_eq!(latitudes, vec![-30, 0, 30]);
+        assert!(marks.iter().all(|mark| mark.anchor == LabelAnchor::Limb));
+        assert!(marks.iter().all(|mark| mark.side == ViewBorder::Left));
+        let equator = marks.iter().find(|mark| mark.latitude == 0).unwrap();
+        assert!((equator.point[0] + 100.0).abs() < 0.1);
+        assert!(equator.point[1].abs() < 0.1);
+        let north = marks.iter().find(|mark| mark.latitude == 30).unwrap();
+        assert!((north.point[0] + 86.6025).abs() < 0.1);
+        assert!((north.point[1] + 50.0).abs() < 0.1);
+
+        let longitudes = longitude_label_marks([0.0, 0.0], 100.0, 0.0, 0.0, min, max);
+        assert!(!longitudes.is_empty());
+        assert!(longitudes
+            .iter()
+            .all(|mark| matches!(mark.anchor, LongitudeAnchor::Border(_))));
+    }
+
+    #[test]
+    fn left_right_clipped_globe_labels_borders_and_central_meridians() {
+        let min = [-60.0, -150.0];
+        let max = [60.0, 150.0];
+        let longitude_marks = longitude_label_marks([0.0, 0.0], 100.0, 0.0, 0.0, min, max);
+        for longitude in [-30, 0, 30] {
+            let mark = longitude_marks
+                .iter()
+                .find(|mark| mark.longitude == longitude)
+                .unwrap_or_else(|| panic!("missing longitude label {longitude}"));
+            assert_eq!(mark.anchor, LongitudeAnchor::Equator);
+            assert!((mark.point[1]).abs() < 0.1);
+        }
+        let west = longitude_marks
+            .iter()
+            .find(|mark| mark.longitude == -60)
+            .unwrap();
+        assert_eq!(west.anchor, LongitudeAnchor::Border(ViewBorder::Left));
+        let east = longitude_marks
+            .iter()
+            .find(|mark| mark.longitude == 60)
+            .unwrap();
+        assert_eq!(east.anchor, LongitudeAnchor::Border(ViewBorder::Right));
+
+        let latitude_marks = latitude_label_marks([0.0, 0.0], 100.0, 0.0, 0.0, min, max);
+        for latitude in [-30, 0, 30] {
+            let mark = latitude_marks
+                .iter()
+                .find(|mark| mark.latitude == latitude)
+                .unwrap_or_else(|| panic!("missing latitude label {latitude}"));
+            assert_eq!(mark.anchor, LabelAnchor::Border);
+        }
+        for latitude in [-60, 60] {
+            let mark = latitude_marks
+                .iter()
+                .find(|mark| mark.latitude == latitude)
+                .unwrap_or_else(|| panic!("missing latitude label {latitude}"));
+            assert_eq!(mark.anchor, LabelAnchor::Limb);
+        }
+    }
+
+    #[test]
+    fn fully_clipped_globe_uses_border_longitude_labels() {
+        let min = [-60.0, -60.0];
+        let max = [60.0, 60.0];
+        let marks = longitude_label_marks([0.0, 0.0], 100.0, 0.0, 0.0, min, max);
+        assert!(!marks.is_empty());
+        assert!(marks
+            .iter()
+            .all(|mark| matches!(mark.anchor, LongitudeAnchor::Border(_))));
+    }
+
+    #[test]
+    fn tilted_top_bottom_clipped_globe_prefers_limb_labels_when_visible() {
+        let min = [-150.0, -60.0];
+        let max = [150.0, 60.0];
+        let pitch = 30.0_f32.to_radians();
+        let marks = latitude_label_marks([0.0, 0.0], 100.0, 0.0, pitch, min, max);
+        let by_latitude = |latitude: i32| {
+            marks
+                .iter()
+                .find(|mark| mark.latitude == latitude)
+                .unwrap_or_else(|| panic!("missing latitude label {latitude}"))
+        };
+        for latitude in [-30, 0, 30] {
+            let mark = by_latitude(latitude);
+            assert_eq!(mark.anchor, LabelAnchor::Limb);
+            assert_eq!(mark.side, ViewBorder::Left);
+        }
+        assert_eq!(by_latitude(60).anchor, LabelAnchor::Border);
+        assert_eq!(by_latitude(60).side, ViewBorder::Top);
+        assert!(marks.iter().all(|mark| mark.latitude != -60));
+    }
+
+    #[test]
+    fn clipped_left_globe_moves_latitude_labels_to_the_visible_limb() {
+        let min = [-60.0, -150.0];
+        let max = [150.0, 150.0];
+        let marks = latitude_label_marks([0.0, 0.0], 100.0, 0.0, 0.0, min, max);
+        let equator = marks.iter().find(|mark| mark.latitude == 0).unwrap();
+        assert_eq!(equator.anchor, LabelAnchor::Limb);
+        assert_eq!(equator.side, ViewBorder::Right);
+        assert!((equator.point[0] - 100.0).abs() < 0.1);
+        let north = marks.iter().find(|mark| mark.latitude == 60).unwrap();
+        assert_eq!(north.anchor, LabelAnchor::Limb);
+        assert_eq!(north.side, ViewBorder::Left);
+    }
+
+    #[test]
+    fn fully_clipped_globe_falls_back_to_border_latitude_labels() {
+        let min = [-40.0, -40.0];
+        let max = [40.0, 40.0];
+        let marks = latitude_label_marks([0.0, 0.0], 100.0, 0.0, 0.0, min, max);
+        assert!(!marks.is_empty());
+        assert!(marks.iter().all(|mark| mark.anchor == LabelAnchor::Border));
+        assert!(marks
+            .iter()
+            .all(|mark| mark.side == ViewBorder::Left || mark.side == ViewBorder::Right));
+    }
+
+    #[test]
+    fn limb_labels_stay_outside_the_globe_and_inside_the_viewport() {
+        let min = [-150.0, -60.0];
+        let max = [150.0, 60.0];
+        let left = limb_label_position([-100.0, 0.0], ViewBorder::Left, [20.0, 10.0], min, max);
+        assert!((left[0] + 128.0).abs() < 0.1);
+        assert!((left[1] + 5.0).abs() < 0.1);
+        let right = limb_label_position([100.0, 0.0], ViewBorder::Right, [20.0, 10.0], min, max);
+        assert!((right[0] - 108.0).abs() < 0.1);
     }
 }
