@@ -9,7 +9,24 @@ use file_loading::FileLoadFlow;
 use file_picker::*;
 
 const DUAL_PANE_ICON_WIDTH: f32 = 26.0;
+const FILE_TREE_TAB_LABELS: [&str; 2] = ["File A", "File B"];
+const FILE_TREE_TAB_TIP: &str = "Switch between the two loaded file trees.";
 const LOADING_BUBBLE_GRACE: Duration = Duration::from_millis(150);
+
+fn resolve_tree_tab(
+    mode: Option<DualViewMode>,
+    stored: usize,
+    requested: Option<usize>,
+    mirror_file: usize,
+    active_pane: usize,
+) -> usize {
+    match mode {
+        Some(DualViewMode::Mirror) => mirror_file,
+        Some(DualViewMode::Split) => requested.unwrap_or(active_pane),
+        None => requested.unwrap_or(stored),
+    }
+    .min(FILE_TREE_TAB_LABELS.len() - 1)
+}
 
 fn volume_key_cells(key: &VolumeKey) -> usize {
     key.slice
@@ -744,90 +761,97 @@ impl App {
                 ui.child_window("file_tree")
                     .size([0.0, tree_height])
                     .build(ui, || {
-                        if let Some(_tabs) = ui.tab_bar("file_tree_tabs") {
-                            for index in 0..2 {
-                                let label = if index == 0 { "File A" } else { "File B" };
-                                let tab_flags = if self.session.tree_tab_request == Some(index) {
-                                    TabItemFlags::SET_SELECTED
-                                } else {
-                                    TabItemFlags::NONE
-                                };
-                                if let Some(_tab) = ui.tab_item_with_flags(label, None, tab_flags) {
-                                    let clicked = ui.is_item_clicked();
-                                    let selection = match dual_mode {
-                                        Some(DualViewMode::Mirror) => {
-                                            if clicked && index != mirror_file {
-                                                mirror_file = index;
-                                                if let Some(selections) = pane_selections.as_mut() {
-                                                    *selections = prior_mirror_selections[index].clone();
-                                                }
-                                                mirror_changed = true;
-                                            }
-                                            match pane_selections.as_mut() {
-                                                Some(selections) => {
-                                                    &mut selections[active_dual_pane]
-                                                }
-                                                None => &mut self.session.selection,
-                                            }
-                                        }
-                                        Some(DualViewMode::Split) => {
-                                            if pane_selections.is_some() {
-                                                active_tree_pane = Some(index);
-                                            }
-                                            match pane_selections.as_mut() {
-                                                Some(selections) => &mut selections[index],
-                                                None => &mut self.session.selection,
-                                            }
-                                        }
-                                        None => &mut self.session.selection,
-                                    };
-                                    item_tip(ui, self.settings.tutorial_tips, "", "Switch between the two loaded file trees.");
-                                    ui.child_window(format!("file_tree_slot_{index}"))
-                                        .size([0.0, 0.0])
-                                        .build(ui, || {
-                                            if let Some(file) = self.session.files.get(index) {
-                                                if draw_file_root(
-                                                    ui,
-                                                    file,
-                                                    index,
-                                                    selection,
-                                                    self.settings.tutorial_tips,
-                                                    &self.settings.palette,
-                                                ) {
-                                                    picker_slot = Some(index);
-                                                }
-                                                ui.separator();
-                                                for entry in &file.tree.children {
-                                                    reload_requested |= draw_entry(
-                                                        ui,
-                                                        entry,
-                                                        file,
-                                                        index,
-                                                        false,
-                                                        selection,
-                                                        &mut self.dataset.tree_geolocation_cache,
-                                                        &mut self.dataset.tree_label_cache,
-                                                        &mut self.session.notices,
-                                                        self.settings.tree_metadata_tooltips,
-                                                        &self.settings.dataset_rules,
-                                                        self.settings.show_dataset_shape,
-                                                        self.settings.tutorial_tips,
-                                                        &self.settings.palette,
-                                                    );
-                                                }
-                                            } else {
-                                                if ui.selectable_config(format!("Choose a file for {label}...##empty_file_{index}")).build() {
-                                                    picker_slot = Some(index);
-                                                }
-                                                item_tip(ui, self.settings.tutorial_tips,
-                                                    "Choose a file for this tab",
-                                                    "Loads the chosen file into this tree; the other file tab is unaffected.");
-                                            }
-                                        });
+                        let selected_tree_tab = resolve_tree_tab(
+                            dual_mode,
+                            self.session.tree_tab,
+                            requested_tree_pane,
+                            mirror_file,
+                            active_dual_pane,
+                        );
+                        let clicked_tree_tab = draw_tab_bar_with_tips(
+                            ui,
+                            "file_tree_tabs",
+                            &FILE_TREE_TAB_LABELS,
+                            selected_tree_tab,
+                            &self.settings.palette,
+                            self.settings.tutorial_tips,
+                            &[("", FILE_TREE_TAB_TIP), ("", FILE_TREE_TAB_TIP)],
+                        );
+                        let tree_tab = clicked_tree_tab.unwrap_or(selected_tree_tab);
+                        self.session.tree_tab = tree_tab;
+                        self.session.tree_tab_request = None;
+                        ui.set_cursor_pos([
+                            ui.cursor_pos_x(),
+                            ui.cursor_pos_y() + TAB_CONTENT_GAP,
+                        ]);
+                        let selection = match dual_mode {
+                            Some(DualViewMode::Mirror) => {
+                                if clicked_tree_tab.is_some() && tree_tab != mirror_file {
+                                    mirror_file = tree_tab;
+                                    if let Some(selections) = pane_selections.as_mut() {
+                                        *selections = prior_mirror_selections[tree_tab].clone();
+                                    }
+                                    mirror_changed = true;
+                                }
+                                match pane_selections.as_mut() {
+                                    Some(selections) => &mut selections[active_dual_pane],
+                                    None => &mut self.session.selection,
                                 }
                             }
-                            self.session.tree_tab_request = None;
-                        }
+                            Some(DualViewMode::Split) => {
+                                if pane_selections.is_some() {
+                                    active_tree_pane = Some(tree_tab);
+                                }
+                                match pane_selections.as_mut() {
+                                    Some(selections) => &mut selections[tree_tab],
+                                    None => &mut self.session.selection,
+                                }
+                            }
+                            None => &mut self.session.selection,
+                        };
+                        let label = FILE_TREE_TAB_LABELS[tree_tab];
+                        ui.child_window(format!("file_tree_slot_{tree_tab}"))
+                            .size([0.0, 0.0])
+                            .build(ui, || {
+                                if let Some(file) = self.session.files.get(tree_tab) {
+                                    if draw_file_root(
+                                        ui,
+                                        file,
+                                        tree_tab,
+                                        selection,
+                                        self.settings.tutorial_tips,
+                                        &self.settings.palette,
+                                    ) {
+                                        picker_slot = Some(tree_tab);
+                                    }
+                                    ui.separator();
+                                    for entry in &file.tree.children {
+                                        reload_requested |= draw_entry(
+                                            ui,
+                                            entry,
+                                            file,
+                                            tree_tab,
+                                            false,
+                                            selection,
+                                            &mut self.dataset.tree_geolocation_cache,
+                                            &mut self.dataset.tree_label_cache,
+                                            &mut self.session.notices,
+                                            self.settings.tree_metadata_tooltips,
+                                            &self.settings.dataset_rules,
+                                            self.settings.show_dataset_shape,
+                                            self.settings.tutorial_tips,
+                                            &self.settings.palette,
+                                        );
+                                    }
+                                } else {
+                                    if ui.selectable_config(format!("Choose a file for {label}...##empty_file_{tree_tab}")).build() {
+                                        picker_slot = Some(tree_tab);
+                                    }
+                                    item_tip(ui, self.settings.tutorial_tips,
+                                        "Choose a file for this tab",
+                                        "Loads the chosen file into this tree; the other file tab is unaffected.");
+                                }
+                            });
                     });
                 if let Some(selections) = pane_selections {
                     match dual_mode {
@@ -3638,6 +3662,38 @@ mod dual_view_tests {
         );
         assert!(draw(&mut context, &mut app));
         assert!(app.pane.find_replace_dialog.is_some());
+    }
+
+    #[test]
+    fn file_tree_tab_starts_on_the_selected_file() {
+        let file_b = Selection {
+            file: 1,
+            path: "/observations/time_curve_1d".into(),
+        };
+        let app = test_app(Some(file_b));
+        assert_eq!(app.session.tree_tab, 1);
+        let app = test_app(None);
+        assert_eq!(app.session.tree_tab, 0);
+    }
+
+    #[test]
+    fn file_tree_tab_follows_layout_and_requests() {
+        assert_eq!(resolve_tree_tab(None, 0, None, 0, 0), 0);
+        assert_eq!(resolve_tree_tab(None, 0, Some(1), 0, 0), 1);
+        assert_eq!(resolve_tree_tab(None, 1, None, 0, 0), 1);
+        assert_eq!(
+            resolve_tree_tab(Some(DualViewMode::Split), 0, None, 0, 1),
+            1
+        );
+        assert_eq!(
+            resolve_tree_tab(Some(DualViewMode::Split), 1, Some(0), 0, 1),
+            0
+        );
+        assert_eq!(
+            resolve_tree_tab(Some(DualViewMode::Mirror), 0, None, 1, 1),
+            1
+        );
+        assert_eq!(resolve_tree_tab(None, 7, None, 0, 0), 1);
     }
 
     #[test]

@@ -42,8 +42,8 @@ pub(crate) use shell::report_startup_error;
 use dear_app::{
     imgui::{
         ChildFlags, ColorStackToken, Condition, DrawListMut, FontConfig, FontSource, ListClipper,
-        MouseCursor, StyleColor, StyleVar, TabItemFlags, TableColumnFlags, TableColumnStateFlags,
-        TableFlags, TableOptions, TableRowFlags, TableSizingPolicy, Ui, WindowFlags,
+        MouseCursor, StyleColor, StyleVar, TableColumnFlags, TableColumnStateFlags, TableFlags,
+        TableOptions, TableRowFlags, TableSizingPolicy, Ui, WindowFlags,
     },
     run as run_app, wgpu, AppConfig, Application, EventContext, FrameContext, InitContext,
     PrepareFrameContext, RedrawMode, RunError, Theme,

@@ -7,6 +7,7 @@ mod notice;
 mod plot;
 mod splitter;
 mod surface;
+mod tabs;
 mod tree;
 
 pub(in crate::app) use controls::*;
@@ -18,6 +19,7 @@ pub(in crate::app) use notice::*;
 pub(in crate::app) use plot::*;
 pub(in crate::app) use splitter::*;
 pub(in crate::app) use surface::*;
+pub(in crate::app) use tabs::*;
 pub(in crate::app) use tree::*;
 
 #[cfg(test)]

@@ -69,6 +69,7 @@ pub(super) struct SessionState {
     pub(super) pending_export: Option<PendingExport>,
     pub(super) screenshot: Option<screenshots::ScreenshotRun>,
     pub(super) selection: Option<Selection>,
+    pub(super) tree_tab: usize,
     pub(super) tree_tab_request: Option<usize>,
     pub(super) queued_selection: Option<Selection>,
 }
@@ -79,6 +80,9 @@ impl SessionState {
         inputs: &[(PathBuf, Option<String>)],
         selection: Option<Selection>,
     ) -> Self {
+        let tree_tab = selection
+            .as_ref()
+            .map_or(0, |selected| selected.file.min(1));
         let tree_tab_request = selection.as_ref().map(|selected| selected.file);
         let file_paths = inputs
             .iter()
@@ -107,6 +111,7 @@ impl SessionState {
             pending_export: None,
             screenshot: None,
             selection,
+            tree_tab,
             tree_tab_request,
             queued_selection: None,
         }
