@@ -142,11 +142,16 @@ example files A and B** button loads both demo files into the A and B slots.
 
 ## DIPL data pattern
 
-The DIPL data pattern plugin exports a strict Level 1 view of an HDF5 or NetCDF
-file: groups, primitive datatypes, exact shapes, attributes, NetCDF dimensions,
-and optional dataset and attribute values. Groups and datasets use their full
-dotted object path at the top level, while their `__attrs`, `__dims`, and
-`__flags` children remain nested. For example:
+The DIPL data pattern plugin exports a strict view of an HDF5, NetCDF-4, or
+classic NetCDF file. HDF5 and NetCDF-4 extraction and comparison use the pinned
+SNT3 data-pattern engine; classic NetCDF keeps H5Jive's native fallback reader.
+Primitive patterns use SNT3 profile 1: groups, primitive datatypes, exact
+shapes, attributes, NetCDF dimensions, and optional dataset and attribute
+values. SNT3 profile 2 descriptors for compound records, fixed-array types, and
+variable-length element metadata are exported and checked, while the
+interactive preview currently parses profile 1 only. Groups and datasets use
+their full dotted object path at the top level, while their `__attrs`, `__dims`,
+and `__flags` children remain nested. For example:
 
 ```dipl
 entry
@@ -160,8 +165,9 @@ entry.temperature float32[2,2] = [[1, 2], [3, 4]]
 Native DIPL source metadata records the title, authors, H5Jive version, creation
 and modification times, and canonical source path through `?url`. A typed
 `__data_pattern` header group stores the data pattern schema version, format,
-and enabled export switches. Comparison ignores provenance and rejects extra
-paths unless the data pattern opts in with matching flags.
+and enabled export switches. Pattern files without that header, including the
+old comment-header format, are rejected. Comparison ignores provenance and
+rejects extra paths unless the data pattern opts in with matching flags.
 
 The plugin uses a two-panel split layout. The left panel is a scrollable,
 path-style content table for the selected file. Groups and datasets appear with

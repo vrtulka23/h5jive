@@ -1,19 +1,16 @@
-//! Backend-neutral extraction for DIPL data patterns.
+//! Backend-neutral extraction and validation for DIPL data patterns.
 //!
-//! This module owns all format-specific traversal. It records the logical
-//! group/dataset structure, primitive datatypes, attributes, selected values,
-//! and NetCDF named dimensions. Features outside the initial data pattern
-//! profile return an explicit error instead of being silently omitted.
+//! HDF5 and NetCDF-4 extraction and comparison use SNT3's data-pattern engine.
+//! The structured extraction below is limited to H5Jive's classic NetCDF
+//! fallback. It records the logical group/dataset structure, primitive
+//! datatypes, attributes, selected values, and NetCDF named dimensions.
+//! Features outside its profile return an explicit error instead of being
+//! silently omitted.
 
 use crate::{canonical_path, display_path};
-use hdf5_metno::{
-    types::{FixedAscii, FixedUnicode, TypeDescriptor, VarLenAscii, VarLenUnicode},
-    File as H5File, Group as H5Group, IndexType, IterationOrder, LinkType,
-};
 use netcdf_reader::{NcAttrValue, NcAttribute, NcFile, NcFormat, NcGroup, NcType, NcVariable};
+use scinumtools3::dip::pattern as snt_pattern;
 use std::{collections::BTreeMap, path::Path};
-
-const MAX_FIXED_STRING_BYTES: usize = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DataPatternFormat {
@@ -237,24 +234,120 @@ pub struct DiplDataPattern {
     pub root: DataPatternGroup,
 }
 
-pub fn extract_dipl_data_pattern(
+pub fn extract_classic_netcdf_data_pattern(
     path: &Path,
     options: DataPatternOptions,
 ) -> Result<DiplDataPattern, String> {
     let path = canonical_path(path);
-    match H5File::open(&path) {
-        Ok(file) => {
-            let root = file.group("/").map_err(|error| error.to_string())?;
-            if root.attr("_NCProperties").is_ok() {
-                drop(root);
-                drop(file);
-                extract_netcdf(&path, options)
-            } else {
-                extract_hdf5(&path, &root, options)
-            }
-        }
-        Err(_) => extract_netcdf(&path, options),
+    let file = NcFile::open(&path).map_err(|error| format!("{}: {error}", display_path(&path)))?;
+    if netcdf_format(file.format()) != DataPatternFormat::NetcdfClassic {
+        return Err(format!(
+            "{}: the classic NetCDF fallback supports only classic NetCDF files",
+            display_path(&path)
+        ));
     }
+    let root = file.root_group().map_err(|error| error.to_string())?;
+    let mut visible_dimensions = BTreeMap::new();
+    Ok(DiplDataPattern {
+        format: DataPatternFormat::NetcdfClassic,
+        options,
+        root: netcdf_group(&file, root, &[], &mut visible_dimensions, options)?,
+    })
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DataPatternCheckDifference {
+    pub path: String,
+    pub category: String,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DataPatternCheck {
+    pub matches: bool,
+    pub truncated: bool,
+    pub differences: Vec<DataPatternCheckDifference>,
+}
+
+/// Extract an HDF5 or NetCDF-4 DIPL data pattern with SNT3.
+pub fn extract_dipl_data_pattern_with_snt(
+    path: &Path,
+    options: DataPatternOptions,
+) -> Result<String, String> {
+    let path = canonical_path(path);
+    hdf5_metno::sync::sync(|| {
+        let label = display_path(&path);
+        let mut extractor = snt_pattern::Extractor::new(&path)
+            .map_err(|error| format!("{label}: {}", redact_snt_paths(error, &path, None)))?;
+        extractor
+            .argument_format("auto")
+            .map_err(|error| format!("{label}: {}", redact_snt_paths(error, &path, None)))?;
+        extractor
+            .argument_options(snt_options(options))
+            .map_err(|error| format!("{label}: {}", redact_snt_paths(error, &path, None)))?;
+        let pattern = extractor
+            .execute()
+            .map_err(|error| format!("{label}: {}", redact_snt_paths(error, &path, None)))?;
+        Ok(pattern.to_dipl())
+    })
+}
+
+/// Validate a file against a saved DIPL data pattern with SNT3.
+pub fn check_dipl_data_pattern_with_snt(
+    input: &Path,
+    pattern: &Path,
+    max_differences: usize,
+) -> Result<DataPatternCheck, String> {
+    let input = canonical_path(input);
+    let pattern = canonical_path(pattern);
+    hdf5_metno::sync::sync(|| {
+        let mut checker = snt_pattern::Checker::new(&input, &pattern)
+            .map_err(|error| redact_snt_paths(error, &input, Some(&pattern)))?;
+        checker
+            .argument_max_differences(max_differences)
+            .map_err(|error| redact_snt_paths(error, &input, Some(&pattern)))?;
+        let result = checker
+            .execute()
+            .map_err(|error| redact_snt_paths(error, &input, Some(&pattern)))?;
+        let differences = result
+            .differences()
+            .map_err(|error| error.to_string())?
+            .into_iter()
+            .map(|difference| DataPatternCheckDifference {
+                path: difference.path,
+                category: difference.category,
+                message: difference.message,
+            })
+            .collect();
+        Ok(DataPatternCheck {
+            matches: result.matches(),
+            truncated: result.truncated(),
+            differences,
+        })
+    })
+}
+
+fn redact_snt_paths(error: impl std::fmt::Display, input: &Path, pattern: Option<&Path>) -> String {
+    let mut message = error.to_string();
+    for path in std::iter::once(input).chain(pattern) {
+        let raw = path.to_string_lossy();
+        if !raw.is_empty() {
+            message = message.replace(raw.as_ref(), &display_path(path));
+        }
+    }
+    message
+}
+
+fn snt_options(options: DataPatternOptions) -> snt_pattern::Options {
+    let mut result = snt_pattern::Options::default();
+    result.include_dataset_values = options.include_dataset_values;
+    result.include_attributes = options.include_attributes;
+    result.include_attribute_values = options.include_attribute_values;
+    result.include_dimensions = options.include_dimensions;
+    result.include_unlimited_dimensions = options.include_unlimited_dimensions;
+    result.max_dataset_values = options.max_dataset_values;
+    result.max_attribute_values = options.max_attribute_values;
+    result
 }
 
 fn element_count(shape: &[u64]) -> Result<usize, String> {
@@ -266,427 +359,11 @@ fn element_count(shape: &[u64]) -> Result<usize, String> {
     })
 }
 
-fn hdf5_type(descriptor: &TypeDescriptor) -> Result<DataPatternType, String> {
-    use hdf5_metno::types::{FloatSize, IntSize};
-    Ok(match descriptor {
-        TypeDescriptor::Boolean => DataPatternType::Bool,
-        TypeDescriptor::Integer(IntSize::U1) => DataPatternType::I8,
-        TypeDescriptor::Integer(IntSize::U2) => DataPatternType::I16,
-        TypeDescriptor::Integer(IntSize::U4) => DataPatternType::I32,
-        TypeDescriptor::Integer(IntSize::U8) => DataPatternType::I64,
-        TypeDescriptor::Unsigned(IntSize::U1) => DataPatternType::U8,
-        TypeDescriptor::Unsigned(IntSize::U2) => DataPatternType::U16,
-        TypeDescriptor::Unsigned(IntSize::U4) => DataPatternType::U32,
-        TypeDescriptor::Unsigned(IntSize::U8) => DataPatternType::U64,
-        TypeDescriptor::Float(FloatSize::U4) => DataPatternType::F32,
-        TypeDescriptor::Float(FloatSize::U8) => DataPatternType::F64,
-        TypeDescriptor::FixedAscii(_)
-        | TypeDescriptor::FixedUnicode(_)
-        | TypeDescriptor::VarLenAscii
-        | TypeDescriptor::VarLenUnicode => DataPatternType::Str,
-        _ => {
-            return Err(format!(
-                "unsupported HDF5 datatype `{descriptor}`; compound, enum, array, reference, variable-length array, and other non-primitive types are outside the initial data pattern profile"
-            ));
-        }
-    })
-}
-
-fn hdf5_attribute(
-    path: &str,
-    name: String,
-    attribute: hdf5_metno::Attribute,
-    options: DataPatternOptions,
-) -> Result<DataPatternAttribute, String> {
-    let descriptor = attribute
-        .dtype()
-        .and_then(|dtype| dtype.to_descriptor())
-        .map_err(|error| format!("{path}: attribute {name}: {error}"))?;
-    let dtype =
-        hdf5_type(&descriptor).map_err(|error| format!("{path}: attribute {name}: {error}"))?;
-    if attribute
-        .space()
-        .map_err(|error| error.to_string())?
-        .is_null()
-    {
-        return Err(format!(
-            "{path}: attribute {name}: null dataspaces are outside the initial DIPL data pattern profile"
-        ));
-    }
-    let shape = attribute
-        .shape()
-        .into_iter()
-        .map(|size| size as u64)
-        .collect::<Vec<_>>();
-    let value = if options.include_attribute_values {
-        let count = element_count(&shape)?;
-        if count > options.max_attribute_values {
-            return Err(format!(
-                "{path}: attribute {name} has {count} values, above the configured limit of {}",
-                options.max_attribute_values
-            ));
-        }
-        if count == 0 {
-            None
-        } else {
-            Some(hdf5_attribute_values(&attribute, dtype).map_err(|error| {
-                format!("{path}: attribute {name}: could not read values: {error}")
-            })?)
-        }
-    } else {
-        None
-    };
-    Ok(DataPatternAttribute {
-        name,
-        dtype,
-        shape,
-        value,
-        flags: DataPatternFlags::default(),
-    })
-}
-
-fn hdf5_values(
-    dataset: &hdf5_metno::Dataset,
-    dtype: DataPatternType,
-) -> Result<Vec<DataPatternValue>, String> {
-    macro_rules! numeric {
-        ($ty:ty, $variant:ident) => {
-            dataset
-                .read_raw::<$ty>()
-                .map_err(|error| error.to_string())?
-                .into_iter()
-                .map(DataPatternValue::$variant)
-                .collect()
-        };
-    }
-    Ok(match dtype {
-        DataPatternType::Bool => dataset
-            .read_raw::<bool>()
-            .map_err(|error| error.to_string())?
-            .into_iter()
-            .map(DataPatternValue::Bool)
-            .collect(),
-        DataPatternType::I8 => numeric!(i8, I8),
-        DataPatternType::U8 => numeric!(u8, U8),
-        DataPatternType::I16 => numeric!(i16, I16),
-        DataPatternType::U16 => numeric!(u16, U16),
-        DataPatternType::I32 => numeric!(i32, I32),
-        DataPatternType::U32 => numeric!(u32, U32),
-        DataPatternType::I64 => numeric!(i64, I64),
-        DataPatternType::U64 => numeric!(u64, U64),
-        DataPatternType::F32 => numeric!(f32, F32),
-        DataPatternType::F64 => numeric!(f64, F64),
-        DataPatternType::Str => {
-            let descriptor = dataset
-                .dtype()
-                .and_then(|dtype| dtype.to_descriptor())
-                .map_err(|error| error.to_string())?;
-            match descriptor {
-                TypeDescriptor::FixedAscii(length) => {
-                    if length > MAX_FIXED_STRING_BYTES {
-                        return Err(format!(
-                            "fixed-width ASCII length {length} exceeds the supported limit of {MAX_FIXED_STRING_BYTES} bytes"
-                        ));
-                    }
-                    dataset
-                        .read_raw::<FixedAscii<MAX_FIXED_STRING_BYTES>>()
-                        .map_err(|error| error.to_string())?
-                        .into_iter()
-                        .map(|value| DataPatternValue::Str(value.as_str().to_owned()))
-                        .collect()
-                }
-                TypeDescriptor::FixedUnicode(length) => {
-                    if length > MAX_FIXED_STRING_BYTES {
-                        return Err(format!(
-                            "fixed-width Unicode length {length} exceeds the supported limit of {MAX_FIXED_STRING_BYTES} bytes"
-                        ));
-                    }
-                    dataset
-                        .read_raw::<FixedUnicode<MAX_FIXED_STRING_BYTES>>()
-                        .map_err(|error| error.to_string())?
-                        .into_iter()
-                        .map(|value| DataPatternValue::Str(value.as_str().to_owned()))
-                        .collect()
-                }
-                TypeDescriptor::VarLenUnicode => dataset
-                    .read_raw::<VarLenUnicode>()
-                    .map_err(|error| error.to_string())?
-                    .into_iter()
-                    .map(|value| DataPatternValue::Str(value.to_string()))
-                    .collect(),
-                TypeDescriptor::VarLenAscii => dataset
-                    .read_raw::<VarLenAscii>()
-                    .map_err(|error| error.to_string())?
-                    .into_iter()
-                    .map(|value| DataPatternValue::Str(value.to_string()))
-                    .collect(),
-                descriptor => {
-                    return Err(format!("unsupported string datatype `{descriptor}`"));
-                }
-            }
-        }
-    })
-}
-
-fn hdf5_attribute_values(
-    attribute: &hdf5_metno::Attribute,
-    dtype: DataPatternType,
-) -> Result<Vec<DataPatternValue>, String> {
-    macro_rules! numeric {
-        ($ty:ty, $variant:ident) => {
-            attribute
-                .read_raw::<$ty>()
-                .map_err(|error| error.to_string())?
-                .into_iter()
-                .map(DataPatternValue::$variant)
-                .collect()
-        };
-    }
-    Ok(match dtype {
-        DataPatternType::Bool => attribute
-            .read_raw::<bool>()
-            .map_err(|error| error.to_string())?
-            .into_iter()
-            .map(DataPatternValue::Bool)
-            .collect(),
-        DataPatternType::I8 => numeric!(i8, I8),
-        DataPatternType::U8 => numeric!(u8, U8),
-        DataPatternType::I16 => numeric!(i16, I16),
-        DataPatternType::U16 => numeric!(u16, U16),
-        DataPatternType::I32 => numeric!(i32, I32),
-        DataPatternType::U32 => numeric!(u32, U32),
-        DataPatternType::I64 => numeric!(i64, I64),
-        DataPatternType::U64 => numeric!(u64, U64),
-        DataPatternType::F32 => numeric!(f32, F32),
-        DataPatternType::F64 => numeric!(f64, F64),
-        DataPatternType::Str => {
-            let descriptor = attribute
-                .dtype()
-                .and_then(|dtype| dtype.to_descriptor())
-                .map_err(|error| error.to_string())?;
-            match descriptor {
-                TypeDescriptor::FixedAscii(length) => {
-                    if length > MAX_FIXED_STRING_BYTES {
-                        return Err(format!(
-                            "fixed-width ASCII length {length} exceeds the supported limit of {MAX_FIXED_STRING_BYTES} bytes"
-                        ));
-                    }
-                    attribute
-                        .read_raw::<FixedAscii<MAX_FIXED_STRING_BYTES>>()
-                        .map_err(|error| error.to_string())?
-                        .into_iter()
-                        .map(|value| DataPatternValue::Str(value.as_str().to_owned()))
-                        .collect()
-                }
-                TypeDescriptor::FixedUnicode(length) => {
-                    if length > MAX_FIXED_STRING_BYTES {
-                        return Err(format!(
-                            "fixed-width Unicode length {length} exceeds the supported limit of {MAX_FIXED_STRING_BYTES} bytes"
-                        ));
-                    }
-                    attribute
-                        .read_raw::<FixedUnicode<MAX_FIXED_STRING_BYTES>>()
-                        .map_err(|error| error.to_string())?
-                        .into_iter()
-                        .map(|value| DataPatternValue::Str(value.as_str().to_owned()))
-                        .collect()
-                }
-                TypeDescriptor::VarLenUnicode => attribute
-                    .read_raw::<VarLenUnicode>()
-                    .map_err(|error| error.to_string())?
-                    .into_iter()
-                    .map(|value| DataPatternValue::Str(value.to_string()))
-                    .collect(),
-                TypeDescriptor::VarLenAscii => attribute
-                    .read_raw::<VarLenAscii>()
-                    .map_err(|error| error.to_string())?
-                    .into_iter()
-                    .map(|value| DataPatternValue::Str(value.to_string()))
-                    .collect(),
-                descriptor => {
-                    return Err(format!("unsupported string datatype `{descriptor}`"));
-                }
-            }
-        }
-    })
-}
-
-fn hdf5_attributes(
-    group: &H5Group,
-    path: &str,
-    options: DataPatternOptions,
-) -> Result<Vec<DataPatternAttribute>, String> {
-    if !options.include_attributes {
-        return Ok(Vec::new());
-    }
-    let mut names = group
-        .attr_names()
-        .map_err(|error| format!("{path}: {error}"))?;
-    names.sort();
-    names
-        .into_iter()
-        .map(|name| {
-            let attribute = group
-                .attr(&name)
-                .map_err(|error| format!("{path}: attribute {name}: {error}"))?;
-            hdf5_attribute(path, name, attribute, options)
-        })
-        .collect()
-}
-
-fn hdf5_dataset_attributes(
-    dataset: &hdf5_metno::Dataset,
-    path: &str,
-    options: DataPatternOptions,
-) -> Result<Vec<DataPatternAttribute>, String> {
-    if !options.include_attributes {
-        return Ok(Vec::new());
-    }
-    let mut names = dataset
-        .attr_names()
-        .map_err(|error| format!("{path}: {error}"))?;
-    names.sort();
-    names
-        .into_iter()
-        .map(|name| {
-            let attribute = dataset
-                .attr(&name)
-                .map_err(|error| format!("{path}: attribute {name}: {error}"))?;
-            hdf5_attribute(path, name, attribute, options)
-        })
-        .collect()
-}
-
-fn extract_hdf5(
-    _file_path: &Path,
-    root: &H5Group,
-    options: DataPatternOptions,
-) -> Result<DiplDataPattern, String> {
-    Ok(DiplDataPattern {
-        format: DataPatternFormat::Hdf5,
-        options,
-        root: hdf5_group(root, "/", options)?,
-    })
-}
-
-fn hdf5_group(
-    group: &H5Group,
-    path: &str,
-    options: DataPatternOptions,
-) -> Result<DataPatternGroup, String> {
-    let attributes = hdf5_attributes(group, path, options)?;
-    let mut groups = Vec::new();
-    let mut datasets = Vec::new();
-    let mut links = group
-        .links(IndexType::Name, IterationOrder::Increasing)
-        .map_err(|error| format!("{path}: {error}"))?;
-    links.sort_by(|left, right| left.0.cmp(&right.0));
-    for (name, info) in links {
-        let object_path = joined_path(path, &name);
-        if info.link_type != LinkType::Hard {
-            return Err(format!(
-                "{object_path}: soft and external links are outside the initial DIPL data pattern profile"
-            ));
-        }
-        if let Ok(child) = group.group(&name) {
-            let link_count = child
-                .loc_info()
-                .map_err(|error| error.to_string())?
-                .num_links;
-            if link_count > 1 {
-                return Err(format!(
-                    "{object_path}: hard-link aliases are outside the initial DIPL data pattern profile"
-                ));
-            }
-            groups.push(DataPatternGroupNode {
-                name,
-                group: hdf5_group(&child, &object_path, options)?,
-            });
-        } else if let Ok(dataset) = group.dataset(&name) {
-            let link_count = dataset
-                .loc_info()
-                .map_err(|error| error.to_string())?
-                .num_links;
-            if link_count > 1 {
-                return Err(format!(
-                    "{object_path}: hard-link aliases are outside the initial DIPL data pattern profile"
-                ));
-            }
-            let spaces = dataset.space().map_err(|error| error.to_string())?;
-            if spaces.is_null() {
-                return Err(format!(
-                    "{object_path}: null dataspaces are outside the initial DIPL data pattern profile"
-                ));
-            }
-            let shape = spaces
-                .shape()
-                .into_iter()
-                .map(|size| size as u64)
-                .collect::<Vec<_>>();
-            let descriptor = dataset
-                .dtype()
-                .and_then(|dtype| dtype.to_descriptor())
-                .map_err(|error| format!("{object_path}: {error}"))?;
-            let dtype =
-                hdf5_type(&descriptor).map_err(|error| format!("{object_path}: {error}"))?;
-            let value = if options.include_dataset_values {
-                let count = element_count(&shape)?;
-                if count > options.max_dataset_values {
-                    return Err(format!(
-                        "{object_path}: dataset has {count} values, above the configured limit of {}",
-                        options.max_dataset_values
-                    ));
-                }
-                if count == 0 {
-                    None
-                } else {
-                    Some(hdf5_values(&dataset, dtype).map_err(|error| {
-                        format!("{object_path}: could not read dataset values: {error}")
-                    })?)
-                }
-            } else {
-                None
-            };
-            datasets.push(DataPatternDataset {
-                name,
-                dtype,
-                shape,
-                value,
-                dimensions: Vec::new(),
-                attributes: hdf5_dataset_attributes(&dataset, &object_path, options)?,
-                flags: DataPatternFlags::default(),
-            });
-        } else {
-            return Err(format!(
-                "{object_path}: unsupported HDF5 object; only groups and datasets are in the initial data pattern profile"
-            ));
-        }
-    }
-    Ok(DataPatternGroup {
-        flags: DataPatternFlags::default(),
-        attributes,
-        dimensions: Vec::new(),
-        groups,
-        datasets,
-    })
-}
-
 fn netcdf_format(format: NcFormat) -> DataPatternFormat {
     match format {
         NcFormat::Nc4 | NcFormat::Nc4Classic => DataPatternFormat::Netcdf4,
         NcFormat::Classic | NcFormat::Offset64 | NcFormat::Cdf5 => DataPatternFormat::NetcdfClassic,
     }
-}
-
-fn extract_netcdf(path: &Path, options: DataPatternOptions) -> Result<DiplDataPattern, String> {
-    let file = NcFile::open(path).map_err(|error| format!("{}: {error}", display_path(path)))?;
-    let root = file.root_group().map_err(|error| error.to_string())?;
-    let mut visible_dimensions = BTreeMap::new();
-    Ok(DiplDataPattern {
-        format: netcdf_format(file.format()),
-        options,
-        root: netcdf_group(&file, root, &[], &mut visible_dimensions, options)?,
-    })
 }
 
 fn netcdf_group(
@@ -1017,13 +694,9 @@ fn joined_path(parent: &str, name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hdf5_metno::{
-        types::{FixedAscii, FixedUnicode},
-        File as H5File,
-    };
+    use hdf5_metno::File as H5File;
     use std::{
         path::PathBuf,
-        str::FromStr,
         time::{SystemTime, UNIX_EPOCH},
     };
 
@@ -1039,8 +712,17 @@ mod tests {
     }
 
     #[test]
-    fn hdf5_extraction_records_primitive_values_attributes_and_shapes() {
-        let path = hdf5_path("hdf5");
+    fn empty_netcdf_string_attribute_is_an_empty_scalar() {
+        let (dtype, shape, values) =
+            netcdf_attribute_value(&NcAttrValue::Strings(Vec::new())).unwrap();
+        assert_eq!(dtype, DataPatternType::Str);
+        assert!(shape.is_empty());
+        assert_eq!(values, vec![DataPatternValue::Str(String::new())]);
+    }
+
+    #[test]
+    fn snt_extraction_and_check_round_trip() {
+        let path = hdf5_path("snt-match");
         {
             let file = H5File::create(&path).unwrap();
             let group = file.create_group("entry").unwrap();
@@ -1057,78 +739,47 @@ mod tests {
                 .write_scalar(&7)
                 .unwrap();
         }
+        let options = DataPatternOptions {
+            include_dataset_values: true,
+            ..DataPatternOptions::default()
+        };
+        let document = extract_dipl_data_pattern_with_snt(&path, options).unwrap();
+        assert!(document.contains("schema_version uint64 = 1"));
+        assert!(document.contains("format str = \"hdf5\""));
+        assert!(document.contains("entry.temperature float32[2,2]"));
+        assert!(document.contains("quality int16 = 7"));
 
-        let pattern = extract_dipl_data_pattern(
-            &path,
-            DataPatternOptions {
-                include_dataset_values: true,
-                ..DataPatternOptions::default()
-            },
-        )
-        .unwrap();
-        assert_eq!(pattern.format, DataPatternFormat::Hdf5);
-        assert_eq!(pattern.root.groups.len(), 1);
-        let entry = &pattern.root.groups[0];
-        assert_eq!(entry.name, "entry");
-        let dataset = &entry.group.datasets[0];
-        assert_eq!(dataset.name, "temperature");
-        assert_eq!(dataset.dtype, DataPatternType::F32);
-        assert_eq!(dataset.shape, vec![2, 2]);
-        assert_eq!(dataset.value.as_ref().unwrap().len(), 4);
-        assert_eq!(dataset.attributes[0].name, "quality");
-        assert_eq!(
-            dataset.attributes[0].value,
-            Some(vec![DataPatternValue::I16(7)])
-        );
-        std::fs::remove_file(path).unwrap();
-    }
+        let pattern_path = hdf5_path("snt-pattern").with_extension("dip");
+        std::fs::write(&pattern_path, document).unwrap();
+        let check = check_dipl_data_pattern_with_snt(&path, &pattern_path, 200).unwrap();
+        assert!(check.matches);
+        assert!(check.differences.is_empty());
+        assert!(!check.truncated);
 
-    #[test]
-    fn zero_length_hdf5_datasets_and_attributes_are_exported_without_payload() {
-        let path = hdf5_path("zero-length");
+        let changed = hdf5_path("snt-changed");
         {
-            let file = H5File::create(&path).unwrap();
-            let dataset = file
+            let file = H5File::create(&changed).unwrap();
+            let group = file.create_group("entry").unwrap();
+            let dataset = group
                 .new_dataset::<f32>()
-                .shape([0, 3])
-                .create("empty")
+                .shape([2, 2])
+                .create("temperature")
                 .unwrap();
-            dataset
-                .new_attr::<i16>()
-                .shape([0])
-                .create("empty_attr")
-                .unwrap();
+            dataset.write_raw(&[1.0_f32, 2.0, 3.0, 9.0]).unwrap();
         }
+        let check = check_dipl_data_pattern_with_snt(&changed, &pattern_path, 200).unwrap();
+        assert!(!check.matches);
+        assert!(check.differences.iter().any(|difference| {
+            difference.path == "entry.temperature" && difference.category == "value"
+        }));
 
-        let pattern = extract_dipl_data_pattern(
-            &path,
-            DataPatternOptions {
-                include_dataset_values: true,
-                include_attribute_values: true,
-                ..DataPatternOptions::default()
-            },
-        )
-        .unwrap();
-        let dataset = &pattern.root.datasets[0];
-        assert_eq!(dataset.name, "empty");
-        assert_eq!(dataset.shape, vec![0, 3]);
-        assert_eq!(dataset.value, None);
-        assert_eq!(dataset.attributes[0].shape, vec![0]);
-        assert_eq!(dataset.attributes[0].value, None);
         std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(pattern_path).unwrap();
+        std::fs::remove_file(changed).unwrap();
     }
 
     #[test]
-    fn empty_netcdf_string_attribute_is_an_empty_scalar() {
-        let (dtype, shape, values) =
-            netcdf_attribute_value(&NcAttrValue::Strings(Vec::new())).unwrap();
-        assert_eq!(dtype, DataPatternType::Str);
-        assert!(shape.is_empty());
-        assert_eq!(values, vec![DataPatternValue::Str(String::new())]);
-    }
-
-    #[test]
-    fn unrepresentable_hdf5_types_fail_explicitly() {
+    fn snt_extraction_describes_compound_metadata() {
         #[repr(C)]
         #[derive(Clone, Copy, hdf5_metno::H5Type)]
         struct Particle {
@@ -1136,75 +787,60 @@ mod tests {
             mass: f32,
         }
 
-        let path = hdf5_path("compound");
+        let path = hdf5_path("snt-compound");
         let file = H5File::create(&path).unwrap();
         file.new_dataset::<Particle>()
             .shape([2])
             .create("particles")
             .unwrap();
         drop(file);
-        let error = extract_dipl_data_pattern(&path, DataPatternOptions::default()).unwrap_err();
-        assert!(error.contains("unsupported HDF5 datatype"));
+
+        let document =
+            extract_dipl_data_pattern_with_snt(&path, DataPatternOptions::default()).unwrap();
+        assert!(document.contains("schema_version uint64 = 2"));
+        assert!(document.contains("complex_values str = \"metadata-only\""));
+        assert!(document.contains("$schema snt_record_1"));
+        assert!(document.contains("__kind str = \"compound\""));
+        assert!(document.contains("__members : snt_record_1"));
+        assert!(document.contains("__shape uint64[1] = [2]"));
         std::fs::remove_file(path).unwrap();
     }
 
     #[test]
-    fn fixed_width_strings_are_exported_as_values() {
-        let path = hdf5_path("fixed-strings");
-        {
-            let file = H5File::create(&path).unwrap();
-            let labels = file
-                .new_dataset::<FixedAscii<8>>()
-                .shape([2])
-                .create("labels")
-                .unwrap();
-            labels
-                .write_raw(&[
-                    FixedAscii::<8>::from_ascii("north").unwrap(),
-                    FixedAscii::<8>::from_ascii("south").unwrap(),
-                ])
-                .unwrap();
-            let names = file
-                .new_dataset::<FixedUnicode<8>>()
-                .shape([1])
-                .create("names")
-                .unwrap();
-            names
-                .write_raw(&[FixedUnicode::<8>::from_str("café").unwrap()])
-                .unwrap();
-            labels
-                .new_attr::<FixedAscii<8>>()
-                .create("units")
+    fn snt_handles_netcdf4_while_classic_uses_the_h5jive_fallback() {
+        let classic = hdf5_path("classic-netcdf").with_extension("nc");
+        let nc4 = hdf5_path("nc4-netcdf").with_extension("nc");
+        for (path, options) in [
+            (&classic, netcdf::Options::empty()),
+            (&nc4, netcdf::Options::NETCDF4),
+        ] {
+            let mut file = netcdf::create_with(path, options).unwrap();
+            file.add_dimension("time", 2).unwrap();
+            file.add_variable::<f32>("temperature", &["time"]).unwrap();
+            file.enddef().unwrap();
+            file.variable_mut("temperature")
                 .unwrap()
-                .write_scalar(&FixedAscii::<8>::from_ascii("label").unwrap())
+                .put_values(&[1.0_f32, 2.0], ..)
                 .unwrap();
+            file.close().unwrap();
         }
 
-        let pattern = extract_dipl_data_pattern(
-            &path,
-            DataPatternOptions {
-                include_dataset_values: true,
-                ..DataPatternOptions::default()
-            },
-        )
-        .unwrap();
-        let labels = &pattern.root.datasets[0];
-        assert_eq!(
-            labels.value,
-            Some(vec![
-                DataPatternValue::Str("north".into()),
-                DataPatternValue::Str("south".into()),
-            ])
+        assert!(
+            extract_dipl_data_pattern_with_snt(&classic, DataPatternOptions::default()).is_err()
         );
-        let names = &pattern.root.datasets[1];
-        assert_eq!(
-            names.value,
-            Some(vec![DataPatternValue::Str("café".into())])
-        );
-        assert_eq!(
-            labels.attributes[0].value,
-            Some(vec![DataPatternValue::Str("label".into())])
-        );
-        std::fs::remove_file(path).unwrap();
+        let pattern =
+            extract_classic_netcdf_data_pattern(&classic, DataPatternOptions::default()).unwrap();
+        assert_eq!(pattern.format, DataPatternFormat::NetcdfClassic);
+
+        let document =
+            extract_dipl_data_pattern_with_snt(&nc4, DataPatternOptions::default()).unwrap();
+        assert!(document.contains("format str = \"netcdf4\""));
+        assert!(document.contains("__dims"));
+        let fallback =
+            extract_classic_netcdf_data_pattern(&nc4, DataPatternOptions::default()).unwrap_err();
+        assert!(fallback.contains("classic NetCDF"));
+
+        std::fs::remove_file(classic).unwrap();
+        std::fs::remove_file(nc4).unwrap();
     }
 }

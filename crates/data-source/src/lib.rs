@@ -46,9 +46,11 @@ pub use dataset_operations::{
     DatasetOutputTarget,
 };
 pub use dipl_data_pattern::{
-    extract_dipl_data_pattern, DataPatternAttribute, DataPatternDataset, DataPatternDimension,
-    DataPatternFlags, DataPatternFormat, DataPatternGroup, DataPatternGroupNode,
-    DataPatternOptions, DataPatternType, DataPatternValue, DiplDataPattern,
+    check_dipl_data_pattern_with_snt, extract_classic_netcdf_data_pattern,
+    extract_dipl_data_pattern_with_snt, DataPatternAttribute, DataPatternCheck,
+    DataPatternCheckDifference, DataPatternDataset, DataPatternDimension, DataPatternFlags,
+    DataPatternFormat, DataPatternGroup, DataPatternGroupNode, DataPatternOptions, DataPatternType,
+    DataPatternValue, DiplDataPattern,
 };
 pub use file_operations::{
     copy_hdf5_object, copy_missing_objects, copy_plan, dataset_path_parts, replace_hdf5_object,

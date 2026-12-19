@@ -1295,6 +1295,7 @@ dependencies = [
  "netcdf-sys",
  "proj4rs",
  "same-file",
+ "scinumtools3",
  "sha2",
  "twox-hash",
 ]
