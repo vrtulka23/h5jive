@@ -63,8 +63,10 @@ background path there as well. Once the background is available, the menu shows
 uses the bundled texture again.
 
 File pickers hide files and folders whose names start with a dot by default.
-Set `viewer.application.show_hidden_files = true` in the override file to show
-them.
+Use the **Show hidden files** toggle inside any file picker to show or hide
+them; the choice applies to every file picker and is saved in
+`settings/user/overrides.dip`. You can also set
+`viewer.application.show_hidden_files = true` directly in the override file.
 
 **Update checks** run once at startup in the background when
 `viewer.application.update_check_on_startup` is true. Use **H5Jive → Check

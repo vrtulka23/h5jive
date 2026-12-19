@@ -2033,6 +2033,12 @@ impl Settings {
         Ok(())
     }
 
+    pub(super) fn set_show_hidden_files(&mut self, enabled: bool) -> std::io::Result<()> {
+        write_show_hidden_files_override(&self.user_override_path, enabled)?;
+        self.show_hidden_files = enabled;
+        Ok(())
+    }
+
     pub(super) fn set_earth_background_path(&mut self, path: PathBuf) -> std::io::Result<()> {
         let path = canonical_path(&path);
         write_earth_background_selection_override(&self.user_override_path, &path)?;
@@ -2773,7 +2779,7 @@ mod limit_tests {
 mod package_tests {
     use super::{
         copy_packaged_settings, write_data_color_profile_override, write_profile_override,
-        write_tutorial_tip_override,
+        write_show_hidden_files_override, write_tutorial_tip_override,
     };
 
     #[cfg(target_os = "macos")]
@@ -2812,6 +2818,35 @@ mod package_tests {
         assert_eq!(
             result
                 .matches("viewer.application.tutorial_tips = true")
+                .count(),
+            1
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn hidden_file_choice_preserves_other_dipl_overrides() {
+        let path = std::env::temp_dir().join(format!(
+            "h5jive-hidden-file-overrides-{}-{}.dip",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(
+            &path,
+            "# keep this\nviewer.appearance.profile = \"light\"\nviewer.application.show_hidden_files = false\n",
+        )
+        .unwrap();
+        write_show_hidden_files_override(&path, true).unwrap();
+        write_show_hidden_files_override(&path, false).unwrap();
+        let result = std::fs::read_to_string(&path).unwrap();
+        assert!(result.contains("# keep this"));
+        assert!(result.contains("viewer.appearance.profile = \"light\""));
+        assert_eq!(
+            result
+                .matches("viewer.application.show_hidden_files = false")
                 .count(),
             1
         );

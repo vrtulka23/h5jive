@@ -14,6 +14,14 @@ pub(super) fn write_update_check_override(
     write_dipl_override(path, KEY, &enabled.to_string())
 }
 
+pub(super) fn write_show_hidden_files_override(
+    path: &std::path::Path,
+    enabled: bool,
+) -> std::io::Result<()> {
+    const KEY: &str = "viewer.application.show_hidden_files";
+    write_dipl_override(path, KEY, &enabled.to_string())
+}
+
 pub(super) fn write_profile_override(path: &std::path::Path, name: &str) -> std::io::Result<()> {
     write_dipl_override(path, "viewer.appearance.profile", &format!("\"{name}\""))
 }

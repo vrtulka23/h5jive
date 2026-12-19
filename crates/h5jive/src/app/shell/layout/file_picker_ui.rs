@@ -49,6 +49,7 @@ impl App {
         let mut opened = true;
         let mut navigate = None;
         let mut chosen = None;
+        let mut setting_error = None;
         if let Some(_popup) = ui
             .begin_modal_popup_config(POPUP)
             .opened(&mut opened)
@@ -129,6 +130,20 @@ impl App {
                     picker.error = None;
                 }
             }
+            let mut show_hidden_files = self.settings.show_hidden_files;
+            if ui.checkbox("Show hidden files", &mut show_hidden_files) {
+                if let Err(error) = self.settings.set_show_hidden_files(show_hidden_files) {
+                    self.settings.show_hidden_files = show_hidden_files;
+                    setting_error = Some(format!("Could not save hidden-files setting: {error}"));
+                }
+                navigate = Some(picker.directory.clone());
+            }
+            item_tip(
+                ui,
+                self.settings.tutorial_tips,
+                "Include hidden files and folders",
+                "Show entries whose names start with a dot. The choice is saved in settings/user/overrides.dip.",
+            );
             if let Some(path) = picker.pending_delete.clone() {
                 ui.separator();
                 ui.text_wrapped(format!("Permanently delete {}?", display_path(&path)));
@@ -163,15 +178,18 @@ impl App {
                 ui.text_wrapped(error);
             }
             ui.separator();
+            let entries_height = if picker.target.is_save() {
+                let style = ui.clone_style();
+                let spacing = style.item_spacing()[1];
+                -(style.separator_size()
+                    + ui.text_line_height()
+                    + 2.0 * ui.frame_height()
+                    + 4.0 * spacing)
+            } else {
+                0.0
+            };
             ui.child_window("##file_picker_entries")
-                .size([
-                    0.0,
-                    if picker.target.is_save() {
-                        -120.0
-                    } else {
-                        -42.0
-                    },
-                ])
+                .size([0.0, entries_height])
                 .build(ui, || {
                     for entry in &picker.entries {
                         let selected = picker.selected.as_ref() == Some(&entry.path);
@@ -257,6 +275,9 @@ impl App {
                 self.settings.show_hidden_files,
             );
             next.needs_open = false;
+            if let Some(error) = setting_error {
+                next.error = Some(error);
+            }
             self.session.file_picker = Some(next);
         } else if let Some((target, path)) = chosen {
             self.session.file_picker = None;
