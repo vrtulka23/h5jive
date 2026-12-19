@@ -50,6 +50,7 @@ enum LoadingCancel {
     TableReads(usize),
     File(usize),
     Map,
+    Satellite,
     EarthBackground,
     EarthBackgroundDownload,
     HeatmapTile,
@@ -1312,6 +1313,13 @@ impl App {
                 });
             }
         }
+        if self.pane.geo.satellite_animation.job.is_busy() {
+            bubbles.push(LoadingBubble {
+                id: "satellite-animation".to_owned(),
+                label: "Loading satellite swath animation".to_owned(),
+                cancel: Some(LoadingCancel::Satellite),
+            });
+        }
         if self.pane.geo.earth_background_job.is_busy() {
             bubbles.push(LoadingBubble {
                 id: "earth-background".to_owned(),
@@ -1522,6 +1530,9 @@ impl App {
             }
             LoadingCancel::Map => {
                 self.pane.geo.map_job.cancel();
+            }
+            LoadingCancel::Satellite => {
+                self.pane.geo.satellite_animation.job.cancel();
             }
             LoadingCancel::EarthBackground => {
                 self.pane.geo.earth_background_job.cancel();

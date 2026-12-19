@@ -382,6 +382,35 @@
         "gui-colorbar-range-reset",
         "gui-colorbar-range-settings"
       ]
+    },
+    {
+      "id": "H5-CF-VIEW-003",
+      "level": "required",
+      "statement": "Globe satellite swath animation is available when a DIPL mapping resolves the required numeric geometry and time variables. Required and optional geometry arrays may match the observation's spatial shape, store one value per scanline, or store one value per column; scanline and column arrays are broadcast to pixels, and optional angles may carry a trailing sample dimension selected by angle_sample_index. The reader interprets the leading unit token of elapsed-time CF-style units, including milliseconds, microseconds, minutes, hours, and days, and converts elapsed time to seconds for playback and UTC timestamps. It reads bounded tiles, excludes fill, non-finite, out-of-range latitude, and non-positive altitude samples, preserves real scanline, pixel, elapsed-time, position, altitude, and angle values with declared units, orders playback by real elapsed time, uses deterministic uniform reservoir sampling when the valid sample count exceeds the configured budget, and selects the nearest stored sample without interpolation. Playback runs through the swath once and stops at the end by default, with an opt-in Loop checkbox in the bubble that persists viewer.views.globe.satellite_loop; playback duration, sample budget, icon size, and illustrative orbit radius are configurable under viewer.views.globe; the satellite icon uses a compressed illustrative radius rather than true altitude scale while real altitude and angles remain in the readout. Blank and unity units are omitted, far-side icons are dimmed, the orbit trail, scan ray, satellite icon, and pixel target use paired dark/light contrast rendering so they remain visible over any colormap, no second readout follows the moving satellite, dataset changes, reloads, and clears invalidate the track and cancel loading, the collapsed bottom-left Satellite swath badge expands on click into a compact semi-transparent bubble that stays inside the figure and captures pointer input for its controls, the globe remains interactive while playback runs or is paused without dismissing the bubble, and interactive bubble and overlay controls are omitted from figure exports.",
+      "status": "implemented",
+      "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#time-coordinate",
+      "implementation": [
+        "crates/data-source/src/satellite.rs",
+        "crates/data-source/src/geolocation.rs",
+        "crates/h5jive/src/core/satellite.rs",
+        "crates/h5jive/src/app/inspector/views/globe/satellite.rs",
+        "crates/h5jive/src/app/inspector/views/globe/mod.rs",
+        "crates/h5jive/src/app/settings.rs",
+        "crates/h5jive/src/app/view_state.rs",
+        "settings/runtime/schemas/dataset_format.dip",
+        "settings/runtime/dataset/formats/gome2_l1b.dip",
+        "settings/runtime/dataset/formats/s5p_tropomi.dip",
+        "settings/runtime/schemas/views/globe.dip",
+        "settings/runtime/viewers/globe.dip"
+      ],
+      "checks": [
+        "satellite-layouts-and-time-units",
+        "gome2-satellite-geometry",
+        "gui-globe-satellite-overlay",
+        "gui-globe-satellite-playback",
+        "gui-globe-satellite-reset",
+        "gui-globe-satellite-settings"
+      ]
     }
   ],
   "checks": [
@@ -1889,6 +1918,142 @@
       ],
       "test_files": [
         "crates/h5jive/src/app/settings.rs"
+      ]
+    },
+    {
+      "id": "satellite-layouts-and-time-units",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--lib",
+        "satellite::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "satellite::tests::gome2_satellite_track_keeps_real_values_and_filters_invalid_altitudes",
+        "satellite::tests::satellite_layouts_accept_per_pixel_scanline_and_column_shapes",
+        "satellite::tests::satellite_tiles_broadcast_scanline_and_column_values",
+        "satellite::tests::satellite_time_units_parse_cf_style_units",
+        "satellite::tests::satellite_reservoir_sampling_spans_the_whole_track",
+        "satellite::tests::scanline_broadcast_satellite_track_resolves_rule_and_milliseconds"
+      ],
+      "test_files": [
+        "crates/data-source/src/satellite.rs"
+      ]
+    },
+    {
+      "id": "gome2-satellite-geometry",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "reference_validation_conformance",
+        "gome2_satellite_track_matches_real_geolocation_and_metadata",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "gome2_satellite_track_matches_real_geolocation_and_metadata"
+      ],
+      "test_files": [
+        "crates/data-source/tests/reference_validation_conformance.rs"
+      ]
+    },
+    {
+      "id": "gui-globe-satellite-overlay",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::globe::satellite::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::globe::satellite::tests::satellite_readout_uses_real_values_and_declared_units",
+        "app::inspector::views::globe::satellite::tests::satellite_readout_omits_unity_units",
+        "app::inspector::views::globe::satellite::tests::satellite_overlay_uses_contrasting_icon_and_swath_label",
+        "app::inspector::views::globe::satellite::tests::globe_interaction_does_not_close_the_paused_satellite_panel",
+        "app::inspector::views::globe::satellite::tests::satellite_badge_click_expands_compact_panel",
+        "app::inspector::views::globe::satellite::tests::satellite_panel_fits_small_figure",
+        "app::inspector::views::globe::satellite::tests::satellite_pointer_capture_stays_on_badge_and_panel",
+        "app::inspector::views::globe::satellite::tests::satellite_playback_stops_at_the_end_without_looping",
+        "app::inspector::views::globe::satellite::tests::satellite_playback_loops_when_enabled"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/globe/satellite.rs"
+      ]
+    },
+    {
+      "id": "gui-globe-satellite-playback",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::satellite::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::satellite::tests::satellite_progress_selects_nearest_stored_sample_by_time",
+        "core::satellite::tests::satellite_timestamp_formats_reference_plus_delta_time",
+        "core::satellite::tests::satellite_timestamp_falls_back_to_elapsed_source_time",
+        "core::satellite::tests::satellite_visual_orbit_radius_uses_presentable_factor"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/satellite.rs"
+      ]
+    },
+    {
+      "id": "gui-globe-satellite-reset",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::view_state::tests::satellite_animation_reset_invalidates_track_and_playback",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::view_state::tests::satellite_animation_reset_invalidates_track_and_playback"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/view_state.rs"
+      ]
+    },
+    {
+      "id": "gui-globe-satellite-settings",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::tests::satellite_animation_settings_load_with_presentable_defaults",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::tests::satellite_animation_settings_load_with_presentable_defaults"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/tests.rs"
       ]
     }
   ]

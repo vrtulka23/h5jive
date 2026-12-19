@@ -853,6 +853,28 @@ fn read_dataset_rules(dip: &Project) -> Result<Vec<GeolocationRule>, Box<dyn std
                 },
             })
         };
+        let satellite = Some(h5jive_data::SatelliteRule {
+            group: field("satellite.group")?,
+            time_group: field("satellite.time_group")?,
+            delta_time: field("satellite.delta_time")?,
+            subsatellite_latitude: field("satellite.subsatellite_latitude")?,
+            subsatellite_longitude: field("satellite.subsatellite_longitude")?,
+            altitude: field("satellite.altitude")?,
+            scanner_angle: field("satellite.scanner_angle")?,
+            solar_zenith_angle: field("satellite.solar_zenith_angle")?,
+            solar_azimuth_angle: field("satellite.solar_azimuth_angle")?,
+            satellite_zenith_angle: field("satellite.satellite_zenith_angle")?,
+            satellite_azimuth_angle: field("satellite.satellite_azimuth_angle")?,
+            angle_sample_index: dip
+                .node(&format!(
+                    "dataset_formats[{id}].satellite.angle_sample_index"
+                ))?
+                .as_i64()?
+                .try_into()?,
+            time_reference_attribute: field("satellite.time_reference_attribute")?,
+            coverage_start_attribute: field("satellite.coverage_start_attribute")?,
+            coverage_end_attribute: field("satellite.coverage_end_attribute")?,
+        });
         let base = GeolocationRule {
             file_glob: field("identification.file_glob")?,
             platform: field("identification.platform")?,
@@ -872,6 +894,7 @@ fn read_dataset_rules(dip: &Project) -> Result<Vec<GeolocationRule>, Box<dyn std
                 .node(&format!("dataset_formats[{id}].default_time"))?
                 .as_i64()? as usize,
             scan_direction,
+            satellite,
         };
         let layout_node = dip.node(&format!("dataset_formats[{id}].layouts"))?;
         let layouts = layout_node.entries()?;
@@ -1336,6 +1359,11 @@ pub(super) struct Settings {
     pub(super) globe_zoom_max: f32,
     pub(super) globe_zoom_factor: f32,
     pub(super) globe_texture_error: f32,
+    pub(super) globe_satellite_radius_factor: f32,
+    pub(super) globe_satellite_playback_duration: Duration,
+    pub(super) globe_satellite_loop: bool,
+    pub(super) globe_satellite_max_samples: usize,
+    pub(super) globe_satellite_marker_radius: f32,
     pub(super) earth_background_enabled: bool,
     pub(super) earth_background_path: Option<PathBuf>,
     pub(super) earth_background_download_url: String,
@@ -1970,6 +1998,16 @@ impl Settings {
             globe_zoom_max: values.fraction("views.globe.zoom_max")?,
             globe_zoom_factor: values.fraction("views.globe.zoom_factor")?,
             globe_texture_error: values.fraction("views.globe.texture_error")?,
+            globe_satellite_radius_factor: values
+                .fraction("views.globe.satellite_radius_factor")?,
+            globe_satellite_playback_duration: Duration::from_secs_f32(
+                values
+                    .fraction("views.globe.satellite_playback_duration")?
+                    .max(0.1),
+            ),
+            globe_satellite_loop: values.boolean("views.globe.satellite_loop")?,
+            globe_satellite_max_samples: values.count("views.globe.satellite_max_samples")?,
+            globe_satellite_marker_radius: values.pixels("views.globe.satellite_marker_radius")?,
             earth_background_enabled,
             earth_background_path,
             earth_background_download_url,
@@ -2036,6 +2074,12 @@ impl Settings {
     pub(super) fn set_show_hidden_files(&mut self, enabled: bool) -> std::io::Result<()> {
         write_show_hidden_files_override(&self.user_override_path, enabled)?;
         self.show_hidden_files = enabled;
+        Ok(())
+    }
+
+    pub(super) fn set_globe_satellite_loop(&mut self, enabled: bool) -> std::io::Result<()> {
+        write_globe_satellite_loop_override(&self.user_override_path, enabled)?;
+        self.globe_satellite_loop = enabled;
         Ok(())
     }
 
@@ -2778,7 +2822,8 @@ mod limit_tests {
 #[cfg(test)]
 mod package_tests {
     use super::{
-        copy_packaged_settings, write_data_color_profile_override, write_profile_override,
+        copy_packaged_settings, write_data_color_profile_override,
+        write_globe_satellite_loop_override, write_profile_override,
         write_show_hidden_files_override, write_tutorial_tip_override,
     };
 
@@ -2847,6 +2892,34 @@ mod package_tests {
         assert_eq!(
             result
                 .matches("viewer.application.show_hidden_files = false")
+                .count(),
+            1
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn satellite_loop_choice_preserves_other_dipl_overrides() {
+        let path = std::env::temp_dir().join(format!(
+            "h5jive-satellite-loop-overrides-{}-{}.dip",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(
+            &path,
+            "# keep this\nviewer.appearance.profile = \"light\"\nviewer.views.globe.satellite_loop = false\n",
+        )
+        .unwrap();
+        write_globe_satellite_loop_override(&path, true).unwrap();
+        let result = std::fs::read_to_string(&path).unwrap();
+        assert!(result.contains("# keep this"));
+        assert!(result.contains("viewer.appearance.profile = \"light\""));
+        assert_eq!(
+            result
+                .matches("viewer.views.globe.satellite_loop = true")
                 .count(),
             1
         );

@@ -140,7 +140,13 @@ bundled `examples/satellite/gome2_band3_20130106_gome.nc` contains a sample
 extracted from a real GOME-2 Level 1B product. Select
 `MODE_NADIR/BAND_3/OBSERVATIONS/radiance` and open the world map or globe to
 inspect its geolocated pixels. The sample retains all 625 scan lines, 32 ground
-pixels, four-corner bounds, scan direction, and 64 radiance channels. See its
+pixels, four-corner bounds, scan direction, 64 radiance channels, per-pixel
+elapsed time, sub-satellite position, satellite altitude, and scanner and
+sun/satellite viewing angles. In the Globe view, click the compact
+**Satellite swath** bubble in the bottom-left corner of the figure to play the
+swath over time and inspect the real values while the satellite icon follows a
+compressed, presentable orbit. The globe stays interactive for rotation and
+zoom while the animation runs or is paused. See its
 [data attribution and licence](https://github.com/vrtulka23/h5jive/blob/main/examples/satellite/LICENSE.md).
 
 The bundled `examples/climate/tmmn_2025.nc` contains two consecutive full-CONUS

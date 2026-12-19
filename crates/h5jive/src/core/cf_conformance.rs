@@ -211,6 +211,7 @@ mod tests {
             longitude_bounds: None,
             projected: None,
             scan_direction: None,
+            satellite: None,
             deduce_bounds: true,
             default_time: 0,
         };
@@ -385,6 +386,7 @@ mod tests {
             longitude_bounds: Some("/lon_bounds".into()),
             projected: None,
             scan_direction: None,
+            satellite: None,
             deduce_bounds: false,
             default_time: 0,
         };

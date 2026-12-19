@@ -1,5 +1,6 @@
 //! Discover CF-style auxiliary latitude and longitude variables for a dataset.
 use super::*;
+use crate::satellite::{satellite_variable_shape_supported, SatelliteGeometry, SatelliteRule};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Geolocation {
@@ -9,6 +10,7 @@ pub struct Geolocation {
     pub longitude_bounds: Option<String>,
     pub projected: Option<ProjectedGeolocation>,
     pub scan_direction: Option<ScanDirection>,
+    pub satellite: Option<SatelliteGeometry>,
     pub deduce_bounds: bool,
     pub default_time: usize,
 }
@@ -259,6 +261,7 @@ pub struct GeolocationRule {
     pub longitude_bounds: String,
     pub time_coordinate: String,
     pub scan_direction: Option<ScanDirectionRule>,
+    pub satellite: Option<SatelliteRule>,
     pub deduce_bounds: bool,
     pub default_time: usize,
 }
@@ -334,6 +337,14 @@ impl File {
             });
             if let Some(mut geolocation) = standard.clone() {
                 geolocation.scan_direction = scan_direction;
+                geolocation.satellite = resolve_satellite_geometry(
+                    self,
+                    rule,
+                    &base,
+                    &shape,
+                    &geolocation.latitude,
+                    &geolocation.longitude,
+                );
                 geolocation.deduce_bounds = rule.deduce_bounds;
                 geolocation.default_time = rule.default_time;
                 return Ok(Some(geolocation));
@@ -362,6 +373,9 @@ impl File {
             return Ok(Some(Geolocation {
                 latitude_bounds: bounds(&rule.latitude_bounds, &latitude),
                 longitude_bounds: bounds(&rule.longitude_bounds, &longitude),
+                satellite: resolve_satellite_geometry(
+                    self, rule, &base, &shape, &latitude, &longitude,
+                ),
                 latitude,
                 longitude,
                 projected: None,
@@ -452,6 +466,7 @@ impl File {
                 longitude,
                 projected: None,
                 scan_direction: self.scan_direction_from_attributes(path, &attributes, &shape),
+                satellite: None,
                 deduce_bounds: false,
                 default_time: 0,
             }));
@@ -616,6 +631,7 @@ impl File {
                 y_metres_per_unit,
             }),
             scan_direction: self.scan_direction_from_attributes(path, attributes, shape),
+            satellite: None,
             deduce_bounds: false,
             default_time: 0,
         }))
@@ -750,6 +766,84 @@ fn resolve_variable(file: &File, source: &str, name: &str) -> Option<String> {
         // Legacy, non-CF layout fallback kept distinct from scoped CF lookup.
         let candidate = format!("/coordinates/{name}");
         (!name.contains('/') && file.dataset_info(&candidate).is_ok()).then_some(candidate)
+    })
+}
+
+fn satellite_group<'a>(rule: &'a GeolocationRule, group: &'a str) -> &'a str {
+    match group.trim() {
+        "observation" => rule.observation_group.as_str(),
+        "coordinate" => rule.coordinate_group.as_str(),
+        group => group,
+    }
+}
+
+fn join_dataset_path(base: &str, group: &str, name: &str) -> String {
+    let mut parts = Vec::new();
+    for part in [base, group, name] {
+        let part = part.trim_matches('/');
+        if !part.is_empty() {
+            parts.push(part);
+        }
+    }
+    format!("/{}", parts.join("/"))
+}
+
+fn resolve_satellite_geometry(
+    file: &File,
+    rule: &GeolocationRule,
+    base: &str,
+    observation_shape: &[usize],
+    pixel_latitude: &str,
+    pixel_longitude: &str,
+) -> Option<SatelliteGeometry> {
+    let config = rule.satellite.as_ref()?;
+    if !config.is_configured() {
+        return None;
+    }
+    let group = satellite_group(rule, &config.group);
+    let time_group = satellite_group(rule, &config.time_group);
+    let sample_index = config.angle_sample_index;
+    let resolve = |group: &str, name: &str, angle: bool| -> Option<String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let path = join_dataset_path(base, group, name);
+        let info = file.dataset_info(&path).ok()?;
+        (info.numeric
+            && satellite_variable_shape_supported(
+                &info.shape,
+                observation_shape,
+                angle,
+                sample_index,
+            ))
+        .then_some(path)
+    };
+    let delta_time = resolve(time_group, &config.delta_time, false)?;
+    let subsatellite_latitude = resolve(group, &config.subsatellite_latitude, false)?;
+    let subsatellite_longitude = resolve(group, &config.subsatellite_longitude, false)?;
+    let altitude = resolve(group, &config.altitude, false)?;
+    let optional = |name: &str| resolve(group, name, true);
+    let attribute = |name: &str| {
+        let name = name.trim();
+        (!name.is_empty()).then(|| name.to_owned())
+    };
+    Some(SatelliteGeometry {
+        pixel_latitude: pixel_latitude.to_owned(),
+        pixel_longitude: pixel_longitude.to_owned(),
+        delta_time,
+        subsatellite_latitude,
+        subsatellite_longitude,
+        altitude,
+        scanner_angle: optional(&config.scanner_angle),
+        solar_zenith_angle: optional(&config.solar_zenith_angle),
+        solar_azimuth_angle: optional(&config.solar_azimuth_angle),
+        satellite_zenith_angle: optional(&config.satellite_zenith_angle),
+        satellite_azimuth_angle: optional(&config.satellite_azimuth_angle),
+        angle_sample_index: sample_index,
+        time_reference_attribute: attribute(&config.time_reference_attribute),
+        coverage_start_attribute: attribute(&config.coverage_start_attribute),
+        coverage_end_attribute: attribute(&config.coverage_end_attribute),
     })
 }
 

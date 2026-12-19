@@ -77,6 +77,7 @@ impl App {
         }
         if view != ViewMode::Globe {
             self.pane.geo.globe_rotation = None;
+            self.pane.geo.satellite_animation.reset_all();
         }
     }
 

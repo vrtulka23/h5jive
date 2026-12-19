@@ -43,6 +43,17 @@ fn test_settings() -> &'static Settings {
     SETTINGS.get_or_init(|| Settings::load().unwrap())
 }
 
+#[test]
+fn satellite_animation_settings_load_with_presentable_defaults() {
+    let settings = test_settings();
+    assert!(settings.globe_satellite_radius_factor > 1.0);
+    assert!(settings.globe_satellite_radius_factor <= 2.0);
+    assert_eq!(settings.globe_satellite_playback_duration.as_secs(), 20);
+    assert!(!settings.globe_satellite_loop);
+    assert_eq!(settings.globe_satellite_max_samples, 20_000);
+    assert_eq!(settings.globe_satellite_marker_radius, 5.0);
+}
+
 fn lin_log_example_path() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/scaling/lin_log_scaling.nc")
 }
@@ -358,13 +369,21 @@ fn dataset_formats_load_from_dipl() {
             .time_coordinate,
         "valid_time"
     );
+    let s5p_l1b = rules
+        .iter()
+        .find(|rule| rule.file_glob == "S5P_*_L1B_RA_BD?_*.nc")
+        .unwrap();
+    assert_eq!(s5p_l1b.time_coordinate, "time");
+    let s5p_satellite = s5p_l1b.satellite.as_ref().unwrap();
+    assert!(s5p_satellite.is_configured());
+    assert_eq!(s5p_satellite.delta_time, "delta_time");
+    assert_eq!(s5p_satellite.subsatellite_latitude, "satellite_latitude");
+    assert_eq!(s5p_satellite.subsatellite_longitude, "satellite_longitude");
+    assert_eq!(s5p_satellite.altitude, "satellite_altitude");
+    assert_eq!(s5p_satellite.satellite_zenith_angle, "viewing_zenith_angle");
     assert_eq!(
-        rules
-            .iter()
-            .find(|rule| rule.file_glob == "S5P_*_L1B_RA_BD?_*.nc")
-            .unwrap()
-            .time_coordinate,
-        "time"
+        s5p_satellite.satellite_azimuth_angle,
+        "viewing_azimuth_angle"
     );
     let scan = gome2.scan_direction.as_ref().unwrap();
     assert_eq!(scan.variable, "scan_direction");
@@ -667,6 +686,8 @@ fn dimensional_settings_declare_dipl_units() {
         ("viewer.labels.hover_tooltip_delay", "ms"),
         ("viewer.views.data.table.row_header_width", "px"),
         ("viewer.views.earth_background.max_width", "px"),
+        ("viewer.views.globe.satellite_marker_radius", "px"),
+        ("viewer.views.globe.satellite_playback_duration", "s"),
         ("viewer.views.globe.texture_error", "px"),
         ("viewer.views.profiles_1d.min_width", "px"),
         ("viewer.views.profiles_1d.refinement_delay", "ms"),
@@ -691,6 +712,8 @@ fn dimensional_settings_declare_dipl_units() {
         "dataset_formats[gridmet].default_time",
         "viewer.layout.details_fraction",
         "viewer.views.slice_2d.value_min",
+        "viewer.views.globe.satellite_max_samples",
+        "viewer.views.globe.satellite_radius_factor",
         "viewer.views.world_map.max_points",
     ] {
         assert_eq!(runtime.node(path).unwrap().units().unwrap(), None, "{path}");

@@ -1,5 +1,8 @@
 //! Named evidence for conformance/scientific/reference-validation.
-use h5jive_data::{inspect_subset_product, File, ValueEncoding};
+use h5jive_data::{
+    inspect_subset_product, read_satellite_track, File, GeolocationRule, SatelliteRule,
+    ValueEncoding,
+};
 use hdf5_metno::File as H5File;
 use std::path::{Path, PathBuf};
 
@@ -183,4 +186,69 @@ fn real_product_gome2_discovery_has_stable_baseline() {
     assert!(radiance.longitude.ends_with("GEODATA/longitude"));
     assert!(radiance.latitude_bounds.is_some());
     assert!(radiance.longitude_bounds.is_some());
+}
+
+#[test]
+fn gome2_satellite_track_matches_real_geolocation_and_metadata() {
+    let path = example("examples/satellite/gome2_band3_20130106_gome.nc");
+    let file = File::open(&path).unwrap();
+    let rule = GeolocationRule {
+        file_glob: "*gome.nc".into(),
+        platform: "MetOp*".into(),
+        sensor: "GOME-2".into(),
+        product_type: "GO2_L1B*".into(),
+        observation_group: "OBSERVATIONS".into(),
+        coordinate_group: "GEODATA".into(),
+        latitude: "latitude".into(),
+        longitude: "longitude".into(),
+        latitude_bounds: "latitude_bounds".into(),
+        longitude_bounds: "longitude_bounds".into(),
+        time_coordinate: String::new(),
+        scan_direction: None,
+        satellite: Some(SatelliteRule {
+            group: "coordinate".into(),
+            time_group: "observation".into(),
+            delta_time: "delta_time".into(),
+            subsatellite_latitude: "latitude_subsatellite".into(),
+            subsatellite_longitude: "longitude_subsatellite".into(),
+            altitude: "satellite_altitude".into(),
+            scanner_angle: "scanner_angle".into(),
+            solar_zenith_angle: "solar_zenith_angle".into(),
+            solar_azimuth_angle: "solar_azimuth_angle".into(),
+            satellite_zenith_angle: "satellite_zenith_angle".into(),
+            satellite_azimuth_angle: "satellite_azimuth_angle".into(),
+            angle_sample_index: 1,
+            time_reference_attribute: "time_reference".into(),
+            coverage_start_attribute: "time_coverage_start".into(),
+            coverage_end_attribute: "time_coverage_end".into(),
+        }),
+        deduce_bounds: true,
+        default_time: 0,
+    };
+    let selection = "/MODE_NADIR/BAND_3/OBSERVATIONS/radiance";
+    let geolocation = file
+        .geolocation_with_rules(selection, &[rule])
+        .unwrap()
+        .expect("GOME-2 geolocation");
+    let geometry = geolocation.satellite.expect("satellite geometry mapping");
+    assert!(geometry.delta_time.ends_with("/OBSERVATIONS/delta_time"));
+    assert!(geometry.altitude.ends_with("/GEODATA/satellite_altitude"));
+    assert_eq!(geometry.angle_sample_index, 1);
+    let shape = file.dataset_info(selection).unwrap().shape;
+    let track = read_satellite_track(&file, &shape, &geometry, 50_000, &|| false).unwrap();
+    assert_eq!(track.altitude_units.as_deref(), Some("m"));
+    assert_eq!(track.time_units.as_deref(), Some("s"));
+    assert_eq!(track.angle_units.as_deref(), Some("degree"));
+    assert!(track.valid_sample_count > 10_000);
+    assert!(!track.sampled);
+    assert!(track.samples.iter().all(|sample| sample.altitude > 0.0));
+    let middle = track
+        .samples
+        .iter()
+        .find(|sample| sample.scanline == 312 && sample.pixel == 30)
+        .expect("stored scanline 312, pixel 30");
+    assert!((middle.altitude - 829_422.0).abs() < 1_000.0);
+    assert!(middle.scanner_angle.is_some());
+    assert!(middle.solar_azimuth_angle.is_some());
+    assert!(middle.satellite_azimuth_angle.is_some());
 }

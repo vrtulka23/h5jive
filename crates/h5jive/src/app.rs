@@ -54,10 +54,11 @@ use dear_implot::{
 };
 use h5jive_data::{
     apply_metadata_delete, apply_metadata_edit, canonical_path, display_path, inspect_metadata,
-    same_file, validate_metadata_delete, validate_metadata_edit, AttributeValue, CellEdit,
-    CoordinateAxis, DatasetAnalysis, DatasetDistribution, DatasetStatistics, Entry, File,
-    Geolocation, GeolocationRule, Kind, MetadataDelete, MetadataEdit, MetadataFormat, MetadataKind,
-    MetadataSnapshot, OpenOptions, Region, ScanFilter,
+    read_satellite_track, same_file, validate_metadata_delete, validate_metadata_edit,
+    AttributeValue, CellEdit, CoordinateAxis, DatasetAnalysis, DatasetDistribution,
+    DatasetStatistics, Entry, File, Geolocation, GeolocationRule, Kind, MetadataDelete,
+    MetadataEdit, MetadataFormat, MetadataKind, MetadataSnapshot, OpenOptions, Region,
+    SatelliteGeometry, SatelliteTrack, ScanFilter,
 };
 use scinumtools3::Project;
 use std::{
@@ -297,8 +298,18 @@ impl Application for App {
             .as_ref()
             .and_then(|dual| dual.inactive.as_ref())
             .is_some_and(|pane| pane.view() == ViewMode::Globe && pane.globe_rotating());
+        let inactive_satellite_playing = self
+            .workspace
+            .dual_view
+            .as_ref()
+            .and_then(|dual| dual.inactive.as_ref())
+            .is_some_and(|pane| pane.view() == ViewMode::Globe && pane.satellite_playing());
+        let satellite_playing = (self.pane.view == ViewMode::Globe
+            && self.pane.geo.satellite_animation.is_running())
+            || inactive_satellite_playing;
         if (self.pane.view == ViewMode::Globe && self.pane.geo.globe_rotation.is_some())
             || inactive_globe_rotating
+            || satellite_playing
         {
             self.request_periodic_redraw(frame, Duration::from_millis(16));
         }
@@ -335,6 +346,7 @@ impl Application for App {
             || self.pane.profile.job.is_busy()
             || self.pane.volume.raster_job.is_some()
             || self.pane.geo.map_job.is_busy()
+            || self.pane.geo.satellite_animation.job.is_busy()
             || self.pane.geo.earth_background_job.is_busy()
             || self.workspace.earth_background_download_job.is_busy()
             || self.workspace.updater.check_job.is_busy()

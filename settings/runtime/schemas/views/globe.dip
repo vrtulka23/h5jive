@@ -31,3 +31,22 @@ pinned_default str = "middle"
   ?descr "Initial index for the extra non-spatial axes of a geolocated 3D/4D dataset when no format default_time overrides it."
   !options ["start", "middle", "end"]
   !setup
+
+satellite_radius_factor float = 1.14
+  ?descr "Illustrative satellite orbit radius as a multiple of the globe radius. The real dataset altitude is shown in the animation readout; visual distance is compressed so high orbits stay visible near the globe."
+  !condition ({.} > 1.01 && {.} <= 2.0)
+
+satellite_playback_duration float = 20 s
+  ?descr "Wall-clock duration for a complete satellite swath playback from start to end."
+  !condition ({.} >= 1 s && {.} <= 600 s)
+
+satellite_loop bool = false
+  ?descr "Restart satellite playback from the beginning after the swath reaches its end. When disabled, playback stops at the end."
+
+satellite_max_samples int = 20000
+  ?descr "Maximum valid satellite samples retained for animation; larger swaths use deterministic uniform reservoir subsampling across the whole track."
+  !condition ({.} >= 500 && {.} <= 100000)
+
+satellite_marker_radius int = 5 px
+  ?descr "Satellite icon reference radius in logical pixels."
+  !condition ({.} >= 2 px && {.} <= 16 px)

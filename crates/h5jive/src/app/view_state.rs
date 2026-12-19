@@ -435,8 +435,104 @@ pub(super) struct GeoState {
     pub(super) globe_log_scale: bool,
     pub(super) map_colorbar: ColorbarState,
     pub(super) globe_colorbar: ColorbarState,
+    pub(super) satellite_animation: SatelliteAnimationState,
     pub(super) resolution: ResolutionState,
     pub(super) resolution_policy: Option<(ResolutionMode, usize)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct SatelliteAnimationKey {
+    pub(super) file: usize,
+    pub(super) revision: u64,
+    pub(super) path: String,
+    pub(super) geometry: SatelliteGeometry,
+    pub(super) max_samples: usize,
+}
+
+pub(super) struct SatelliteAnimationState {
+    pub(super) cache: Option<(SatelliteAnimationKey, Result<SatelliteTrack, String>)>,
+    pub(super) job: BackgroundJob<SatelliteAnimationKey, SatelliteTrack>,
+    pub(super) generation: Arc<AtomicU64>,
+    pub(super) key: Option<SatelliteAnimationKey>,
+    pub(super) activated: bool,
+    pub(super) panel_open: bool,
+    pub(super) badge_rect: Option<[f32; 4]>,
+    pub(super) panel_rect: Option<[f32; 4]>,
+    pub(super) playing: bool,
+    pub(super) progress: f32,
+    pub(super) last_tick: Option<Instant>,
+}
+
+impl Default for SatelliteAnimationState {
+    fn default() -> Self {
+        Self {
+            cache: None,
+            job: BackgroundJob::default(),
+            generation: Arc::new(AtomicU64::new(0)),
+            key: None,
+            activated: false,
+            panel_open: false,
+            badge_rect: None,
+            panel_rect: None,
+            playing: false,
+            progress: 0.0,
+            last_tick: None,
+        }
+    }
+}
+
+impl SatelliteAnimationState {
+    pub(super) fn reset_track(&mut self) {
+        self.job.reset();
+        self.cache = None;
+        self.key = None;
+        self.progress = 0.0;
+        self.playing = false;
+        self.last_tick = None;
+        self.generation.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(super) fn reset_all(&mut self) {
+        self.reset_track();
+        self.activated = false;
+        self.panel_open = false;
+        self.clear_rects();
+    }
+
+    pub(super) fn close_panel(&mut self) {
+        self.activated = false;
+        self.panel_open = false;
+        self.clear_rects();
+        self.playing = false;
+        self.last_tick = None;
+        if self.job.is_busy() {
+            self.job.reset();
+        }
+    }
+
+    pub(super) fn clear_rects(&mut self) {
+        self.badge_rect = None;
+        self.panel_rect = None;
+    }
+
+    pub(super) fn has_state(&self) -> bool {
+        self.activated
+            || self.panel_open
+            || self.key.is_some()
+            || self.cache.is_some()
+            || self.job.is_busy()
+    }
+
+    pub(super) fn is_running(&self) -> bool {
+        self.playing && self.panel_open && self.track().is_some()
+    }
+
+    pub(super) fn track(&self) -> Option<&SatelliteTrack> {
+        self.cache
+            .as_ref()
+            .filter(|(cached, _)| self.key.as_ref() == Some(cached))
+            .and_then(|(_, result)| result.as_ref().ok())
+    }
 }
 
 impl GeoState {
@@ -483,6 +579,7 @@ impl GeoState {
             globe_log_scale: settings.view_defaults.globe_log_scale,
             map_colorbar: ColorbarState::default(),
             globe_colorbar: ColorbarState::default(),
+            satellite_animation: SatelliteAnimationState::default(),
             resolution: ResolutionState::new(
                 settings.view_defaults.map_resolution.mode,
                 settings.view_defaults.map_resolution.fixed_percent,
@@ -598,6 +695,7 @@ impl PaneViewState {
             || self.pane.profile.job.is_busy()
             || self.pane.volume.raster_job.is_some()
             || self.pane.geo.map_job.is_busy()
+            || self.pane.geo.satellite_animation.job.is_busy()
             || self.pane.geo.earth_background_job.is_busy()
     }
 
@@ -607,6 +705,10 @@ impl PaneViewState {
 
     pub(super) fn globe_rotating(&self) -> bool {
         self.pane.geo.globe_rotation.is_some()
+    }
+
+    pub(super) fn satellite_playing(&self) -> bool {
+        self.pane.geo.satellite_animation.is_running()
     }
 
     pub(super) fn hover_tip_deadline(&self, delay: Duration) -> Option<Instant> {
@@ -694,5 +796,28 @@ mod tests {
             assert!(visibility.negative_inf);
             assert_eq!(visibility.encoding, settings.value_encoding);
         }
+    }
+
+    #[test]
+    fn satellite_animation_reset_invalidates_track_and_playback() {
+        let mut state = SatelliteAnimationState::default();
+        state.activated = true;
+        state.panel_open = true;
+        state.playing = true;
+        state.progress = 0.5;
+        state.last_tick = Some(Instant::now());
+        let generation = state.generation.load(Ordering::Relaxed);
+        state.reset_track();
+        assert!(state.cache.is_none());
+        assert!(state.key.is_none());
+        assert!(!state.playing);
+        assert_eq!(state.progress, 0.0);
+        assert!(state.last_tick.is_none());
+        assert_eq!(state.generation.load(Ordering::Relaxed), generation + 1);
+        assert!(state.activated);
+        assert!(state.panel_open);
+        state.reset_all();
+        assert!(!state.activated);
+        assert!(!state.panel_open);
     }
 }

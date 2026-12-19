@@ -22,6 +22,7 @@ or a requirement to add unsupported scientific workflows.
 | Scientific figure labels | Tested for existing inspector and comparison workflows | Available long names, dataset units, and discovered axis units are displayed and retained in figures; unity (`1`) and blank units are treated as absent; coordinate values equal to their source index are omitted from table, plot, 3D-axis, and hover labels; the shared structured data-value hover layout, delayed figure hover dwell/reset behavior, tree metadata tooltips, wrapping, pane isolation, and reloads are covered. The Dataset value comparison plugin uses the primary dataset's coordinate metadata, long name, and units, offers Physical/Stored encoding for packed inputs, and provides zoom, Linear/Log, and shared Auto/Quart/Custom colorbar ranges; comparison Quart uses preview Q1-Q3 with fallback, and operation-specific auto ranges and result units are covered. Figure colorbars use shared Auto/Quart/Custom range modes; finite constant ranges remain visible as a solid labeled bar and map to the middle colormap color; inspector Quart reuses the Statistics/Distribution cache, and the control spacing and bottom alignment apply to all figure views, including 3D. No unit conversion or validation |
 | GUI missing-value classification | Tested | Tables/scalars, profiles, heatmaps, volumes, and shared world/globe data use explicit validity. Sampling, profile zoom-window reads, aggregation, and map caches preserve it |
 | Regular 1D geographic axes and static geolocated swaths | Supported, with focused tests | Generic NetCDF/CF dimension coordinates, geographic aliases and explicit / ancestor references take precedence; DIPL fills nonstandard metadata. No dimension-aware lateral lookup |
+| Globe satellite swath animation | Supported when a DIPL mapping resolves geometry and time variables | Accepts per-pixel, per-scanline, and per-column geometry variables, broadcasts scanline and column arrays to pixels, interprets CF-style elapsed-time unit prefixes including milliseconds, microseconds, minutes, hours, and days into seconds, reads bounded tiles, filters fill/non-finite/out-of-range positions and non-positive altitude, preserves real elapsed time, altitude, positions, and angles with declared units, uses deterministic uniform reservoir sampling when the sample budget is exceeded, selects the nearest stored sample without interpolation, expands a compact figure-clamped bottom-left Satellite swath bubble on click, draws the orbit trail, scan ray, satellite icon, and pixel target with paired dark/light contrast rendering, keeps all readout values in that expandable bubble with no second moving readout, keeps the globe interactive during playback and pause without dismissing the bubble, and uses an illustrative compressed orbit radius while real values remain in the readout. Interactive-only; no orbit propagation or altitude/angle unit conversion |
 | Projected Transverse Mercator / UTM grids | Supported for map and globe geolocation | Reads CF `grid_mapping` WKT or CF Transverse Mercator parameters and 1D projected x/y axes, then converts cell centers and corners to longitude/latitude. Both spatial orders use dimension identity. Declared bounds take precedence; midpoint deduction requires `deduce_bounds = true`, and gaps are not aggregated into rectangles. Axis units must be metres or kilometres; CF offsets follow each axis's units. WKT uses metres/degrees, WGS 84 and Greenwich. Other datums, units, ellipsoids and projections are rejected rather than transformed |
 | Footprints and bounds | Partial | Rendering uses explicit quadrilaterals or configured regular-grid deduction. Bounds editing validates dimension identities and interval/polygon vertex counts; arbitrary polygons are not rendered |
 | Time filtering and combined-series time conversion | Supported for six calendar families | Standard/Gregorian, proleptic Gregorian, Julian, 365-day, 366-day, 360-day; series retain the calendar and require strictly increasing per-product time |
@@ -36,7 +37,7 @@ or a requirement to add unsupported scientific workflows.
 | Meshes / UGRID, ragged discrete sampling, general geometries, CF aggregation and gathering | No semantic decoder | Opening underlying NetCDF objects does not establish interpretation of their scientific topology or compression conventions |
 | SGRID, ACDD and other conventions | Outside this CF interpretation contract | Add separately versioned catalogs when corresponding functionality is provided |
 
-**The supported-workflow contract has executable evidence for all 16 registered requirements.**
+**The supported-workflow contract has executable evidence for all 17 registered requirements.**
 Run the verifier to establish PASS/FAIL for a checkout. This does not certify
 arbitrary files or imply support for the excluded features below.
 
@@ -56,8 +57,8 @@ conformance/independent/ioos/.venv/bin/python -m pip install \
   -r conformance/independent/ioos/requirements.txt
 ```
 
-The verifier executes 67 Rust checks covering 88 distinct named tests, plus
-the independent `ioos-json` adapter over 14 generated exports: 68 checks in
+The verifier executes 77 Rust checks covering 128 distinct named tests, plus
+the independent `ioos-json` adapter over 14 generated exports: 78 checks in
 total. The JSON catalog contains every exact command and
 implementation link. Tests create deterministic local fixtures and include
 classic NetCDF, NetCDF-4 and CDF-5 where relevant. A passing test is evidence
@@ -82,6 +83,12 @@ for its assertions, not proof of every clause in the referenced CF chapter.
 | WKT datum and unit rejection | [crs.rs](../../../crates/data-source/src/crs.rs) | `crs::tests::rejects_non_wgs84_datums_and_non_metre_degree_wkt` |
 | Date-line flat-map fit | [geospatial.rs](../../../crates/h5jive/src/core/geospatial.rs) | `core::geospatial::cell_tests::flat_map_fit_keeps_dateline_samples_and_footprints_visible` |
 | Close-up globe detail coverage | [globe/mod.rs](../../../crates/h5jive/src/app/inspector/views/globe/mod.rs) | `app::inspector::views::globe::centering_tests::close_zoom_texture_mesh_covers_the_entire_detail_window` |
+| GOME-2 satellite geometry | [satellite.rs](../../../crates/data-source/src/satellite.rs), [geolocation.rs](../../../crates/data-source/src/geolocation.rs) | `gome2_satellite_track_matches_real_geolocation_and_metadata` |
+| Satellite broadcast layouts and time units | [satellite.rs](../../../crates/data-source/src/satellite.rs) | `scanline_broadcast_satellite_track_resolves_rule_and_milliseconds` |
+| Globe satellite overlay | [globe/satellite.rs](../../../crates/h5jive/src/app/inspector/views/globe/satellite.rs) | `app::inspector::views::globe::satellite::tests::satellite_readout_uses_real_values_and_declared_units` |
+| Globe satellite playback | [core/satellite.rs](../../../crates/h5jive/src/core/satellite.rs) | `core::satellite::tests::satellite_progress_selects_nearest_stored_sample_by_time` |
+| Globe satellite reset | [view_state.rs](../../../crates/h5jive/src/app/view_state.rs) | `app::view_state::tests::satellite_animation_reset_invalidates_track_and_playback` |
+| Globe satellite settings | [app/tests.rs](../../../crates/h5jive/src/app/tests.rs) | `app::tests::satellite_animation_settings_load_with_presentable_defaults` |
 | Model-calendar export | [subset/](../../../crates/data-source/src/subset/) | `cf_native_and_series_exports_exclude_vector_missing_values_and_keep_model_calendar` |
 | Physical export representation | [subset/](../../../crates/data-source/src/subset/) | `cf_all_subset_exports_write_physical_values_and_compatible_metadata` |
 | CF-1.13 declaration and generated metadata | [subset/](../../../crates/data-source/src/subset/) | `cf_exports_declare_cf_1_13_and_required_coordinate_metadata` |

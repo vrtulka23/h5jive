@@ -11,6 +11,9 @@ use super::world_map::{
 use super::{coastlines, observation_color, pixel_hover_distance};
 use crate::rendering::earth::{globe_detail_pixels_per_degree, globe_visible_bounds, EarthBounds};
 
+mod satellite;
+use satellite::{draw_satellite_overlay, satellite_animation_captures_pointer};
+
 type Projected = GlobePoint;
 
 #[derive(Clone, Copy)]
@@ -821,6 +824,7 @@ impl App {
             max_points,
             key,
         } = self.prepare_geo_figure(GeoFigureKind::Globe);
+        self.poll_satellite_animation(source.as_ref());
         let quartile_selection = source.as_ref().map(|source| source.selection.clone());
         let quartile_range = if self.pane.geo.globe_colorbar.wants_quartiles(&self.settings) {
             quartile_selection
@@ -853,7 +857,8 @@ impl App {
         let cursor = layout.cursor;
         let center = [cursor[0] + area[0] * 0.5, cursor[1] + area[1] * 0.5];
         let radius = (area[0].min(area[1]) * 0.43 * self.pane.geo.globe_zoom).max(10.0);
-        let captured = resolution_captures_pointer(ui, &self.pane.geo.resolution);
+        let captured = resolution_captures_pointer(ui, &self.pane.geo.resolution)
+            || satellite_animation_captures_pointer(ui, &self.pane.geo.satellite_animation);
         ui.set_next_item_allow_overlap();
         ui.invisible_button("##globe_canvas", area);
         let controls_cursor = ui.cursor_screen_pos();
@@ -1273,6 +1278,22 @@ impl App {
                 }
             }
         }
+        if self.pane.geo.satellite_animation.panel_open && !exporting {
+            if let Some(track) = self.pane.geo.satellite_animation.track() {
+                let progress = self.pane.geo.satellite_animation.progress;
+                draw_satellite_overlay(
+                    &draw,
+                    center,
+                    radius,
+                    self.pane.geo.globe_yaw,
+                    self.pane.geo.globe_pitch,
+                    track,
+                    progress,
+                    &self.settings,
+                    palette,
+                );
+            }
+        }
         if self.settings.map_grid_labels {
             draw_globe_grid_labels(
                 ui,
@@ -1403,6 +1424,20 @@ impl App {
             }
         }
         self.pane.geo.globe_footer_height = layout.footer_height(ui);
+        let satellite_source = source
+            .as_ref()
+            .filter(|source| source.geolocation.satellite.is_some());
+        if let Some(source) = satellite_source {
+            self.draw_satellite_animation_bubble(
+                ui,
+                source,
+                cursor,
+                [cursor[0] + area[0], cursor[1] + area[1]],
+                exporting,
+            );
+        } else if self.pane.geo.satellite_animation.panel_open {
+            self.pane.geo.satellite_animation.close_panel();
+        }
     }
 }
 

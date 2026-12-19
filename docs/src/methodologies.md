@@ -418,6 +418,81 @@ the parallel crosses the viewport border. Labels follow the visible grid lines
 and do not change the underlying coordinates. Main implementation:
 `app/inspector/views/globe/mod.rs`.
 
+#### Satellite swath animation
+
+The Globe can animate a per-pixel satellite swath when the selected dataset has
+a DIPL `satellite` mapping and the required geometry and time variables resolve.
+The bundled GOME-2 format maps `delta_time`, sub-satellite latitude and
+longitude, altitude, scanner angle, and solar/satellite zenith and azimuth
+angles from the sibling `GEODATA` and `OBSERVATIONS` groups. The Sentinel-5P
+TROPOMI format maps scanline-level `delta_time`, `satellite_latitude`,
+`satellite_longitude`, and `satellite_altitude`, plus full-swath solar and
+viewing angles; no scanner-angle variable is mapped. Assignment of arrays to
+scanline and pixel comes from the observation's spatial dimensions.
+
+Required geometry and time variables must be numeric. They may match the
+observation's spatial shape (per pixel), store one value per scanline that is
+broadcast across that scanline's pixels, or store one value per column that is
+broadcast across all scanlines. Optional angle arrays may carry one trailing
+angle-sample dimension, and `angle_sample_index` selects which stored sample is
+read. Full-spatial, scanline-broadcast, and column-broadcast layouts are all
+resolved from the observation's two spatial dimensions rather than from product
+names.
+
+The reader loads bounded spatial tiles and excludes fill values, non-finite
+samples, out-of-range latitudes, and zero or negative altitudes. Valid stored
+values are retained without smoothing: scanline, pixel, elapsed time, altitude,
+sub-satellite position, pixel position, scanner angle, and solar/satellite
+zenith and azimuth angles all come from the file. Elapsed time is ordered by the
+stored values. Its `units` attribute is interpreted from the leading unit token
+(for example `seconds`, `minutes`, `hours`, `days`, `milliseconds`,
+`microseconds`, or `nanoseconds`) and converted to seconds for playback and UTC
+timestamps; missing or unrecognized units are treated as seconds. When the
+configured root time reference is valid ISO UTC metadata, the sample time is
+displayed as a UTC timestamp. Coverage start and end root attributes are shown
+when present. Declared altitude, time, and angle units are displayed; blank and
+unity (`1`) units are omitted. Altitude and angles are not converted, while
+elapsed-time unit conversion affects only playback timing and displayed UTC
+timestamps.
+
+Playback maps normalized progress linearly onto the real elapsed-time range and
+selects the nearest stored sample; it never interpolates a sample between
+stored scanlines or pixels. If the valid sample count exceeds
+`viewer.views.globe.satellite_max_samples`, deterministic uniform reservoir
+sampling retains samples across the whole valid track and the control bubble
+marks the playback as subsampled. Playback runs through the swath once and
+stops at the end by default. The control bubble provides play/pause, restart,
+scrubbing, and a `Loop` checkbox; enabling it restarts from the beginning at
+the end and persists `viewer.views.globe.satellite_loop` (default `false`).
+The globe remains navigable while playback runs or is paused; interacting with
+the globe does not dismiss the control bubble. The collapsed bottom-left badge
+is labelled **Satellite swath** and expands on click into a compact,
+semi-transparent bubble anchored to the figure's lower-left corner. Its content
+is measured against the figure bounds, and optional coverage/orbit notes and
+trailing readout rows are trimmed on very small figures so the bubble does not
+extend outside the plot; pointer input on the badge or bubble is reserved for
+its controls rather than globe rotation.
+Changing, reloading, or clearing the dataset invalidates the track and cancels
+any in-flight load.
+
+The satellite icon and local orbit trail use an illustrative spherical radius
+of `globe_radius * viewer.views.globe.satellite_radius_factor` (default `1.14`,
+allowed `> 1.01` to `2.0`). Real satellite altitude is reported in the
+Satellite swath control bubble and is deliberately not used for icon
+placement: a true-scale orbit would sit far outside a usable globe viewport.
+The satellite icon is placed at the stored sub-satellite longitude and
+latitude, rotated to follow the projected orbit direction, connected to the
+current pixel by a screen-space scan ray, and dimmed on the far side. The orbit
+trail, scan ray, satellite icon, and pixel target use paired dark/light casing
+and core rendering so they remain visible over any colormap. No second readout
+bubble follows the moving satellite; all values remain in the bottom-left
+Satellite swath bubble. The orbit trail and icon are presentation aids and do
+not modify values, statistics, color mapping, or exported arrays. The control
+bubble and overlay are interactive-only and omitted from figure exports. Main
+implementation:
+`data-source/src/satellite.rs`, `data-source/src/geolocation.rs`,
+`core/satellite.rs`, and `app/inspector/views/globe/satellite.rs`.
+
 ### Large 3D volumes
 
 The 3D view renders native voxels when the selected volume fits the exact
@@ -844,6 +919,7 @@ timing, notices, and file publication in `app/export.rs`.
 | Shared map/globe figure orchestration and resolution badge | `crates/h5jive/src/app/inspector/views/geo_figure.rs` |
 | Colorbar rendering, range modes, shared statistics reuse, value badge, and side-legend geometry | `crates/h5jive/src/app/inspector/views/colorbar.rs`, `crates/h5jive/src/app/inspector/jobs.rs`, `crates/h5jive/src/app/view_state.rs`, `crates/h5jive/src/app/inspector/views/figure_layout.rs` |
 | Adaptive/Fixed resolution policy and point budgets | `crates/h5jive/src/core/resolution.rs`, `crates/h5jive/src/app/resolution.rs` |
+| Globe satellite swath animation and illustrative orbit placement | `crates/data-source/src/satellite.rs`, `crates/data-source/src/geolocation.rs`, `crates/h5jive/src/core/satellite.rs`, `crates/h5jive/src/app/inspector/views/globe/satellite.rs`, `crates/h5jive/src/app/inspector/views/globe/mod.rs` |
 | 3D raycast and volume previews | `crates/h5jive/src/rendering/volume.rs`, `crates/h5jive/src/app/volume_raycast.rs` |
 | Export figure composition | `crates/h5jive/src/rendering/figure.rs`, `crates/h5jive/src/platform/capture.rs`, `crates/h5jive/src/app/export.rs`, and the view-specific figure modules |
 | Runtime defaults and limits | `settings/runtime/` and `settings/build/resource_limits.dip` |

@@ -4,6 +4,7 @@ use super::super::*;
 pub(crate) enum FigureBadgeCorner {
     TopLeft,
     TopRight,
+    BottomLeft,
 }
 
 pub(crate) fn figure_badge_rect(
@@ -20,9 +21,11 @@ pub(crate) fn figure_badge_rect(
         return None;
     }
     let top = figure_min[1] + PLOT_BADGE_INSET;
+    let bottom = figure_max[1] - PLOT_BADGE_INSET - badge_size[1];
     let min = match corner {
         FigureBadgeCorner::TopLeft => [figure_min[0] + PLOT_BADGE_INSET, top],
         FigureBadgeCorner::TopRight => [figure_max[0] - PLOT_BADGE_INSET - badge_size[0], top],
+        FigureBadgeCorner::BottomLeft => [figure_min[0] + PLOT_BADGE_INSET, bottom],
     };
     Some((min, [min[0] + badge_size[0], min[1] + badge_size[1]]))
 }
@@ -139,6 +142,19 @@ mod tests {
             FigureBadgeCorner::TopLeft,
         )
         .is_none());
+    }
+
+    #[test]
+    fn bottom_left_badge_is_inset_from_the_lower_left_figure_corner() {
+        let (min, max) = figure_badge_rect(
+            [10.0, 20.0],
+            [410.0, 320.0],
+            [96.0, 30.0],
+            FigureBadgeCorner::BottomLeft,
+        )
+        .unwrap();
+        assert_eq!(min, [22.0, 278.0]);
+        assert_eq!(max, [118.0, 308.0]);
     }
 
     #[test]

@@ -288,6 +288,27 @@ the selected filter to its coverage preview and all export modes. Use one
 direction for statistics and aggregated quantities; mixing forward and backward
 pixels can bias means and counts.
 
+Formats can also declare an optional `satellite` subnode for the Globe's swath
+animation. The required fields are `delta_time`, `subsatellite_latitude`,
+`subsatellite_longitude`, and `altitude`; optional fields add `scanner_angle`,
+`solar_zenith_angle`, `solar_azimuth_angle`, `satellite_zenith_angle`, and
+`satellite_azimuth_angle`. `group` and `time_group` accept `coordinate`,
+`observation`, or another sibling group path. Variables must be numeric and may
+match the observation's spatial dimensions (per pixel), store one value per
+scanline (broadcast across the scanline's pixels), or store one value per column
+(broadcast across scanlines). Angle variables may add one trailing sample
+dimension selected by `angle_sample_index` (zero-based). The elapsed-time
+`units` attribute uses its leading unit token (`seconds`, `minutes`, `hours`,
+`days`, `milliseconds`, `microseconds`, or `nanoseconds`) to convert elapsed
+time to seconds for playback and UTC timestamps.
+`time_reference_attribute`, `coverage_start_attribute`, and
+`coverage_end_attribute` name optional root attributes used for UTC timestamps
+and coverage text. The bundled GOME-2 rule maps the sample's `GEODATA` and
+`OBSERVATIONS` arrays, including `angle_sample_index = 1`. The Sentinel-5P
+TROPOMI rule maps scanline-level `delta_time`, `satellite_latitude`,
+`satellite_longitude`, and `satellite_altitude` together with full-swath solar
+and viewing angles.
+
 When direction is encoded by the surrounding group instead of a pixel flag,
 list its ancestor names in `forward_groups` and `backward_groups`. GOME-1 uses
 this layout for separate scan-mode groups. The same fields can describe other
@@ -308,12 +329,14 @@ dimension scales are omitted from value labels. Data display controls apply
 when **Update** is clicked.
 
 The bundled GOME-2 Band 3 sample contains radiance channels, pixel centers, four
-footprint corners, and scan direction copied from a Level 1B product. The
-bundled Sentinel-5P source can index TROPOMI Level 1B radiance bands after you
-set its `root` to a local product directory. Their radiance arrays have time,
-scanline, ground-pixel, and spectral axes; the sibling `GEODATA` arrays provide
-pixel centers and four corners. These products do not contain a per-pixel
-forward/backward flag, so scan-direction controls are unavailable.
+footprint corners, scan direction, per-pixel elapsed time, sub-satellite
+position, satellite altitude, and scanner and solar/satellite viewing angles
+copied from a Level 1B product. The bundled Sentinel-5P source can index TROPOMI
+Level 1B radiance bands after you set its `root` to a local product directory.
+Their radiance arrays have time, scanline, ground-pixel, and spectral axes; the
+sibling `GEODATA` arrays provide pixel centers and four corners. These products
+do not contain a per-pixel forward/backward flag, so scan-direction controls are
+unavailable.
 
 ## Current limits
 

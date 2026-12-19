@@ -819,6 +819,49 @@ pub(super) fn draw_geo_figure_resolution_badge(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dear_app::imgui::Context;
+
+    fn satellite_source() -> GeoSource {
+        GeoSource {
+            selection: Selection {
+                file: 0,
+                path: "/radiance".into(),
+            },
+            shape: vec![2, 2],
+            geolocation: Geolocation {
+                latitude: "lat".into(),
+                longitude: "lon".into(),
+                latitude_bounds: None,
+                longitude_bounds: None,
+                projected: None,
+                scan_direction: None,
+                satellite: Some(SatelliteGeometry {
+                    pixel_latitude: "lat".into(),
+                    pixel_longitude: "lon".into(),
+                    delta_time: "delta_time".into(),
+                    subsatellite_latitude: "sub_lat".into(),
+                    subsatellite_longitude: "sub_lon".into(),
+                    altitude: "altitude".into(),
+                    scanner_angle: None,
+                    solar_zenith_angle: None,
+                    solar_azimuth_angle: None,
+                    satellite_zenith_angle: None,
+                    satellite_azimuth_angle: None,
+                    angle_sample_index: 0,
+                    time_reference_attribute: None,
+                    coverage_start_attribute: None,
+                    coverage_end_attribute: None,
+                }),
+                deduce_bounds: false,
+                default_time: 0,
+            },
+            has_pixel_bounds: false,
+            slice_axis_name: String::new(),
+            pinned_axis_name: String::new(),
+            slice_axis_tip: String::new(),
+            pinned_axis_tip: String::new(),
+        }
+    }
 
     #[test]
     fn geo_nearest_tooltip_uses_the_shared_hover_layout() {
@@ -876,5 +919,40 @@ mod tests {
             geo_hover_heading(&map_data(false, false, false)),
             "Map point"
         );
+    }
+
+    #[test]
+    fn satellite_mapping_does_not_reserve_a_globe_footer_row() {
+        let settings = Settings::load().unwrap();
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([900.0, 650.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let source = satellite_source();
+        let mut areas = None;
+        {
+            let ui = context.frame();
+            let _style = apply_gui_style(&ui, &settings);
+            ui.window("Geo layout")
+                .position([0.0, 0.0], Condition::Always)
+                .size([900.0, 650.0], Condition::Always)
+                .flags(WindowFlags::NO_TITLE_BAR)
+                .build(|| {
+                    let plain =
+                        geo_figure_layout(&ui, &settings, None, 0.0, GeoFigureKind::Globe).unwrap();
+                    let satellite =
+                        geo_figure_layout(&ui, &settings, Some(&source), 0.0, GeoFigureKind::Globe)
+                            .unwrap();
+                    areas = Some((plain.area, satellite.area));
+                });
+        }
+        context.end_frame();
+        let (plain, satellite) = areas.expect("layout was evaluated");
+        assert_eq!(plain, satellite);
     }
 }

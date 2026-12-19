@@ -8,12 +8,12 @@ The [guide](../docs/src/conformance.md) gives a shorter overview.
 
 | Catalog | Scope | Current coverage |
 | --- | --- | --- |
-| [CF 1.13 interpretation](standards/cf-1.13/README.md) | Workflows H5Jive actually provides, with explicit supported / partial / unsupported coverage | All 16 registered requirements have evidence, including independent checking of 14 exports with the pinned IOOS `cf:1.12` suite. Universal CF coverage is not the product goal |
+| [CF 1.13 interpretation](standards/cf-1.13/README.md) | Workflows H5Jive actually provides, with explicit supported / partial / unsupported coverage | All 17 registered requirements have evidence, including independent checking of 14 exports with the pinned IOOS `cf:1.12` suite. Universal CF coverage is not the product goal |
 | [HDF5 backend 1](standards/hdf5-backend-1/README.md) | Groups, links, supported datatypes, layouts/filters, typed attributes, guarded mutations, dimension scales, and copy safety | 11 scoped requirements with 16 named Rust checks and a 7-fixture independent HDF Group tool check. Not universal HDF5 validation |
 | [NetCDF model 1](standards/netcdf-model-1/README.md) | Classic/64-bit offset/CDF-5/NetCDF-4 containers, classic and enhanced model reads, user-defined type boundaries, metadata edits, fill/packing, and copy guard | 8 scoped requirements with 8 named Rust checks and a 9-fixture independent Unidata tool check. Not general NetCDF validation |
 | [Scientific numeric contract 1](scientific/numeric/README.md) | Missing markers, validity, exact integer masks, default fills, and physical export encoding | Implemented within the stated scope; execute checks to verify a revision |
 | [Reproducible export provenance](scientific/reproducibility/README.md) | H5Jive subset-export version, revision, timestamp, selection, source hashes, and mode-specific settings | 5 scoped requirements with named Rust checks and an independent real-product provenance check. Not arbitrary source-metadata validation |
-| [Independent reference validation](scientific/reference-validation/README.md) | Numerical reference behavior and independent ncdump recomputation of committed real-product statistics and exports | 6 scoped requirements with named Rust checks and a seven-fixture independent real-product adapter. Not NIST StRD certification or a universal dataset guarantee |
+| [Independent reference validation](scientific/reference-validation/README.md) | Numerical reference behavior and independent ncdump recomputation of committed real-product statistics, exports, and GOME-2 satellite geometry | 7 scoped requirements with named Rust checks and a seven-fixture independent real-product adapter. Not NIST StRD certification or a universal dataset guarantee |
 
 ## Verify a checkout
 
@@ -44,7 +44,7 @@ python3 conformance/verify.py hdf5-backend-1
 python3 conformance/verify.py netcdf-model-1
 ```
 
-`verify.py cf-1.13` executes 67 Rust checks (88 distinct named tests) plus the `ioos-json`
+`verify.py cf-1.13` executes 77 Rust checks (128 distinct named tests) plus the `ioos-json`
 adapter over 14 generated exports. The adapter invokes the pinned IOOS
 compliance-checker at `ioos/compliance-checker@d07d07732` with its latest
 available suite, `cf:1.12`; no `cf:1.13` checker suite exists. It parses the

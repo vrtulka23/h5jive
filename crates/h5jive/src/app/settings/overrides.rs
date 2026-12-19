@@ -22,6 +22,14 @@ pub(super) fn write_show_hidden_files_override(
     write_dipl_override(path, KEY, &enabled.to_string())
 }
 
+pub(super) fn write_globe_satellite_loop_override(
+    path: &std::path::Path,
+    enabled: bool,
+) -> std::io::Result<()> {
+    const KEY: &str = "viewer.views.globe.satellite_loop";
+    write_dipl_override(path, KEY, &enabled.to_string())
+}
+
 pub(super) fn write_profile_override(path: &std::path::Path, name: &str) -> std::io::Result<()> {
     write_dipl_override(path, "viewer.appearance.profile", &format!("\"{name}\""))
 }

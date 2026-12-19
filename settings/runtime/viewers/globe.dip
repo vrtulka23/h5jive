@@ -14,3 +14,13 @@ zoom_factor float = 1.12
 texture_error float = 0.5
 
 pinned_default str = "middle"
+
+satellite_radius_factor float = 1.14
+
+satellite_playback_duration float = 20
+
+satellite_loop bool = false
+
+satellite_max_samples int = 20000
+
+satellite_marker_radius int = 5

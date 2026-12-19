@@ -196,6 +196,11 @@ settings change their initial state or advanced behavior.
 | `viewer.views.globe.zoom_max` | `1024` | Globe maximum magnification |
 | `viewer.views.globe.texture_error` | `0.5 px` | Maximum background mesh interpolation error; smaller values increase mesh density |
 | `viewer.views.world_map.pinned_default` / `viewer.views.globe.pinned_default` | `middle` | Default leading-axis index (`start`, `middle`, or `end`) for geolocated 3D/4D datasets |
+| `viewer.views.globe.satellite_radius_factor` | `1.14` | Illustrative orbit radius as a multiple of globe radius; real altitude is shown in the readout |
+| `viewer.views.globe.satellite_playback_duration` | `20 s` | Wall-clock duration of one complete satellite swath playback |
+| `viewer.views.globe.satellite_loop` | `false` | Restart satellite playback from the beginning after reaching the end; also controlled by the **Loop** checkbox |
+| `viewer.views.globe.satellite_max_samples` | `20000` | Maximum valid satellite samples retained; larger swaths use deterministic uniform reservoir subsampling across the whole track |
+| `viewer.views.globe.satellite_marker_radius` | `5 px` | Satellite icon reference radius in logical pixels |
 | `viewer.export.format` | schema default | Default figure format for **Save current view...** |
 | `viewer.export.white_background` | schema default | Default background choice for exported figures |
 | `viewer.export.include_title` | schema default | Default title inclusion for exported figures |

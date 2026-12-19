@@ -86,5 +86,6 @@ impl App {
             .map_load_generation
             .fetch_add(1, Ordering::Relaxed);
         self.pane.geo.map_auto_fit_pending = false;
+        self.pane.geo.satellite_animation.reset_track();
     }
 }

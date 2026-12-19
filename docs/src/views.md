@@ -307,6 +307,27 @@ profile. The **Linear** / **Log** and **Auto** / **Quart** / **Custom** controls
 follow [Shared figure controls](#shared-figure-controls). Scan-direction buttons
 work as on the [world map](#world-map).
 
+When the dataset has a satellite mapping in DIPL—as the bundled GOME-2 example
+and Sentinel-5P TROPOMI products do—a compact **Satellite swath** bubble appears
+in the bottom-left corner of the globe figure. Click it to expand a compact,
+semi-transparent control bubble with **Pause**/**Play**, **Restart**, **Close**,
+a scrub slider, and a **Loop** checkbox, plus readouts for the current scanline,
+pixel, stored UTC time, altitude, sub-satellite and pixel positions, scanner
+angle, and solar/satellite zenith and azimuth angles. Playback runs through the
+swath once and stops at the end by default; enable **Loop** to repeat it. The
+bubble follows the figure size and trims optional detail on very small figures
+so it does not crowd the globe. The globe remains fully
+interactive for rotation and zoom while playback runs or is paused, and dragging
+on the bubble does not rotate the globe. The satellite icon uses a compressed
+illustrative orbit distance so it stays visible near the globe, while the
+expanded bubble reports real dataset values and declared units. The orbit trail,
+scan ray, satellite icon, and pixel target use paired dark/light contrast
+rendering so they stay visible over any colormap. Far-side icons are dimmed;
+the overlay and bubble are omitted from figure exports. Orbit distance,
+playback duration, looping, sample budget, and icon size are configurable under
+`viewer.views.globe`; see
+[Methodologies](methodologies.md#satellite-swath-animation).
+
 ## Large geospatial data
 
 For large geolocated datasets, the map and globe first show a labeled sampled

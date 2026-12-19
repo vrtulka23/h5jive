@@ -3,7 +3,7 @@
 This is a scoped, self-defined H5Jive contract for numerical reference behavior
 and independent recomputation of committed real-product workflows. It is not
 NIST StRD certification, arbitrary-precision arithmetic, or validation of
-arbitrary datasets. [requirements.json](requirements.json) defines six required
+arbitrary datasets. [requirements.json](requirements.json) defines seven required
 invariants with code and test links:
 
 | ID | Invariant | Check |
@@ -14,6 +14,7 @@ invariants with code and test links:
 | H5-REF-004 | ERA5 and GridMET native, series, and mosaic exports match independent array and coordinate recomputation | `independent-exports` |
 | H5-REF-005 | Real-product provenance matches independently computed source identity and settings | `independent-provenance` |
 | H5-REF-006 | GOME-2 discovery has a stable variable-path and metadata baseline | `gome2-baseline` |
+| H5-REF-007 | GOME-2 satellite geometry resolves through DIPL and yields a time-ordered track of real values with invalid altitudes filtered | `gome2-satellite-track` |
 
 ```sh
 python3 conformance/verify.py scientific-reference-validation
@@ -41,6 +42,8 @@ below `conformance/results/independent-real-products/`.
   `standard_name` values while preserving ordinary metadata such as `long_name`.
 - Source SHA-256 digests, byte sizes, canonical paths, and provenance settings
   are independently recomputed.
+- The GOME-2 satellite mapping resolves through the format rule and returns
+  real elapsed-time, position, altitude, and angle samples with declared units.
 
 ## Partial or deliberately limited
 

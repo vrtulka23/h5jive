@@ -90,6 +90,20 @@
       "checks": [
         "gome2-baseline"
       ]
+    },
+    {
+      "id": "H5-REF-007",
+      "level": "required",
+      "statement": "The committed GOME-2 sample resolves its satellite geometry through a DIPL mapping and reads a time-ordered track with real scanline/pixel, elapsed time, sub-satellite and pixel positions, positive altitudes, scanner angle, and solar/satellite angles; fill and non-positive altitude records are excluded and declared units and time reference are retained.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/satellite.rs",
+        "crates/data-source/src/geolocation.rs",
+        "crates/data-source/tests/reference_validation_conformance.rs"
+      ],
+      "checks": [
+        "gome2-satellite-track"
+      ]
     }
   ],
   "checks": [
@@ -176,6 +190,28 @@
       ],
       "expected_tests": [
         "real_product_gome2_discovery_has_stable_baseline"
+      ],
+      "test_files": [
+        "crates/data-source/tests/reference_validation_conformance.rs"
+      ]
+    },
+    {
+      "id": "gome2-satellite-track",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "reference_validation_conformance",
+        "gome2_satellite_track_matches_real_geolocation_and_metadata",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "gome2_satellite_track_matches_real_geolocation_and_metadata"
       ],
       "test_files": [
         "crates/data-source/tests/reference_validation_conformance.rs"

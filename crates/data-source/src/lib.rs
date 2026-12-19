@@ -34,6 +34,7 @@ mod metadata;
 mod model;
 mod numeric;
 use numeric::NumericMetadata;
+mod satellite;
 mod statistics;
 mod subset;
 pub use crs::{
@@ -72,6 +73,9 @@ pub use metadata::{
     MetadataFormat, MetadataKind, MetadataSnapshot,
 };
 pub use model::*;
+pub use satellite::{
+    read_satellite_track, SatelliteGeometry, SatelliteRule, SatelliteSample, SatelliteTrack,
+};
 pub use statistics::{DatasetAnalysis, DatasetDistribution, DatasetStatistics};
 pub use subset::{
     export_subset, export_subset_with_limits, export_subset_with_options, inspect_subset_product,
