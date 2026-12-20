@@ -1,8 +1,13 @@
 //! Keyed worker jobs with stale-result cancellation for views and plugins.
+//!
+//! Each slot runs at most one worker at a time and keeps only the newest
+//! pending request. Rapidly changing inputs therefore coalesce instead of
+//! accumulating threads and file descriptors that are still blocked in
+//! uncancellable setup work.
 use std::sync::{
     atomic::{AtomicU64, Ordering},
-    mpsc::{self, Receiver, TryRecvError},
-    Arc,
+    mpsc::{self, Receiver, Sender, TryRecvError},
+    Arc, Mutex, PoisonError,
 };
 
 /// Captured generation used by workers to reject results after a view reset.
@@ -25,10 +30,37 @@ impl GenerationToken {
     }
 }
 
+type JobTask<M> =
+    Box<dyn FnOnce(&(dyn Fn() -> bool + Sync), &(dyn Fn(M) -> bool + Sync)) + Send + 'static>;
+
+struct PendingJob<M> {
+    expected: u64,
+    replacement: bool,
+    sender: Sender<M>,
+    task: JobTask<M>,
+}
+
+struct ExecutorState<M> {
+    pending: Option<PendingJob<M>>,
+    worker_alive: bool,
+    shutdown: bool,
+}
+
+impl<M> Default for ExecutorState<M> {
+    fn default() -> Self {
+        Self {
+            pending: None,
+            worker_alive: false,
+            shutdown: false,
+        }
+    }
+}
+
 struct JobSlot<K, M> {
     active: Option<(K, Receiver<M>)>,
     generation: Arc<AtomicU64>,
     cancelled_key: Option<K>,
+    executor: Arc<Mutex<ExecutorState<M>>>,
 }
 
 impl<K, M> Default for JobSlot<K, M> {
@@ -37,7 +69,48 @@ impl<K, M> Default for JobSlot<K, M> {
             active: None,
             generation: Arc::new(AtomicU64::new(0)),
             cancelled_key: None,
+            executor: Arc::new(Mutex::new(ExecutorState::default())),
         }
+    }
+}
+
+impl<K, M> Drop for JobSlot<K, M> {
+    fn drop(&mut self) {
+        self.generation.fetch_add(1, Ordering::Relaxed);
+        let mut executor = self.executor.lock().unwrap_or_else(PoisonError::into_inner);
+        executor.pending = None;
+        executor.shutdown = true;
+    }
+}
+
+fn run_jobs<M: Send + 'static>(executor: Arc<Mutex<ExecutorState<M>>>, generation: Arc<AtomicU64>) {
+    loop {
+        let pending = {
+            let mut state = executor.lock().unwrap_or_else(PoisonError::into_inner);
+            if state.shutdown {
+                state.worker_alive = false;
+                return;
+            }
+            let Some(pending) = state.pending.take() else {
+                state.worker_alive = false;
+                return;
+            };
+            pending
+        };
+        let PendingJob {
+            expected,
+            replacement: _,
+            sender,
+            task,
+        } = pending;
+        let cancelled = || generation.load(Ordering::Relaxed) != expected;
+        let publish_generation = Arc::clone(&generation);
+        let publish = move |event: M| {
+            publish_generation.load(Ordering::Relaxed) == expected && sender.send(event).is_ok()
+        };
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            task(&cancelled, &publish);
+        }));
     }
 }
 
@@ -49,34 +122,59 @@ impl<K: Send + Clone + 'static, M: Send + 'static> JobSlot<K, M> {
             + Send
             + 'static,
     ) {
-        self.cancel();
+        let replacement = self.active.is_some();
+        self.cancel_inner(true);
         self.cancelled_key = None;
         let generation = Arc::clone(&self.generation);
         let expected = generation.load(Ordering::Relaxed);
         let (sender, receiver) = mpsc::channel();
-        std::thread::spawn(move || {
-            let cancelled = || generation.load(Ordering::Relaxed) != expected;
-            let publish_generation = Arc::clone(&generation);
-            let publish_sender = sender.clone();
-            let publish = move |event: M| {
-                publish_generation.load(Ordering::Relaxed) == expected
-                    && publish_sender.send(event).is_ok()
-            };
-            let final_event = worker(&cancelled, &publish);
+        let publish_sender = sender.clone();
+        let task: JobTask<M> = Box::new(move |cancelled, publish| {
+            let final_event = worker(cancelled, publish);
             if !cancelled() {
                 let _ = sender.send(final_event);
             }
         });
+        let spawn = {
+            let mut executor = self.executor.lock().unwrap_or_else(PoisonError::into_inner);
+            executor.pending = Some(PendingJob {
+                expected,
+                replacement,
+                sender: publish_sender,
+                task,
+            });
+            if executor.worker_alive {
+                false
+            } else {
+                executor.worker_alive = true;
+                true
+            }
+        };
         self.active = Some((key, receiver));
+        if spawn {
+            let executor = Arc::clone(&self.executor);
+            std::thread::Builder::new()
+                .name("h5jive-job".into())
+                .spawn(move || run_jobs(executor, generation))
+                .expect("failed to spawn keyed background job");
+        }
     }
 
     fn cancel(&mut self) -> bool {
+        self.cancel_inner(false)
+    }
+
+    fn cancel_inner(&mut self, clear_pending: bool) -> bool {
         let was_active = self.active.is_some();
         if let Some((key, _)) = &self.active {
             self.cancelled_key = Some(key.clone());
         }
         self.generation.fetch_add(1, Ordering::Relaxed);
         self.active = None;
+        let mut executor = self.executor.lock().unwrap_or_else(PoisonError::into_inner);
+        if clear_pending || executor.pending.as_ref().is_some_and(|job| job.replacement) {
+            executor.pending = None;
+        }
         was_active
     }
 
@@ -314,6 +412,138 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         panic!("worker did not finish");
+    }
+
+    #[test]
+    fn rapid_replacement_coalesces_to_one_worker_and_the_latest_request() {
+        use std::sync::{atomic::AtomicUsize, Barrier};
+
+        let mut jobs = BackgroundJob::<usize, usize>::default();
+        let active = Arc::new(AtomicUsize::new(0));
+        let max_active = Arc::new(AtomicUsize::new(0));
+        let runs = Arc::new(AtomicUsize::new(0));
+        let first_started = Arc::new(Barrier::new(2));
+        let release_first = Arc::new(Barrier::new(2));
+
+        let active_worker = Arc::clone(&active);
+        let max_worker = Arc::clone(&max_active);
+        let runs_worker = Arc::clone(&runs);
+        let started_worker = Arc::clone(&first_started);
+        let release_worker = Arc::clone(&release_first);
+        jobs.start(0, move |_| {
+            runs_worker.fetch_add(1, Ordering::SeqCst);
+            let running = active_worker.fetch_add(1, Ordering::SeqCst) + 1;
+            max_worker.fetch_max(running, Ordering::SeqCst);
+            started_worker.wait();
+            release_worker.wait();
+            active_worker.fetch_sub(1, Ordering::SeqCst);
+            Ok(0)
+        });
+        first_started.wait();
+        assert_eq!(active.load(Ordering::SeqCst), 1);
+
+        for key in 1..64 {
+            let active_worker = Arc::clone(&active);
+            let max_worker = Arc::clone(&max_active);
+            let runs_worker = Arc::clone(&runs);
+            jobs.start(key, move |_| {
+                runs_worker.fetch_add(1, Ordering::SeqCst);
+                let running = active_worker.fetch_add(1, Ordering::SeqCst) + 1;
+                max_worker.fetch_max(running, Ordering::SeqCst);
+                active_worker.fetch_sub(1, Ordering::SeqCst);
+                Ok(key)
+            });
+        }
+        assert_eq!(
+            active.load(Ordering::SeqCst),
+            1,
+            "replacement requests must wait for the running worker"
+        );
+        release_first.wait();
+
+        let mut completed = None;
+        for _ in 0..1000 {
+            if let Some(result) = jobs.poll("worker stopped") {
+                completed = Some(result);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let (key, result) = completed.expect("latest queued job did not finish");
+        assert_eq!(key, 63);
+        assert_eq!(result.unwrap(), 63);
+        assert_eq!(
+            runs.load(Ordering::SeqCst),
+            2,
+            "only the running request and the latest queued request should execute"
+        );
+        assert_eq!(
+            max_active.load(Ordering::SeqCst),
+            1,
+            "a job slot must never run two workers concurrently"
+        );
+    }
+
+    #[test]
+    fn cancellation_discards_queued_work_behind_a_running_worker() {
+        use std::sync::{atomic::AtomicUsize, Barrier};
+
+        let mut jobs = BackgroundJob::<usize, usize>::default();
+        let runs = Arc::new(AtomicUsize::new(0));
+        let first_started = Arc::new(Barrier::new(2));
+        let release_first = Arc::new(Barrier::new(2));
+        let first_finished = Arc::new(Barrier::new(2));
+
+        let runs_worker = Arc::clone(&runs);
+        let started_worker = Arc::clone(&first_started);
+        let release_worker = Arc::clone(&release_first);
+        let finished_worker = Arc::clone(&first_finished);
+        jobs.start(0, move |_| {
+            runs_worker.fetch_add(1, Ordering::SeqCst);
+            started_worker.wait();
+            release_worker.wait();
+            finished_worker.wait();
+            Ok(0)
+        });
+        first_started.wait();
+        for key in 1..8 {
+            let runs_worker = Arc::clone(&runs);
+            jobs.start(key, move |_| {
+                runs_worker.fetch_add(1, Ordering::SeqCst);
+                Ok(key)
+            });
+        }
+        jobs.cancel();
+        release_first.wait();
+        first_finished.wait();
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+        assert!(jobs.poll("worker stopped").is_none());
+    }
+
+    #[test]
+    fn cancelling_a_started_job_still_runs_its_worker_without_publishing() {
+        use std::sync::{atomic::AtomicBool, Barrier};
+        use std::time::{Duration, Instant};
+
+        let mut jobs = BackgroundJob::<usize, usize>::default();
+        let gate = Arc::new(Barrier::new(2));
+        let worker_gate = Arc::clone(&gate);
+        let ran = Arc::new(AtomicBool::new(false));
+        let worker_ran = Arc::clone(&ran);
+        jobs.start(1, move |_| {
+            worker_gate.wait();
+            worker_ran.store(true, Ordering::Release);
+            Ok(7)
+        });
+        assert!(jobs.cancel());
+        assert!(!jobs.is_busy());
+        gate.wait();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !ran.load(Ordering::Acquire) {
+            assert!(Instant::now() < deadline, "started worker did not run");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(jobs.poll("worker stopped").is_none());
     }
 
     #[test]

@@ -46,6 +46,7 @@ impl App {
             return;
         }
         self.pane.spectral.job.reset();
+        self.pane.spectral.reset_navigation();
         let keep_map_job = matches!(self.pane.view, ViewMode::WorldMap | ViewMode::Globe)
             && matches!(view, ViewMode::WorldMap | ViewMode::Globe);
         self.pane
@@ -670,10 +671,10 @@ impl App {
                 _ => None,
             }
         });
-        let selected_rgb = self.session.selection.as_ref().is_some_and(|selection| {
-            self.session.files[selection.file].derived_semantics(&selection.path)
-                == Some(h5jive_data::DerivedSemantics::Rgb)
-        });
+        let selected_rgb = self.selected_rgb_composite();
+        if selected_rgb && matches!(self.pane.view, ViewMode::Profiles1d | ViewMode::Spatial3d) {
+            self.switch_view(ViewMode::Slice2d);
+        }
         if selection_changed && selected_shape.is_some() {
             let mut first_is_time = self
                 .pane
@@ -720,6 +721,13 @@ impl App {
             self.pane.volume.draft_opacity = self.pane.volume.opacity;
             self.pane.table_column_page = 0;
         }
+    }
+
+    pub(in crate::app) fn selected_rgb_composite(&self) -> bool {
+        self.session.selection.as_ref().is_some_and(|selection| {
+            self.session.files[selection.file].derived_semantics(&selection.path)
+                == Some(h5jive_data::DerivedSemantics::Rgb)
+        })
     }
 
     pub(in crate::app) fn sync_dual_active_from_selection(&mut self) {

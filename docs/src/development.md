@@ -34,6 +34,11 @@
   shell delegates state to cohesive groups in `app/view_state.rs`: session,
   workspace, dataset inspector, 2D heatmap/slice, profile, volume, and
   geospatial state. Add fields to the owning group rather than to `App`.
+  Keyed job slots execute at most one worker at a time and retain only the
+  newest pending request. Rapid input changes coalesce instead of spawning a
+  thread per replacement, preventing uncancellable setup work such as opening
+  dataset files from accumulating open descriptors. Dropping a slot cancels
+  its running work and discards queued requests.
 - `crates/h5jive/src/plugins/` contains optional Plugin Lab tools. See
   [Plugin Lab](plugin-lab.md) for the extension contract and demo. Plugins use
   `h5jive-data` for format-specific work and the shared job and notice APIs for

@@ -94,8 +94,19 @@ fn forwarded_x11_uses_event_driven_paced_redraws_without_vsync() {
 fn non_array_datasets_enable_only_data_and_metadata_views() {
     for mode in ViewMode::ALL {
         assert_eq!(
-            mode.available_for(true, true, false, false),
+            mode.available_for(true, true, false, false, false),
             matches!(mode, ViewMode::Data | ViewMode::Metadata),
+            "{mode:?}"
+        );
+    }
+}
+
+#[test]
+fn rgb_composites_disable_profiles_and_3d_projection() {
+    for mode in ViewMode::ALL {
+        assert_eq!(
+            mode.available_for(true, true, true, true, true),
+            !matches!(mode, ViewMode::Spatial3d | ViewMode::Profiles1d),
             "{mode:?}"
         );
     }

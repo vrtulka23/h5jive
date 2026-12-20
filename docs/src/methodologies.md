@@ -589,15 +589,9 @@ highest percentage allowed by the compiled ceiling and notes that lifting the
 ceiling is required for 100%. Sampling keeps the axis-strided sample grid and
 does not change statistics or export data.
 
-Virtual RGB composites use the same 3D camera, crop, and resolution policy, but
-render as a planar row/column image. The leading `RGB channel` axis is fixed and
-hidden, rows and columns remain on the planar axes, and only row/column range
-cropping is offered. The loader samples the planar region within
-`viewer.views.spatial_3d.preview_max_voxels` and renders each sample with the
-configured RGB stretch and fill color. The renderer composites the resulting
-display RGBA directly; scalar colormaps, colorbars, logarithmic range mapping,
-value visibility filters, ordinary-voxel opacity, special-cell search, and depth
-shading do not apply to RGB composites.
+Virtual RGB composites are not offered in the 3D projection. Selecting an RGB
+composite while the 3D view is active switches to the 2D slice; use the 2D
+slice, World map, or Globe view for RGB composites.
 
 The 3D hover picker follows the same perspective ray, voxel boundaries, and
 fine-over-coarse layer precedence as rendering. It selects the outermost voxel
@@ -609,20 +603,14 @@ precision instead of reporting the renderer's f32 copy. Source indexes respect
 axis remapping, crops, and the pinned fourth dimension. Sampled previews map
 the display voxel back to the preview loader's source sample and label it as
 sampled; they do not imply native resolution between samples.
-For an RGB composite, the picker reports the direct display `R`, `G`, and `B`
-values and the planar row/column source coordinates; the fixed channel axis is
-not shown.
 
-The 3D tooltip uses the shared structured value layout: the heading is
+Scalar 3D tooltips use the shared structured value layout: the heading is
 `Outer voxel` or `Sampled outer voxel`, followed by `Value:`, an optional
 `Unit:`, X/Y/Z lines containing the source index and the axis label with its
 cached coordinate value and enabled unit when available, and then any pinned
 coordinates. Pinned coordinates retain the same `Pinned: <axis> <index>
 (<value>)` structure. Coordinate values may appear after the asynchronous
 coordinate read completes; until then the line keeps the source index.
-RGB tooltips instead use the heading `RGB display color` or
-`Sampled RGB display color` with the displayed `R`, `G`, and `B` values and only
-the visible planar coordinates.
 
 `viewer.views.spatial_3d.hover_tooltip` defaults to `true`. Hover details are
 always suppressed while any figure mouse button is down, during wheel zoom,
@@ -660,8 +648,23 @@ session-scoped: closing the source removes them, and they are not stored in the
 file. Reopening or reloading the source recreates automatic entries and
 preserves session recipes that remain valid after a write.
 
-Built-in operations require a numeric `[band, row, column]` cube and shared
+Product recipes that read from several source cubes keep their canonical path
+anchored at a participating source (the first RGB channel or the positive
+normalized-difference source) and percent-encode each source path argument.
+Only unreserved ASCII bytes (`A-Z`, `a-z`, `0-9`, `-`, `.`, `_`, `~`) are left
+literal; every other byte is written as uppercase `%XX`.
+
+Single-cube derived entries appear under a virtual `Derived` group beside the
+source dataset. Multi-cube product entries from compatible spectral cubes appear
+in one root-level virtual `Derived` group at `/@h5jive/views`; the tree entry
+keeps the recipe's canonical source-anchored path, while the group is shared by
+all participating cubes.
+
+Built-in operations require numeric `[band, row, column]` cubes and shared
 spatial coordinates; band-varying latitude/longitude arrays are rejected.
+Multi-source recipes additionally require every participating source cube to
+have the same row and column shape and compatible spatial coordinates before
+any pixels are read.
 Source values are read with physical encoding and existing missing markers, and
 derived results are computed without interpolation, smoothing, or resampling.
 No derived file is written; an explicit figure export creates an output image.
@@ -670,32 +673,49 @@ No derived file is written; an explicit figure export creates an output image.
 
 The `rgb` operation takes three zero-based band indices and produces a
 `[3, row, column]` dataset with an `RGB channel` leading axis. The `rgb_named`
-operation takes a display label followed by the same three band indices so
-automatic spectral presets keep their configured names in the Derived tree
-(for example `True Color [2, 1, 0]`). Both operations preserve the source
-`units` attribute and read each band region on demand. A pixel is valid only
-when all three channels are present and finite; otherwise the pixel is missing
-in every channel.
+operation adds a display label, and `rgb_product` adds a label plus three
+`(source dataset, band index)` pairs so channels can come from different
+compatible cubes. Product recipes preserve the anchor source `units` attribute,
+expose a `source_datasets` attribute listing the distinct participating cubes,
+and validate every source before reading. Named products keep their configured
+names in the Derived tree (for example `True Color [2, 1, 0]`). A pixel is valid
+only when all three channels are present and finite; otherwise the pixel is
+missing in every channel.
 
-RGB rendering is display-only. In the 2D slice, H5Jive loads bounded overviews
-within the visible row/column bounds up to `viewer.views.slice_2d.max_cells`
-using the channel projections. In the World map and Globe, it loads each
-channel over the display point budget, verifies that the three layouts have the
-same point count, latitude/longitude, and special-value masks, and rejects
-non-collocated channels. Derived map planes bypass the on-disk native map-plane
-cache. Cancellation is honored while reading channels and while rendering.
+RGB rendering is display-only and available in the 2D slice, World map, and
+Globe. The 1D profile and 3D projection entries are disabled for RGB selections;
+selecting an RGB composite while either view is active switches to the 2D
+slice. In the 2D slice, H5Jive uses the same Adaptive/Fixed resolution policy,
+sample grid, top-right resolution bubble, and passive axes as scalar slices (no
+axis context menus, highlighting, or side switching). Adaptive follows zoom and
+uses `viewer.views.slice_2d.max_cells` and `cell_size`; Fixed requests the
+configured percentage of native row/column cells through the compiled slice
+ceiling. The bubble reports `Loading`, `Native`, `Overview`, or `Failed` with
+the current sample or cell dimensions, and it shares the slice resolution
+controls. RGB tick labels use the source row/column coordinate names and clamp
+the right-edge label inside the plot, matching scalar 2D slices. The 2D plot
+frame is fitted to the native row/column aspect ratio after accounting for axis
+insets and centered within the available panel, so pixels keep a 1:1 display
+aspect instead of stretching to the panel while the unconstrained axis keeps
+equal blank margins; the vertical and horizontal axes use the source row and
+column labels, not the leading `RGB channel` dimension. A right-hand column
+mirrors the scalar 2D zoom controls with `Zoom reset` and `<`/`>` zoom-out and
+zoom-in buttons around the current magnification label; wheel and button
+zoom-out both clamp at the full source extent, so the image cannot be shrunk
+past its complete row/column range. Zoom and pan navigation is debounced until
+it settles, and keyed RGB loader jobs coalesce replacements to a single active
+worker, so rapid gestures do not accumulate file readers. This is fixed
+presentation behavior with no DIP setting and does not resample or change
+derived samples or statistics. In the World map and Globe, H5Jive
+loads each channel over the display point budget, verifies
+that the three layouts have the same point count, latitude/longitude, and
+special-value masks, and rejects non-collocated channels. Derived map planes
+bypass the on-disk native map-plane cache. Cancellation is honored while
+reading channels and while rendering.
 
-In the 3D projection, H5Jive loads the cropped `[row, column]` region into a
-bounded 2D sample grid using the active Adaptive/Fixed resolution policy and
-`viewer.views.spatial_3d.preview_max_voxels` (subject to the compiled resource
-ceiling). The composite is drawn as a fixed planar row/column image: the channel
-axis is hidden and pinned at channel 0, while rows and columns cannot be
-remapped to other axes. The renderer and hover picker consume the rendered RGBA
-pixels directly. They do not apply the scalar data colormap, colorbar,
-logarithmic range, value-visibility filters, ordinary-voxel opacity, special-cell
-search, or depth shading. Missing pixels retain the configured fill color and
-alpha. Rotation and the projection presets still orient the plane in 3D, and
-row/column crops refine the sampled source region.
+The internal planar RGB volume kernel and its picking tests remain in the
+repository for regression coverage, but the kernel is not exposed through the
+3D projection view selector.
 
 Each channel is stretched independently between the configured lower and upper
 percentiles (linear-interpolated quantiles over samples valid in all three
@@ -709,12 +729,15 @@ changes.
 ### Normalized difference
 
 The `normalized_difference` operation computes `(A - B) / (A + B)` from two
-distinct bands using physical source values. If the direct sum or difference
-overflows, the implementation falls back to scaling both operands by
-`max(|A|, |B|)` before subtracting and adding. If either operand is missing or
-nonfinite, if the result is nonfinite, or if the denominator is zero, the
-output sample is missing. The result declares units `1` and records the formula
-in its `formula` attribute.
+distinct bands using physical source values. The `normalized_difference_product`
+operation takes two `(source dataset, band index)` pairs so `A` and `B` can come
+from different compatible cubes; it validates every participating source before
+reading and lists the distinct sources in its `source_datasets` attribute. If
+the direct sum or difference overflows, the implementation falls back to
+scaling both operands by `max(|A|, |B|)` before subtracting and adding. If
+either operand is missing or nonfinite, if the result is nonfinite, or if the
+denominator is zero, the output sample is missing. The result declares units
+`1` and records the formula in its `formula` attribute.
 With NIR as `A` and red as `B`, this is NDVI only for reflectance inputs; it is
 not a general vegetation-index calculator.
 
@@ -730,6 +753,16 @@ coordinates and converted to nm; every band wavelength must be finite and
 positive. Malformed or unreadable wavelength metadata skips automatic entries
 for that cube rather than failing file open.
 
+Cubes with compatible spatial dimensions and coordinates are grouped before
+matching. A group with one cube produces single-source `rgb_named` and
+`normalized_difference` entries under that cube's `Derived` group. A group with
+several compatible cubes, such as VNIR and SWIR files in one EnMAP product,
+searches their combined bands and produces `rgb_product` and
+`normalized_difference_product` entries under the root `Derived` group at
+`/@h5jive/views`. A channel or operand can therefore come from a sibling cube
+when the band is absent from the anchor cube. Cubes with incompatible spatial
+grids stay separate and keep their own single-source entries.
+
 Settings live at product level under `viewer.spectral`, not under a specific
 view. Each enabled entry in `viewer.spectral.rgb_presets` defines one named RGB
 composite by its red, green, and blue target wavelengths. The bundled defaults
@@ -744,14 +777,17 @@ are:
 | `moisture_false_color` | Moisture False Color | 1600 nm | 842 nm | 665 nm |
 
 For each preset, the nearest band within `wavelength_tolerance` (30 nm by
-default) is selected independently for red, green, and blue. When all three
-match, H5Jive adds a `rgb_named` entry such as `True Color [2, 1, 0]`. A generic
-RGB fallback is not added when a named preset already matched. ENVI and GeoTIFF
-cubes with exactly three bands and no wavelength match fall back to generic
-bands `0`, `1`, and `2`. A separate normalized-difference entry uses
-`red_wavelength` (658 nm) as `B` and `nir_wavelength` (847 nm) as `A` when both
-match and differ. No other fallbacks, cross-file band selection, neighborhood
-filters, or expression evaluation are implemented.
+default) is selected independently for red, green, and blue from the group's
+combined bands, preferring a single cube when all three bands are present
+there. When all three match, H5Jive adds a `rgb_product` entry such as
+`True Color [2, 1, 0]` (or the single-source `rgb_named` form for a one-cube
+group). A generic RGB fallback is not added when a named preset already
+matched. ENVI and GeoTIFF cubes with exactly three bands and no wavelength
+match fall back to generic bands `0`, `1`, and `2` only when no product recipe
+matched. A separate normalized-difference entry uses `red_wavelength` (658 nm)
+as `B` and `nir_wavelength` (847 nm) as `A` from the group's combined bands when
+both match and differ. No other fallbacks, neighborhood filters, or expression
+evaluation are implemented.
 
 Add or override presets in `settings/user/overrides.dip`; no Rust change is
 needed. An empty `label` uses the DIPL map key. For example:
@@ -779,8 +815,9 @@ Virtual, on-the-fly evaluation is the current and default model. It reads only
 the requested region, avoids duplicating large cubes on disk, cannot become
 stale relative to its source, and keeps derived definitions inspectable from
 source metadata. Its cost is repeated computation: each zoom or pan in RGB
-re-reads the visible source region and recomputes quantiles and the stretch,
-and each normalized-difference request reads both source bands.
+re-reads the visible source region and recomputes quantiles and the stretch
+after navigation settles, with intervening requests coalesced to the latest
+gesture, and each normalized-difference request reads both source bands.
 
 Precalculated (materialized) derived datasets could amortize repeated scans or
 support expensive operations that do not fit interactive region reads. They are
@@ -794,19 +831,26 @@ a repeated-read bottleneck.
 ### Limitations
 
 - Only numeric `[band, row, column]` cubes with shared spatial coordinates are
-  supported; band-varying coordinates, cross-file bands, and non-2D spatial
-  layouts are rejected.
+  supported; band-varying coordinates and non-2D spatial layouts are rejected.
+  Multi-cube product recipes additionally require every participating cube to
+  have matching row/column dimensions and compatible spatial coordinates.
 - No interpolation, gap filling, resampling, reprojection, or neighborhood
   filtering is performed.
 - Derived datasets cannot be edited or written. Their values can be inspected
   in Data and Statistics; RGB entries render as composites in 2D, World map,
-  Globe, and the 3D projection, while scalar derived datasets also open in those
-  views like native datasets.
-- 3D RGB composites are fixed planar row/column images, not color volumes: the
-  leading channel axis cannot be remapped or pinned to a different channel, and
-  the scalar visibility, opacity, colorbar, and depth-shading controls are not
-  available. Use the 2D, 3D, map, or globe resolution controls to trade detail
-  for responsiveness.
+  and Globe, while scalar derived datasets also open in 1D profiles and the 3D
+  projection like native datasets. RGB composites are display-only images:
+  their 1D-profile and 3D-projection entries are disabled, and selecting one
+  while either view is active switches to the 2D slice. The internal planar
+  RGB volume kernel and its tests remain in the repository for regression
+  coverage, but it is not exposed through the 3D projection view selector.
+- The 2D RGB slice shares the Adaptive/Fixed resolution control with scalar
+  slices; the map and globe use their display point budgets. RGB composites do
+  not provide scalar visibility, opacity, colorbar, or depth-shading controls.
+  Use the 2D, map, or globe resolution controls to trade detail for
+  responsiveness. The 2D RGB plot frame preserves the native pixel aspect, so
+  equal blank panel margins remain on the unconstrained axis when the panel and
+  image aspect ratios differ.
 - RGB display stretches are presentation choices and can change with zoom,
   region, percentiles, gamma, and the active data color profile. They are not
   scientific values.
@@ -850,10 +894,10 @@ when it is absent or blank, with available `units` appended in parentheses.
 The 2D, 3D, world-map, and globe figures show the value label in a rounded
 upper-left overlay bubble opposite the resolution badge. The value name and
 units are separate lines, with no parentheses around the units; the scalar 3D
-value badge retains the dataset long name and units, while an RGB composite shows
-`RGB composite` without scalar units. Coordinate metadata remains in control and
-voxel hover tooltips. Coordinate units discovered by the backend
-are appended to 2D and profile figure axis names. 3D scene axes use short
+value badge retains the dataset long name and units. RGB composites are
+display-only images and omit the scalar value badge. Coordinate metadata
+remains in control and voxel hover tooltips. Coordinate units discovered by the
+backend are appended to 2D and profile figure axis names. 3D scene axes use short
 coordinate names with X/Y/Z prefixes (for example `X: day`, `Y: lat`,
 `Z: lon`), including saved 3D figures. This is a presentation choice and
 changes no coordinates, samples or statistics. Tick
@@ -1027,12 +1071,15 @@ masks, and derived statistics are unchanged. Implementation:
   `cell_size` display cap so higher Fixed percentages request more cells even
   on a small panel. The fixed slider stops at the highest percentage allowed
   by the compiled ceiling and notes that lifting the ceiling is required for
-  100%.
+  100%. RGB composites use the same resolution state, bubble, and sample-grid
+  rules. Their plot frame uses the active palette background with transparent
+  axis backgrounds, matching scalar 2D slices, and the physical right-edge
+  horizontal tick label is clamped inside the plot and aligned with the table
+  end.
 - **Volumes (3D):** perspective raycast, native or bounded sampled volume,
   opacity and depth dimming, and special-value visibility independent of the
-  ordinary-value opacity. Virtual RGB composites are planar true-color images
-  carried as direct display RGBA, without scalar color mapping, opacity, depth
-  dimming, or special-value searches.
+  ordinary-value opacity. RGB composites are not offered in this view; the
+  internal planar true-color kernel remains for regression coverage only.
 - **Maps and globes:** points, pixel edges, or filled footprints; regular-grid
   geographic footprints are deduced only when the format enables
   `deduce_bounds`, while supported projected grids use declared interval bounds, or explicitly
@@ -1203,8 +1250,10 @@ timing, notices, and file publication in `app/export.rs`.
 | Map footprint and reduced-detail aggregation | `crates/h5jive/src/core/geospatial.rs`, `crates/h5jive/src/app/inspector/views/world_map/data.rs` |
 | Virtual derived recipes, plans, and on-demand reads | `crates/data-source/src/derived/mod.rs` |
 | Spectral wavelength discovery and preset matching | `crates/data-source/src/derived/spectral.rs` |
-| Virtual RGB channel reads, stretch, and 2D view | `crates/h5jive/src/core/spectral.rs`, `crates/h5jive/src/rendering/rgb.rs`, `crates/h5jive/src/app/inspector/views/spectral.rs` |
-| Virtual RGB 3D planar rendering and picking | `crates/h5jive/src/core/model.rs`, `crates/h5jive/src/rendering/volume.rs`, `crates/h5jive/src/app/inspector/views/spatial3d/mod.rs`, `crates/h5jive/src/app/inspector/views/spatial3d/controls.rs` |
+| Virtual RGB channel reads, stretch, and 2D view (including resolution bubble, plot styling, centered aspect fitting, right-side zoom controls with full-extent clamping, and coalesced navigation loading) | `crates/h5jive/src/core/spectral.rs`, `crates/h5jive/src/rendering/rgb.rs`, `crates/h5jive/src/app/background_job.rs`, `crates/h5jive/src/app/inspector/views/spectral.rs`, `crates/h5jive/src/app/inspector/views/slice2d/mod.rs`, `crates/h5jive/src/app/inspector/views/slice2d/layout.rs` |
+| Automatic spectral grouping and cross-cube product recipes | `crates/data-source/src/derived/spectral.rs`, `crates/data-source/src/derived/mod.rs` |
+| RGB view availability and 1D/3D fallback | `crates/h5jive/src/app/settings.rs`, `crates/h5jive/src/app/inspector/jobs.rs`, `crates/h5jive/src/app/shell/layout.rs` |
+| Internal planar RGB volume kernel (not exposed in 3D projection) | `crates/h5jive/src/core/model.rs`, `crates/h5jive/src/rendering/volume.rs`, `crates/h5jive/src/app/volume_raycast.rs`, `crates/h5jive/src/app/inspector/views/spatial3d/tests.rs` |
 | Virtual derived map/globe channel loading | `crates/h5jive/src/core/geospatial.rs`, `crates/h5jive/src/app/inspector/views/geo_figure.rs` |
 | Shared map/globe figure orchestration and resolution badge | `crates/h5jive/src/app/inspector/views/geo_figure.rs` |
 | Colorbar rendering, range modes, shared statistics reuse, value badge, and side-legend geometry | `crates/h5jive/src/app/inspector/views/colorbar.rs`, `crates/h5jive/src/app/inspector/jobs.rs`, `crates/h5jive/src/app/view_state.rs`, `crates/h5jive/src/app/inspector/views/figure_layout.rs` |

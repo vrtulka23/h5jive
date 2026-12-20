@@ -4,7 +4,7 @@ mod layout;
 
 pub(crate) use layout::*;
 
-fn with_plot_axis_style<R>(
+pub(crate) fn with_plot_axis_style<R>(
     plot_ui: &PlotUi<'_>,
     idle_plot_bg: [f32; 4],
     axis_hover: [f32; 4],
@@ -393,25 +393,8 @@ impl App {
         let x_inverted = self
             .coordinate_axes_for(selection)
             .is_some_and(|axes| coordinate_is_descending(axes.get(slice.column_axis)));
-        let passive_axis_flags =
-            AxisFlags::NO_MENUS | AxisFlags::NO_HIGHLIGHT | AxisFlags::NO_SIDE_SWITCH;
-        let interaction_flags = if captured {
-            AxisFlags::LOCK
-        } else {
-            AxisFlags::NONE
-        };
-        let x_flags = if x_inverted {
-            AxisFlags::INVERT
-        } else {
-            AxisFlags::NONE
-        } | passive_axis_flags
-            | interaction_flags;
-        let y_flags = if self.settings.heatmap_invert_row_axis {
-            AxisFlags::INVERT
-        } else {
-            AxisFlags::NONE
-        } | passive_axis_flags
-            | interaction_flags;
+        let x_flags = plot_axis_flags(x_inverted, captured);
+        let y_flags = plot_axis_flags(self.settings.heatmap_invert_row_axis, captured);
         let tick_key = HeatmapRangeKey {
             version: self.dataset_version(selection.file),
             file: selection.file,
@@ -450,7 +433,12 @@ impl App {
                 AxisTickLabel::new(index, &label).centered(ui)
             })
             .collect::<Vec<_>>();
-        let x_label_refs = x_labels.iter().map(String::as_str).collect::<Vec<_>>();
+        let x_edge_slot = edge_x_tick_slot(x_labels.len(), x_inverted);
+        let x_edge_label = x_edge_slot.map(|slot| x_labels[slot].clone());
+        let mut x_label_refs = x_labels.iter().map(String::as_str).collect::<Vec<_>>();
+        if let Some(slot) = x_edge_slot {
+            x_label_refs[slot] = " ";
+        }
         let y_label_refs = y_labels.iter().map(String::as_str).collect::<Vec<_>>();
         let title = format!("##heatmap-{}-{}-{slice:?}", selection.file, selection.path);
         let full_limits = [0.0, columns as f64, 0.0, rows as f64];
@@ -466,6 +454,7 @@ impl App {
         let mut render_badge: Option<(&'static str, String, [f32; 2], [f32; 2])> = None;
         let mut plot_hovered = false;
         let mut hover_text: Option<String> = None;
+        let mut edge_x_geometry: Option<(f32, f32, f32, f32)> = None;
         let draw_plot = || {
             plot_ui.with_plot_setup(
                 &title,
@@ -919,6 +908,19 @@ impl App {
                         available[1] - 2.0,
                     ];
                     plot_frame_bottom = Some(plot_ui.plot_pos()[1] + plot_ui.plot_size()[1]);
+                    edge_x_geometry = x_edge_slot.map(|slot| {
+                        let tick_x = plot_ui.plot_to_pixels_axes(
+                            ImPlotPoint {
+                                x: x_positions[slot],
+                                y: 0.0,
+                            },
+                            XAxis::X1,
+                            YAxis::Y1,
+                        )[0];
+                        let pos = plot_ui.plot_pos();
+                        let size = plot_ui.plot_size();
+                        (tick_x, pos[0], pos[0] + size[0], pos[1] + size[1])
+                    });
                     limits
                 },
             )
@@ -929,6 +931,19 @@ impl App {
             self.pane.hover_tip.reset();
             return;
         };
+        if let (Some((tick_x, plot_left, plot_right, plot_bottom)), Some(label)) =
+            (edge_x_geometry, x_edge_label.as_ref())
+        {
+            if tick_x >= plot_left - 1.0 && tick_x <= plot_right + 1.0 {
+                let label_width = ui.calc_text_size(label)[0];
+                let x = clamped_tick_label_x(tick_x, label_width, plot_left, plot_right);
+                ui.get_window_draw_list().add_text(
+                    [x, plot_bottom + 5.0],
+                    self.settings.palette.text,
+                    label,
+                );
+            }
+        }
         let hover_delay = self.settings.hover_tooltip_delay;
         show_hover_tip(
             &mut self.pane.hover_tip,
@@ -1047,6 +1062,69 @@ mod tests {
             | (channel(color[1]) << 8)
             | (channel(color[2]) << 16)
             | (channel(color[3]) << 24)
+    }
+
+    fn imgui_rgba(color: [f32; 4]) -> u32 {
+        let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0 + 0.5) as u32;
+        channel(color[0])
+            | (channel(color[1]) << 8)
+            | (channel(color[2]) << 16)
+            | (channel(color[3]) << 24)
+    }
+
+    #[test]
+    fn plot_axis_style_replaces_the_implot_frame_gray_with_the_palette_background() {
+        let settings = Settings::load().unwrap();
+        let background = settings.palette.background;
+        let mut context = dear_app::imgui::Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([800.0, 600.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let plot_ctx = PlotContext::create(&context);
+        let frame = context.begin_frame();
+        let ui = frame.ui();
+        let plot_ui = plot_ctx.get_plot_ui(ui);
+        let mut default_frame = [0.0; 4];
+        ui.window("axis style")
+            .size([600.0, 450.0], Condition::Always)
+            .build(|| {
+                default_frame = ui.style_color(StyleColor::FrameBg);
+                with_plot_axis_style(&plot_ui, background, background, || {
+                    plot_ui
+                        .with_plot_setup(
+                            "styled frame",
+                            [500.0, 350.0],
+                            |setup| {
+                                setup.setup_axes_limits(0.0, 1.0, 0.0, 1.0, PlotCond::Always);
+                            },
+                            |_| {},
+                        )
+                        .unwrap();
+                });
+            });
+        let rendered = frame.render_legacy();
+        let colors = rendered
+            .draw_data()
+            .draw_lists()
+            .flat_map(|list| list.vtx_buffer())
+            .map(|vertex| vertex.col)
+            .collect::<Vec<_>>();
+        let background_color = imgui_rgba(background);
+        let default_frame_color = imgui_rgba(default_frame);
+        assert_ne!(background_color, default_frame_color);
+        assert!(
+            colors.contains(&background_color),
+            "styled plot frame did not draw the palette background"
+        );
+        assert!(
+            !colors.contains(&default_frame_color),
+            "styled plot frame still drew the default ImPlot frame gray"
+        );
     }
 
     #[test]

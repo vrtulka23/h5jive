@@ -183,15 +183,15 @@ settings change their initial state or advanced behavior.
 | `viewer.views.profiles_1d.invert_value_axis` | `false` | Draw profile values from top to bottom instead of bottom-left origin |
 | `viewer.views.slice_2d.invert_row_axis` | `true` | Row 0 at the top; set `false` for a bottom-left origin |
 | `viewer.views.slice_2d.colorbar_range_drag` | `true` | Show draggable colorbar range handles; set `false` to hide them |
-| `viewer.spectral.enabled` | `true` | Automatically add virtual derived RGB and normalized-difference entries for any spectral cube with a leading wavelength coordinate |
-| `viewer.spectral.normalized_difference` | `true` | Add a virtual normalized-difference entry when the configured NIR and red bands match |
+| `viewer.spectral.enabled` | `true` | Automatically add virtual derived RGB and normalized-difference entries for supported spectral cubes with a leading wavelength coordinate, grouping compatible cubes into cross-cube products |
+| `viewer.spectral.normalized_difference` | `true` | Add a virtual normalized-difference entry when the configured NIR and red bands match, including across compatible cubes |
 | `viewer.spectral.red_wavelength` / `nir_wavelength` | `658` / `847` nm | Target wavelengths for the automatic normalized-difference entry (`B` and `A`) |
 | `viewer.spectral.wavelength_tolerance` | `30 nm` | Maximum difference between a target wavelength and an available band center |
 | `viewer.spectral.rgb_presets[key]` | five bundled presets | Named RGB target wavelengths; add entries in `settings/user/overrides.dip` without Rust changes |
 | `viewer.spectral.rgb_presets[key].enabled` / `label` | `true` / map key | Enable or disable one preset and set its Derived tree display name; an empty label uses the map key |
 | `viewer.spectral.lower_percentile` / `upper_percentile` | `2 %` / `98 %` | Per-channel RGB display stretch percentiles over jointly valid samples |
 | `viewer.spectral.gamma` | `1.0` | RGB display exponent; values are raised to `1/gamma` after clamping |
-| `viewer.views.spatial_3d.preview_max_voxels` | schema default | Scalar voxel or planar RGB sample preview budget, subject to the compiled resource ceiling |
+| `viewer.views.spatial_3d.preview_max_voxels` | schema default | Scalar voxel preview budget, subject to the compiled resource ceiling |
 | `viewer.views.spatial_3d.hover_tooltip` | `true` | Show the structured voxel hover tooltip |
 | `viewer.views.spatial_3d.axis_tick_length` | `7` | Inward screen-space tick length in logical pixels |
 | `viewer.views.spatial_3d.axis_label_gap` | `6` | Minimum gap between axis names and measured labels in logical pixels |
@@ -228,9 +228,14 @@ nm), `false_color_vegetation` (`842`/`665`/`560` nm), `agriculture`
 (`842`/`560`/`490` nm), `swir_geology` (`2200`/`1650`/`1200` nm), and
 `moisture_false_color` (`1600`/`842`/`665` nm). Matching is product-agnostic:
 any supported spectral cube with a leading wavelength coordinate can use the
-same presets. In the 3D projection, RGB composites use the same stretch and
-fill color but load through `viewer.views.spatial_3d.preview_max_voxels` and the
-3D Adaptive/Fixed resolution policy. See
+same presets; cubes with compatible spatial grids are grouped so channels can
+come from sibling cubes, with multi-cube products placed in the root `Derived`
+group. RGB composites are available in the 2D slice, World map, and Globe. The
+1D profile and 3D projection entries are disabled for RGB selections, and
+selecting one while either view is active switches to the 2D slice. The 2D RGB
+slice uses the same Adaptive/Fixed resolution controls and resolution bubble as
+scalar slices (`viewer.views.slice_2d`), while the map and globe use their
+normal display point budgets. See
 [Virtual derived datasets](methodologies.md#virtual-derived-datasets) for the
 matching rules, limitations, and on-demand evaluation policy.
 
@@ -242,7 +247,8 @@ approximate for large datasets; `fixed` uses the configured custom numeric
 bounds. Mode choices are local to each view and reset to **Auto** when the
 selected dataset changes, is reloaded, or is cleared. Dragging colorbar handles
 is controlled by `viewer.views.slice_2d.colorbar_range_drag`. Virtual RGB
-composites omit the scalar colorbar and use the per-channel percentile stretch.
+composites omit the scalar colorbar and use the per-channel percentile stretch;
+their 2D slice shares the Adaptive/Fixed resolution bubble with scalar slices.
 See [Methodologies](methodologies.md).
 
 3D ticks use a constant inward screen-space length, controlled by

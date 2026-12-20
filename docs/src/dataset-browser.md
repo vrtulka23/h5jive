@@ -253,11 +253,18 @@ configured tolerance (30 nm by default); the five bundled presets are True
 Color, False Color Vegetation, Agriculture, SWIR Geology, and Moisture False
 Color. Matching depends only on the leading wavelength axis, so it is
 product-agnostic and applies to EnMAP, AVUELO, and other spectral cubes without
-product-specific code. ENVI and GeoTIFF three-band cubes without a matching
-preset fall back to bands 0, 1, and 2 for generic RGB only. The normalized
-difference uses the configured NIR and red targets (847 nm and 658 nm by
-default). These datasets are read-only, evaluated on demand, session-scoped,
-and never written to the file. See
+product-specific code. Cubes whose spatial dimensions and coordinates are
+compatible are grouped, so a product such as EnMAP VNIR plus SWIR can combine
+bands across cubes; those multi-cube RGB and normalized-difference entries are
+placed in one root-level `Derived` group at `/@h5jive/views`. Cubes with
+incompatible spatial grids remain separate. ENVI and GeoTIFF three-band cubes
+without a matching preset fall back to bands 0, 1, and 2 for generic RGB only.
+The normalized difference uses the configured NIR and red targets (847 nm and
+658 nm by default) and can also draw its two operands from different compatible
+cubes. These datasets are read-only, evaluated on demand, session-scoped, and
+never written to the file. RGB composites are available in the 2D slice, World
+map, and Globe; the 1D profile and 3D projection views are disabled for RGB
+selections. See
 [Methodologies](methodologies.md#virtual-derived-datasets) for the selection,
 display, and limitation rules.
 

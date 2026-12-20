@@ -8,11 +8,14 @@ use std::sync::OnceLock;
 
 pub use rgb::RgbPreset;
 pub use spectral::nearest_spectral_band;
+pub(crate) use spectral::SpatialSignature;
 pub use spectral::SpectralDefaults;
 
-const MARKER: &str = "/@h5jive/";
+pub(crate) const MARKER: &str = "/@h5jive/";
 const RGB_OPERATION: &str = rgb::ID;
+const RGB_PRODUCT_OPERATION: &str = rgb::PRODUCT_ID;
 const NORMALIZED_DIFFERENCE_OPERATION: &str = normalized_difference::ID;
+const NORMALIZED_DIFFERENCE_PRODUCT_OPERATION: &str = normalized_difference::PRODUCT_ID;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DerivedSemantics {
@@ -52,6 +55,16 @@ impl DerivedRecipe {
         Self::new(source, rgb::NAMED_ID, arguments)
     }
 
+    pub fn rgb_product(label: impl Into<String>, channels: [(&str, usize); 3]) -> Result<Self> {
+        let anchor = channels[0].0.to_owned();
+        let mut arguments = vec![label.into()];
+        for (source, band) in channels {
+            arguments.push(encode_source_argument(source));
+            arguments.push(band.to_string());
+        }
+        Self::new(anchor, RGB_PRODUCT_OPERATION, arguments)
+    }
+
     pub fn normalized_difference(
         source: impl Into<String>,
         positive: usize,
@@ -62,6 +75,27 @@ impl DerivedRecipe {
             operation: NORMALIZED_DIFFERENCE_OPERATION.into(),
             arguments: vec![positive.to_string(), negative.to_string()],
         }
+    }
+
+    pub fn normalized_difference_product(
+        positive_source: impl Into<String>,
+        positive: usize,
+        negative_source: impl Into<String>,
+        negative: usize,
+    ) -> Result<Self> {
+        let positive_source = positive_source.into();
+        let negative_source = negative_source.into();
+        let arguments = vec![
+            encode_source_argument(&positive_source),
+            positive.to_string(),
+            encode_source_argument(&negative_source),
+            negative.to_string(),
+        ];
+        Self::new(
+            positive_source,
+            NORMALIZED_DIFFERENCE_PRODUCT_OPERATION,
+            arguments,
+        )
     }
 
     pub fn new(
@@ -117,6 +151,13 @@ impl DerivedRecipe {
             .get(&self.operation)
             .map(|handler| handler.label(&self.arguments))
             .unwrap_or_else(|_| format!("{} [{}]", self.operation, self.arguments.join(", ")))
+    }
+
+    pub(crate) fn placed_at_root(&self) -> bool {
+        matches!(
+            self.operation.as_str(),
+            RGB_PRODUCT_OPERATION | NORMALIZED_DIFFERENCE_PRODUCT_OPERATION
+        )
     }
 
     fn validate_path_syntax(&self) -> Result<()> {
@@ -188,14 +229,40 @@ impl DerivedContext<'_> {
         Ok(())
     }
 
+    pub(crate) fn require_shared_spatial_coordinates(&self, source: &str) -> Result<()> {
+        if let Some(geo) = self.file.geolocation(source)? {
+            for path in [&geo.latitude, &geo.longitude]
+                .into_iter()
+                .filter(|path| !path.is_empty())
+            {
+                if self.file.dataset_info(path)?.shape.len() > 2 {
+                    return Err(error(
+                        "Derived operations require shared spatial coordinates; band-varying coordinates are unsupported",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn read_band(
         &self,
         band: usize,
         start: [usize; 2],
         count: [usize; 2],
     ) -> Result<cf::CfRegion> {
+        self.read_band_from(self.source, band, start, count)
+    }
+
+    pub(crate) fn read_band_from(
+        &self,
+        source: &str,
+        band: usize,
+        start: [usize; 2],
+        count: [usize; 2],
+    ) -> Result<cf::CfRegion> {
         self.file.cf_region_with_encoding(
-            self.source,
+            source,
             &[band, start[0], start[1]],
             &[1, count[0], count[1]],
             ValueEncoding::Physical,
@@ -323,7 +390,9 @@ fn builtin_registry() -> &'static DerivedRegistry {
         let mut registry = DerivedRegistry::empty();
         registry.register(&rgb::RgbOperation);
         registry.register(&rgb::RgbNamedOperation);
+        registry.register(&rgb::RgbProductOperation);
         registry.register(&normalized_difference::NormalizedDifferenceOperation);
+        registry.register(&normalized_difference::NormalizedDifferenceProductOperation);
         registry
     })
 }
@@ -342,6 +411,60 @@ pub(crate) fn decimal_arguments<const N: usize>(arguments: &[String]) -> Result<
             .map_err(|_| error("Invalid derived operation argument"))?;
     }
     Ok(values)
+}
+
+pub(crate) fn encode_source_argument(source: &str) -> String {
+    let mut encoded = String::with_capacity(source.len());
+    for byte in source.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
+}
+
+pub(crate) fn decode_source_argument(argument: &str) -> Result<String> {
+    let bytes = argument.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            if index + 2 >= bytes.len() {
+                return Err(error("Invalid percent-encoding in derived source path"));
+            }
+            let high = hex_digit(bytes[index + 1])
+                .ok_or_else(|| error("Invalid percent-encoding in derived source path"))?;
+            let low = hex_digit(bytes[index + 2])
+                .ok_or_else(|| error("Invalid percent-encoding in derived source path"))?;
+            decoded.push((high << 4) | low);
+            index += 3;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(decoded).map_err(|_| error("Derived source path is not valid UTF-8"))
+}
+
+fn hex_digit(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        _ => None,
+    }
+}
+
+pub(crate) fn canonical_source_argument(argument: &str) -> Result<String> {
+    let source = decode_source_argument(argument)?;
+    if !source.starts_with('/') || source.contains(MARKER) {
+        return Err(error(
+            "Derived source arguments require a native absolute dataset path",
+        ));
+    }
+    Ok(encode_source_argument(&source))
 }
 
 pub struct DerivedPlan {
@@ -396,18 +519,7 @@ impl DerivedPlan {
             }
         }
         if output.shared_spatial_coordinates {
-            if let Some(geo) = file.geolocation(recipe.source())? {
-                for path in [&geo.latitude, &geo.longitude]
-                    .into_iter()
-                    .filter(|path| !path.is_empty())
-                {
-                    if file.dataset_info(path)?.shape.len() > 2 {
-                        return Err(error(
-                            "Derived operations require shared spatial coordinates; band-varying coordinates are unsupported",
-                        ));
-                    }
-                }
-            }
+            context.require_shared_spatial_coordinates(recipe.source())?;
         }
         Ok(Self {
             recipe: recipe.clone(),
@@ -704,25 +816,39 @@ impl File {
                 .iter_mut()
                 .find_map(|child| entry_mut(child, path))
         }
-        let parent_path = recipe.source().rsplit_once('/').map_or("/", |(parent, _)| {
-            if parent.is_empty() {
-                "/"
-            } else {
-                parent
-            }
-        });
+        let root_level = recipe.placed_at_root();
+        let parent_path = if root_level {
+            "/"
+        } else {
+            recipe.source().rsplit_once('/').map_or("/", |(parent, _)| {
+                if parent.is_empty() {
+                    "/"
+                } else {
+                    parent
+                }
+            })
+        };
         let parent = entry_mut(&mut self.tree, parent_path)
             .ok_or_else(|| error("The source parent is outside the visible tree"))?;
-        let existing = parent
-            .children
-            .iter()
-            .position(|entry| entry.name == "Derived" && matches!(entry.kind, Kind::Group));
+        let group_path = if root_level {
+            format!("{MARKER}views")
+        } else {
+            format!("{}{}views", recipe.source(), MARKER)
+        };
+        let existing = parent.children.iter().position(|entry| {
+            matches!(entry.kind, Kind::Group)
+                && if root_level {
+                    entry.path == group_path
+                } else {
+                    entry.name == "Derived"
+                }
+        });
         let group_index = if let Some(index) = existing {
             index
         } else {
             parent.children.push(Entry {
                 name: "Derived".into(),
-                path: format!("{}{}views", recipe.source(), MARKER),
+                path: group_path,
                 kind: Kind::Group,
                 is_dimension_scale: false,
                 children: Vec::new(),

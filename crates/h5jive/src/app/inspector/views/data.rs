@@ -47,7 +47,11 @@ impl App {
             if self.session.files[selection.file].derived_semantics(&selection.path)
                 == Some(h5jive_data::DerivedSemantics::Rgb)
             {
-                self.draw_rgb_view(ui, plot_ui, &selection, &shape);
+                let height = ui.content_region_avail()[1].max(self.settings.panel_min_height);
+                ui.child_window("rgb_panel")
+                    .size([0.0, height])
+                    .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
+                    .build(ui, || self.draw_rgb_view(ui, plot_ui, &selection, &shape));
                 return;
             }
         }

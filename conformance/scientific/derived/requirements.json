@@ -4,7 +4,7 @@
   "title": "Virtual derived-dataset methodology contract",
   "category": "scientific",
   "target": "H5Jive virtual derived datasets 1",
-  "scope": "On-demand, read-only derived datasets backed by the data-source registry: canonical recipe identity, physical-value region/statistics/metadata reads, RGB channel layout and display-only stretch, planar 3D RGB rendering and picking, normalized-difference arithmetic, product-agnostic spectral matching with configurable product-level named RGB presets including the ENVI/GeoTIFF three-band RGB fallback, map/globe RGB collocation, and coordinate/geolocation transformation. This is a self-defined H5Jive contract; it does not claim universal spectral-index support, expression evaluation, dynamic plugins, materialized caches, or arbitrary file conformance.",
+  "scope": "On-demand, read-only derived datasets backed by the data-source registry: canonical recipe identity including source-anchored percent-encoded multi-source product arguments; compatible multi-cube grouping into a root /@h5jive/views Derived group; physical-value region/statistics/metadata reads; RGB channel layout and display-only stretch; bounded 2D RGB display with Adaptive/Fixed resolution, centered native pixel-aspect plot fitting, debounced/coalesced navigation loading, resolution bubble, source row/column axis labels, plot frame styling, edge-clamped ticks, map/globe collocation, and 1D/3D view restrictions; cross-cube normalized-difference arithmetic; product-agnostic spectral matching with configurable product-level named RGB presets including the ENVI/GeoTIFF three-band RGB fallback; and coordinate/geolocation transformation. This is a self-defined H5Jive contract; it does not claim universal spectral-index support, expression evaluation, dynamic plugins, materialized caches, or arbitrary file conformance.",
   "inventory_reviewed": true,
   "sources": [
     {
@@ -19,16 +19,18 @@
     {
       "id": "H5-DER-001",
       "level": "required",
-      "statement": "Derived datasets are addressed by canonical <source>/@h5jive/<operation>/<argument>... paths; unknown operations, noncanonical arguments, invalid band indices, and derived-of-derived recipes are rejected, while native HDF5 objects whose names resemble that namespace retain ordinary file semantics.",
+      "statement": "Derived datasets are addressed by canonical <source>/@h5jive/<operation>/<argument>... paths, with source-anchored percent-encoded arguments for multi-source product operations; unknown operations, noncanonical arguments, invalid band indices, and derived-of-derived recipes are rejected, while native HDF5 objects whose names resemble that namespace retain ordinary file semantics.",
       "status": "implemented",
       "implementation": [
         "crates/data-source/src/derived/mod.rs",
         "crates/data-source/src/derived/rgb.rs",
-        "crates/data-source/src/derived/normalized_difference.rs"
+        "crates/data-source/src/derived/normalized_difference.rs",
+        "crates/data-source/src/derived/spectral.rs"
       ],
       "checks": [
         "derived-registry",
-        "native-namespace"
+        "native-namespace",
+        "spectral-discovery"
       ]
     },
     {
@@ -48,14 +50,16 @@
     {
       "id": "H5-DER-003",
       "level": "required",
-      "statement": "The RGB operations (rgb and rgb_named) accept three valid band indices on a numeric [band, row, column] cube, produce a [3, row, column] dataset with an RGB channel leading axis, preserve requested channel order in region and channel-projection reads, keep named preset labels canonical in derived paths, and reject out-of-range bands, zero-length or over-budget regions, and derived-of-derived recipes.",
+      "statement": "The RGB operations (rgb, rgb_named, and source-anchored rgb_product) accept three valid band indices on numeric [band, row, column] cubes, including channels drawn from compatible sibling cubes for rgb_product, produce a [3, row, column] dataset with an RGB channel leading axis, preserve requested channel order in region and channel-projection reads, keep named preset labels canonical in derived paths, and reject out-of-range bands, zero-length or over-budget regions, incompatible source shapes or coordinates, and derived-of-derived recipes.",
       "status": "implemented",
       "implementation": [
         "crates/data-source/src/derived/mod.rs",
-        "crates/data-source/src/derived/rgb.rs"
+        "crates/data-source/src/derived/rgb.rs",
+        "crates/data-source/src/derived/spectral.rs"
       ],
       "checks": [
-        "rgb-shape-order"
+        "rgb-shape-order",
+        "spectral-discovery"
       ]
     },
     {
@@ -75,24 +79,38 @@
     {
       "id": "H5-DER-005",
       "level": "required",
-      "statement": "RGB 2D views load bounded channel projections within the configured cell budget and honor cancellation; the 3D projection renders a fixed planar row/column RGB image with the channel axis hidden, bounded samples under the 3D preview budget, direct true display colors without scalar colormap, colorbar, opacity, visibility, special-cell, or depth styling, fill colors for missing pixels, and RGB-aware picking of displayed color and planar coordinates; map and globe loading verifies identical point counts, coordinates, and special-value masks across all three channels and propagates cancellation; missing or nonfinite values in any channel mask the whole RGB pixel; switching away from a view cancels active work and clearing the selection drops cached RGB state.",
+      "statement": "RGB 2D views load bounded channel projections within the configured cell budget and honor cancellation; the 2D slice shares Adaptive/Fixed sampling resolution, the resolution bubble, active-palette plot framing, coordinate-based inversion, and edge-clamped horizontal tick labels with scalar slices, fits the plot frame to the native row/column pixel aspect after accounting for axis insets, centers that fitted frame within the available panel so the unconstrained axis has equal margins, labels the vertical and horizontal axes from the source row and column dimensions instead of the leading RGB channel dimension, and places zoom reset and zoom-out/zoom-in controls in a right-hand column with wheel and button zoom-out clamped at the full source extent; zoom and pan navigation defers RGB reloads until motion settles and keyed background-job replacement coalesces to one active worker so rapid gestures cannot accumulate open file readers; RGB composites are unavailable in the 1D profile and 3D projection views and selecting one while either view is active switches to the 2D slice, while the internal planar RGB volume kernel remains covered as a non-exposed regression; map and globe loading verifies identical point counts, coordinates, and special-value masks across all three channels and propagates cancellation; missing or nonfinite values in any channel mask the whole RGB pixel; switching away from a view cancels active work and clearing the selection drops cached RGB state.",
       "status": "implemented",
       "implementation": [
         "crates/h5jive/src/core/spectral.rs",
         "crates/h5jive/src/core/geospatial.rs",
         "crates/h5jive/src/core/model.rs",
         "crates/h5jive/src/rendering/volume.rs",
+        "crates/h5jive/src/app/background_job.rs",
+        "crates/h5jive/src/app.rs",
         "crates/h5jive/src/app/volume_raycast.rs",
         "crates/h5jive/src/app/inspector/jobs.rs",
         "crates/h5jive/src/app/inspector/views/spatial3d/mod.rs",
         "crates/h5jive/src/app/inspector/views/spatial3d/controls.rs",
         "crates/h5jive/src/app/inspector/views/spectral.rs",
-        "crates/h5jive/src/app/inspector/views/geo_figure.rs"
+        "crates/h5jive/src/app/inspector/views/geo_figure.rs",
+        "crates/h5jive/src/app/inspector/views/slice2d/mod.rs",
+        "crates/h5jive/src/app/inspector/views/slice2d/layout.rs",
+        "crates/h5jive/src/app/inspector/views/data.rs",
+        "crates/h5jive/src/app/settings.rs",
+        "crates/h5jive/src/app/shell/layout.rs",
+        "crates/h5jive/src/app/view_state.rs"
       ],
       "checks": [
         "rgb-bounded",
         "rgb-map-collocation",
         "rgb-view",
+        "rgb-resolution",
+        "rgb-centering",
+        "rgb-navigation",
+        "rgb-job-coalescing",
+        "rgb-frame-style",
+        "rgb-view-availability",
         "rgb-3d-plane"
       ]
     },
@@ -101,15 +119,19 @@
       "level": "required",
       "source": "conformance/scientific/derived/source/enmap-box-biomass.html",
       "section": "2.4.2. Calculate NDVI",
-      "statement": "The normalized-difference operation computes (A - B)/(A + B) from two distinct physical bands with overflow-safe scaling, masks missing, nonfinite, and zero-denominator results, declares units 1, and preserves map samples and coordinates.",
+      "statement": "The normalized-difference operations (normalized_difference and source-anchored normalized_difference_product) compute (A - B)/(A + B) from two distinct physical bands, including operands from compatible sibling cubes, with overflow-safe scaling, mask missing, nonfinite, and zero-denominator results, declare units 1, preserve map samples and coordinates, and require matching row/column shapes and compatible shared spatial coordinates across every source.",
       "status": "implemented",
       "implementation": [
+        "crates/data-source/src/derived/mod.rs",
         "crates/data-source/src/derived/normalized_difference.rs",
+        "crates/data-source/src/derived/spectral.rs",
         "crates/h5jive/src/core/spectral.rs"
       ],
       "checks": [
         "normalized-difference",
-        "normalized-map"
+        "normalized-map",
+        "spectral-discovery",
+        "derived-product-coordinates"
       ]
     },
     {
@@ -117,11 +139,13 @@
       "level": "required",
       "source": "conformance/scientific/derived/source/enmap-box-biomass.html",
       "section": "2.2.3. Visualize raster data; 2.4.2. Calculate NDVI",
-      "statement": "Automatic spectral discovery scans any non-empty numeric [band, row, column] cube with a leading wavelength coordinate independent of product or file format, matches each enabled product-level viewer.spectral.rgb_presets entry (five bundled defaults: True Color 665/560/490 nm, False Color Vegetation 842/665/560 nm, Agriculture 842/560/490 nm, SWIR Geology 2200/1650/1200 nm, and Moisture False Color 1600/842/665 nm) to the nearest finite positive wavelength within the configured tolerance (30 nm default), converts micrometre leading coordinates to nanometres, adds named rgb_named entries without a duplicate generic RGB entry when a preset matches, adds normalized difference using configured red 658 nm and NIR 847 nm when both match and differ, falls back to generic bands 0, 1, and 2 only on three-band ENVI/GeoTIFF cubes without a matching preset, and skips malformed wavelength metadata without failing file open. Presets and RGB stretch settings are loaded from product-level viewer.spectral DIPL settings, and custom presets can be added or disabled without Rust changes.",
+      "statement": "Automatic spectral discovery scans any non-empty numeric [band, row, column] cube with a leading wavelength coordinate independent of product or file format, groups compatible cubes with matching row/column shapes and shared spatial coordinates into a combined product candidate under the root /@h5jive/views Derived group while leaving incompatible cubes separate, matches each enabled product-level viewer.spectral.rgb_presets entry (five bundled defaults: True Color 665/560/490 nm, False Color Vegetation 842/665/560 nm, Agriculture 842/560/490 nm, SWIR Geology 2200/1650/1200 nm, and Moisture False Color 1600/842/665 nm) across the combined bands to the nearest finite positive wavelength within the configured tolerance (30 nm default), converts micrometre leading coordinates to nanometres, adds named rgb_named entries for individual cubes or rgb_product entries for grouped cubes without a duplicate generic RGB entry when a preset matches, adds normalized_difference or cross-cube normalized_difference_product using configured red 658 nm and NIR 847 nm when both match and differ, falls back to generic bands 0, 1, and 2 only on three-band ENVI/GeoTIFF cubes without a matching preset, and skips malformed wavelength metadata without failing file open. Presets and RGB stretch settings are loaded from product-level viewer.spectral DIPL settings, and custom presets can be added or disabled without Rust changes.",
       "status": "implemented",
       "implementation": [
+        "crates/data-source/src/derived/mod.rs",
         "crates/data-source/src/derived/spectral.rs",
         "crates/data-source/src/derived/rgb.rs",
+        "crates/data-source/src/file.rs",
         "crates/h5jive/src/core/spectral.rs",
         "crates/h5jive/src/app/settings.rs",
         "settings/runtime/schemas/spectral.dip",
@@ -140,15 +164,18 @@
     {
       "id": "H5-DER-008",
       "level": "required",
-      "statement": "Derived scalar operations drop the leading band axis while preserving remaining coordinate axes, projected-axis geolocation indices, and coordinate deduction rules; operations requiring shared spatial coordinates reject band-varying latitude and longitude arrays.",
+      "statement": "Derived scalar operations drop the leading band axis while preserving remaining coordinate axes, projected-axis geolocation indices, and coordinate deduction rules; multi-source product operations require matching row/column shapes and compatible shared spatial coordinates for every source and reject band-varying latitude and longitude arrays.",
       "status": "implemented",
       "implementation": [
         "crates/data-source/src/derived/mod.rs",
+        "crates/data-source/src/derived/rgb.rs",
+        "crates/data-source/src/derived/normalized_difference.rs",
         "crates/data-source/src/file.rs",
         "crates/data-source/src/geolocation.rs"
       ],
       "checks": [
-        "projected-axes"
+        "projected-axes",
+        "derived-product-coordinates"
       ]
     }
   ],
@@ -322,6 +349,128 @@
       ]
     },
     {
+      "id": "rgb-resolution",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectral::tests::virtual_rgb_resolution_modes_change_the_grid_and_capture_hover",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectral::tests::virtual_rgb_resolution_modes_change_the_grid_and_capture_hover"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectral.rs"
+      ]
+    },
+    {
+      "id": "rgb-centering",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectral::tests::virtual_rgb_aspect_fit_centers_inside_available_panel",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectral::tests::virtual_rgb_aspect_fit_centers_inside_available_panel"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectral.rs",
+        "crates/h5jive/src/app/inspector/views/slice2d/layout.rs"
+      ]
+    },
+    {
+      "id": "rgb-navigation",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectral::tests::virtual_rgb_zoom_coalesces_navigation_and_reloads_after_settling",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectral::tests::virtual_rgb_zoom_coalesces_navigation_and_reloads_after_settling"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectral.rs"
+      ]
+    },
+    {
+      "id": "rgb-job-coalescing",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::background_job::tests::rapid_replacement_coalesces_to_one_worker_and_the_latest_request",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::background_job::tests::rapid_replacement_coalesces_to_one_worker_and_the_latest_request"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/background_job.rs"
+      ]
+    },
+    {
+      "id": "rgb-frame-style",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::slice2d::tests::plot_axis_style_replaces_the_implot_frame_gray_with_the_palette_background",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::slice2d::tests::plot_axis_style_replaces_the_implot_frame_gray_with_the_palette_background"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/slice2d/mod.rs"
+      ]
+    },
+    {
+      "id": "rgb-view-availability",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "rgb_composite",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::tests::rgb_composites_disable_profiles_and_3d_projection",
+        "app::inspector::views::spatial3d::tests::rgb_composite_selection_switches_profiles_and_3d_to_slice"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/tests.rs",
+        "crates/h5jive/src/app/inspector/views/spatial3d/tests.rs"
+      ]
+    },
+    {
       "id": "rgb-3d-plane",
       "command": [
         "cargo",
@@ -409,7 +558,10 @@
       "expected_tests": [
         "spectral_discovery_uses_defaults_and_three_band_fallback",
         "spectral_discovery_adds_named_rgb_presets_and_honors_flags",
-        "spectral_discovery_converts_micrometre_leading_coordinates"
+        "spectral_discovery_converts_micrometre_leading_coordinates",
+        "spectral_discovery_groups_compatible_cubes_into_root_products",
+        "spectral_discovery_keeps_incompatible_spatial_cubes_separate",
+        "spectral_discovery_matches_cross_cube_normalized_difference_generically"
       ],
       "test_files": [
         "crates/data-source/tests/derived.rs"
@@ -494,6 +646,28 @@
       ],
       "expected_tests": [
         "virtual_recipes_keep_projected_axes_and_reject_band_varying_coordinates"
+      ],
+      "test_files": [
+        "crates/data-source/tests/derived.rs"
+      ]
+    },
+    {
+      "id": "derived-product-coordinates",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "derived",
+        "derived_product_recipes_validate_every_source_for_band_varying_coordinates",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "derived_product_recipes_validate_every_source_for_band_varying_coordinates"
       ],
       "test_files": [
         "crates/data-source/tests/derived.rs"

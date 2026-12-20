@@ -1,5 +1,87 @@
 use super::super::super::axis_ticks;
 use crate::core::{fixed_sample_grid, ResolutionMode};
+use dear_implot::AxisFlags;
+
+pub(crate) fn plot_axis_flags(invert: bool, locked: bool) -> AxisFlags {
+    let direction = if invert {
+        AxisFlags::INVERT
+    } else {
+        AxisFlags::NONE
+    };
+    let interaction = if locked {
+        AxisFlags::LOCK
+    } else {
+        AxisFlags::NONE
+    };
+    direction
+        | AxisFlags::NO_MENUS
+        | AxisFlags::NO_HIGHLIGHT
+        | AxisFlags::NO_SIDE_SWITCH
+        | interaction
+}
+
+pub(crate) fn edge_x_tick_slot(count: usize, inverted: bool) -> Option<usize> {
+    match count {
+        0 => None,
+        _ if inverted => Some(0),
+        _ => Some(count - 1),
+    }
+}
+
+pub(crate) fn clamped_tick_label_x(
+    tick_x: f32,
+    label_width: f32,
+    plot_left: f32,
+    plot_right: f32,
+) -> f32 {
+    let maximum = (plot_right - label_width).max(plot_left);
+    (tick_x - label_width * 0.5).clamp(plot_left, maximum)
+}
+
+pub(crate) fn aspect_fitted_plot_size(
+    available: [f32; 2],
+    content_aspect: f32,
+    insets: [f32; 2],
+) -> [f32; 2] {
+    let available = [available[0].max(1.0), available[1].max(1.0)];
+    let content_aspect = if content_aspect.is_finite() && content_aspect > 0.0 {
+        content_aspect
+    } else {
+        1.0
+    };
+    let insets = [
+        insets[0].clamp(0.0, (available[0] - 1.0).max(0.0)),
+        insets[1].clamp(0.0, (available[1] - 1.0).max(0.0)),
+    ];
+    let inner = [
+        (available[0] - insets[0]).max(1.0),
+        (available[1] - insets[1]).max(1.0),
+    ];
+    let size = if inner[0] / inner[1] > content_aspect {
+        [inner[1] * content_aspect + insets[0], available[1]]
+    } else {
+        [available[0], inner[0] / content_aspect + insets[1]]
+    };
+    [
+        size[0].clamp(1.0, available[0]),
+        size[1].clamp(1.0, available[1]),
+    ]
+}
+
+pub(crate) fn aspect_fitted_plot_rect(
+    origin: [f32; 2],
+    available: [f32; 2],
+    content_aspect: f32,
+    insets: [f32; 2],
+) -> [f32; 4] {
+    let size = aspect_fitted_plot_size(available, content_aspect, insets);
+    [
+        origin[0] + (available[0] - size[0]).max(0.0) * 0.5,
+        origin[1] + (available[1] - size[1]).max(0.0) * 0.5,
+        size[0],
+        size[1],
+    ]
+}
 
 pub(crate) fn heatmap_layout(
     rows: usize,
@@ -61,8 +143,12 @@ pub(crate) fn heatmap_zoom_limits(current: [f64; 4], full: [f64; 4], factor: f64
 
 #[cfg(test)]
 mod tests {
-    use super::heatmap_sample_grid;
+    use super::{
+        aspect_fitted_plot_rect, aspect_fitted_plot_size, clamped_tick_label_x, edge_x_tick_slot,
+        heatmap_sample_grid, plot_axis_flags,
+    };
     use crate::core::ResolutionMode;
+    use dear_implot::AxisFlags;
 
     #[test]
     fn fixed_heatmap_grid_tracks_the_selected_budget_beyond_cell_size() {
@@ -72,5 +158,74 @@ mod tests {
         assert!(low[0] * low[1] > 190_000);
         assert!(high[0] * high[1] > 790_000);
         assert!(high[0] * high[1] > low[0] * low[1]);
+    }
+
+    #[test]
+    fn data_plot_axes_disable_context_menus_highlighting_and_side_switching() {
+        let flags = plot_axis_flags(false, false);
+        assert!(flags.contains(AxisFlags::NO_MENUS));
+        assert!(flags.contains(AxisFlags::NO_HIGHLIGHT));
+        assert!(flags.contains(AxisFlags::NO_SIDE_SWITCH));
+        assert!(!flags.contains(AxisFlags::INVERT));
+        assert!(!flags.contains(AxisFlags::LOCK));
+
+        let inverted_locked = plot_axis_flags(true, true);
+        assert!(inverted_locked.contains(AxisFlags::INVERT));
+        assert!(inverted_locked.contains(AxisFlags::LOCK));
+        assert!(inverted_locked.contains(AxisFlags::NO_MENUS));
+    }
+
+    #[test]
+    fn right_edge_tick_labels_align_inside_the_plot() {
+        assert_eq!(edge_x_tick_slot(6, false), Some(5));
+        assert_eq!(edge_x_tick_slot(6, true), Some(0));
+        assert_eq!(edge_x_tick_slot(0, false), None);
+
+        let plot_left = 40.0;
+        let plot_right = 240.0;
+        assert_eq!(
+            clamped_tick_label_x(240.0, 32.0, plot_left, plot_right),
+            208.0
+        );
+        assert_eq!(
+            clamped_tick_label_x(41.0, 32.0, plot_left, plot_right),
+            40.0
+        );
+        assert_eq!(
+            clamped_tick_label_x(120.0, 32.0, plot_left, plot_right),
+            104.0
+        );
+    }
+
+    #[test]
+    fn fitted_plot_size_preserves_the_pixel_aspect_after_axis_insets() {
+        let wide = aspect_fitted_plot_size([1000.0, 800.0], 2.5, [70.0, 50.0]);
+        assert_eq!(wide[0], 1000.0);
+        let wide_inner = [wide[0] - 70.0, wide[1] - 50.0];
+        assert!((wide_inner[0] / wide_inner[1] - 2.5).abs() < 1e-5);
+
+        let tall = aspect_fitted_plot_size([800.0, 900.0], 0.5, [70.0, 50.0]);
+        assert_eq!(tall[1], 900.0);
+        let tall_inner = [tall[0] - 70.0, tall[1] - 50.0];
+        assert!((tall_inner[0] / tall_inner[1] - 0.5).abs() < 1e-5);
+
+        let tiny = aspect_fitted_plot_size([10.0, 10.0], 1.0, [100.0, 100.0]);
+        assert_eq!(tiny, [10.0, 10.0]);
+    }
+
+    #[test]
+    fn fitted_plot_rect_centers_on_the_unconstrained_axis() {
+        let wide = aspect_fitted_plot_rect([10.0, 20.0], [1000.0, 800.0], 2.5, [70.0, 50.0]);
+        assert_eq!(wide[0], 10.0);
+        assert_eq!(wide[2], 1000.0);
+        assert!((wide[1] - (20.0 + (800.0 - wide[3]) * 0.5)).abs() < 1e-4);
+
+        let tall = aspect_fitted_plot_rect([10.0, 20.0], [800.0, 900.0], 0.5, [70.0, 50.0]);
+        assert_eq!(tall[1], 20.0);
+        assert_eq!(tall[3], 900.0);
+        assert!((tall[0] - (10.0 + (800.0 - tall[2]) * 0.5)).abs() < 1e-4);
+
+        let oversized = aspect_fitted_plot_rect([10.0, 20.0], [100.0, 100.0], 1.0, [0.0, 0.0]);
+        assert_eq!(oversized, [10.0, 20.0, 100.0, 100.0]);
     }
 }

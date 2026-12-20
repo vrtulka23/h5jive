@@ -381,6 +381,7 @@ impl Application for App {
         .into_iter()
         .flatten();
         for deadline in [
+            self.pane.spectral.navigation_at(),
             self.pane.heatmap.navigation_at,
             self.pane.volume.navigation_at,
         ]

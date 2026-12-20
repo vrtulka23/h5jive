@@ -7,14 +7,14 @@ requirement to repository implementation files and named tests:
 
 | ID | In-scope behavior | Checks |
 | --- | --- | --- |
-| H5-DER-001 | Canonical `/<source>/@h5jive/<operation>/<args>` recipes; unknown, noncanonical, and derived-of-derived recipes rejected; native names preserved | `derived-registry`, `native-namespace` |
+| H5-DER-001 | Canonical `/<source>/@h5jive/<operation>/<args>` recipes, including source-anchored percent-encoded multi-source product arguments; unknown, noncanonical, and derived-of-derived recipes rejected; native names preserved | `derived-registry`, `native-namespace`, `spectral-discovery` |
 | H5-DER-002 | On-demand physical values, masks, statistics, attributes, axes, and geolocation; read-only; no file writes | `virtual-reads`, `native-namespace` |
-| H5-DER-003 | RGB and named-preset RGB `[3, row, column]` plans, channel order, canonical labels, region bounds, and invalid recipe rejection | `rgb-shape-order` |
+| H5-DER-003 | RGB, named-preset RGB, and cross-cube `rgb_product` `[3, row, column]` plans, channel order, canonical labels, region bounds, source validation, and invalid recipe rejection | `rgb-shape-order`, `spectral-discovery` |
 | H5-DER-004 | Joint-valid independent percentile stretch, midpoint constant channels, overflow-safe clamping, gamma, fill color, and unchanged source samples | `rgb-stretch` |
-| H5-DER-005 | Bounded 2D RGB loads, fixed planar 3D true-color rendering and picking, map/globe channel collocation, cancellation, and view cache cleanup | `rgb-bounded`, `rgb-map-collocation`, `rgb-view`, `rgb-3d-plane` |
-| H5-DER-006 | Overflow-safe normalized difference `(A - B)/(A + B)`, missing/nonfinite/zero-denominator masking, units, and map coordinates | `normalized-difference`, `normalized-map` |
-| H5-DER-007 | Product-agnostic matching of configurable product-level named RGB presets and normalized-difference wavelengths within tolerance, micrometre conversion, three-band ENVI/GeoTIFF RGB fallback, DIPL override loading, and malformed-metadata resilience | `spectral-presets`, `spectral-discovery`, `wavelength-match`, `malformed-wavelength` |
-| H5-DER-008 | Leading-axis removal, preserved coordinate and projected-axis geolocation, and rejection of band-varying coordinates | `projected-axes` |
+| H5-DER-005 | Bounded 2D RGB loads with shared Adaptive/Fixed resolution, centered native pixel-aspect plot fitting, right-side zoom/reset controls with full-extent zoom-out clamping, debounced/coalesced navigation loading, source row/column axis labels, plot frame styling, and edge-clamped ticks; map/globe channel collocation; 1D/3D RGB view restrictions and switch-to-2D behavior; cancellation, view cache cleanup, and retained internal planar-kernel regression coverage | `rgb-bounded`, `rgb-map-collocation`, `rgb-view`, `rgb-resolution`, `rgb-centering`, `rgb-navigation`, `rgb-job-coalescing`, `rgb-frame-style`, `rgb-view-availability`, `rgb-3d-plane` |
+| H5-DER-006 | Overflow-safe normalized difference `(A - B)/(A + B)` with single- and cross-source product operands, missing/nonfinite/zero-denominator masking, units, and map coordinates | `normalized-difference`, `normalized-map`, `spectral-discovery`, `derived-product-coordinates` |
+| H5-DER-007 | Compatible multi-cube grouping into a root `/@h5jive/views` Derived group; product-agnostic matching of configurable product-level named RGB presets and normalized-difference wavelengths across the combined bands within tolerance; micrometre conversion; three-band ENVI/GeoTIFF RGB fallback; DIPL override loading; and malformed-metadata resilience | `spectral-presets`, `spectral-discovery`, `wavelength-match`, `malformed-wavelength` |
+| H5-DER-008 | Leading-axis removal, preserved coordinate and projected-axis geolocation, matching row/column shapes and compatible spatial coordinates for product sources, and rejection of band-varying coordinates on every source | `projected-axes`, `derived-product-coordinates` |
 
 ```sh
 python3 conformance/verify.py scientific-derived
@@ -28,7 +28,14 @@ checks are named unit tests in
 [core/spectral.rs](../../../crates/h5jive/src/core/spectral.rs),
 [rendering/rgb.rs](../../../crates/h5jive/src/rendering/rgb.rs), and
 [app/inspector/views/spectral.rs](../../../crates/h5jive/src/app/inspector/views/spectral.rs).
-The 3D RGB checks are in
+Keyed background job coalescing is covered in
+[app/background_job.rs](../../../crates/h5jive/src/app/background_job.rs).
+RGB plot styling and view-availability checks are in
+[app/inspector/views/slice2d/mod.rs](../../../crates/h5jive/src/app/inspector/views/slice2d/mod.rs),
+[app/inspector/views/slice2d/layout.rs](../../../crates/h5jive/src/app/inspector/views/slice2d/layout.rs),
+[app/tests.rs](../../../crates/h5jive/src/app/tests.rs), and
+[app/inspector/views/spatial3d/tests.rs](../../../crates/h5jive/src/app/inspector/views/spatial3d/tests.rs).
+The retained internal planar RGB kernel checks are in
 [core/model.rs](../../../crates/h5jive/src/core/model.rs),
 [rendering/volume.rs](../../../crates/h5jive/src/rendering/volume.rs),
 [app/volume_raycast.rs](../../../crates/h5jive/src/app/volume_raycast.rs), and
@@ -48,27 +55,40 @@ here, not claims that the tutorial specifies those implementation details.
 - Numeric `[band, row, column]` cubes with a leading spectral coordinate in nm
   or micrometres and shared spatial coordinates, independent of product or file
   format (including EnMAP, AVUELO, ENVI, GeoTIFF, and general HDF5/NetCDF).
+- Compatible multi-cube grouping: cubes with matching row/column dimensions and
+  shared spatial coordinates contribute bands to combined `rgb_product` and
+  `normalized_difference_product` entries placed in a root `/@h5jive/views`
+  `Derived` group; incompatible cubes remain separate.
 - Registry-backed derived recipes evaluated on demand with canonical paths,
   physical source values, and existing missing markers.
-- Display-only RGB composites in 2D, 3D projection, World map, and Globe with
-  independent per-channel percentile stretches over jointly valid samples.
+- Display-only RGB composites in the 2D slice, World map, and Globe with
+  independent per-channel percentile stretches over jointly valid samples; the
+  2D slice shares Adaptive/Fixed resolution, the resolution bubble, plot frame
+  styling, and edge-clamped horizontal ticks with scalar slices, fits the plot
+  frame to the native image aspect, centers it within the available panel, and
+  labels the axes with the source row and column dimensions. Zoom and pan
+  reloads wait for navigation to settle and coalesce replacements so rapid
+  gestures cannot accumulate open file readers.
 - Normalized difference with overflow-safe arithmetic and zero-denominator
-  masking, available in Data, Statistics, 2D, World map, and Globe.
+  masking, including cross-cube product operands, available in Data, Statistics,
+  2D, World map, and Globe.
 - Automatic named RGB and normalized-difference entries from product-level
   `viewer.spectral` DIPL settings, with five bundled RGB presets, user-extensible
   `rgb_presets` entries, and the three-band ENVI/GeoTIFF RGB fallback.
 
 ## Partial or deliberately limited
 
-- Only the built-in `rgb`, `rgb_named`, and `normalized_difference` operations
-  are registered. There is no expression engine, dynamic plugin registry, or
-  cross-file band selection.
+- Only the built-in `rgb`, `rgb_named`, `rgb_product`, `normalized_difference`,
+  and `normalized_difference_product` operations are registered. There is no
+  expression engine or dynamic plugin registry.
 - RGB display stretches are presentation-only and can change with zoom, region,
   percentiles, gamma, and the active data color profile. They are not stored
   scientific values.
-- 3D RGB composites are fixed planar row/column images, not color volumes: the
-  channel axis is hidden and cannot be remapped, and scalar colormap, colorbar,
-  opacity, visibility, and depth-shading controls do not apply.
+- RGB composites are not offered in the 1D profile or 3D projection views.
+  Selecting an RGB composite while either view is active switches to the 2D
+  slice. The internal planar RGB volume kernel and its tests remain in the
+  repository for regression coverage but are not exposed through the 3D
+  projection view selector.
 - Band-varying latitude/longitude arrays, neighborhood filters, interpolation,
   resampling, reprojection, and gap filling are not supported.
 - Derived datasets are session-scoped and read-only. No materialized or

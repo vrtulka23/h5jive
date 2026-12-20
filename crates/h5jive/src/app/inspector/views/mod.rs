@@ -35,7 +35,10 @@ pub(crate) use world_map::coastlines;
 #[cfg(test)]
 pub(in crate::app) use profiles::draw_profile_plot;
 pub(in crate::app) use profiles::ProfileNavigation;
-pub(in crate::app) use slice2d::{heatmap_axis_ticks, heatmap_zoom_limits};
+pub(in crate::app) use slice2d::{
+    aspect_fitted_plot_rect, clamped_tick_label_x, edge_x_tick_slot, heatmap_axis_ticks,
+    heatmap_sample_grid, heatmap_zoom_limits, plot_axis_flags, with_plot_axis_style,
+};
 pub(in crate::app) struct AxisTickLabel<'a> {
     index: String,
     coordinate: Option<&'a str>,

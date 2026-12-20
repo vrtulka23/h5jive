@@ -63,6 +63,7 @@ impl File {
             return Err(error("File is already being updated"));
         }
         self.region_datasets.borrow_mut().clear();
+        self.spatial_signatures.borrow_mut().clear();
         self.netcdf_metadata = None;
         drop(std::mem::replace(&mut self.inner, Backend::Unavailable));
         Ok(())
@@ -346,6 +347,12 @@ impl File {
     }
 
     pub fn attributes(&self, path: &str) -> Result<Vec<AttributeValue>> {
+        if path == format!("{}views", derived::MARKER) {
+            return Ok(vec![raster::attribute(
+                "long_name",
+                "Virtual derived views".into(),
+            )]);
+        }
         if let Some(source) = path.strip_suffix("/@h5jive/views") {
             if self.dataset_info(source).is_ok() {
                 return Ok(vec![
@@ -1035,6 +1042,7 @@ impl File {
             inner,
             source_path: canonical_path(path),
             region_datasets: RefCell::new(Vec::new()),
+            spatial_signatures: RefCell::new(HashMap::new()),
             netcdf_metadata,
             format,
             name,

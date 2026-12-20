@@ -1327,6 +1327,64 @@ fn rgb_volume_selection_initializes_planar_slice_and_tooltip_reports_display_col
     let _ = std::fs::remove_file(path);
 }
 
+#[cfg(test)]
+#[test]
+fn rgb_composite_selection_switches_profiles_and_3d_to_slice() {
+    use hdf5_metno::File as H5File;
+
+    let path = std::env::temp_dir().join(format!(
+        "h5jive-rgb-view-availability-{}-{}.h5",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    {
+        let writer = H5File::create(&path).unwrap();
+        writer
+            .new_dataset::<f64>()
+            .shape([3, 2, 2])
+            .create("cube")
+            .unwrap()
+            .write_raw(&[0.0_f64; 12])
+            .unwrap();
+    }
+    let mut file = File::open(&path).unwrap();
+    let derived = file
+        .add_derived_view(h5jive_data::DerivedRecipe::rgb("/cube", [2, 1, 0]))
+        .unwrap();
+    let selection = Selection {
+        file: 0,
+        path: derived,
+    };
+    let settings = Settings::for_screenshot("").unwrap();
+    let mut app = App {
+        session: SessionState::new(vec![file], &[(path.clone(), None)], Some(selection)),
+        workspace: WorkspaceState::new(&settings),
+        dataset: DatasetState::new(),
+        metadata: MetadataState::default(),
+        pane: PaneState::new(&settings, ViewMode::Spatial3d),
+        resource_monitor: ResourceMonitor::new(),
+        gpu_initialized: Arc::new(AtomicBool::new(false)),
+        wayland_session: false,
+        forwarded_x11: false,
+        display_backend: None,
+        settings,
+    };
+    assert!(app.selected_rgb_composite());
+    app.refresh_selected_view();
+    assert_eq!(app.pane.view, ViewMode::Slice2d);
+    app.pane.view = ViewMode::Profiles1d;
+    app.refresh_selected_view();
+    assert_eq!(app.pane.view, ViewMode::Slice2d);
+    assert!(!ViewMode::Spatial3d.available_for(true, true, true, true, true));
+    assert!(!ViewMode::Profiles1d.available_for(true, true, true, true, true));
+    assert!(ViewMode::Slice2d.available_for(true, true, true, true, true));
+    drop(app);
+    let _ = std::fs::remove_file(path);
+}
+
 #[test]
 fn rgb_volume_keys_track_stretch_fill_and_resolution() {
     let slice = VolumeSlice::for_rgb(&[3, 2, 2]);

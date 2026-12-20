@@ -162,11 +162,13 @@ impl ViewMode {
         has_dataset: bool,
         has_array_dataset: bool,
         has_geo_source: bool,
+        rgb_composite: bool,
     ) -> bool {
         match self {
             Self::Metadata => has_selection,
             Self::WorldMap | Self::Globe => has_geo_source,
-            Self::Spatial3d | Self::Slice2d | Self::Profiles1d => has_array_dataset,
+            Self::Slice2d => has_array_dataset,
+            Self::Spatial3d | Self::Profiles1d => has_array_dataset && !rgb_composite,
             Self::Data => has_dataset,
         }
     }

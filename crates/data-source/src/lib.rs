@@ -15,6 +15,7 @@ use netcdf_reader::{
 };
 use std::{
     cell::RefCell,
+    collections::HashMap,
     error::Error,
     fmt,
     path::{Component, Path, PathBuf},
@@ -248,6 +249,7 @@ pub struct File {
     inner: Backend,
     source_path: PathBuf,
     region_datasets: RefCell<Vec<(String, H5Dataset)>>,
+    spatial_signatures: RefCell<HashMap<String, derived::SpatialSignature>>,
     netcdf_metadata: Option<NcFile>,
     pub format: FileFormat,
     pub name: String,

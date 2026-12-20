@@ -1,7 +1,10 @@
 use h5jive_data::{
-    DerivedRecipe, DerivedSemantics, File, OpenOptions, RgbPreset, SpectralDefaults, ValueEncoding,
+    DerivedRecipe, DerivedSemantics, File, Kind, OpenOptions, RgbPreset, SpectralDefaults,
+    TempWorkspace, ValueEncoding,
 };
+use std::io::Write as _;
 use std::path::PathBuf;
+use zip::write::{FileOptions, ZipWriter};
 
 fn fixture() -> (PathBuf, PathBuf) {
     let dir = std::env::temp_dir().join(format!(
@@ -81,6 +84,127 @@ fn spectral_defaults() -> SpectralDefaults {
         nir_wavelength: 847.0,
         tolerance: 30.0,
     }
+}
+
+fn write_enmap_cube(
+    writer: &mut ZipWriter<std::fs::File>,
+    stem: &str,
+    wavelengths: &[f64],
+    easting: f64,
+    value_offset: f32,
+) {
+    let entries = [
+        (
+            format!("{stem}.hdr"),
+            format!(
+                "ENVI\nsamples = 3\nlines = 2\nbands = {}\nheader offset = 0\ndata type = 4\ninterleave = bsq\nbyte order = 0\nwavelength = {{{}}}\nwavelength units = nm\nmap info = {{UTM, 1, 1, {easting}, 5942535, 30, 30, 32, North, WGS-84}}\n",
+                wavelengths.len(),
+                wavelengths
+                    .iter()
+                    .map(f64::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+            .into_bytes(),
+            true,
+        ),
+        (format!("{stem}.bsq"), Vec::new(), false),
+    ];
+    for (name, content, is_header) in entries {
+        writer
+            .start_file(
+                name,
+                FileOptions::<()>::default().compression_method(zip::CompressionMethod::Deflated),
+            )
+            .unwrap();
+        if is_header {
+            writer.write_all(&content).unwrap();
+        } else {
+            for band in 0..wavelengths.len() {
+                for pixel in 0..6 {
+                    let value = value_offset + ((band + 1) * 100 + pixel) as f32;
+                    writer.write_all(&value.to_le_bytes()).unwrap();
+                }
+            }
+        }
+    }
+}
+
+fn write_enmap_product_zip(
+    workspace: &TempWorkspace,
+    vnir_easting: f64,
+    swir_easting: f64,
+) -> PathBuf {
+    let path = workspace.path().join("enmap-product.zip");
+    let file = std::fs::File::create(&path).unwrap();
+    let mut writer = ZipWriter::new(file);
+    write_enmap_cube(
+        &mut writer,
+        "SPECTRAL_IMAGE_VNIR",
+        &[490.0, 560.0, 665.0, 842.0],
+        vnir_easting,
+        0.0,
+    );
+    write_enmap_cube(
+        &mut writer,
+        "SPECTRAL_IMAGE_SWIR",
+        &[1200.0, 1600.0, 1650.0, 2200.0],
+        swir_easting,
+        500.0,
+    );
+    writer.finish().unwrap();
+    path
+}
+
+fn write_grouped_netcdf_cube(
+    file: &mut netcdf::FileMut,
+    group: &str,
+    wavelengths: &[f64],
+    values: f64,
+) {
+    {
+        let mut group = file.add_group(group).unwrap();
+        group
+            .add_dimension("wavelength", wavelengths.len())
+            .unwrap();
+        group.add_dimension("row", 2).unwrap();
+        group.add_dimension("column", 3).unwrap();
+        let mut wavelength = group
+            .add_variable::<f64>("wavelength", &["wavelength"])
+            .unwrap();
+        wavelength.put_attribute("units", "nm").unwrap();
+        let mut latitude = group.add_variable::<f64>("latitude", &["row"]).unwrap();
+        latitude.put_attribute("units", "degrees_north").unwrap();
+        let mut longitude = group.add_variable::<f64>("longitude", &["column"]).unwrap();
+        longitude.put_attribute("units", "degrees_east").unwrap();
+        let mut data = group
+            .add_variable::<f64>("data", &["wavelength", "row", "column"])
+            .unwrap();
+        data.put_attribute("coordinates", "latitude longitude")
+            .unwrap();
+    }
+    file.enddef().unwrap();
+    let mut group = file.group_mut(group).unwrap().unwrap();
+    group
+        .variable_mut("wavelength")
+        .unwrap()
+        .put_values(wavelengths, ..)
+        .unwrap();
+    group
+        .variable_mut("latitude")
+        .unwrap()
+        .put_values(&[50.0, 49.0], ..)
+        .unwrap();
+    group
+        .variable_mut("longitude")
+        .unwrap()
+        .put_values(&[10.0, 11.0, 12.0], ..)
+        .unwrap();
+    group
+        .variable_mut("data")
+        .unwrap()
+        .put_values(&vec![values; wavelengths.len() * 6], ..)
+        .unwrap();
 }
 
 #[test]
@@ -641,4 +765,237 @@ fn virtual_namespace_keeps_native_groups_and_hdf5_views_read_only() {
     assert_eq!(reopened.values(&derived, 1).unwrap().data, [0.5]);
     drop(reopened);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn spectral_discovery_groups_compatible_cubes_into_root_products() {
+    let workspace = TempWorkspace::new("derived-enmap-multicube").unwrap();
+    let path = write_enmap_product_zip(&workspace, 315_705.0, 315_705.0);
+    let options = OpenOptions {
+        spectral: Some(spectral_defaults()),
+        ..OpenOptions::default()
+    };
+    let file = File::open_with_options(&path, options).unwrap();
+    let vnir = "/SPECTRAL_IMAGE_VNIR/data";
+    let swir = "/SPECTRAL_IMAGE_SWIR/data";
+    let moisture =
+        DerivedRecipe::rgb_product("Moisture False Color", [(swir, 1), (vnir, 3), (vnir, 2)])
+            .unwrap();
+    let expected = vec![
+        DerivedRecipe::rgb_product("True Color", [(vnir, 2), (vnir, 1), (vnir, 0)]).unwrap(),
+        DerivedRecipe::rgb_product("False Color Vegetation", [(vnir, 3), (vnir, 2), (vnir, 1)])
+            .unwrap(),
+        DerivedRecipe::rgb_product("Agriculture", [(vnir, 3), (vnir, 1), (vnir, 0)]).unwrap(),
+        DerivedRecipe::rgb_product("SWIR Geology", [(swir, 3), (swir, 2), (swir, 0)]).unwrap(),
+        moisture.clone(),
+        DerivedRecipe::normalized_difference_product(vnir, 3, vnir, 2).unwrap(),
+    ];
+    let views = file.derived_views();
+    for recipe in &expected {
+        assert!(views.contains(recipe), "missing {}", recipe.path());
+    }
+    assert!(!views.iter().any(|recipe| recipe.operation_id() == "rgb"));
+
+    let group = file
+        .tree
+        .children
+        .iter()
+        .find(|entry| entry.path == "/@h5jive/views")
+        .expect("root Derived group");
+    assert_eq!(group.name, "Derived");
+    assert!(matches!(group.kind, Kind::Group));
+    let mut labels = group
+        .children
+        .iter()
+        .map(|entry| entry.name.clone())
+        .collect::<Vec<_>>();
+    labels.sort();
+    let mut expected_labels = expected
+        .iter()
+        .map(DerivedRecipe::label)
+        .collect::<Vec<_>>();
+    expected_labels.sort();
+    assert_eq!(labels, expected_labels);
+    assert!(file
+        .attributes("/@h5jive/views")
+        .unwrap()
+        .iter()
+        .any(|attribute| {
+            attribute.name == "long_name" && attribute.value == "Virtual derived views"
+        }));
+
+    assert_eq!(
+        DerivedRecipe::from_path(&moisture.path()),
+        Some(moisture.clone())
+    );
+    assert_eq!(
+        file.derived_semantics(&moisture.path()),
+        Some(DerivedSemantics::Rgb)
+    );
+    let noncanonical = moisture.path().replacen("%2F", "%2f", 1);
+    assert!(DerivedRecipe::from_path(&noncanonical).is_none());
+    assert!(DerivedRecipe::from_path(&moisture.path().replace("%2F", "%2")).is_none());
+
+    let full = file
+        .region(&moisture.path(), &[0, 0, 0], &[3, 2, 3])
+        .unwrap();
+    assert_eq!(full.shape, [3, 2, 3]);
+    assert_eq!(
+        &full.data[0..6],
+        &[700.0, 701.0, 702.0, 703.0, 704.0, 705.0]
+    );
+    assert_eq!(
+        &full.data[6..12],
+        &[400.0, 401.0, 402.0, 403.0, 404.0, 405.0]
+    );
+    assert_eq!(
+        &full.data[12..18],
+        &[300.0, 301.0, 302.0, 303.0, 304.0, 305.0]
+    );
+    for (channel, expected) in [
+        (0, [700.0, 701.0, 702.0, 703.0, 704.0, 705.0]),
+        (1, [400.0, 401.0, 402.0, 403.0, 404.0, 405.0]),
+        (2, [300.0, 301.0, 302.0, 303.0, 304.0, 305.0]),
+    ] {
+        assert_eq!(
+            file.derived_component_region(&moisture.path(), channel, &[0, 0], &[2, 3])
+                .unwrap()
+                .data,
+            expected
+        );
+    }
+    let sources = file
+        .attributes(&moisture.path())
+        .unwrap()
+        .into_iter()
+        .find(|attribute| attribute.name == "source_datasets")
+        .expect("multi-source attribute");
+    assert_eq!(sources.value, format!("{swir} {vnir}"));
+}
+
+#[test]
+fn spectral_discovery_keeps_incompatible_spatial_cubes_separate() {
+    let workspace = TempWorkspace::new("derived-enmap-incompatible").unwrap();
+    let path = write_enmap_product_zip(&workspace, 315_705.0, 315_735.0);
+    let options = OpenOptions {
+        spectral: Some(spectral_defaults()),
+        ..OpenOptions::default()
+    };
+    let file = File::open_with_options(&path, options).unwrap();
+    let vnir = "/SPECTRAL_IMAGE_VNIR/data";
+    let swir = "/SPECTRAL_IMAGE_SWIR/data";
+    let views = file.derived_views();
+    assert!(!views
+        .iter()
+        .any(|recipe| recipe.operation_id() == "rgb_product"));
+    assert!(!views
+        .iter()
+        .any(|recipe| recipe.operation_id() == "normalized_difference_product"));
+    assert!(views.contains(&DerivedRecipe::rgb_named(vnir, "True Color", [2, 1, 0]).unwrap()));
+    assert!(views.contains(&DerivedRecipe::rgb_named(swir, "SWIR Geology", [3, 2, 0]).unwrap()));
+    assert!(!views
+        .iter()
+        .any(|recipe| recipe.label().starts_with("Moisture False Color")));
+    assert!(file
+        .tree
+        .children
+        .iter()
+        .all(|entry| entry.path != "/@h5jive/views"));
+}
+
+#[test]
+fn spectral_discovery_matches_cross_cube_normalized_difference_generically() {
+    let workspace = TempWorkspace::new("derived-generic-multicube").unwrap();
+    let path = workspace.path().join("product.nc");
+    {
+        let mut file = netcdf::create_with(&path, netcdf::Options::NETCDF4).unwrap();
+        write_grouped_netcdf_cube(&mut file, "vnir", &[490.0, 560.0, 665.0, 842.0], 30.0);
+        write_grouped_netcdf_cube(&mut file, "swir", &[1200.0, 1600.0, 1650.0, 2200.0], 10.0);
+        file.close().unwrap();
+    }
+    let options = OpenOptions {
+        spectral: Some(SpectralDefaults {
+            red_wavelength: 658.0,
+            nir_wavelength: 1600.0,
+            ..spectral_defaults()
+        }),
+        ..OpenOptions::default()
+    };
+    let file = File::open_with_options(&path, options).unwrap();
+    let views = file.derived_views();
+    let moisture = DerivedRecipe::rgb_product(
+        "Moisture False Color",
+        [("/swir/data", 1), ("/vnir/data", 3), ("/vnir/data", 2)],
+    )
+    .unwrap();
+    assert!(views.contains(&moisture));
+    let normalized =
+        DerivedRecipe::normalized_difference_product("/swir/data", 1, "/vnir/data", 2).unwrap();
+    assert!(views.contains(&normalized));
+    assert_eq!(
+        DerivedRecipe::from_path(&normalized.path()),
+        Some(normalized.clone())
+    );
+    let region = file.region(&normalized.path(), &[0, 0], &[2, 3]).unwrap();
+    assert_eq!(region.shape, [2, 3]);
+    assert!(region.data.iter().all(|&value| (value + 0.5).abs() < 1e-14));
+    let sources = file
+        .attributes(&normalized.path())
+        .unwrap()
+        .into_iter()
+        .find(|attribute| attribute.name == "source_datasets")
+        .expect("multi-source attribute");
+    assert_eq!(sources.value, "/swir/data /vnir/data");
+}
+
+#[test]
+fn derived_product_recipes_validate_every_source_for_band_varying_coordinates() {
+    let workspace = TempWorkspace::new("derived-product-coordinates").unwrap();
+    let path = workspace.path().join("moving.nc");
+    {
+        let mut file = netcdf::create_with(&path, netcdf::Options::NETCDF4).unwrap();
+        file.add_group("anchor").unwrap();
+        file.add_group("moving").unwrap();
+        for (group_name, moving) in [("anchor", false), ("moving", true)] {
+            let mut group = file.group_mut(group_name).unwrap().unwrap();
+            for name in ["band", "row", "column"] {
+                group.add_dimension(name, 2).unwrap();
+            }
+            if moving {
+                for (name, units) in [("latitude", "degrees_north"), ("longitude", "degrees_east")]
+                {
+                    let mut coordinate = group
+                        .add_variable::<f64>(name, &["band", "row", "column"])
+                        .unwrap();
+                    coordinate.put_attribute("units", units).unwrap();
+                }
+            } else {
+                let mut latitude = group.add_variable::<f64>("latitude", &["row"]).unwrap();
+                latitude.put_attribute("units", "degrees_north").unwrap();
+                let mut longitude = group.add_variable::<f64>("longitude", &["column"]).unwrap();
+                longitude.put_attribute("units", "degrees_east").unwrap();
+            }
+            let mut data = group
+                .add_variable::<f64>("data", &["band", "row", "column"])
+                .unwrap();
+            data.put_attribute("coordinates", "latitude longitude")
+                .unwrap();
+        }
+    }
+    let mut file = File::open(&path).unwrap();
+    let rgb = DerivedRecipe::rgb_product(
+        "Mixed",
+        [
+            ("/anchor/data", 0),
+            ("/moving/data", 0),
+            ("/anchor/data", 1),
+        ],
+    )
+    .unwrap();
+    let error = file.add_derived_view(rgb).unwrap_err().to_string();
+    assert!(error.contains("band-varying"), "{error}");
+    let normalized =
+        DerivedRecipe::normalized_difference_product("/anchor/data", 1, "/moving/data", 0).unwrap();
+    let error = file.add_derived_view(normalized).unwrap_err().to_string();
+    assert!(error.contains("band-varying"), "{error}");
 }

@@ -1017,6 +1017,16 @@ impl App {
     }
 
     fn draw_active_view_body(&mut self, ui: &Ui, plot_ui: &PlotUi<'_>, plot_ctx: &PlotContext) {
+        if self.selected_rgb_composite()
+            && matches!(self.pane.view, ViewMode::Spatial3d | ViewMode::Profiles1d)
+        {
+            empty_state(
+                ui,
+                &self.settings.palette,
+                "RGB composites are display-only images; use the 2D slice, World map, or Globe view.",
+            );
+            return;
+        }
         if self.pane.view == ViewMode::Spatial3d {
             self.draw_volume_view(ui, plot_ui);
             return;
@@ -1860,6 +1870,7 @@ impl App {
         let dataset_available = dataset_kind.is_some();
         let array_dataset_available = dataset_kind == Some(true);
         let geo_available = self.selected_geo_source().is_some();
+        let rgb_composite = self.selected_rgb_composite();
         let active_pane_label = self.workspace.dual_view.as_ref().map(|dual| {
             if dual.pane_file(dual.active) == 0 {
                 "File A"
@@ -1884,6 +1895,7 @@ impl App {
                 dataset_available,
                 array_dataset_available,
                 geo_available,
+                rgb_composite,
             );
             if clicked && enabled {
                 self.switch_view(mode);
@@ -1906,14 +1918,18 @@ impl App {
                 item_tip(
                     ui,
                     self.settings.tutorial_tips,
-                    if matches!(mode, ViewMode::WorldMap | ViewMode::Globe) {
+                    if rgb_composite && matches!(mode, ViewMode::Spatial3d | ViewMode::Profiles1d) {
+                        "RGB composites are display-only images; use the 2D slice, World map, or Globe view"
+                    } else if matches!(mode, ViewMode::WorldMap | ViewMode::Globe) {
                         "Select a geolocated numeric dataset to enable this view"
                     } else if dataset_available && mode.requires_array_dataset() {
                         "This dataset is shown in the Data view"
                     } else {
                         "Select a dataset from the tree to enable this view"
                     },
-                    if dataset_available && mode.requires_array_dataset() {
+                    if rgb_composite && matches!(mode, ViewMode::Spatial3d | ViewMode::Profiles1d) {
+                        "RGB composites have no scalar profile or volume representation."
+                    } else if dataset_available && mode.requires_array_dataset() {
                         "3D, 2D, and 1D views require a numeric array dataset."
                     } else {
                         "Choose a numeric dataset in the tree first."

@@ -150,10 +150,11 @@ tooltips remain immediate.
 ## 3D projection
 
 View numeric voxel data with axis remapping, index ranges, opacity, logarithmic
-coloring, and preset orientations. Virtual RGB derived entries use the same 3D
-camera as a fixed planar true-color image. The displayed side lengths follow
-each axis's pixel count, and a perspective camera makes near faces appear
-larger than distant faces.
+coloring, and preset orientations. The displayed side lengths follow each
+axis's pixel count, and a perspective camera makes near faces appear larger
+than distant faces. RGB composites are display-only images and are not offered
+in this view; selecting one while the 3D projection is active switches to the
+2D slice.
 
 ### Move and inspect
 
@@ -183,10 +184,7 @@ transparent. Near voxels keep their full color, while distant voxels are dimmed
 for depth. Lower opacity to see special values behind ordinary data.
 
 These color, visibility, opacity, colorbar, and depth-shading rules apply to
-scalar volumes. A virtual RGB composite uses its own per-channel display stretch
-and fill color instead: the rendered RGB pixels are shown directly, without the
-scalar colormap, logarithmic mapping, special-value filters, opacity, colorbar,
-or depth dimming.
+scalar volumes.
 
 ### Axes and annotations
 
@@ -213,30 +211,6 @@ translation, or zoom, and waits for the current image before returning. Sampled
 previews identify the picked source sample. It uses the shared figure hover
 delay; set `viewer.views.spatial_3d.hover_tooltip = false` to disable it.
 
-For an RGB composite, the tooltip reports `RGB display color` or
-`Sampled RGB display color` with the displayed `R`, `G`, and `B` values. It
-shows the row and column source coordinates only; the fixed channel axis is not
-included.
-
-### Virtual RGB composites
-
-RGB entries from spectral cubes open in the 3D projection as a fixed planar
-row/column image. The leading `RGB channel` axis is hidden and pinned at channel
-0; rows and columns stay on the planar axes, and the controls offer only
-row/column range cropping, projection presets, rotation, zoom, and centering.
-The displayed RGB combinations come from the product-level
-`viewer.spectral.rgb_presets` map, so the same five bundled presets and any
-user-added presets apply to every spectral product with a leading wavelength
-coordinate.
-
-The view samples the cropped source region within
-`viewer.views.spatial_3d.preview_max_voxels` using the active Adaptive/Fixed
-resolution policy. Each sampled pixel uses the configured lower and upper
-percentiles, gamma, and active data fill color, matching the 2D and map RGB
-views. The status badge reports `Native RGB detail` or `Sampled RGB detail`,
-and the upper-left badge reads `RGB composite`. See
-[Virtual derived datasets](methodologies.md#virtual-derived-datasets).
-
 ## 2D slice
 
 Turn two dimensions of a numeric array into a color image while keeping source
@@ -255,15 +229,32 @@ handles.
 Row 0 is shown at the top by default so the image matches the data table; set
 `viewer.views.slice_2d.invert_row_axis` to `false` in DIPL for a conventional
 bottom-left origin. Tick labels show the index first and the coordinate value
-below it only when it differs from the index. Zooming out stops at the full
-slice extent; zoom in further to inspect individual cells. Fill values start
-hidden; use the value buttons to show them.
+below it only when it differs from the index; the physical right-edge
+horizontal label is clamped inside the plot and aligned with the table end.
+Zooming out stops at the full slice extent; zoom in further to inspect
+individual cells. Fill values start hidden; use the value buttons to show them.
 
 Virtual RGB entries from spectral cubes open here as display-only composites.
 The view loads bounded channel regions, stretches each channel independently
 between the configured lower and upper percentiles, and applies the configured
 gamma. The RGB stretch and automatic preset list are shared through
-`viewer.spectral`, not a slice-only setting. Scalar derived entries such as
+`viewer.spectral`, not a slice-only setting. RGB slices use the same passive
+axes, palette-background plot frame, edge-clamped horizontal tick labels, and
+top-right resolution bubble as scalar slices; Adaptive and Fixed resolution
+reload the channel samples with the displayed sample or cell dimensions. The
+plot frame is fitted to the source row/column aspect ratio, accounting for axis
+insets and centered within the available panel, so pixels are not stretched
+when the panel is wider or taller than the image and the unconstrained axis
+keeps equal margins. Zoom and pan reloads wait until navigation settles, and
+rapid input changes coalesce so a continuous gesture does not open a new file
+reader per frame. The vertical and horizontal axes use the source row and
+column labels rather than the leading `RGB channel` dimension. A right-hand
+column provides the scalar 2D zoom controls: `Zoom reset` plus `<`/`>` zoom-out
+and zoom-in buttons around the current magnification. Wheel and button
+zoom-out clamp at the complete source extent, matching scalar 2D slices.
+RGB composites are available in the 2D slice, World map, and Globe; their 1D
+profile and 3D projection entries are disabled, and selecting one while either
+view is active switches to the 2D slice. Scalar derived entries such as
 normalized difference behave like native 2D slices and use the active data
 colormap. See
 [Virtual derived datasets](methodologies.md#virtual-derived-datasets).

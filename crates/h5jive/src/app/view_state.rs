@@ -739,6 +739,7 @@ impl PaneViewState {
         profile_delay: Duration,
     ) -> impl Iterator<Item = Instant> {
         [
+            self.pane.spectral.navigation_at(),
             self.pane.heatmap.navigation_at,
             self.pane.volume.navigation_at,
         ]
