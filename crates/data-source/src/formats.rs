@@ -742,7 +742,7 @@ pub(super) fn children(
     path: &str,
     depth: usize,
     count: &mut usize,
-    options: OpenOptions,
+    options: &OpenOptions,
 ) -> Result<Vec<Entry>> {
     if depth >= options.max_depth || *count >= options.max_objects {
         return Ok(vec![]);

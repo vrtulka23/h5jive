@@ -245,14 +245,21 @@ read-only views rather than stored datasets. Rotated or sheared projected
 transforms omit independent one-dimensional projected axes while retaining
 per-pixel geographic coordinates.
 
-Numeric `[band, row, column]` cubes with a leading spectral coordinate can also
-receive automatic virtual `Derived` RGB and normalized-difference entries when
-the red 658 nm, green 569 nm, blue 479 nm, and NIR 847 nm presets match within
-the configured tolerance (30 nm by default). ENVI and GeoTIFF three-band cubes
-without a wavelength match fall back to bands 0, 1, and 2 for RGB only. These
-datasets are read-only, evaluated on demand, session-scoped, and never written
-to the file. See [Methodologies](methodologies.md#virtual-derived-datasets) for
-the selection, display, and limitation rules.
+Numeric `[band, row, column]` cubes with a leading spectral wavelength
+coordinate can also receive automatic virtual `Derived` RGB and
+normalized-difference entries. RGB entries come from the named presets in
+`viewer.spectral.rgb_presets` when all three target wavelengths match within the
+configured tolerance (30 nm by default); the five bundled presets are True
+Color, False Color Vegetation, Agriculture, SWIR Geology, and Moisture False
+Color. Matching depends only on the leading wavelength axis, so it is
+product-agnostic and applies to EnMAP, AVUELO, and other spectral cubes without
+product-specific code. ENVI and GeoTIFF three-band cubes without a matching
+preset fall back to bands 0, 1, and 2 for generic RGB only. The normalized
+difference uses the configured NIR and red targets (847 nm and 658 nm by
+default). These datasets are read-only, evaluated on demand, session-scoped,
+and never written to the file. See
+[Methodologies](methodologies.md#virtual-derived-datasets) for the selection,
+display, and limitation rules.
 
 Pixel footprint bounds should have the spatial dimensions followed by a corner
 axis of length four. The renderer interprets each pixel's four corners in

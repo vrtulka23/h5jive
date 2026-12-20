@@ -1,9 +1,11 @@
 //! Native update installation and installation-layout mechanics.
 
+#[cfg(target_os = "windows")]
+use h5jive_data::TempWorkspace;
 use h5jive_data::{canonical_path, display_path};
 #[cfg(any(target_os = "windows", test))]
 use std::fs;
-#[cfg(any(target_os = "windows", test))]
+#[cfg(test)]
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{
     env,
@@ -152,24 +154,6 @@ fn installer_url(repository: &str, name: &str) -> String {
     format!("{}/{name}", base.trim_end_matches('/'))
 }
 
-#[cfg(target_os = "windows")]
-fn create_update_dir() -> Result<PathBuf, String> {
-    let mut path = env::temp_dir();
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    path.push(format!("h5jive-update-{}-{nonce}", std::process::id()));
-    fs::create_dir(&path)
-        .map_err(|error| format!("Could not create {}: {error}", display_path(&path)))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o700));
-    }
-    Ok(path)
-}
-
 #[cfg(not(target_os = "windows"))]
 fn run_unix_update(
     install_root: &Path,
@@ -253,8 +237,8 @@ fn launch_windows_update(
 ) -> Result<(), String> {
     use super::process::configure_hidden;
 
-    let work = create_update_dir()?;
-    let wrapper = work.join("update.ps1");
+    let work = TempWorkspace::new("update").map_err(|error| error.to_string())?;
+    let wrapper = work.path().join("update.ps1");
     let version_argument = if version == "latest" {
         String::new()
     } else {
@@ -280,6 +264,7 @@ fn launch_windows_update(
          }} finally {{\n\
            Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue\n\
            Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue\n\
+           Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue\n\
          }}\n",
         repository = powershell_literal(repository),
         url = powershell_literal(&installer_url(repository, "install.ps1")),
@@ -293,19 +278,22 @@ fn launch_windows_update(
         .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
         .arg(&wrapper);
     configure_hidden(&mut powershell);
-    let child = powershell.spawn().or_else(|_| {
-        let mut pwsh = Command::new("pwsh.exe");
-        pwsh.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-            .arg(&wrapper);
-        configure_hidden(&mut pwsh);
-        pwsh.spawn()
-    });
-    if child.is_err() {
-        let _ = fs::remove_dir_all(&work);
+    let mut child = powershell
+        .spawn()
+        .or_else(|_| {
+            let mut pwsh = Command::new("pwsh.exe");
+            pwsh.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+                .arg(&wrapper);
+            configure_hidden(&mut pwsh);
+            pwsh.spawn()
+        })
+        .map_err(|error| format!("Could not start the Windows updater: {error}"))?;
+    if let Err(error) = work.keep_for_process(child.id()) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(error.to_string());
     }
-    child
-        .map(|_| ())
-        .map_err(|error| format!("Could not start the Windows updater: {error}"))
+    Ok(())
 }
 
 #[cfg(target_os = "windows")]

@@ -996,7 +996,7 @@ impl File {
                 file_format_from_netcdf(file.format())
             });
             let mut count = 0;
-            let children = children(&root, "/", 0, &mut count, options)?;
+            let children = children(&root, "/", 0, &mut count, &options)?;
             (Backend::Hdf5(hdf5), netcdf_metadata, format, children)
         } else {
             let nc = NcFile::open(path).map_err(error)?;

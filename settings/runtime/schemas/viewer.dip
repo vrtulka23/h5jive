@@ -199,6 +199,8 @@ statistics
   histogram_bins int = 32
     !condition ({.} >= 4 && {.} <= 512)
 
+spectral : spectral_settings
+
 views
   ?descr "Per-view interaction and rendering settings."
   ?rationale "Each named viewer has a dedicated schema for its options, validation, and setup controls."

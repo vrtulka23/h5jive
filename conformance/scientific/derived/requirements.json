@@ -4,7 +4,7 @@
   "title": "Virtual derived-dataset methodology contract",
   "category": "scientific",
   "target": "H5Jive virtual derived datasets 1",
-  "scope": "On-demand, read-only derived datasets backed by the data-source registry: canonical recipe identity, physical-value region/statistics/metadata reads, RGB channel layout and display-only stretch, planar 3D RGB rendering and picking, normalized-difference arithmetic, automatic spectral wavelength matching including the ENVI/GeoTIFF three-band RGB fallback, map/globe RGB collocation, and coordinate/geolocation transformation. This is a self-defined H5Jive contract; it does not claim universal spectral-index support, expression evaluation, dynamic plugins, materialized caches, or arbitrary file conformance.",
+  "scope": "On-demand, read-only derived datasets backed by the data-source registry: canonical recipe identity, physical-value region/statistics/metadata reads, RGB channel layout and display-only stretch, planar 3D RGB rendering and picking, normalized-difference arithmetic, product-agnostic spectral matching with configurable product-level named RGB presets including the ENVI/GeoTIFF three-band RGB fallback, map/globe RGB collocation, and coordinate/geolocation transformation. This is a self-defined H5Jive contract; it does not claim universal spectral-index support, expression evaluation, dynamic plugins, materialized caches, or arbitrary file conformance.",
   "inventory_reviewed": true,
   "sources": [
     {
@@ -48,7 +48,7 @@
     {
       "id": "H5-DER-003",
       "level": "required",
-      "statement": "The RGB operation accepts three valid band indices on a numeric [band, row, column] cube, produces a [3, row, column] dataset with an RGB channel leading axis, preserves requested channel order in region and channel-projection reads, and rejects out-of-range bands, zero-length or over-budget regions, and derived-of-derived recipes.",
+      "statement": "The RGB operations (rgb and rgb_named) accept three valid band indices on a numeric [band, row, column] cube, produce a [3, row, column] dataset with an RGB channel leading axis, preserve requested channel order in region and channel-projection reads, keep named preset labels canonical in derived paths, and reject out-of-range bands, zero-length or over-budget regions, and derived-of-derived recipes.",
       "status": "implemented",
       "implementation": [
         "crates/data-source/src/derived/mod.rs",
@@ -117,15 +117,21 @@
       "level": "required",
       "source": "conformance/scientific/derived/source/enmap-box-biomass.html",
       "section": "2.2.3. Visualize raster data; 2.4.2. Calculate NDVI",
-      "statement": "Automatic spectral discovery matches configured red 658 nm, green 569 nm, blue 479 nm, and NIR 847 nm presets to the nearest finite positive wavelength within the configured tolerance (30 nm default), converts micrometre leading coordinates to nanometres, adds RGB when all three color bands match and normalized difference when NIR and red match and differ, falls back to bands 0, 1, and 2 for RGB only on three-band ENVI/GeoTIFF cubes without wavelength matches, and skips malformed wavelength metadata without failing file open.",
+      "statement": "Automatic spectral discovery scans any non-empty numeric [band, row, column] cube with a leading wavelength coordinate independent of product or file format, matches each enabled product-level viewer.spectral.rgb_presets entry (five bundled defaults: True Color 665/560/490 nm, False Color Vegetation 842/665/560 nm, Agriculture 842/560/490 nm, SWIR Geology 2200/1650/1200 nm, and Moisture False Color 1600/842/665 nm) to the nearest finite positive wavelength within the configured tolerance (30 nm default), converts micrometre leading coordinates to nanometres, adds named rgb_named entries without a duplicate generic RGB entry when a preset matches, adds normalized difference using configured red 658 nm and NIR 847 nm when both match and differ, falls back to generic bands 0, 1, and 2 only on three-band ENVI/GeoTIFF cubes without a matching preset, and skips malformed wavelength metadata without failing file open. Presets and RGB stretch settings are loaded from product-level viewer.spectral DIPL settings, and custom presets can be added or disabled without Rust changes.",
       "status": "implemented",
       "implementation": [
         "crates/data-source/src/derived/spectral.rs",
+        "crates/data-source/src/derived/rgb.rs",
         "crates/h5jive/src/core/spectral.rs",
         "crates/h5jive/src/app/settings.rs",
-        "settings/runtime/schemas/views/slice_2d.dip"
+        "settings/runtime/schemas/spectral.dip",
+        "settings/runtime/schemas/rgb_preset.dip",
+        "settings/runtime/spectral.dip",
+        "settings/runtime/schemas/viewer.dip",
+        "settings/runtime/viewer.dip"
       ],
       "checks": [
+        "spectral-presets",
         "spectral-discovery",
         "wavelength-match",
         "malformed-wavelength"
@@ -402,10 +408,31 @@
       ],
       "expected_tests": [
         "spectral_discovery_uses_defaults_and_three_band_fallback",
+        "spectral_discovery_adds_named_rgb_presets_and_honors_flags",
         "spectral_discovery_converts_micrometre_leading_coordinates"
       ],
       "test_files": [
         "crates/data-source/tests/derived.rs"
+      ]
+    },
+    {
+      "id": "spectral-presets",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::settings::settings_tests::spectral_rgb_presets_are_loaded_from_the_dipl_collection",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::settings::settings_tests::spectral_rgb_presets_are_loaded_from_the_dipl_collection"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/settings.rs"
       ]
     },
     {

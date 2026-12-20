@@ -224,6 +224,10 @@ RGB entries from spectral cubes open in the 3D projection as a fixed planar
 row/column image. The leading `RGB channel` axis is hidden and pinned at channel
 0; rows and columns stay on the planar axes, and the controls offer only
 row/column range cropping, projection presets, rotation, zoom, and centering.
+The displayed RGB combinations come from the product-level
+`viewer.spectral.rgb_presets` map, so the same five bundled presets and any
+user-added presets apply to every spectral product with a leading wavelength
+coordinate.
 
 The view samples the cropped source region within
 `viewer.views.spatial_3d.preview_max_voxels` using the active Adaptive/Fixed
@@ -258,8 +262,10 @@ hidden; use the value buttons to show them.
 Virtual RGB entries from spectral cubes open here as display-only composites.
 The view loads bounded channel regions, stretches each channel independently
 between the configured lower and upper percentiles, and applies the configured
-gamma. Scalar derived entries such as normalized difference behave like native
-2D slices and use the active data colormap. See
+gamma. The RGB stretch and automatic preset list are shared through
+`viewer.spectral`, not a slice-only setting. Scalar derived entries such as
+normalized difference behave like native 2D slices and use the active data
+colormap. See
 [Virtual derived datasets](methodologies.md#virtual-derived-datasets).
 
 ## 1D profiles

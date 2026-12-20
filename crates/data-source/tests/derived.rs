@@ -1,5 +1,5 @@
 use h5jive_data::{
-    DerivedRecipe, DerivedSemantics, File, OpenOptions, SpectralDefaults, ValueEncoding,
+    DerivedRecipe, DerivedSemantics, File, OpenOptions, RgbPreset, SpectralDefaults, ValueEncoding,
 };
 use std::path::PathBuf;
 
@@ -58,6 +58,29 @@ fn fixture() -> (PathBuf, PathBuf) {
             .unwrap();
     }
     (dir, path)
+}
+
+fn default_rgb_presets() -> Vec<RgbPreset> {
+    [
+        ("True Color", [665.0, 560.0, 490.0]),
+        ("False Color Vegetation", [842.0, 665.0, 560.0]),
+        ("Agriculture", [842.0, 560.0, 490.0]),
+        ("SWIR Geology", [2200.0, 1650.0, 1200.0]),
+        ("Moisture False Color", [1600.0, 842.0, 665.0]),
+    ]
+    .into_iter()
+    .map(|(label, wavelengths)| RgbPreset::new(label, wavelengths).unwrap())
+    .collect()
+}
+
+fn spectral_defaults() -> SpectralDefaults {
+    SpectralDefaults {
+        rgb_presets: default_rgb_presets(),
+        normalized_difference: true,
+        red_wavelength: 658.0,
+        nir_wavelength: 847.0,
+        tolerance: 30.0,
+    }
 }
 
 #[test]
@@ -128,16 +151,35 @@ fn virtual_rgb_regions_preserve_channel_order_and_reject_invalid_recipes() {
     for (a, b) in region.data.iter().zip([2.1, 2.2, 1.1, 1.2]) {
         assert!((a - b).abs() < 1e-14);
     }
+    let preset = DerivedRecipe::rgb_named("/data", "True Color", [2, 1, 0]).unwrap();
+    assert_eq!(preset.label(), "True Color [2, 1, 0]");
+    assert_eq!(preset.path(), "/data/@h5jive/rgb_named/True Color/2/1/0");
+    assert_eq!(
+        DerivedRecipe::from_path(&preset.path()),
+        Some(preset.clone())
+    );
+    let preset_path = file.add_derived_view(preset).unwrap();
+    assert_eq!(
+        file.derived_semantics(&preset_path),
+        Some(DerivedSemantics::Rgb)
+    );
+    let preset_region = file.region(&preset_path, &[1, 0, 0], &[2, 1, 2]).unwrap();
+    assert_eq!(preset_region.data, region.data);
     let component = file
         .derived_component_region(&rgb, 1, &[0, 0], &[1, 2])
         .unwrap();
     assert_eq!(component.data, [2.1, 2.2]);
     for invalid in [
         DerivedRecipe::rgb("/data", [0, 1, 4]),
+        DerivedRecipe::rgb_named("/data", "Invalid", [0, 1, 4]).unwrap(),
         DerivedRecipe::normalized_difference("/data", 1, 1),
     ] {
         assert!(file.add_derived_view(invalid).is_err());
     }
+    assert!(DerivedRecipe::rgb_named("/data", "", [0, 1, 2]).is_err());
+    assert!(DerivedRecipe::rgb_named("/data", "Bad/Label", [0, 1, 2]).is_err());
+    assert!(RgbPreset::new("Bad/Label", [490.0, 560.0, 665.0]).is_err());
+    assert!(RgbPreset::new("Invalid", [0.0, 560.0, 665.0]).is_err());
     assert!(file.region(&rgb, &[0, 0, 0], &[4, 1, 1]).is_err());
     assert!(file.region(&rgb, &[0, 0, 0], &[1, 0, 1]).is_err());
     assert!(file.values(&rgb, 1).is_err());
@@ -153,31 +195,76 @@ fn derived_recipe_registry_rejects_unknown_and_noncanonical_paths() {
     let recipe =
         DerivedRecipe::new("/data", "rgb", vec!["2".into(), "1".into(), "0".into()]).unwrap();
     assert_eq!(recipe, DerivedRecipe::rgb("/data", [2, 1, 0]));
+    let preset = DerivedRecipe::rgb_named("/data", "True Color", [2, 1, 0]).unwrap();
+    assert_eq!(
+        DerivedRecipe::new(
+            "/data",
+            "rgb_named",
+            vec![" True Color ".into(), "02".into(), "1".into(), "0".into()]
+        )
+        .unwrap(),
+        preset
+    );
+    assert_eq!(preset.label(), "True Color [2, 1, 0]");
+    assert_eq!(preset.path(), "/data/@h5jive/rgb_named/True Color/2/1/0");
+    assert_eq!(DerivedRecipe::from_path(&preset.path()), Some(preset));
     assert!(DerivedRecipe::new("/data", "unknown", Vec::new()).is_err());
     assert!(DerivedRecipe::from_path("/data/@h5jive/rgb/02/1/0").is_none());
+    assert!(DerivedRecipe::from_path("/data/@h5jive/rgb_named/True Color/02/1/0").is_none());
+    assert!(DerivedRecipe::from_path("/data/@h5jive/rgb_named/True Color/2/1").is_none());
     assert!(DerivedRecipe::from_path("/data/@h5jive/rgb_component/2/1/0/1").is_none());
+    assert!(DerivedRecipe::new(
+        "/data",
+        "rgb_named",
+        vec!["Bad/Label".into(), "2".into(), "1".into(), "0".into()]
+    )
+    .is_err());
 }
 
 #[test]
 fn spectral_discovery_uses_defaults_and_three_band_fallback() {
     let (dir, path) = fixture();
     let options = OpenOptions {
-        spectral: Some(SpectralDefaults {
-            wavelengths: [658.0, 569.0, 479.0, 847.0],
-            tolerance: 30.0,
-            normalized_difference: true,
-        }),
+        spectral: Some(spectral_defaults()),
         ..OpenOptions::default()
     };
-    let file = File::open_with_options(&path, options).unwrap();
+    let file = File::open_with_options(&path, options.clone()).unwrap();
     let views = file.derived_views();
-    assert!(views.contains(&DerivedRecipe::rgb("/data", [2, 1, 0])));
+    for (label, bands) in [
+        ("True Color", [2, 1, 0]),
+        ("False Color Vegetation", [3, 2, 1]),
+        ("Agriculture", [3, 1, 0]),
+    ] {
+        let recipe = DerivedRecipe::rgb_named("/data", label, bands).unwrap();
+        assert!(views.contains(&recipe));
+        assert_eq!(
+            file.derived_semantics(&recipe.path()),
+            Some(DerivedSemantics::Rgb)
+        );
+    }
+    assert!(!views.iter().any(|recipe| recipe.operation_id() == "rgb"));
     assert!(views.contains(&DerivedRecipe::normalized_difference("/data", 3, 2)));
     assert_eq!(
         file.derived_semantics(&DerivedRecipe::normalized_difference("/data", 3, 2).path()),
         Some(DerivedSemantics::Scalar)
     );
     drop(file);
+
+    let matched = dir.join("matched.bsq");
+    std::fs::write(
+        dir.join("matched.hdr"),
+        "ENVI\nsamples = 2\nlines = 1\nbands = 3\ndata type = 1\nbyte order = 0\nwavelength = {479, 569, 658}\nwavelength units = nm\n",
+    )
+    .unwrap();
+    std::fs::write(&matched, [1_u8, 2, 3, 4, 5, 6]).unwrap();
+    let matched_file = File::open_with_options(&matched, options.clone()).unwrap();
+    let matched_views = matched_file.derived_views();
+    assert!(matched_views
+        .contains(&DerivedRecipe::rgb_named("/matched/data", "True Color", [2, 1, 0]).unwrap()));
+    assert!(!matched_views
+        .iter()
+        .any(|recipe| recipe.operation_id() == "rgb"));
+    drop(matched_file);
 
     let fallback = dir.join("fallback.bsq");
     std::fs::write(
@@ -192,6 +279,113 @@ fn spectral_discovery_uses_defaults_and_three_band_fallback() {
         .contains(&DerivedRecipe::rgb("/fallback/data", [0, 1, 2])));
     assert_eq!(fallback_file.derived_views().len(), 1);
     drop(fallback_file);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn spectral_discovery_adds_named_rgb_presets_and_honors_flags() {
+    let dir = std::env::temp_dir().join(format!(
+        "h5jive-derived-presets-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("product_reflectance.nc");
+    let wavelengths = [2200.0, 490.0, 1600.0, 665.0, 1200.0, 842.0, 560.0, 1650.0];
+    {
+        let mut f = netcdf::create_with(&path, netcdf::Options::empty()).unwrap();
+        for (name, length) in [
+            ("wavelength", wavelengths.len()),
+            ("northing", 2),
+            ("easting", 3),
+        ] {
+            f.add_dimension(name, length).unwrap();
+        }
+        let mut wavelength = f
+            .add_variable::<f64>("wavelength", &["wavelength"])
+            .unwrap();
+        wavelength.put_attribute("units", "nm").unwrap();
+        let mut reflectance = f
+            .add_variable::<f64>("reflectance", &["wavelength", "northing", "easting"])
+            .unwrap();
+        reflectance
+            .put_attribute("platform", "product-agnostic")
+            .unwrap();
+        reflectance
+            .put_attribute("product_type", "spectral_cube")
+            .unwrap();
+        f.enddef().unwrap();
+        f.variable_mut("wavelength")
+            .unwrap()
+            .put_values(&wavelengths, ..)
+            .unwrap();
+        f.variable_mut("reflectance")
+            .unwrap()
+            .put_values(&vec![1.0; wavelengths.len() * 2 * 3], ..)
+            .unwrap();
+    }
+    let expected = [
+        ("True Color", [3, 6, 1], "True Color [3, 6, 1]"),
+        (
+            "False Color Vegetation",
+            [5, 3, 6],
+            "False Color Vegetation [5, 3, 6]",
+        ),
+        ("Agriculture", [5, 6, 1], "Agriculture [5, 6, 1]"),
+        ("SWIR Geology", [0, 7, 4], "SWIR Geology [0, 7, 4]"),
+        (
+            "Moisture False Color",
+            [2, 5, 3],
+            "Moisture False Color [2, 5, 3]",
+        ),
+    ];
+    let options = OpenOptions {
+        spectral: Some(SpectralDefaults {
+            normalized_difference: false,
+            ..spectral_defaults()
+        }),
+        ..OpenOptions::default()
+    };
+    let file = File::open_with_options(&path, options).unwrap();
+    let views = file.derived_views();
+    assert!(!views.iter().any(|recipe| recipe.operation_id() == "rgb"));
+    for (preset, bands, label) in expected {
+        let recipe = DerivedRecipe::rgb_named("/reflectance", preset, bands).unwrap();
+        assert!(views.contains(&recipe));
+        assert_eq!(recipe.label(), label);
+        assert_eq!(file.derived_plan(&recipe).unwrap().label(), label);
+        assert_eq!(
+            file.derived_semantics(&recipe.path()),
+            Some(DerivedSemantics::Rgb)
+        );
+    }
+    drop(file);
+
+    let selected =
+        File::open_with_options(
+            &path,
+            OpenOptions {
+                spectral: Some(SpectralDefaults {
+                    rgb_presets: vec![
+                        RgbPreset::new("SWIR Geology", [2200.0, 1650.0, 1200.0]).unwrap()
+                    ],
+                    normalized_difference: false,
+                    ..spectral_defaults()
+                }),
+                ..OpenOptions::default()
+            },
+        )
+        .unwrap();
+    let selected_views = selected.derived_views();
+    assert_eq!(selected_views.len(), 1);
+    assert!(selected_views
+        .contains(&DerivedRecipe::rgb_named("/reflectance", "SWIR Geology", [0, 7, 4]).unwrap()));
+    assert!(!selected_views
+        .contains(&DerivedRecipe::rgb_named("/reflectance", "True Color", [3, 6, 1]).unwrap()));
+    drop(selected);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -236,11 +430,7 @@ fn malformed_wavelength_metadata_does_not_fail_opening() {
             .unwrap();
     }
     let options = OpenOptions {
-        spectral: Some(SpectralDefaults {
-            wavelengths: [658.0, 569.0, 479.0, 847.0],
-            tolerance: 30.0,
-            normalized_difference: true,
-        }),
+        spectral: Some(spectral_defaults()),
         ..OpenOptions::default()
     };
     let file = File::open_with_options(&path, options).unwrap();
@@ -290,16 +480,13 @@ fn spectral_discovery_converts_micrometre_leading_coordinates() {
             .unwrap();
     }
     let options = OpenOptions {
-        spectral: Some(SpectralDefaults {
-            wavelengths: [658.0, 569.0, 479.0, 847.0],
-            tolerance: 30.0,
-            normalized_difference: true,
-        }),
+        spectral: Some(spectral_defaults()),
         ..OpenOptions::default()
     };
     let file = File::open_with_options(&path, options).unwrap();
     let views = file.derived_views();
-    assert!(views.contains(&DerivedRecipe::rgb("/data", [2, 1, 0])));
+    assert!(views.contains(&DerivedRecipe::rgb_named("/data", "True Color", [2, 1, 0]).unwrap()));
+    assert!(!views.iter().any(|recipe| recipe.operation_id() == "rgb"));
     assert!(views.contains(&DerivedRecipe::normalized_difference("/data", 3, 2)));
     drop(file);
     std::fs::remove_dir_all(dir).unwrap();

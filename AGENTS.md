@@ -126,6 +126,16 @@ directions. Preserve them when adding code.
     suffixes such as `_ms`, `_secs`, `_px`, `_pixels`, `_hz`, `_percent`,
     `_km`, `_m`, `_deg`, or `_rad`. Keep existing user overrides working when
     such a name changes.
+17. Production temporary directories and extraction caches must use
+    `h5jive_data::TempWorkspace` instead of calling `std::env::temp_dir()` or
+    creating ad-hoc temporary directory schemes. Workspaces use the
+    `h5jive-tmp/<purpose>-<pid>-<id>` layout, are removed on drop, and are
+    swept for dead owner processes at startup and when new workspaces are
+    created. When handing a workspace to a detached child process, retain it
+    with `TempWorkspace::keep_for_process(child.id())` so the child PID is
+    recorded and cleanup does not remove an active workspace. Any legacy
+    top-level H5Jive temporary path must keep the
+    `h5jive-<purpose>-<pid>-<id>` tail so the same sweep can reclaim it.
 
 Windows/MSYS2 builds have several recurring traps:
 

@@ -1595,7 +1595,7 @@ impl State {
             return;
         };
         self.job.start((), move |_| {
-            let a = File::open_with_options(&a_path, options).map_err(|e| e.to_string())?;
+            let a = File::open_with_options(&a_path, options.clone()).map_err(|e| e.to_string())?;
             let b = File::open_with_options(&b_path, options).map_err(|e| e.to_string())?;
             Ok(compare(&a_path, &a, &b_path, &b, show_groups))
         });

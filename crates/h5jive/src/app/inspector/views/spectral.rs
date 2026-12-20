@@ -321,7 +321,23 @@ mod tests {
         std::fs::write(dir.join("scene.hdr"),"ENVI\nsamples = 2\nlines = 2\nbands = 5\ndata type = 1\nwavelength = {479, 569, 658, 700, 847}\nwavelength units = nm\n").unwrap();
         std::fs::write(&path, (0_u8..20).collect::<Vec<_>>()).unwrap();
         let mut settings = Settings::for_screenshot("").unwrap();
-        assert_eq!(settings.spectral.wavelengths, [658.0, 569.0, 479.0, 847.0]);
+        assert_eq!(settings.spectral.red_wavelength, 658.0);
+        assert_eq!(settings.spectral.nir_wavelength, 847.0);
+        assert_eq!(
+            settings
+                .spectral
+                .rgb_presets
+                .iter()
+                .map(h5jive_data::RgbPreset::label)
+                .collect::<Vec<_>>(),
+            [
+                "True Color",
+                "False Color Vegetation",
+                "Agriculture",
+                "SWIR Geology",
+                "Moisture False Color"
+            ]
+        );
         assert_eq!(
             (settings.spectral.lower, settings.spectral.upper),
             (2.0, 98.0)
@@ -338,16 +354,17 @@ mod tests {
         let rgb = file
             .derived_views()
             .into_iter()
-            .find(|recipe| recipe.semantics() == Some(DerivedSemantics::Rgb))
+            .find(|recipe| recipe.label() == "True Color [2, 1, 0]")
             .unwrap();
-        assert_eq!(rgb.operation_id(), "rgb");
+        assert_eq!(rgb.operation_id(), "rgb_named");
         assert_eq!(
             rgb.arguments()
                 .iter()
                 .map(String::as_str)
                 .collect::<Vec<_>>(),
-            ["2", "1", "0"]
+            ["True Color", "2", "1", "0"]
         );
+        assert_eq!(rgb.semantics(), Some(DerivedSemantics::Rgb));
         let selection = Selection {
             file: 0,
             path: rgb.path(),

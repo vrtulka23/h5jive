@@ -6,6 +6,7 @@ mod spectral;
 use super::*;
 use std::sync::OnceLock;
 
+pub use rgb::RgbPreset;
 pub use spectral::nearest_spectral_band;
 pub use spectral::SpectralDefaults;
 
@@ -39,6 +40,16 @@ impl DerivedRecipe {
             operation: RGB_OPERATION.into(),
             arguments: bands.into_iter().map(|band| band.to_string()).collect(),
         }
+    }
+
+    pub fn rgb_named(
+        source: impl Into<String>,
+        label: impl Into<String>,
+        bands: [usize; 3],
+    ) -> Result<Self> {
+        let mut arguments = vec![label.into()];
+        arguments.extend(bands.into_iter().map(|band| band.to_string()));
+        Self::new(source, rgb::NAMED_ID, arguments)
     }
 
     pub fn normalized_difference(
@@ -311,6 +322,7 @@ fn builtin_registry() -> &'static DerivedRegistry {
     BUILTIN_REGISTRY.get_or_init(|| {
         let mut registry = DerivedRegistry::empty();
         registry.register(&rgb::RgbOperation);
+        registry.register(&rgb::RgbNamedOperation);
         registry.register(&normalized_difference::NormalizedDifferenceOperation);
         registry
     })

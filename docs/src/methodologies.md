@@ -669,10 +669,13 @@ No derived file is written; an explicit figure export creates an output image.
 ### RGB composites and display stretch
 
 The `rgb` operation takes three zero-based band indices and produces a
-`[3, row, column]` dataset with an `RGB channel` leading axis. It preserves the
-source `units` attribute and reads each band region on demand. A pixel is valid
-only when all three channels are present and finite; otherwise the pixel is
-missing in every channel.
+`[3, row, column]` dataset with an `RGB channel` leading axis. The `rgb_named`
+operation takes a display label followed by the same three band indices so
+automatic spectral presets keep their configured names in the Derived tree
+(for example `True Color [2, 1, 0]`). Both operations preserve the source
+`units` attribute and read each band region on demand. A pixel is valid only
+when all three channels are present and finite; otherwise the pixel is missing
+in every channel.
 
 RGB rendering is display-only. In the 2D slice, H5Jive loads bounded overviews
 within the visible row/column bounds up to `viewer.views.slice_2d.max_cells`
@@ -718,24 +721,54 @@ not a general vegetation-index calculator.
 ### Automatic spectral discovery
 
 When opening a file with spectral discovery enabled, H5Jive scans numeric
-`[band, row, column]` cubes with a leading spectral coordinate. Wavelengths are
-read from nm or micrometer (`um`, `micrometer`, `micrometre`, and spelling
-variants) coordinates and converted to nm; every band wavelength must be finite
-and positive. Malformed or unreadable wavelength metadata skips automatic
-entries for that cube rather than failing file open.
+`[band, row, column]` cubes whose leading coordinate is a spectral wavelength
+axis. Matching is product-agnostic: any supported HDF5/NetCDF, ENVI, GeoTIFF,
+EnMAP, AVUELO, or other product cube with a leading wavelength coordinate uses
+the same configured presets without product-specific code. Wavelengths are read
+from nm or micrometer (`um`, `micrometer`, `micrometre`, and spelling variants)
+coordinates and converted to nm; every band wavelength must be finite and
+positive. Malformed or unreadable wavelength metadata skips automatic entries
+for that cube rather than failing file open.
 
-The nearest band within the configured tolerance (30 nm by default) is selected
-for each preset: red 658 nm, green 569 nm, blue 479 nm, and NIR 847 nm. An RGB
-entry is added when all three color bands match. A normalized-difference entry
-uses NIR as `A` and red as `B` when both match and differ. ENVI and GeoTIFF
-cubes with exactly three bands and no wavelength match fall back to bands `0`,
-`1`, and `2` for RGB only. No other fallbacks, cross-file band selection,
-neighborhood filters, or expression evaluation are implemented.
+Settings live at product level under `viewer.spectral`, not under a specific
+view. Each enabled entry in `viewer.spectral.rgb_presets` defines one named RGB
+composite by its red, green, and blue target wavelengths. The bundled defaults
+are:
 
-Settings under `viewer.views.slice_2d.spectral` control automatic discovery and
-RGB display: `enabled` (default `true`), `normalized_difference` (default
-`true`), `red_wavelength` (658 nm), `green_wavelength` (569 nm),
-`blue_wavelength` (479 nm), `nir_wavelength` (847 nm), `wavelength_tolerance`
+| DIPL key | Label | Red | Green | Blue |
+| --- | --- | ---: | ---: | ---: |
+| `true_color` | True Color | 665 nm | 560 nm | 490 nm |
+| `false_color_vegetation` | False Color Vegetation | 842 nm | 665 nm | 560 nm |
+| `agriculture` | Agriculture | 842 nm | 560 nm | 490 nm |
+| `swir_geology` | SWIR Geology | 2200 nm | 1650 nm | 1200 nm |
+| `moisture_false_color` | Moisture False Color | 1600 nm | 842 nm | 665 nm |
+
+For each preset, the nearest band within `wavelength_tolerance` (30 nm by
+default) is selected independently for red, green, and blue. When all three
+match, H5Jive adds a `rgb_named` entry such as `True Color [2, 1, 0]`. A generic
+RGB fallback is not added when a named preset already matched. ENVI and GeoTIFF
+cubes with exactly three bands and no wavelength match fall back to generic
+bands `0`, `1`, and `2`. A separate normalized-difference entry uses
+`red_wavelength` (658 nm) as `B` and `nir_wavelength` (847 nm) as `A` when both
+match and differ. No other fallbacks, cross-file band selection, neighborhood
+filters, or expression evaluation are implemented.
+
+Add or override presets in `settings/user/overrides.dip`; no Rust change is
+needed. An empty `label` uses the DIPL map key. For example:
+
+```dipl
+viewer.spectral.rgb_presets[red_edge]
+  label = "Red Edge"
+  red_wavelength = 842 nm
+  green_wavelength = 705 nm
+  blue_wavelength = 665 nm
+
+viewer.spectral.rgb_presets[agriculture].enabled = false
+```
+
+The remaining `viewer.spectral` settings control discovery and RGB display:
+`enabled` (default `true`), `normalized_difference` (default `true`),
+`red_wavelength` (658 nm), `nir_wavelength` (847 nm), `wavelength_tolerance`
 (30 nm), `lower_percentile` (2%), `upper_percentile` (98%), and `gamma` (1.0).
 Wavelengths and tolerance use nm; `gamma` is limited to 0.1-5.0. Automatic
 entries are not created when `enabled` is false.

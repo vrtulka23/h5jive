@@ -16,10 +16,12 @@ place reconstructed coordinate, bounds, projected-axis, and spectral arrays in
 a separate virtual `Derived` group, making generated data distinct from stored
 data.
 
-Numeric `[band, row, column]` cubes with matching spectral metadata also get
-session-only virtual `Derived` entries for RGB composites and normalized
-difference. These entries are read-only, computed on demand from the source,
-never written to the file, and removed when the source is closed. See
+Numeric `[band, row, column]` cubes with a leading wavelength coordinate also
+get session-only virtual `Derived` entries for named RGB composites and
+normalized difference. The bundled RGB presets are configurable under
+`viewer.spectral`, and matching works for any spectral product without
+product-specific rules. These entries are read-only, computed on demand from
+the source, never written to the file, and removed when the source is closed. See
 [Virtual derived datasets](methodologies.md#virtual-derived-datasets) for the
 selection and display rules.
 

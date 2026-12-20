@@ -1257,7 +1257,9 @@ impl ViewerValues<'_> {
 pub(super) struct SpectralSettings {
     pub(super) enabled: bool,
     pub(super) normalized_difference: bool,
-    pub(super) wavelengths: [f64; 4], // red, green, blue, NIR in nm
+    pub(super) rgb_presets: Vec<h5jive_data::RgbPreset>,
+    pub(super) red_wavelength: f64,
+    pub(super) nir_wavelength: f64,
     pub(super) tolerance: f64,
     pub(super) lower: f64,
     pub(super) upper: f64,
@@ -1267,11 +1269,59 @@ pub(super) struct SpectralSettings {
 impl SpectralSettings {
     pub(super) fn options(&self) -> Option<h5jive_data::SpectralDefaults> {
         self.enabled.then_some(h5jive_data::SpectralDefaults {
-            wavelengths: self.wavelengths,
-            tolerance: self.tolerance,
+            rgb_presets: self.rgb_presets.clone(),
             normalized_difference: self.normalized_difference,
+            red_wavelength: self.red_wavelength,
+            nir_wavelength: self.nir_wavelength,
+            tolerance: self.tolerance,
         })
     }
+}
+
+fn read_spectral_settings(
+    dip: &Project,
+    values: &ViewerValues<'_>,
+) -> Result<SpectralSettings, Box<dyn std::error::Error>> {
+    let mut rgb_presets = Vec::new();
+    let mut labels: Vec<String> = Vec::new();
+    for (id, _) in dip.node("viewer.spectral.rgb_presets")?.entries()? {
+        let prefix = format!("viewer.spectral.rgb_presets[{id}]");
+        if !dip.node(&format!("{prefix}.enabled"))?.as_bool()? {
+            continue;
+        }
+        let configured_label = dip.node(&format!("{prefix}.label"))?.as_string()?;
+        let label = if configured_label.trim().is_empty() {
+            id
+        } else {
+            configured_label
+        };
+        let wavelengths = [
+            dip.node(&format!("{prefix}.red_wavelength"))?.as_f64()?,
+            dip.node(&format!("{prefix}.green_wavelength"))?.as_f64()?,
+            dip.node(&format!("{prefix}.blue_wavelength"))?.as_f64()?,
+        ];
+        let preset = h5jive_data::RgbPreset::new(label, wavelengths)
+            .map_err(|error| format!("{prefix}: {error}"))?;
+        if labels
+            .iter()
+            .any(|existing| existing.eq_ignore_ascii_case(preset.label()))
+        {
+            return Err(format!("Duplicate RGB preset label: {}", preset.label()).into());
+        }
+        labels.push(preset.label().to_owned());
+        rgb_presets.push(preset);
+    }
+    Ok(SpectralSettings {
+        enabled: values.boolean("spectral.enabled")?,
+        normalized_difference: values.boolean("spectral.normalized_difference")?,
+        rgb_presets,
+        red_wavelength: values.decimal("spectral.red_wavelength")?,
+        nir_wavelength: values.decimal("spectral.nir_wavelength")?,
+        tolerance: values.decimal("spectral.wavelength_tolerance")?,
+        lower: values.decimal("spectral.lower_percentile")?,
+        upper: values.decimal("spectral.upper_percentile")?,
+        gamma: values.decimal("spectral.gamma")?,
+    })
 }
 
 pub(super) struct Settings {
@@ -1522,6 +1572,15 @@ const RENAMED_OVERRIDE_PATHS: &[(&str, &str)] = &[
         "viewer.views.world_map.fixed_resolution_percent",
         "viewer.views.world_map.fixed_resolution",
     ),
+    (
+        "viewer.views.slice_2d.spectral.green_wavelength",
+        "viewer.spectral.rgb_presets[true_color].green_wavelength",
+    ),
+    (
+        "viewer.views.slice_2d.spectral.blue_wavelength",
+        "viewer.spectral.rgb_presets[true_color].blue_wavelength",
+    ),
+    ("viewer.views.slice_2d.spectral", "viewer.spectral"),
     ("usable_km_1", "usable_width"),
     ("usable_km_2", "usable_height"),
     ("altitude_m", "altitude"),
@@ -1975,21 +2034,7 @@ impl Settings {
             table_value_column_width: values.pixels("views.data.table.value_column_width")?,
             table_scrollbar_padding: values.pixels("views.data.table.scrollbar_padding")?,
             heatmap_cell_size: values.pixels("views.slice_2d.cell_size")?,
-            spectral: SpectralSettings {
-                enabled: values.boolean("views.slice_2d.spectral.enabled")?,
-                normalized_difference: values
-                    .boolean("views.slice_2d.spectral.normalized_difference")?,
-                wavelengths: [
-                    values.decimal("views.slice_2d.spectral.red_wavelength")?,
-                    values.decimal("views.slice_2d.spectral.green_wavelength")?,
-                    values.decimal("views.slice_2d.spectral.blue_wavelength")?,
-                    values.decimal("views.slice_2d.spectral.nir_wavelength")?,
-                ],
-                tolerance: values.decimal("views.slice_2d.spectral.wavelength_tolerance")?,
-                lower: values.decimal("views.slice_2d.spectral.lower_percentile")?,
-                upper: values.decimal("views.slice_2d.spectral.upper_percentile")?,
-                gamma: values.decimal("views.slice_2d.spectral.gamma")?,
-            },
+            spectral: read_spectral_settings(&dip, &values)?,
             heatmap_range_preference,
             heatmap_value_min,
             heatmap_value_max,
@@ -2510,6 +2555,77 @@ mod settings_tests {
     }
 
     #[test]
+    fn spectral_rgb_presets_are_loaded_from_the_dipl_collection() {
+        let defaults = Settings::for_screenshot("").unwrap();
+        let presets = &defaults.spectral.rgb_presets;
+        assert_eq!(
+            presets
+                .iter()
+                .map(h5jive_data::RgbPreset::label)
+                .collect::<Vec<_>>(),
+            [
+                "True Color",
+                "False Color Vegetation",
+                "Agriculture",
+                "SWIR Geology",
+                "Moisture False Color"
+            ]
+        );
+        assert_eq!(presets[0].wavelengths(), [665.0, 560.0, 490.0]);
+        assert_eq!(presets[1].wavelengths(), [842.0, 665.0, 560.0]);
+        assert_eq!(presets[2].wavelengths(), [842.0, 560.0, 490.0]);
+        assert_eq!(presets[3].wavelengths(), [2200.0, 1650.0, 1200.0]);
+        assert_eq!(presets[4].wavelengths(), [1600.0, 842.0, 665.0]);
+
+        let custom = Settings::for_screenshot(
+            "viewer.spectral.rgb_presets[agriculture].enabled = false\n\nviewer.spectral.rgb_presets[true_color].red_wavelength = 0.7 um\n\nviewer.spectral.rgb_presets[red_edge]\n  label = \"Red Edge\"\n  red_wavelength = 842 nm\n  green_wavelength = 665 nm\n  blue_wavelength = 560 nm\n",
+        )
+        .unwrap();
+        assert!(!custom
+            .spectral
+            .rgb_presets
+            .iter()
+            .any(|preset| preset.label() == "Agriculture"));
+        let overridden = custom
+            .spectral
+            .rgb_presets
+            .iter()
+            .find(|preset| preset.label() == "True Color")
+            .unwrap()
+            .wavelengths();
+        assert!((overridden[0] - 700.0).abs() < 1e-9);
+        assert_eq!([overridden[1], overridden[2]], [560.0, 490.0]);
+        let red_edge = custom
+            .spectral
+            .rgb_presets
+            .iter()
+            .find(|preset| preset.label() == "Red Edge")
+            .unwrap();
+        assert_eq!(red_edge.wavelengths(), [842.0, 665.0, 560.0]);
+
+        let fallback = Settings::for_screenshot(
+            "viewer.spectral.rgb_presets[unlabeled]\n  red_wavelength = 900 nm\n  green_wavelength = 800 nm\n  blue_wavelength = 700 nm\n",
+        )
+        .unwrap();
+        assert!(fallback
+            .spectral
+            .rgb_presets
+            .iter()
+            .any(|preset| preset.label() == "unlabeled"
+                && preset.wavelengths() == [900.0, 800.0, 700.0]));
+
+        assert!(Settings::for_screenshot(
+            "viewer.spectral.rgb_presets[duplicate]\n  label = \"True Color\"\n  red_wavelength = 900 nm\n  green_wavelength = 800 nm\n  blue_wavelength = 700 nm\n",
+        )
+        .is_err());
+        assert!(Settings::for_screenshot("viewer.spectral.enabled = false")
+            .unwrap()
+            .spectral
+            .options()
+            .is_none());
+    }
+
+    #[test]
     fn bundled_example_catalog_resolves_to_existing_files() {
         let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile");
         let examples = read_example_files(&runtime);
@@ -2595,6 +2711,9 @@ mod settings_tests {
                 "viewer.labels.hover_tooltip_delay_ms = 500\n",
                 "viewer.views.world_map.fixed_resolution_percent = 50\n",
                 "viewer.views.profiles_1d.box_zoom_min_pixels = 8\n",
+                "viewer.views.slice_2d.spectral.green_wavelength = 550\n",
+                "viewer.views.slice_2d.spectral.blue_wavelength = 470\n",
+                "viewer.views.slice_2d.spectral.gamma = 1.2\n",
                 "pics[algeria_3].usable_km_1 = 100\n",
                 "pics[algeria_3].altitude_m = 245\n",
                 "viewer.application.file_shortcuts[example].path = \"/data/altitude_m\"\n",
@@ -2613,6 +2732,9 @@ mod settings_tests {
                 "viewer.labels.hover_tooltip_delay = 500\n",
                 "viewer.views.world_map.fixed_resolution = 50\n",
                 "viewer.views.profiles_1d.box_zoom_min = 8\n",
+                "viewer.spectral.rgb_presets[true_color].green_wavelength = 550\n",
+                "viewer.spectral.rgb_presets[true_color].blue_wavelength = 470\n",
+                "viewer.spectral.gamma = 1.2\n",
                 "pics[algeria_3].usable_width = 100\n",
                 "pics[algeria_3].altitude = 245\n",
                 "viewer.application.file_shortcuts[example].path = \"/data/altitude_m\"\n",

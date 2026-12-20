@@ -652,13 +652,13 @@ mod navigation_tests {
             is_dimension_scale: false,
             children: Vec::new(),
         };
-        assert_eq!(leaf_tree_icon(&entry, None), TreeEntryIcon::Dataset);
+        assert_eq!(leaf_tree_icon(&entry, false), TreeEntryIcon::Dataset);
         entry.is_dimension_scale = true;
-        assert_eq!(leaf_tree_icon(&entry, None), TreeEntryIcon::Dimension);
+        assert_eq!(leaf_tree_icon(&entry, false), TreeEntryIcon::Dimension);
     }
 
     #[test]
-    fn rgb_derived_dataset_entries_use_the_image_icon() {
+    fn virtual_derived_dataset_entries_use_the_eye_icon() {
         let mut entry = Entry {
             name: "RGB (2, 1, 0)".into(),
             path: "/cube/@h5jive/rgb/2/1/0".into(),
@@ -669,41 +669,54 @@ mod navigation_tests {
             is_dimension_scale: false,
             children: Vec::new(),
         };
-        assert_eq!(
-            leaf_tree_icon(&entry, Some(h5jive_data::DerivedSemantics::Rgb)),
-            TreeEntryIcon::Image
-        );
-        assert_eq!(
-            leaf_tree_icon(&entry, Some(h5jive_data::DerivedSemantics::Scalar)),
-            TreeEntryIcon::Dataset
-        );
-        assert_eq!(leaf_tree_icon(&entry, None), TreeEntryIcon::Dataset);
+        assert_eq!(leaf_tree_icon(&entry, true), TreeEntryIcon::Eye);
+        assert_eq!(leaf_tree_icon(&entry, false), TreeEntryIcon::Dataset);
         entry.kind = Kind::Dataset {
             shape: vec![33],
             numeric: true,
         };
         entry.is_dimension_scale = true;
-        assert_eq!(
-            leaf_tree_icon(&entry, Some(h5jive_data::DerivedSemantics::Rgb)),
-            TreeEntryIcon::Dimension
-        );
+        assert_eq!(leaf_tree_icon(&entry, true), TreeEntryIcon::Dimension);
     }
 
     #[test]
-    fn bundled_envi_rgb_entry_uses_the_image_icon() {
+    fn bundled_envi_derived_entries_use_the_eye_icon() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/rasters/envi_geographic.bsq");
         let mut file = File::open(&path).unwrap();
-        let derived = file
+        let rgb = file
             .add_derived_view(h5jive_data::DerivedRecipe::rgb(
                 "/envi_geographic/data",
                 [0, 1, 2],
             ))
             .unwrap();
-        let entry = find_entry(&file.tree, &derived).unwrap();
+        let normalized = file
+            .add_derived_view(h5jive_data::DerivedRecipe::normalized_difference(
+                "/envi_geographic/data",
+                1,
+                0,
+            ))
+            .unwrap();
+        let rgb_entry = find_entry(&file.tree, &rgb).unwrap();
+        let normalized_entry = find_entry(&file.tree, &normalized).unwrap();
+        let source_entry = find_entry(&file.tree, "/envi_geographic/data").unwrap();
         assert_eq!(
-            leaf_tree_icon(entry, file.derived_semantics(&entry.path)),
-            TreeEntryIcon::Image
+            leaf_tree_icon(rgb_entry, file.derived_recipe(&rgb_entry.path).is_some()),
+            TreeEntryIcon::Eye
+        );
+        assert_eq!(
+            leaf_tree_icon(
+                normalized_entry,
+                file.derived_recipe(&normalized_entry.path).is_some()
+            ),
+            TreeEntryIcon::Eye
+        );
+        assert_eq!(
+            leaf_tree_icon(
+                source_entry,
+                file.derived_recipe(&source_entry.path).is_some()
+            ),
+            TreeEntryIcon::Dataset
         );
     }
 

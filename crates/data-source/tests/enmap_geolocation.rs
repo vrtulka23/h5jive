@@ -1,19 +1,11 @@
-use h5jive_data::{File, Kind};
+use h5jive_data::{File, Kind, TempWorkspace};
 use std::io::Write as _;
 use zip::write::{FileOptions, ZipWriter};
 
 #[test]
 fn enmap_cube_exposes_swath_geolocation() {
-    let dir = std::env::temp_dir().join(format!(
-        "h5jive-enmap-geo-test-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    let zip_path = dir.join("cube.zip");
+    let workspace = TempWorkspace::new("enmap-geo-test").unwrap();
+    let zip_path = workspace.path().join("cube.zip");
     let file = std::fs::File::create(&zip_path).unwrap();
     let mut writer = ZipWriter::new(file);
     writer
@@ -88,16 +80,8 @@ fn enmap_cube_exposes_swath_geolocation() {
 
 #[test]
 fn arbitrary_map_info_falls_back_to_metadata_bounding_polygon() {
-    let dir = std::env::temp_dir().join(format!(
-        "h5jive-enmap-polygon-test-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    let zip_path = dir.join("cube.zip");
+    let workspace = TempWorkspace::new("enmap-polygon-test").unwrap();
+    let zip_path = workspace.path().join("cube.zip");
     let file = std::fs::File::create(&zip_path).unwrap();
     let mut writer = ZipWriter::new(file);
     writer
@@ -157,16 +141,8 @@ fn arbitrary_map_info_falls_back_to_metadata_bounding_polygon() {
 
 #[test]
 fn enmap_derived_group_exposes_xml_spectral_and_projected_arrays() {
-    let dir = std::env::temp_dir().join(format!(
-        "h5jive-enmap-derived-test-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    let zip_path = dir.join("cube.zip");
+    let workspace = TempWorkspace::new("enmap-derived-test").unwrap();
+    let zip_path = workspace.path().join("cube.zip");
     let file = std::fs::File::create(&zip_path).unwrap();
     let mut writer = ZipWriter::new(file);
     writer
@@ -322,5 +298,4 @@ fn enmap_derived_group_exposes_xml_spectral_and_projected_arrays() {
     );
 
     drop(file);
-    std::fs::remove_dir_all(&dir).unwrap();
 }

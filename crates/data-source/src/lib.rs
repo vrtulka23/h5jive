@@ -42,6 +42,7 @@ use numeric::NumericMetadata;
 mod satellite;
 mod statistics;
 mod subset;
+mod temp;
 pub use crs::{
     Ellipsoid, ProjectedCrs, ProjectionMethod, TransverseMercator, WGS84_INVERSE_FLATTENING,
     WGS84_SEMI_MAJOR_AXIS,
@@ -52,7 +53,8 @@ pub use dataset_operations::{
     DatasetOutputTarget,
 };
 pub use derived::{
-    nearest_spectral_band, DerivedPlan, DerivedRecipe, DerivedSemantics, SpectralDefaults,
+    nearest_spectral_band, DerivedPlan, DerivedRecipe, DerivedSemantics, RgbPreset,
+    SpectralDefaults,
 };
 pub use dipl_data_pattern::{
     check_dipl_data_pattern_with_snt, extract_classic_netcdf_data_pattern,
@@ -94,6 +96,7 @@ pub use subset::{
     preview_subset_coverage_with_filter, CoveragePreview, MosaicChannelRange, MosaicLimits,
     MosaicMethod, MosaicSampling, SubsetBounds, SubsetMode, SubsetRequest, SubsetVariable,
 };
+pub use temp::{cleanup_stale_temp_workspaces, TempWorkspace};
 
 #[derive(Debug)]
 pub struct DataError(pub String);
@@ -250,7 +253,7 @@ pub struct File {
     pub name: String,
     pub tree: Entry,
 }
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct OpenOptions {
     pub spectral: Option<SpectralDefaults>,
     pub max_depth: usize,

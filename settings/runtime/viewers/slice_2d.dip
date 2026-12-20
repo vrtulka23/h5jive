@@ -1,25 +1,4 @@
 # 2D slice rendering and color-scale settings.
-spectral
-  enabled bool = true
-
-  normalized_difference bool = true
-
-  red_wavelength float = 658
-
-  green_wavelength float = 569
-
-  blue_wavelength float = 479
-
-  nir_wavelength float = 847
-
-  wavelength_tolerance float = 30
-
-  lower_percentile float = 2
-
-  upper_percentile float = 98
-
-  gamma float = 1.0
-
 colormap str = "viridis"
 
 default_log_scale bool = false

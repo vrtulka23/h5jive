@@ -1,0 +1,19 @@
+?descr "One automatic RGB composite defined by target wavelengths."
+?rationale "Any spectral product with a matching leading wavelength coordinate can use the preset without product-specific code."
+label str = ""
+  ?descr "Display name in the Derived tree; empty uses the DIPL map key."
+
+enabled bool = true
+  ?descr "Add this RGB composite when all three target wavelengths match."
+
+red_wavelength float nm
+  ?descr "Target red-channel wavelength."
+  !condition (all_finite({.}) && {.} > 0 nm)
+
+green_wavelength float nm
+  ?descr "Target green-channel wavelength."
+  !condition (all_finite({.}) && {.} > 0 nm)
+
+blue_wavelength float nm
+  ?descr "Target blue-channel wavelength."
+  !condition (all_finite({.}) && {.} > 0 nm)

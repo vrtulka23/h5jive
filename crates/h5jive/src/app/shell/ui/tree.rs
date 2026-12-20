@@ -236,7 +236,7 @@ pub(crate) fn draw_entry(
         draw_tree_entry_icons(
             ui,
             row_x,
-            leaf_tree_icon(entry, source.derived_semantics(&entry.path)),
+            leaf_tree_icon(entry, source.derived_recipe(&entry.path).is_some()),
             geolocation.is_some(),
             has_parent,
             palette,
@@ -286,18 +286,13 @@ pub(crate) enum TreeEntryIcon {
     Group,
     Dataset,
     Dimension,
-    Image,
+    Eye,
 }
 
-pub(crate) fn leaf_tree_icon(
-    entry: &Entry,
-    derived_semantics: Option<h5jive_data::DerivedSemantics>,
-) -> TreeEntryIcon {
+pub(crate) fn leaf_tree_icon(entry: &Entry, is_derived: bool) -> TreeEntryIcon {
     match entry.kind {
         Kind::Dataset { .. } if entry.is_dimension_scale => TreeEntryIcon::Dimension,
-        Kind::Dataset { .. } if derived_semantics == Some(h5jive_data::DerivedSemantics::Rgb) => {
-            TreeEntryIcon::Image
-        }
+        Kind::Dataset { .. } if is_derived => TreeEntryIcon::Eye,
         _ => TreeEntryIcon::Dataset,
     }
 }
@@ -321,7 +316,7 @@ fn draw_tree_entry_icons(
     let y = (min[1] + max[1]) * 0.5;
     let color = match icon {
         TreeEntryIcon::File | TreeEntryIcon::Group => palette.accent,
-        TreeEntryIcon::Dataset | TreeEntryIcon::Dimension | TreeEntryIcon::Image => palette.muted,
+        TreeEntryIcon::Dataset | TreeEntryIcon::Dimension | TreeEntryIcon::Eye => palette.muted,
     };
     let draw = ui.get_window_draw_list();
     match icon {
@@ -389,27 +384,26 @@ fn draw_tree_entry_icons(
                     .build();
             }
         }
-        TreeEntryIcon::Image => {
-            draw.add_rect([x + 0.5, y - 5.5], [x + 11.5, y + 5.5], color)
-                .rounding(1.0)
-                .thickness(1.0)
-                .build();
-            draw.add_circle([x + 8.2, y - 2.4], 1.35, color)
-                .filled(true)
-                .build();
+        TreeEntryIcon::Eye => {
             draw.add_polyline(
                 vec![
-                    [x + 2.2, y + 4.0],
-                    [x + 5.1, y + 0.2],
-                    [x + 7.0, y + 2.5],
-                    [x + 8.4, y + 1.1],
-                    [x + 10.5, y + 4.0],
+                    [x + 0.8, y],
+                    [x + 3.2, y - 2.5],
+                    [x + 6.0, y - 3.5],
+                    [x + 8.8, y - 2.5],
+                    [x + 11.2, y],
+                    [x + 8.8, y + 2.5],
+                    [x + 6.0, y + 3.5],
+                    [x + 3.2, y + 2.5],
                 ],
                 color,
             )
             .closed(true)
-            .thickness(1.0)
+            .thickness(1.1)
             .build();
+            draw.add_circle([x + 6.0, y], 1.6, color)
+                .filled(true)
+                .build();
         }
         TreeEntryIcon::Dimension => {
             // Extension lines and arrows read as a measurement/dimension icon.

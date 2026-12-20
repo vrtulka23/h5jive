@@ -53,12 +53,12 @@ use dear_implot::{
     PlotCond, PlotContext, PlotScope, PlotUi, XAxis, YAxis,
 };
 use h5jive_data::{
-    apply_metadata_delete, apply_metadata_edit, canonical_path, display_path, inspect_metadata,
-    read_satellite_track, same_file, validate_metadata_delete, validate_metadata_edit,
-    AttributeValue, AuxiliaryCoordinate, CellEdit, CoordinateAxis, DatasetAnalysis,
-    DatasetDistribution, DatasetStatistics, Entry, File, Geolocation, GeolocationRule, Kind,
-    MetadataDelete, MetadataEdit, MetadataFormat, MetadataKind, MetadataSnapshot, OpenOptions,
-    Region, SatelliteGeometry, SatelliteTrack, ScanFilter,
+    apply_metadata_delete, apply_metadata_edit, canonical_path, cleanup_stale_temp_workspaces,
+    display_path, inspect_metadata, read_satellite_track, same_file, validate_metadata_delete,
+    validate_metadata_edit, AttributeValue, AuxiliaryCoordinate, CellEdit, CoordinateAxis,
+    DatasetAnalysis, DatasetDistribution, DatasetStatistics, Entry, File, Geolocation,
+    GeolocationRule, Kind, MetadataDelete, MetadataEdit, MetadataFormat, MetadataKind,
+    MetadataSnapshot, OpenOptions, Region, SatelliteGeometry, SatelliteTrack, ScanFilter,
 };
 use scinumtools3::Project;
 use std::{
@@ -499,6 +499,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         println!("{}", settings_help(&args[1])?);
         return Ok(());
     }
+    cleanup_stale_temp_workspaces();
     let scene = match screenshots::request(&args)? {
         Some(screenshots::ScreenshotRequest::Batch) => return Ok(()),
         Some(screenshots::ScreenshotRequest::Scene(scene)) => Some(scene),

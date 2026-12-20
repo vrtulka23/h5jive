@@ -54,6 +54,16 @@ schemas[]
   file = "schemas/file_shortcut.dip"
 
 schemas[]
+  name = "rgb_preset"
+
+  file = "schemas/rgb_preset.dip"
+
+schemas[]
+  name = "spectral_settings"
+
+  file = "schemas/spectral.dip"
+
+schemas[]
   name = "data_view_settings"
 
   file = "schemas/views/data.dip"
@@ -117,6 +127,11 @@ sources[]
   name = "viewer_data"
 
   filepath = "viewers/data.dip"
+
+sources[]
+  name = "viewer_spectral"
+
+  filepath = "spectral.dip"
 
 sources[]
   name = "viewer_slice_2d"

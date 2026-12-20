@@ -1,0 +1,34 @@
+?descr "Product-level automatic spectral-derived datasets and RGB display stretch."
+?rationale "Applies to any numeric spectral cube with a leading wavelength coordinate, independent of the active viewer."
+enabled bool = true
+  ?descr "Automatically add read-only derived entries for supported spectral cubes when opening a file."
+
+normalized_difference bool = true
+  ?descr "Add (NIR - red)/(NIR + red) when both configured wavelengths match; this is NDVI for reflectance inputs."
+
+red_wavelength float = 658 nm
+  ?descr "Red target wavelength used by the automatic normalized-difference entry."
+  !condition (all_finite({.}) && {.} > 0 nm)
+
+nir_wavelength float = 847 nm
+  ?descr "Near-infrared target wavelength used as A in normalized difference."
+  !condition (all_finite({.}) && {.} > 0 nm)
+
+wavelength_tolerance float = 30 nm
+  ?descr "Maximum difference between a preset wavelength and an available band center."
+  !condition (all_finite({.}) && {.} >= 0 nm)
+
+lower_percentile float = 2 %
+  ?descr "Lower per-channel RGB display percentile over jointly valid samples."
+  !condition (all_finite({.}) && {.} >= 0 % && {.} < {.upper_percentile})
+
+upper_percentile float = 98 %
+  ?descr "Upper per-channel RGB display percentile over jointly valid samples."
+  !condition (all_finite({.}) && {.} > {.lower_percentile} && {.} <= 100 %)
+
+gamma float = 1.0
+  ?descr "RGB display exponent uses 1/gamma after independent percentile stretches."
+  !condition (all_finite({.}) && {.} >= 0.1 && {.} <= 5.0)
+
+rgb_presets map : rgb_preset
+  ?descr "Named RGB wavelength combinations added automatically when all three bands match. Add more entries in settings/user/overrides.dip."

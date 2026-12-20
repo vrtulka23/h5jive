@@ -100,6 +100,16 @@ viewer.application.update_repository = "owner/repository"
 viewer.application.file_shortcuts[example_product]
   label = "Example product"
   path = "/data/example_product.h5"
+
+# Add a named RGB preset for any spectral product with a leading wavelength
+# coordinate, or disable a bundled preset without deleting it.
+viewer.spectral.rgb_presets[red_edge]
+  label = "Red Edge"
+  red_wavelength = 842 nm
+  green_wavelength = 705 nm
+  blue_wavelength = 665 nm
+
+viewer.spectral.rgb_presets[agriculture].enabled = false
 ```
 
 Use forward slashes in Windows paths, such as `D:/satellite/GOME`. Dataset

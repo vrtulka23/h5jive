@@ -8,15 +8,15 @@ use super::raster::{
     vector_dataset_info, vector_values, wavelength_attributes, wavelength_entry, CoordinateRole,
     ProjectedAxisRole, ProjectedAxisValues, RasterGeoreference,
 };
-use super::{AttributeValue, DataError, DatasetInfo, Entry, Kind, Region, REGION_VALUE_LIMIT};
+use super::{
+    temp::TempWorkspace, AttributeValue, DataError, DatasetInfo, Entry, Kind, Region,
+    REGION_VALUE_LIMIT,
+};
 use std::{
     fs,
     io::{self, Cursor, Read},
-    path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    path::Path,
 };
-
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) struct EnmapCube {
     pub(crate) path: String,
@@ -375,19 +375,23 @@ impl EnmapCube {
 pub(crate) struct EnmapArchive {
     pub(crate) cubes: Vec<EnmapCube>,
     layers: Vec<EnmapLayer>,
-    cache_dir: PathBuf,
+    _workspace: TempWorkspace,
 }
 
 impl Drop for EnmapArchive {
     fn drop(&mut self) {
         drop(std::mem::take(&mut self.cubes));
         drop(std::mem::take(&mut self.layers));
-        let _ = fs::remove_dir_all(&self.cache_dir);
     }
 }
 
 impl EnmapArchive {
     pub(crate) fn open(path: &Path) -> Result<Self, DataError> {
+        let workspace = TempWorkspace::new("enmap")?;
+        Self::open_with_workspace(path, workspace)
+    }
+
+    fn open_with_workspace(path: &Path, workspace: TempWorkspace) -> Result<Self, DataError> {
         let file = fs::File::open(path)
             .map_err(|error| DataError(format!("Could not open EnMAP zip: {error}")))?;
         let mut archive = zip::ZipArchive::new(file)
@@ -418,13 +422,7 @@ impl EnmapArchive {
             return Err(DataError("The zip contains no EnMAP .HDR files".into()));
         }
 
-        let dir = std::env::temp_dir().join(format!(
-            "h5jive-enmap-{}-{}",
-            std::process::id(),
-            TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&dir)
-            .map_err(|error| DataError(format!("Could not create EnMAP cache: {error}")))?;
+        let dir = workspace.path().to_path_buf();
 
         let mut cubes = Vec::new();
         for hdr_name in hdr_names {
@@ -575,7 +573,7 @@ impl EnmapArchive {
         Ok(Self {
             cubes,
             layers,
-            cache_dir: dir,
+            _workspace: workspace,
         })
     }
 
@@ -1269,16 +1267,26 @@ fn parse_u8(value: &str, key: &str) -> Result<u8, DataError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write as _;
+    use std::{
+        io::Write as _,
+        path::PathBuf,
+        sync::atomic::{AtomicU64, Ordering},
+    };
     use zip::write::{FileOptions, ZipWriter};
+
+    static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_test_dir(label: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "h5jive-enmap-test-{label}-{}-{}",
+            std::process::id(),
+            TEST_COUNTER.fetch_add(1, Ordering::Relaxed)
+        ))
+    }
 
     #[test]
     fn reads_int16_bsq_cube_from_zip() {
-        let dir = std::env::temp_dir().join(format!(
-            "h5jive-enmap-test-{}-{}",
-            std::process::id(),
-            TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
-        ));
+        let dir = temp_test_dir("read");
         fs::create_dir_all(&dir).unwrap();
         let zip_path = dir.join("cube.zip");
         let file = fs::File::create(&zip_path).unwrap();
@@ -1306,6 +1314,7 @@ mod tests {
         writer.finish().unwrap();
 
         let archive = EnmapArchive::open(&zip_path).unwrap();
+        let workspace_path = archive._workspace.path().to_path_buf();
         assert_eq!(archive.tree_children().len(), 1);
         let cube = &archive.cubes[0];
         let path = cube.data_path();
@@ -1339,6 +1348,32 @@ mod tests {
         assert!(longitude_bounds
             .iter()
             .all(|value| (4.0..8.0).contains(value)));
+        drop(archive);
+        assert!(!workspace_path.exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn failed_archive_open_removes_its_workspace() {
+        let root = temp_test_dir("failed-open");
+        fs::create_dir_all(&root).unwrap();
+        let zip_path = root.join("bad.zip");
+        let file = fs::File::create(&zip_path).unwrap();
+        let mut writer = ZipWriter::new(file);
+        writer
+            .start_file(
+                "bad.hdr",
+                FileOptions::<()>::default().compression_method(zip::CompressionMethod::Deflated),
+            )
+            .unwrap();
+        writer.write_all(b"ENVI\nsamples = 0\n").unwrap();
+        writer.finish().unwrap();
+
+        let workspace = TempWorkspace::new_in(&root, "enmap").unwrap();
+        let workspace_path = workspace.path().to_path_buf();
+        assert!(EnmapArchive::open_with_workspace(&zip_path, workspace).is_err());
+        assert!(!workspace_path.exists());
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

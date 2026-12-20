@@ -225,6 +225,17 @@ cargo doc --workspace --no-deps
 boundaries, backend-import confinement, and rejection of raw channel polling
 outside the shared job layer.
 
+Production H5Jive-owned temporary directories use
+`h5jive_data::TempWorkspace` rather than calling `std::env::temp_dir()`
+directly. Workspaces live under the OS temporary directory in
+`h5jive-tmp/<purpose>-<pid>-<id>`, are removed on drop, and are swept at
+application startup when their owning process has exited. When a detached
+child process continues using a workspace, the parent records the child's PID
+with `TempWorkspace::keep_for_process`; stale cleanup keeps that workspace
+while the child runs and removes it afterward. The same sweep also reclaims
+legacy top-level `h5jive-<purpose>-<pid>-<id>` directories from older
+releases, including EnMAP extraction caches.
+
 Numeric cache keys include `DatasetVersion` (the file slot's revision and
 Stored/Physical encoding). File opens and completed mutations advance the
 revision, including writes that report a partial failure. Encoding changes
