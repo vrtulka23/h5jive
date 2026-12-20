@@ -533,6 +533,19 @@ const BUNDLED_EXAMPLES: &[BundledExample] = &[
         path: "climate/tmmn_2025.nc",
         description: "A packed full-CONUS grid with fill cells and descending latitude.",
     },
+    BundledExample {
+        group: "Geospatial",
+        label: "ENVI raster (BSQ)",
+        path: "rasters/envi_geographic.bsq",
+        description:
+            "Synthetic three-band WGS 84 raster with fill cells for 2D, world map, and globe views.",
+    },
+    BundledExample {
+        group: "Geospatial",
+        label: "GeoTIFF raster (UTM)",
+        path: "rasters/geotiff_utm.tif",
+        description: "Synthetic WGS 84 UTM raster with nodata for 2D, world map, and globe views.",
+    },
 ];
 
 const BUNDLED_EXAMPLE_PAIRS: &[BundledExamplePair] = &[

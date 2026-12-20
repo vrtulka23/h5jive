@@ -157,15 +157,7 @@ impl ProjectedCrs {
             })
         };
         let ellipsoid = ellipsoid_from_wkt(&root)?;
-        let datum = find_node(&root, &["datum", "ensemble"])?;
-        if !ellipsoid.is_wgs84()
-            || !is_wgs84_datum(datum.args.first()?.text()?)
-            || !supported_wkt_units(&root)
-            || find_node(&root, &["primem"])
-                .is_some_and(|node| node.args.get(1).and_then(WktValue::number) != Some(0.0))
-            || find_node(&root, &["towgs84"])
-                .is_some_and(|node| node.args.iter().any(|value| value.number() != Some(0.0)))
-        {
+        if !supported_wgs84_wkt(&root) {
             return None;
         }
         let utm_defaults = epsg
@@ -246,7 +238,33 @@ pub(crate) fn is_wgs84_name(value: &str) -> bool {
 }
 
 pub(crate) fn is_wgs84_datum(value: &str) -> bool {
-    is_wgs84_name(value) || normalize_identifier(value) == "world_geodetic_system_1984_ensemble"
+    is_wgs84_name(value)
+        || matches!(
+            normalize_identifier(value).as_str(),
+            "d_wgs_1984" | "world_geodetic_system_1984_ensemble"
+        )
+}
+
+pub(crate) fn is_wgs84_geographic_wkt(wkt: &str) -> bool {
+    let Some(root) = WktParser::new(wkt).parse_node() else {
+        return false;
+    };
+    matches!(
+        normalize_identifier(&root.name).as_str(),
+        "geogcs" | "geogcrs"
+    ) && supported_wgs84_wkt(&root)
+}
+
+fn supported_wgs84_wkt(root: &WktNode) -> bool {
+    ellipsoid_from_wkt(root).is_some_and(Ellipsoid::is_wgs84)
+        && find_node(root, &["datum", "ensemble"])
+            .and_then(|datum| datum.args.first()?.text())
+            .is_some_and(is_wgs84_datum)
+        && supported_wkt_units(root)
+        && !find_node(root, &["primem"])
+            .is_some_and(|node| node.args.get(1).and_then(WktValue::number) != Some(0.0))
+        && !find_node(root, &["towgs84"])
+            .is_some_and(|node| node.args.iter().any(|value| value.number() != Some(0.0)))
 }
 
 // This bounded parser accepts metre/degree WKT only. In particular, never

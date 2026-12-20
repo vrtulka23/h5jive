@@ -416,6 +416,21 @@ impl App {
             self.pane.label_metadata = metadata.clone();
         }
     }
+
+    pub(in crate::app) fn cached_dataset_metadata(
+        &mut self,
+        file_index: usize,
+        path: &str,
+    ) -> Option<DatasetLabelMetadata> {
+        let key = (file_index, path.to_owned());
+        if let Some(result) = self.dataset.tree_label_cache.get(&key) {
+            return result.as_ref().ok().cloned();
+        }
+        let result = DatasetLabelMetadata::read(&self.session.files[file_index], path);
+        let metadata = result.as_ref().ok().cloned();
+        self.dataset.tree_label_cache.insert(key, result);
+        metadata
+    }
 }
 
 #[cfg(test)]

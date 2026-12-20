@@ -20,11 +20,19 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "conformance"
 STATUSES = {"planned", "in_progress", "implemented", "not_applicable"}
-ADAPTERS = {"libtest", "ioos-json", "hdf5-json", "netcdf-json", "real-products-json"}
+ADAPTERS = {
+    "libtest",
+    "ioos-json",
+    "hdf5-json",
+    "netcdf-json",
+    "real-products-json",
+    "gdal-json",
+}
 BACKEND_ADAPTERS = {
     "hdf5-json": ("h5dump", "h5ls", "h5diff", "h5repack"),
     "netcdf-json": ("ncdump", "nccopy", "nc-config"),
     "real-products-json": ("ncdump", "nc-config"),
+    "gdal-json": ("gdalinfo", "gdal_translate", "tiffinfo", "tiffdump"),
 }
 
 
@@ -307,12 +315,13 @@ def run_catalog(catalog, output_dir, cache):
             environment["H5JIVE_REAL_PRODUCTS_REPORT_DIR"] = str(
                 output_dir / "independent-real-products"
             )
-            completed = subprocess.run(check["command"], cwd=ROOT, env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
-            cache[key] = (completed.returncode, completed.stdout)
-        exit_code, output = cache[key]
+            environment["H5JIVE_GDAL_REPORT_DIR"] = str(output_dir / "independent-gdal")
+            completed = subprocess.run(check["command"], cwd=ROOT, env=environment, text=True, capture_output=True, check=False)
+            cache[key] = (completed.returncode, completed.stdout, completed.stderr)
+        exit_code, output, diagnostics = cache[key]
         passed, observed, missing_tests, details, error = evaluate_check(check, exit_code, output)
         log = output_dir / f"{catalog['id']}-{check['id']}.log"
-        log.write_text(output, encoding="utf-8")
+        log.write_text(output + ("\n--- stderr ---\n" + diagnostics if diagnostics else ""), encoding="utf-8")
         result = {"passed": passed, "exit_code": exit_code,
                   "command": check["command"], "verified_tests": sorted(observed),
                   "missing_tests": missing_tests, "log": log.name,

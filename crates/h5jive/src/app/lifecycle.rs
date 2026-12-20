@@ -44,6 +44,7 @@ impl App {
         self.dataset.statistics_job.reset();
         self.dataset.attributes_cache = None;
         self.pane.coordinates_cache = None;
+        self.pane.auxiliary_coordinates_cache = None;
         self.pane.coordinate_value_cache.clear();
         self.pane.table_reads.reset();
     }

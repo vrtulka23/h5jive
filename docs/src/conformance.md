@@ -9,9 +9,11 @@ failed checks and incomplete coverage.
 
 | Target | Current coverage | Requirements and evidence |
 | --- | --- | --- |
-| CF 1.13 interpretation | Existing H5Jive workflows; 16 implemented requirements and 68 registered checks, with explicit capability limits | [Supported / partial / unsupported coverage and exact tests](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/cf-1.13) |
+| CF 1.13 interpretation | Existing H5Jive workflows; 17 implemented requirements and 81 registered checks, with explicit capability limits | [Supported / partial / unsupported coverage and exact tests](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/cf-1.13) |
 | HDF5 backend 1 | 11 scoped requirements for groups, links, supported datatypes, layouts/filters, typed attributes, guarded mutations, dimension scales, and copy safety | [HDF5 coverage, exact tests, and independent tool check](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/hdf5-backend-1) |
 | NetCDF model 1 | 8 scoped requirements for classic/offset/CDF-5/NetCDF-4 containers, classic and enhanced model reads, user-defined type boundaries, metadata edits, fill/packing, and copy guard | [NetCDF coverage, exact tests, and independent tool check](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/netcdf-model-1) |
+| GeoTIFF and TIFF 1 | 9 scoped requirements for read-only detection, sample decoding, affine/GeoKey georeferencing, WGS 84 geographic/UTM/Transverse Mercator, virtual `Derived` coordinate arrays, nodata, no-CRS fallback, and edit rejection | [GeoTIFF coverage, exact tests, and independent GDAL/libtiff check](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/geotiff-1) |
+| ENVI raster 1 | 9 scoped requirements for standalone BSQ/BIL/BIP headers, sample types, offsets, ignore values, map-info/coordinate-string georeferencing, virtual `Derived` coordinate/spectral arrays, Arbitrary fallback, and read-only edits | [ENVI coverage, exact tests, and independent GDAL check](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/envi-raster-1) |
 | Scientific numeric contract 1 | Seven implemented requirements for stored-space validity, exact integer masks, default fills, and physical export encoding | [Numeric contract and exact tests](https://github.com/vrtulka23/h5jive/tree/main/conformance/scientific/numeric) |
 | Reproducible export provenance | Five required provenance invariants covering version, revision, timestamp, selection, per-source SHA-256 identity, mode-specific settings, and real-product validation | [Provenance contract and independent check](https://github.com/vrtulka23/h5jive/tree/main/conformance/scientific/reproducibility) |
 | Independent reference validation | Six required invariants covering high-offset statistics, deterministic sampling, committed real-product statistics/exports, and GOME-2 discovery | [Reference-validation contract and independent ncdump check](https://github.com/vrtulka23/h5jive/tree/main/conformance/scientific/reference-validation) |
@@ -73,12 +75,16 @@ python3 conformance/verify.py scientific-reference-validation
 python3 conformance/verify.py cf-1.13
 python3 conformance/verify.py hdf5-backend-1
 python3 conformance/verify.py netcdf-model-1
+python3 conformance/verify.py geotiff-1
+python3 conformance/verify.py envi-raster-1
 ```
 
-The HDF5, NetCDF, and real-product catalogs also require the independent command-line tools on
-`PATH`: HDF Group `h5dump`, `h5ls`, `h5diff`, `h5repack`, and Unidata `ncdump`,
-`nccopy`, `nc-config` with NetCDF-4 and CDF-5 support. Linux CI installs them
-from `hdf5-tools` and `netcdf-bin`.
+The HDF5, NetCDF, raster, and real-product catalogs also require the
+independent command-line tools on `PATH`: HDF Group `h5dump`, `h5ls`, `h5diff`,
+`h5repack`; Unidata `ncdump`, `nccopy`, `nc-config` with NetCDF-4 and CDF-5
+support; and GDAL/libtiff `gdalinfo`, `gdal_translate`, `tiffinfo`, and
+`tiffdump`. Linux CI installs them from `hdf5-tools`, `netcdf-bin`, `gdal-bin`,
+and `libtiff-tools`.
 
 The verifier runs the exact named tests, checks source links and pinned source
 hashes, and writes JSON reports, check logs, and raw independent-checker output
@@ -92,10 +98,14 @@ including XML inspection, link checks, layout/filter properties, and
 `h5repack`/`h5diff` round trips. The NetCDF adapter validates nine generated
 fixtures with Unidata tools, including container kinds, headers, data, missing
 markers, NetCDF-4 special metadata, mutation results, copy-guard integrity, and
-`nccopy` round trips. Both adapters reject zero-point runs, unexpected failures,
-failed assertions, missing tool identities, and unreasoned limitations or
-skipped checks. Their scope is H5Jive's backend workflows, not universal
-HDF5/NetCDF validation.
+`nccopy` round trips. The raster adapter validates thirteen generated fixtures:
+five GeoTIFFs with `gdalinfo`, `gdal_translate`, `tiffinfo`, and `tiffdump` for
+dimensions, sample types, band values, coordinates, CRS, nodata, pixel area or
+point metadata, and raw tags; and eight ENVI rasters with GDAL for dimensions,
+sample types, values, coordinates, CRS, and nodata. All adapters reject
+zero-point runs, unexpected failures, failed assertions, missing tool
+identities, and unreasoned limitations or skipped checks. Their scope is
+H5Jive's backend workflows, not universal file validation.
 
 The real-product adapter validates seven fixtures over the committed ERA5,
 GridMET, and GOME-2 examples: provenance, statistics, native, combined-series,
@@ -109,11 +119,12 @@ failed. INCOMPLETE means requirements or inventory review remain unfinished,
 even if every existing test passes. Their exit codes are 0, 1, and 2. A PASS
 for the numeric contract is not a PASS for CF or for every scientific method.
 
-CI installs Python 3.12 plus the HDF5 and NetCDF command-line tools and builds
-the pinned checker environment on Linux, then uses `--all` as a strict gate for
-the registered scoped contracts. The independent HDF5, NetCDF, CF, and
-real-product checks therefore run in normal push and pull-request testing, and raw reports are
-retained with the conformance artifact.
+CI installs Python 3.12 plus the HDF5, NetCDF, GDAL, and libtiff command-line
+tools and builds the pinned checker environment on Linux, then uses `--all` as
+a strict gate for the registered scoped contracts. The independent HDF5,
+NetCDF, raster, CF, and real-product checks therefore run in normal push and
+pull-request testing, and raw reports are retained with the conformance
+artifact.
 The optional development flag `--check-implemented` permits INCOMPLETE coverage
 and is not used by this CI gate. Neither mode certifies universal CF support. Skipped tests, zero-test invocations, and integrity checks alone
 cannot produce passing test evidence.

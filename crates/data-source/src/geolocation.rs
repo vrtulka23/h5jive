@@ -474,6 +474,181 @@ impl File {
         self.projected_geolocation(path, &shape, &attributes)
     }
 
+    /// Discover coordinate variables associated with a dataset in addition to
+    /// its dimension axes, including CF auxiliary latitude/longitude grids,
+    /// bounds, grid-mapping variables, and raster-derived coordinates.
+    pub fn auxiliary_coordinates(&self, path: &str) -> Result<Vec<AuxiliaryCoordinate>> {
+        let data_attributes = self.attributes(path).unwrap_or_default();
+        let geolocation = self.geolocation(path).ok().flatten();
+        let dataset_crs = geolocation
+            .as_ref()
+            .and_then(|geolocation| {
+                geolocation
+                    .projected
+                    .as_ref()
+                    .map(|projected| projected.crs.name.clone())
+            })
+            .or_else(|| attribute_text(&data_attributes, &["crs"]).map(str::to_owned))
+            .or_else(|| crs_label_from_attributes(&data_attributes));
+        let geographic_crs = dataset_crs
+            .as_deref()
+            .filter(|label| is_geographic_crs_label(label));
+        let mut coordinates = Vec::new();
+        if let Some(geolocation) = &geolocation {
+            push_auxiliary_coordinate(
+                self,
+                &mut coordinates,
+                path,
+                &geolocation.latitude,
+                "latitude",
+                geographic_crs,
+            );
+            push_auxiliary_coordinate(
+                self,
+                &mut coordinates,
+                path,
+                &geolocation.longitude,
+                "longitude",
+                geographic_crs,
+            );
+            if let Some(bounds) = &geolocation.latitude_bounds {
+                push_auxiliary_coordinate(
+                    self,
+                    &mut coordinates,
+                    path,
+                    bounds,
+                    "latitude_bounds",
+                    geographic_crs,
+                );
+            }
+            if let Some(bounds) = &geolocation.longitude_bounds {
+                push_auxiliary_coordinate(
+                    self,
+                    &mut coordinates,
+                    path,
+                    bounds,
+                    "longitude_bounds",
+                    geographic_crs,
+                );
+            }
+            if let Some(projected) = &geolocation.projected {
+                let crs = Some(projected.crs.name.as_str());
+                push_auxiliary_coordinate(
+                    self,
+                    &mut coordinates,
+                    path,
+                    &projected.x,
+                    "projected_x",
+                    crs,
+                );
+                push_auxiliary_coordinate(
+                    self,
+                    &mut coordinates,
+                    path,
+                    &projected.y,
+                    "projected_y",
+                    crs,
+                );
+                if let Some(bounds) = &projected.x_bounds {
+                    push_auxiliary_coordinate(
+                        self,
+                        &mut coordinates,
+                        path,
+                        bounds,
+                        "projected_x_bounds",
+                        crs,
+                    );
+                }
+                if let Some(bounds) = &projected.y_bounds {
+                    push_auxiliary_coordinate(
+                        self,
+                        &mut coordinates,
+                        path,
+                        bounds,
+                        "projected_y_bounds",
+                        crs,
+                    );
+                }
+            }
+        }
+        if let Some(coordinates_attribute) = attribute_text(&data_attributes, &["coordinates"]) {
+            for name in coordinates_attribute.split_whitespace() {
+                let Some(candidate) = resolve_variable(self, path, name) else {
+                    continue;
+                };
+                let attributes = self.attributes(&candidate).unwrap_or_default();
+                let role = coordinate_role(&candidate, &attributes).unwrap_or("auxiliary");
+                let crs = matches!(role, "latitude" | "longitude")
+                    .then_some(geographic_crs)
+                    .flatten();
+                push_auxiliary_coordinate(self, &mut coordinates, path, &candidate, role, crs);
+            }
+        }
+        if let Some(grid_mapping) = attribute_text(&data_attributes, &["grid_mapping"]) {
+            if let Some(name) = grid_mapping
+                .split(|character: char| character == ':' || character.is_whitespace())
+                .find(|part| !part.is_empty())
+            {
+                if let Some(candidate) = resolve_variable(self, path, name) {
+                    let mapping_attributes = self.attributes(&candidate).unwrap_or_default();
+                    let crs = dataset_crs
+                        .clone()
+                        .or_else(|| crs_label_from_attributes(&mapping_attributes));
+                    push_auxiliary_coordinate(
+                        self,
+                        &mut coordinates,
+                        path,
+                        &candidate,
+                        "grid_mapping",
+                        crs.as_deref(),
+                    );
+                }
+            }
+        }
+        for axis in self.coordinate_axes(path).unwrap_or_default() {
+            let Some(candidate) = axis.variable else {
+                continue;
+            };
+            if candidate == path {
+                continue;
+            }
+            let attributes = self.attributes(&candidate).unwrap_or_default();
+            let Some(role) = projected_coordinate_role(&candidate, &attributes) else {
+                continue;
+            };
+            let role = match role {
+                ProjectedAxis::X => "projected_x",
+                ProjectedAxis::Y => "projected_y",
+            };
+            push_auxiliary_coordinate(
+                self,
+                &mut coordinates,
+                path,
+                &candidate,
+                role,
+                dataset_crs.as_deref(),
+            );
+        }
+        let pending_bounds = coordinates
+            .iter()
+            .filter_map(|coordinate| {
+                let bounds = coordinate.bounds.clone()?;
+                let role = match coordinate.role.as_str() {
+                    "latitude" => "latitude_bounds",
+                    "longitude" => "longitude_bounds",
+                    "projected_x" => "projected_x_bounds",
+                    "projected_y" => "projected_y_bounds",
+                    _ => "bounds",
+                };
+                Some((bounds, role.to_owned(), coordinate.crs.clone()))
+            })
+            .collect::<Vec<_>>();
+        for (bounds, role, crs) in pending_bounds {
+            push_auxiliary_coordinate(self, &mut coordinates, path, &bounds, &role, crs.as_deref());
+        }
+        Ok(coordinates)
+    }
+
     fn scan_direction_from_attributes(
         &self,
         path: &str,
@@ -1098,6 +1273,68 @@ fn projected_crs_from_attributes(
             false_northing,
         },
     ))
+}
+
+fn crs_label_from_attributes(attributes: &[AttributeValue]) -> Option<String> {
+    for key in ["crs_wkt", "spatial_ref", "wkt"] {
+        if let Some(wkt) = attribute_text(attributes, &[key]) {
+            if let Some(crs) = ProjectedCrs::from_wkt(wkt) {
+                return Some(crs.name);
+            }
+        }
+    }
+    attribute_text(attributes, &["crs"]).map(str::to_owned)
+}
+
+fn is_geographic_crs_label(label: &str) -> bool {
+    let label = label.to_ascii_lowercase();
+    label.contains("geographic") || label.contains("lat/lon") || label.contains("geodetic")
+}
+
+fn push_auxiliary_coordinate(
+    file: &File,
+    coordinates: &mut Vec<AuxiliaryCoordinate>,
+    data_path: &str,
+    coordinate_path: &str,
+    role: &str,
+    crs: Option<&str>,
+) {
+    if coordinate_path.is_empty() || coordinate_path == data_path {
+        return;
+    }
+    if let Some(existing) = coordinates
+        .iter_mut()
+        .find(|coordinate| coordinate.path == coordinate_path)
+    {
+        if existing.role == "auxiliary" && role != "auxiliary" {
+            existing.role = role.to_owned();
+            existing.crs = crs.map(str::to_owned);
+        }
+        return;
+    }
+    let Ok(info) = file.dataset_info(coordinate_path) else {
+        return;
+    };
+    let attributes = file.attributes(coordinate_path).unwrap_or_default();
+    let bounds = attribute_text(&attributes, &["bounds"]).map(|name| {
+        resolve_variable(file, coordinate_path, name).unwrap_or_else(|| name.to_owned())
+    });
+    coordinates.push(AuxiliaryCoordinate {
+        name: coordinate_path
+            .rsplit('/')
+            .next()
+            .unwrap_or(coordinate_path)
+            .to_owned(),
+        path: coordinate_path.to_owned(),
+        is_derived: file.is_derived_coordinate(coordinate_path),
+        role: role.to_owned(),
+        shape: info.shape,
+        units: attribute_text(&attributes, &["units"]).map(str::to_owned),
+        standard_name: attribute_text(&attributes, &["standard_name"]).map(str::to_owned),
+        long_name: attribute_text(&attributes, &["long_name"]).map(str::to_owned),
+        bounds,
+        crs: crs.map(str::to_owned),
+    });
 }
 
 #[cfg(test)]

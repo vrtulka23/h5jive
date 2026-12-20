@@ -206,6 +206,147 @@ fn ancestor_groups_classify_scan_direction_without_pixel_flags() {
 }
 
 #[test]
+fn native_coordinates_in_a_derived_group_keep_native_provenance() {
+    use hdf5_metno::types::VarLenUnicode;
+    let directory =
+        std::env::temp_dir().join(format!("h5jive-native-derived-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("native.h5");
+    {
+        let output = hdf5_metno::File::create(&path).unwrap();
+        let data = output
+            .new_dataset::<f64>()
+            .shape([2, 2])
+            .create("data")
+            .unwrap();
+        data.new_attr::<VarLenUnicode>()
+            .create("coordinates")
+            .unwrap()
+            .write_scalar(
+                &"/derived/latitude /derived/longitude"
+                    .parse::<VarLenUnicode>()
+                    .unwrap(),
+            )
+            .unwrap();
+        let group = output.create_group("derived").unwrap();
+        for (name, units) in [("latitude", "degrees_north"), ("longitude", "degrees_east")] {
+            let coordinate = group
+                .new_dataset::<f64>()
+                .shape([2, 2])
+                .create(name)
+                .unwrap();
+            coordinate
+                .new_attr::<VarLenUnicode>()
+                .create("standard_name")
+                .unwrap()
+                .write_scalar(&name.parse::<VarLenUnicode>().unwrap())
+                .unwrap();
+            coordinate
+                .new_attr::<VarLenUnicode>()
+                .create("units")
+                .unwrap()
+                .write_scalar(&units.parse::<VarLenUnicode>().unwrap())
+                .unwrap();
+        }
+    }
+    let file = File::open(&path).unwrap();
+    let auxiliary = file.auxiliary_coordinates("/data").unwrap();
+    assert_eq!(auxiliary.len(), 2);
+    assert!(auxiliary.iter().all(|coordinate| !coordinate.is_derived));
+    assert!(auxiliary
+        .iter()
+        .all(|coordinate| coordinate.path.starts_with("/derived/")));
+    drop(file);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn auxiliary_coordinates_discover_cf_coordinates_bounds_and_grid_mapping() {
+    let directory = std::env::temp_dir().join(format!(
+        "h5jive-auxiliary-coordinates-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("cf.nc");
+    {
+        let mut output = netcdf::create_with(&path, netcdf::Options::NETCDF4).unwrap();
+        output.add_dimension("row", 2).unwrap();
+        output.add_dimension("col", 3).unwrap();
+        output.add_dimension("corner", 4).unwrap();
+        let mut row = output.add_variable::<f64>("row", &["row"]).unwrap();
+        row.put_attribute("units", "1").unwrap();
+        let mut col = output.add_variable::<f64>("col", &["col"]).unwrap();
+        col.put_attribute("units", "1").unwrap();
+        let mut data = output.add_variable::<f64>("data", &["row", "col"]).unwrap();
+        data.put_attribute("coordinates", "lat lon").unwrap();
+        data.put_attribute("grid_mapping", "crs").unwrap();
+        data.put_attribute("crs", "WGS 84 geographic").unwrap();
+        let mut lat = output.add_variable::<f64>("lat", &["row", "col"]).unwrap();
+        lat.put_attribute("units", "degrees_north").unwrap();
+        lat.put_attribute("standard_name", "latitude").unwrap();
+        lat.put_attribute("bounds", "lat_bnds").unwrap();
+        let mut lon = output.add_variable::<f64>("lon", &["row", "col"]).unwrap();
+        lon.put_attribute("units", "degrees_east").unwrap();
+        lon.put_attribute("standard_name", "longitude").unwrap();
+        lon.put_attribute("bounds", "lon_bnds").unwrap();
+        for (name, units) in [("lat_bnds", "degrees_north"), ("lon_bnds", "degrees_east")] {
+            let mut bounds = output
+                .add_variable::<f64>(name, &["row", "col", "corner"])
+                .unwrap();
+            bounds.put_attribute("units", units).unwrap();
+        }
+        let mut crs = output.add_variable::<i32>("crs", &[]).unwrap();
+        crs.put_attribute("grid_mapping_name", "latitude_longitude")
+            .unwrap();
+        output.close().unwrap();
+    }
+
+    let file = File::open(&path).unwrap();
+    let axes = file.coordinate_axes("/data").unwrap();
+    assert_eq!(
+        axes.iter()
+            .map(|axis| axis.variable.as_deref())
+            .collect::<Vec<_>>(),
+        [Some("/row"), Some("/col")]
+    );
+    let auxiliary = file.auxiliary_coordinates("/data").unwrap();
+    assert!(auxiliary.iter().all(|coordinate| !coordinate.is_derived));
+    let mut roles = auxiliary
+        .iter()
+        .map(|coordinate| coordinate.role.as_str())
+        .collect::<Vec<_>>();
+    roles.sort_unstable();
+    assert_eq!(
+        roles,
+        [
+            "grid_mapping",
+            "latitude",
+            "latitude_bounds",
+            "longitude",
+            "longitude_bounds",
+        ]
+    );
+    let latitude = auxiliary
+        .iter()
+        .find(|coordinate| coordinate.role == "latitude")
+        .unwrap();
+    assert_eq!(latitude.path, "/lat");
+    assert_eq!(latitude.units.as_deref(), Some("degrees_north"));
+    assert_eq!(latitude.bounds.as_deref(), Some("/lat_bnds"));
+    assert_eq!(latitude.crs.as_deref(), Some("WGS 84 geographic"));
+    let mapping = auxiliary
+        .iter()
+        .find(|coordinate| coordinate.role == "grid_mapping")
+        .unwrap();
+    assert_eq!(mapping.path, "/crs");
+    assert_eq!(mapping.crs.as_deref(), Some("WGS 84 geographic"));
+
+    drop(file);
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(directory).unwrap();
+}
+
+#[test]
 fn avuelo_mock_product_discovers_projected_utm_geolocation_when_available() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(
         "../../../mock_datasets/AVUELO/AV320250228t154201_000_L2A_OE_5988d8f5_RFL_ORT_enhanced_v1.nc",

@@ -1,0 +1,518 @@
+{
+  "schema_version": 1,
+  "id": "envi-raster-1",
+  "title": "ENVI raster interpretation for H5Jive raster workflows",
+  "category": "engineering",
+  "target": "ENVI .hdr labelled raster conventions (de facto GDAL and NV5 reference scope)",
+  "scope": "Detection and read-only opening of standalone ENVI rasters with .hdr sidecars; BSQ, BIL, and BIP interleave decoding for [line, sample] and [band, line, sample] shapes; ENVI data types 1, 2, 3, 4, 5, 12, 13, 14, and 15 with little- and big-endian byte order; header offset, data ignore value, geographic and WGS 84 UTM map info with one-based reference pixels; supported Transverse Mercator WKT fallback through coordinate system string; non-geographic Arbitrary map info; virtual Derived-group arrays reconstructed from raster metadata (coordinates, bounds, axis-aligned projected axes, and wavelength/FWHM vectors); and read-only editing boundaries. ENVI has no single formal OGC or ISO standard, so GDAL and NV5 Geospatial documentation are treated as de facto references. This is not a complete ENVI header validator, writer, rotated-map implementation, or arbitrary-CRS engine. Boundaries are documented in README.md.",
+  "inventory_reviewed": true,
+  "inventory_note": "Reviewed product scope: the standalone ENVI raster behaviors H5Jive exposes through its backend. The de facto references describe broader legacy functionality, including writing, arbitrary projections, and many header fields that H5Jive neither parses nor claims. Unsupported behavior remains explicit in README.md.",
+  "sources": [
+    {
+      "path": "conformance/standards/envi-raster-1/source/gdal-envi.html",
+      "url": "https://gdal.org/en/stable/drivers/raster/envi.html",
+      "sha256": "7a224d87f8fa033cd6a6df2290fd05ef3ef215ac26b20acdaab842f9779deee6",
+      "retrieved": "2026-12-20",
+      "version": "GDAL ENVI -- ENVI .hdr Labelled Raster documentation"
+    },
+    {
+      "path": "conformance/standards/envi-raster-1/source/nv5-envi-header.html",
+      "url": "https://www.nv5geospatialsoftware.com/docs/enviheaderfiles.html",
+      "sha256": "872d56e553c8c7225838e67dd8003ce5127f4ce25d250798a76b14305043def0",
+      "retrieved": "2026-12-20",
+      "version": "NV5 Geospatial ENVI Header Files documentation"
+    },
+    {
+      "path": "conformance/standards/envi-raster-1/source/nv5-envi-image-files.html",
+      "url": "https://www.nv5geospatialsoftware.com/docs/enviimagefiles.html",
+      "sha256": "e859f5db1951ef17f9024541de853c509e3d60f35543db88a00d085493bc09ec",
+      "retrieved": "2026-12-20",
+      "version": "NV5 Geospatial ENVI Image Files documentation"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "ENVI-001",
+      "level": "required",
+      "statement": "Detect standalone ENVI rasters from a .hdr sidecar or a matching .bsq, .bil, .bip, .dat, .img, .raw, or .bin data file with a sibling header, parse positive samples and lines and a supported data type with documented defaults for omitted bands, interleave, byte order, and header offset, and expose the raster as a read-only ENVI dataset.",
+      "status": "implemented",
+      "source": "https://www.nv5geospatialsoftware.com/docs/enviheaderfiles.html",
+      "implementation": [
+        "crates/data-source/src/envi.rs",
+        "crates/data-source/src/file.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "envi-interleave-shapes",
+        "envi-offset-endian",
+        "independent-gdal"
+      ]
+    },
+    {
+      "id": "ENVI-002",
+      "level": "required",
+      "statement": "Decode BSQ band-sequential, BIL band-interleaved-by-line, and BIP band-interleaved-by-pixel storage into [line, sample] for single-band rasters and [band, line, sample] for multiband rasters, preserving values across full and region reads.",
+      "status": "implemented",
+      "source": "https://www.nv5geospatialsoftware.com/docs/enviimagefiles.html",
+      "implementation": [
+        "crates/data-source/src/envi.rs",
+        "crates/data-source/src/file.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "envi-interleave-shapes",
+        "envi-offset-endian",
+        "independent-gdal"
+      ]
+    },
+    {
+      "id": "ENVI-003",
+      "level": "required",
+      "statement": "Decode ENVI data types 1 (uint8), 2 (int16), 3 (int32), 4 (float32), 5 (float64), 12 (uint16), 13 (uint32), 14 (int64), and 15 (uint64) to f64 and honor byte order 0 (little-endian) and 1 (big-endian).",
+      "status": "implemented",
+      "source": "https://www.nv5geospatialsoftware.com/docs/enviheaderfiles.html#data_type",
+      "implementation": [
+        "crates/data-source/src/envi.rs",
+        "crates/data-source/src/file.rs"
+      ],
+      "checks": [
+        "envi-data-types",
+        "envi-offset-endian",
+        "independent-gdal"
+      ]
+    },
+    {
+      "id": "ENVI-004",
+      "level": "required",
+      "statement": "Honor header offset by skipping leading bytes before decoding raster samples, expose the offset in dataset attributes, and keep a single-band raster two-dimensional in the [line, sample] shape.",
+      "status": "implemented",
+      "source": "https://www.nv5geospatialsoftware.com/docs/enviheaderfiles.html#header_offset",
+      "implementation": [
+        "crates/data-source/src/envi.rs",
+        "crates/data-source/src/file.rs"
+      ],
+      "checks": [
+        "envi-offset-endian",
+        "independent-gdal"
+      ]
+    },
+    {
+      "id": "ENVI-005",
+      "level": "required",
+      "statement": "Expose data ignore value as _FillValue, preserve stored samples on unmasked reads, and exclude matching values from masked reads and statistics. Compare floating markers at stored sample precision and classify 64-bit integer markers before conversion to f64; retain the original marker text in attributes.",
+      "status": "implemented",
+      "source": "https://www.nv5geospatialsoftware.com/docs/enviheaderfiles.html#data_ignore_value",
+      "implementation": [
+        "crates/data-source/src/envi.rs",
+        "crates/data-source/src/file.rs",
+        "crates/data-source/src/raster.rs",
+        "crates/data-source/src/statistics.rs"
+      ],
+      "checks": [
+        "envi-ignore-value",
+        "independent-gdal",
+        "envi-float-fill",
+        "envi-wide-integer-fill"
+      ]
+    },
+    {
+      "id": "ENVI-006",
+      "level": "required",
+      "statement": "Georeference ENVI Geographic Lat/Lon and WGS 84 UTM map info, including one-based reference pixels and recognized UTM zone/hemisphere forms, generate latitude/longitude and four-corner bounds datasets, and expose a CRS label. Accept the NV5 D_WGS_1984 datum spelling while preserving the rejection of other datums, units, rotations, and conflicting WKT.",
+      "status": "implemented",
+      "source": "https://www.nv5geospatialsoftware.com/docs/enviheaderfiles.html",
+      "implementation": [
+        "crates/data-source/src/envi.rs",
+        "crates/data-source/src/file.rs",
+        "crates/data-source/src/raster.rs",
+        "crates/data-source/src/crs.rs"
+      ],
+      "checks": [
+        "envi-geolocation",
+        "envi-map-info-reference-pixel",
+        "envi-map-info-utm-zone",
+        "independent-gdal",
+        "envi-nv5-wkt",
+        "envi-unsupported-georeference"
+      ]
+    },
+    {
+      "id": "ENVI-007",
+      "level": "required",
+      "statement": "Use coordinate system string WKT to georeference a projected map info when the definition is a supported WGS 84 Transverse Mercator projection, while keeping Arbitrary map info non-geographic with no geographic coordinates or CRS claim.",
+      "status": "implemented",
+      "source": "https://www.nv5geospatialsoftware.com/docs/enviheaderfiles.html",
+      "implementation": [
+        "crates/data-source/src/envi.rs",
+        "crates/data-source/src/file.rs",
+        "crates/data-source/src/raster.rs",
+        "crates/data-source/src/crs.rs"
+      ],
+      "checks": [
+        "envi-coordinate-system-string",
+        "independent-gdal",
+        "envi-nv5-wkt",
+        "envi-unsupported-georeference"
+      ]
+    },
+    {
+      "id": "ENVI-008",
+      "level": "required",
+      "statement": "Keep ENVI rasters read-only in the file API: reading values, coordinates, attributes, and statistics is supported, while cell-edit validation rejects editing with an explicit HDF5/NetCDF-4-only error.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/envi.rs",
+        "crates/data-source/src/file.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "envi-read-only"
+      ]
+    },
+    {
+      "id": "ENVI-009",
+      "level": "required",
+      "statement": "Expose metadata-derived arrays as read-only virtual datasets under a separate Derived group beside the native data dataset: latitude/longitude and four-corner bounds from supported map info, projected easting/northing axes for axis-aligned projected grids, and header wavelength/FWHM vectors when their lengths match the band count. Resolve these paths as dataset coordinate axes and auxiliary coordinates without storing duplicate arrays.",
+      "status": "implemented",
+      "source": "https://www.nv5geospatialsoftware.com/docs/enviheaderfiles.html",
+      "implementation": [
+        "crates/data-source/src/envi.rs",
+        "crates/data-source/src/raster.rs",
+        "crates/data-source/src/file.rs",
+        "crates/data-source/src/geolocation.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "envi-derived-group"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "envi-interleave-shapes",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "envi",
+        "reads_bsq_bil_and_bip_band_line_sample_order",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "reads_bsq_bil_and_bip_band_line_sample_order"
+      ],
+      "test_files": [
+        "crates/data-source/tests/envi.rs"
+      ]
+    },
+    {
+      "id": "envi-offset-endian",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "envi",
+        "single_band_envi_is_two_dimensional_and_honors_offset_and_big_endian",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "single_band_envi_is_two_dimensional_and_honors_offset_and_big_endian"
+      ],
+      "test_files": [
+        "crates/data-source/tests/envi.rs"
+      ]
+    },
+    {
+      "id": "envi-data-types",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "envi",
+        "envi_supported_data_types_decode_with_requested_byte_order",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "envi_supported_data_types_decode_with_requested_byte_order"
+      ],
+      "test_files": [
+        "crates/data-source/tests/envi.rs"
+      ]
+    },
+    {
+      "id": "envi-ignore-value",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "envi",
+        "envi_data_ignore_value_masks_missing_samples",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "envi_data_ignore_value_masks_missing_samples"
+      ],
+      "test_files": [
+        "crates/data-source/tests/envi.rs"
+      ]
+    },
+    {
+      "id": "envi-geolocation",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "envi",
+        "envi_geolocation_supports_utm_and_geographic_map_info",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "envi_geolocation_supports_utm_and_geographic_map_info"
+      ],
+      "test_files": [
+        "crates/data-source/tests/envi.rs"
+      ]
+    },
+    {
+      "id": "envi-map-info-reference-pixel",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "raster::tests::envi_reference_pixel_offsets_the_raster_origin",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "raster::tests::envi_reference_pixel_offsets_the_raster_origin"
+      ],
+      "test_files": [
+        "crates/data-source/src/raster.rs"
+      ]
+    },
+    {
+      "id": "envi-map-info-utm-zone",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "raster::tests::envi_utm_map_info_with_zone_in_second_field_reads_coordinates",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "raster::tests::envi_utm_map_info_with_zone_in_second_field_reads_coordinates"
+      ],
+      "test_files": [
+        "crates/data-source/src/raster.rs"
+      ]
+    },
+    {
+      "id": "envi-coordinate-system-string",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "envi",
+        "envi_coordinate_system_string_georeferences_and_arbitrary_map_info_stays_non_geographic",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "envi_coordinate_system_string_georeferences_and_arbitrary_map_info_stays_non_geographic"
+      ],
+      "test_files": [
+        "crates/data-source/tests/envi.rs"
+      ]
+    },
+    {
+      "id": "envi-read-only",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "envi",
+        "envi_rasters_reject_cell_edits_as_read_only",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "envi_rasters_reject_cell_edits_as_read_only"
+      ],
+      "test_files": [
+        "crates/data-source/tests/envi.rs"
+      ]
+    },
+    {
+      "id": "envi-derived-group",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "envi",
+        "envi_metadata_derived_arrays_live_under_derived_group",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "envi_metadata_derived_arrays_live_under_derived_group"
+      ],
+      "test_files": [
+        "crates/data-source/tests/envi.rs"
+      ]
+    },
+    {
+      "id": "independent-gdal",
+      "adapter": "gdal-json",
+      "command": [
+        "python3",
+        "conformance/independent/gdal/run.py"
+      ],
+      "expected_tests": [
+        "envi_bsq",
+        "envi_bil",
+        "envi_bip",
+        "envi_geographic",
+        "envi_utm",
+        "envi_offset_big_endian",
+        "envi_arbitrary",
+        "envi_crs_string"
+      ],
+      "test_files": [
+        "conformance/independent/gdal/run.py",
+        "crates/data-source/examples/raster_conformance_fixtures.rs"
+      ]
+    },
+    {
+      "id": "envi-float-fill",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "envi",
+        "envi_float_fill_uses_storage_precision_without_masking_adjacent_values",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "envi_float_fill_uses_storage_precision_without_masking_adjacent_values"
+      ],
+      "test_files": [
+        "crates/data-source/tests/envi.rs"
+      ]
+    },
+    {
+      "id": "envi-wide-integer-fill",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "envi",
+        "envi_wide_integer_fill_masks_precede_float_conversion",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "envi_wide_integer_fill_masks_precede_float_conversion"
+      ],
+      "test_files": [
+        "crates/data-source/tests/envi.rs"
+      ]
+    },
+    {
+      "id": "envi-nv5-wkt",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "envi",
+        "envi_nv5_wgs84_datum_alias_retains_geolocation",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "envi_nv5_wgs84_datum_alias_retains_geolocation"
+      ],
+      "test_files": [
+        "crates/data-source/tests/envi.rs"
+      ]
+    },
+    {
+      "id": "envi-unsupported-georeference",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "envi",
+        "envi_unsupported_datum_units_rotation_and_conflicting_wkt_keep_pixel_access",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "envi_unsupported_datum_units_rotation_and_conflicting_wkt_keep_pixel_access"
+      ],
+      "test_files": [
+        "crates/data-source/tests/envi.rs"
+      ]
+    }
+  ]
+}

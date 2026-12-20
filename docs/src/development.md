@@ -53,9 +53,9 @@
   smoke launch creates the same starter file; an untouched starter still
   permits migration of a legacy override file.
 - `examples/arrays/`, `examples/metadata/`, `examples/scaling/`,
-  `examples/satellite/`, `examples/climate/`, and `examples/plugins/` keep the
-  general, metadata-editor, scaling, geospatial, climate, and Plugin Lab
-  fixtures separate.
+  `examples/rasters/`, `examples/satellite/`, `examples/climate/`, and
+  `examples/plugins/` keep the general, metadata-editor, scaling, synthetic
+  raster, spaceborne, climate, and Plugin Lab fixtures separate.
   Release packaging copies this directory beside the executable and settings
   tree; **Files → Example files** resolves that copy so installed builds can
   open samples without embedding data in the executable.
@@ -316,6 +316,12 @@ scalar kinds and protected NetCDF conventions, with:
 
 ```sh
 cargo run -p h5jive-data --example generate_metadata_demo
+```
+
+Regenerate the synthetic ENVI and GeoTIFF examples with:
+
+```sh
+cargo run --locked -p h5jive-data --example generate_raster_examples -- examples/rasters
 ```
 
 The Band 3 sample is regenerated from a local Level 1B product with:

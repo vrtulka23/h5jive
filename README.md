@@ -8,9 +8,11 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Guide](https://img.shields.io/badge/docs-project%20guide-orange.svg)](docs/README.md)
 
-H5Jive is a native desktop explorer for HDF5 and NetCDF data. **Browse local
-products**, inspect dataset metadata and statistics, and view tables, profiles,
-2D slices, 3D projections, and geolocated satellite swaths on a map or globe.
+H5Jive is a native desktop explorer for HDF5, NetCDF, ENVI, and GeoTIFF data.
+**Browse local products**, inspect dataset metadata and statistics, and view
+tables, profiles, 2D slices, 3D projections, and geolocated satellite swaths on
+a map or globe. HDF5 and NetCDF are the editable formats; standalone ENVI
+BSQ/BIL/BIP rasters and GeoTIFF images are read-only.
 **Compare two products side by side** in any view. The Rust UI uses Dear ImGui. On
 Linux, H5Jive supports X11, including
 [SSH X11 forwarding](docs/src/getting-started.md#run-over-ssh-with-x11-forwarding)
@@ -247,14 +249,17 @@ Both the script and executable accept `--view-data`, `--view-1d-profiles`,
 
 The repository includes a deterministic [HDF5 demo](examples/arrays/space_demo.hdf5),
 a [GOME-2 Band 3 sample](examples/satellite/gome2_band3_20130106_gome.nc)
-extracted from a real Level 1B product, and a
+extracted from a real Level 1B product, a
 [GridMET two-day temperature sample](examples/climate/tmmn_2025.nc) on the
-full-CONUS 1/24-degree grid. Their [GOME-2](examples/satellite/LICENSE.md) and
-[GridMET](examples/climate/LICENSE.md) attribution and licence files are
-separate from the software's MIT licence. Installed releases list these and
-the metadata and Plugin Lab fixtures under **Files → Example files**; the
-empty inspector also offers them as one-click start buttons. You can
-inspect a file tree without opening a window:
+full-CONUS 1/24-degree grid, and synthetic
+[ENVI and GeoTIFF rasters](examples/rasters/README.md) covering geographic and
+UTM georeferencing with fill cells. The [GOME-2](examples/satellite/LICENSE.md),
+[GridMET](examples/climate/LICENSE.md), and
+[raster](examples/rasters/LICENSE.md) data and licence notes are separate from
+the software's MIT licence. Installed releases list these and the metadata and
+Plugin Lab fixtures under **Files → Example files**; the empty inspector also
+offers them as one-click start buttons. You can inspect a file tree without
+opening a window:
 
 ```sh
 cargo run -p h5jive -- --inspect examples/arrays/space_demo.hdf5
@@ -294,6 +299,8 @@ a dataset does not certify its conformance.
 | CF 1.13 interpretation for supported workflows | [CF coverage, limitations, implementation, and tests](conformance/standards/cf-1.13/README.md) |
 | HDF5 backend interpretation for supported workflows | [HDF5 coverage, limitations, implementation, tests, and independent tool check](conformance/standards/hdf5-backend-1/README.md) |
 | NetCDF data-model interpretation for supported workflows | [NetCDF coverage, limitations, implementation, tests, and independent tool check](conformance/standards/netcdf-model-1/README.md) |
+| GeoTIFF/TIFF interpretation for supported workflows | [GeoTIFF coverage, limitations, implementation, tests, and independent GDAL/libtiff check](conformance/standards/geotiff-1/README.md) |
+| ENVI raster interpretation for supported workflows | [ENVI coverage, limitations, implementation, tests, and independent GDAL check](conformance/standards/envi-raster-1/README.md) |
 | Scientific numeric correctness | [Numeric interpretation and export contracts](conformance/scientific/numeric/README.md) |
 | Reproducible subset-export provenance | [Export provenance contract, source hashing, and independent real-product check](conformance/scientific/reproducibility/README.md) |
 | Independent numerical and real-product validation | [Statistics reference behavior and independent ncdump recomputation](conformance/scientific/reference-validation/README.md) |

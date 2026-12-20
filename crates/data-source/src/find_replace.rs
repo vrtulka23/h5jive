@@ -246,11 +246,12 @@ impl File {
                 progress,
                 cancel,
             ),
-            Backend::ClassicNetcdf(_) => {
+            Backend::ClassicNetcdf(_) | Backend::Envi(_) | Backend::GeoTiff(_) => {
                 let shape = self.dataset_info(path)?.shape;
-                let wanted = needle.trim().parse::<f64>().map_err(|_| {
-                    error("Enter a numeric value or NaN; Fill search requires HDF5 or NetCDF-4")
-                })?;
+                let wanted = needle
+                    .trim()
+                    .parse::<f64>()
+                    .map_err(|_| error("Enter a numeric value or NaN"))?;
                 let mut result = NumericSearchSummary {
                     matches: 0,
                     samples: Vec::new(),

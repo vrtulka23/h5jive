@@ -43,6 +43,9 @@ Each check contains:
 ```
 
 Commands are argv arrays executed from the repository root without a shell.
+Only stdout is parsed as evidence. Stderr is retained separately in each log
+so native-library diagnostics cannot interrupt passing-test lines or supply
+forged test evidence.
 The optional `adapter` field selects how command output is interpreted; it
 defaults to `libtest`. A successful exit with zero, filtered, or ignored tests
 is insufficient. New test-runner formats require an explicit adapter and
@@ -83,6 +86,15 @@ Supported adapters:
   counts, unexpected-failure checks, and written limitation/skip reasons are
   enforced in the same way; checker identity must include nonempty package and
   version data and tool identities for `ncdump` and `nc-config`.
+- `gdal-json`: the command prints the same schema-version-1 JSON summary shape
+  from the independent GDAL/libtiff adapter. It uses `gdalinfo`,
+  `gdal_translate`, `tiffinfo`, and `tiffdump` to verify generated ENVI and
+  GeoTIFF fixtures, including dimensions, sample types, band values,
+  pixel-center coordinates, GeoKeys, CRS, nodata, and raw GeoTIFF tags.
+  Fixture names, assertion counts, unexpected-failure checks, and written
+  limitation/skip reasons are enforced in the same way; checker identity must
+  include nonempty package and version data and tool identities for all four
+  commands.
 
 Only run catalogs from a trusted checkout: commands are executable repository
 code, just like build scripts.

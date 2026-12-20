@@ -186,6 +186,80 @@ coordinate-name heuristics remain available. Main implementation:
 `crates/data-source/src/geolocation.rs`; projected map loading is in
 `crates/h5jive/src/core/geospatial.rs`.
 
+### EnMAP, ENVI, and GeoTIFF rasters
+
+Standalone ENVI rasters, GeoTIFF images, and cubes inside EnMAP ZIP archives
+open as read-only datasets alongside HDF5 and NetCDF. Standalone single-band
+rasters use the shape `[line, sample]`; multiband rasters and EnMAP cubes use
+`[band, line, sample]`. Pixel centers and four-corner bounds are generated from
+the recognized georeference. The four bound corners are ordered upper-left,
+upper-right, lower-right, lower-left. When no supported georeference is
+present, the raster still opens and reads its pixels without map or globe
+geolocation.
+
+Each raster root separates the native raster array under `data` from a virtual
+sibling group named `Derived` (path `/.../derived`). The group is present only
+when at least one reconstructed array exists, and its datasets are read-only
+views generated from source metadata rather than stored in the file. Depending
+on the metadata, it contains latitude/longitude centers and four-corner bounds,
+projected easting/northing axes, and wavelength/FWHM vectors. Independent
+one-dimensional projected axes are omitted for rotated or sheared affine
+transforms because independent axes cannot represent the transform, while
+per-pixel geographic coordinates remain available. Axis-aligned projected axes
+and spectral vectors are exposed as dataset coordinate axes. The **Coordinates**
+tab lists these and other native or derived auxiliary coordinates with their
+role, shape, units, bounds, and CRS. Derivation does not alter the native raster
+values or statistics, and it has no DIP tuning controls.
+The backend supplies coordinate provenance: stored HDF5/NetCDF arrays remain
+native even when their parent group is named `derived`.
+
+ENVI inputs are detected from a `.hdr` sidecar or a matching `.bsq`, `.bil`,
+`.bip`, `.dat`, `.img`, `.raw`, or `.bin` data file with the same stem. The
+header interleave controls BSQ, BIL, or BIP ordering; `byte order` selects
+little- or big-endian decoding; and `header offset` skips leading bytes. Data
+types 1, 2, 3, 4, 5, 12, 13, 14, and 15 are decoded to f64. `data ignore value`
+is exposed as `_FillValue` and excluded from statistics and masked reads.
+Floating markers are rounded to the stored sample precision before exact
+comparison; adjacent representable values remain valid. Signed and unsigned
+64-bit integer markers are compared before conversion to f64. Attribute text
+retains the original marker spelling. These rules also apply to GeoTIFF nodata.
+`map info` recognizes Geographic Lat/Lon and UTM, including the one-based
+reference pixel. Other projected map-info forms are georeferenced only when
+`coordinate system string` contains a supported Transverse Mercator WKT;
+`Arbitrary` map info remains non-geographic. Rotated ENVI map info is not
+interpreted. When `wavelength` and `fwhm` lists match the band count, their
+vectors are exposed under `Derived` with the declared `wavelength units`
+normalized for display; mismatched lists are omitted.
+The WGS 84 datum spelling `D_WGS_1984` from the pinned NV5 reference is accepted
+in geographic and supported projected WKT. Other datums, non-metre/degree
+units, and conflicting WKT remain unsupported; no datum conversion is added.
+
+EnMAP ZIP archives use the same ENVI cube interpretation for their `.hdr` and
+BSQ members. `metadata.xml` supplies wavelength/FWHM vectors and product units;
+a four-point product bounding polygon is used as a geographic fallback when a
+cube has no supported `map info`.
+
+GeoTIFF georeferencing uses `ModelPixelScaleTag` together with
+`ModelTiepointTag`, or `ModelTransformationTag` for rotated or sheared
+transforms. GeoKeys recognize WGS 84 geographic (`GeographicTypeGeoKey`
+4326/4979 with degree angular units), WGS 84 UTM (`ProjectedCSTypeGeoKey`
+32601-32660 and 32701-32760), and WGS 84 Transverse Mercator definitions with
+GeoKey parameters. `GTRasterTypeGeoKey` selects pixel-is-area or
+pixel-is-point treatment for centers and corners. `GdalNodata` becomes
+`_FillValue`. Only top-left TIFF orientation is accepted. TIFFs without a
+supported CRS still open and read their pixels but expose no geographic
+coordinates. WhiteIsZero photometric interpretation is rejected because the
+TIFF decoder would alter the stored samples. No datum transformation is
+performed. GeoTIFF integer sample types from 8 to 64 bits and floating-point
+16/32/64-bit samples are decoded to f64.
+
+None of these raster backends has DIP tuning settings; source metadata
+determines the interpretation. Main implementation:
+`crates/data-source/src/envi.rs`, `crates/data-source/src/enmap.rs`,
+`crates/data-source/src/geotiff.rs`, `crates/data-source/src/raster.rs`, and
+`crates/data-source/src/geolocation.rs`; the auxiliary coordinate table is in
+`crates/h5jive/src/app/inspector/details/coordinates.rs`.
+
 ### Time coordinates and date filtering
 
 Native and combined-series subset date filters interpret numeric CF time using
@@ -640,8 +714,11 @@ physical unit keeps the value and unit.
 Ordinary values keep their displayed number text, including exact staged
 table-edit text. Fill, NaN, and infinity class labels remain unchanged and omit
 the `Unit:` line. Missing, blank, and unity (`1`) units are treated as absent
-and add no line or suffix. `show_value_units` controls dataset units in the
-`Unit:` line and comparison details;
+and add no line or suffix for ordinary values and coordinate lines. Map and
+globe latitude/longitude positions retain degrees when their coordinate units
+are missing or blank; CF degree aliases render as `°`, unity (`1`) is omitted,
+and other declared units are shown without conversion. `show_value_units`
+controls dataset units in the `Unit:` line and comparison details;
 `show_axis_units` controls coordinate units in axis lines and figure axis names.
 Coordinate values appear only when the existing coordinate cache has loaded
 them; otherwise the line keeps the source index. The value comparison plugin

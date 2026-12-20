@@ -56,6 +56,28 @@ impl App {
         self.pane.coordinates_cache = Some(result);
     }
 
+    pub(in crate::app) fn ensure_auxiliary_coordinates_loaded(&mut self, selection: &Selection) {
+        if self.pane.auxiliary_coordinates_cache.is_some() {
+            return;
+        }
+        let is_dataset = find_entry(&self.session.files[selection.file].tree, &selection.path)
+            .is_some_and(|entry| matches!(entry.kind, Kind::Dataset { .. }));
+        if !is_dataset {
+            self.pane.auxiliary_coordinates_cache = Some(Ok(Vec::new()));
+            return;
+        }
+        let result = self.session.files[selection.file]
+            .auxiliary_coordinates(&selection.path)
+            .map_err(|err| err.to_string());
+        if let Err(error) = &result {
+            self.show_notice(
+                NoticeKind::Error,
+                format!("Could not read auxiliary coordinates: {error}"),
+            );
+        }
+        self.pane.auxiliary_coordinates_cache = Some(result);
+    }
+
     pub(in crate::app) fn cached_coordinate_label(&self, axis: usize, index: usize) -> String {
         let value = self
             .pane

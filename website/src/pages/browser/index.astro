@@ -8,7 +8,7 @@ import TopNav from '../../components/TopNav.astro';
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#081b2d" />
-    <meta name="description" content="Find HDF5 and NetCDF products in local dataset folders with the H5Jive Dataset Browser." />
+    <meta name="description" content="Find HDF5, NetCDF, ENVI, and GeoTIFF products in local dataset folders with the H5Jive Dataset Browser." />
     <link rel="icon" type="image/png" href="../h5jive-icon.png" />
     <link rel="stylesheet" href="../site.css" />
     <link rel="stylesheet" href="../layout.css" />
@@ -49,7 +49,7 @@ import TopNav from '../../components/TopNav.astro';
       <section class="browser-formats wrap" aria-labelledby="browser-formats-title">
         <div class="browser-formats-intro">
           <div><p class="eyebrow">DATASET FORMATS</p><h2 id="browser-formats-title">Geography follows the layout.</h2></div>
-          <p>H5Jive reads CF coordinates directly and recognizes common mission layouts when measurements and geolocation live in separate groups. Ordinary numeric files open without any format setup.</p>
+          <p>H5Jive reads CF coordinates directly and recognizes common mission layouts when measurements and geolocation live in separate groups. Standalone ENVI and GeoTIFF rasters carry geography in their headers, so ordinary numeric files open without any format setup.</p>
         </div>
         <div class="browser-format-grid">
           <div class="browser-format-group"><h3>CF coordinate grids</h3><p>Latitude and longitude axes live with the field; time may have a separate coordinate name.</p><strong>ERA5 · GridMET · NASA Ocean Color Level 3 SMI</strong></div>

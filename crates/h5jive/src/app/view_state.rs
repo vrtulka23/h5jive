@@ -614,6 +614,7 @@ pub(super) struct PaneState {
     pub(super) region_cache: Vec<(RegionKey, Arc<Result<Region, String>>)>,
     pub(super) table_reads: super::inspector::table_reads::TableReads,
     pub(super) coordinates_cache: Option<Result<Vec<CoordinateAxis>, String>>,
+    pub(super) auxiliary_coordinates_cache: Option<Result<Vec<AuxiliaryCoordinate>, String>>,
     pub(super) coordinate_value_cache: HashMap<(usize, usize), Option<String>>,
     pub(super) value_visibility: ValueVisibility,
     pub(super) hover_tip: HoverTooltipState,
@@ -646,6 +647,7 @@ impl PaneState {
             region_cache: Vec::new(),
             table_reads: super::inspector::table_reads::TableReads::default(),
             coordinates_cache: None,
+            auxiliary_coordinates_cache: None,
             coordinate_value_cache: HashMap::new(),
             value_visibility: ValueVisibility {
                 encoding: settings.value_encoding,

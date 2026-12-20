@@ -11,6 +11,8 @@ The [guide](../docs/src/conformance.md) gives a shorter overview.
 | [CF 1.13 interpretation](standards/cf-1.13/README.md) | Workflows H5Jive actually provides, with explicit supported / partial / unsupported coverage | All 17 registered requirements have evidence, including independent checking of 14 exports with the pinned IOOS `cf:1.12` suite. Universal CF coverage is not the product goal |
 | [HDF5 backend 1](standards/hdf5-backend-1/README.md) | Groups, links, supported datatypes, layouts/filters, typed attributes, guarded mutations, dimension scales, and copy safety | 11 scoped requirements with 16 named Rust checks and a 7-fixture independent HDF Group tool check. Not universal HDF5 validation |
 | [NetCDF model 1](standards/netcdf-model-1/README.md) | Classic/64-bit offset/CDF-5/NetCDF-4 containers, classic and enhanced model reads, user-defined type boundaries, metadata edits, fill/packing, and copy guard | 8 scoped requirements with 8 named Rust checks and a 9-fixture independent Unidata tool check. Not general NetCDF validation |
+| [GeoTIFF and TIFF 1](standards/geotiff-1/README.md) | Read-only detection, sample decoding, affine/GeoKey georeferencing, WGS 84 geographic/UTM/Transverse Mercator, virtual `Derived` coordinate arrays, nodata, and no-CRS fallback | 9 scoped requirements with 13 named Rust checks and a 5-fixture independent GDAL/libtiff check. Not a general TIFF/GeoTIFF validator |
+| [ENVI raster 1](standards/envi-raster-1/README.md) | Standalone ENVI BSQ/BIL/BIP headers, sample types, offsets, ignore values, map-info/coordinate-string georeferencing, virtual `Derived` coordinate/spectral arrays, and read-only edits | 9 scoped requirements with 14 named Rust checks and an 8-fixture independent GDAL check. ENVI has no formal standard and is covered as a de facto reference scope |
 | [Scientific numeric contract 1](scientific/numeric/README.md) | Missing markers, validity, exact integer masks, default fills, and physical export encoding | Implemented within the stated scope; execute checks to verify a revision |
 | [Reproducible export provenance](scientific/reproducibility/README.md) | H5Jive subset-export version, revision, timestamp, selection, source hashes, and mode-specific settings | 5 scoped requirements with named Rust checks and an independent real-product provenance check. Not arbitrary source-metadata validation |
 | [Independent reference validation](scientific/reference-validation/README.md) | Numerical reference behavior and independent ncdump recomputation of committed real-product statistics, exports, and GOME-2 satellite geometry | 7 scoped requirements with named Rust checks and a seven-fixture independent real-product adapter. Not NIST StRD certification or a universal dataset guarantee |
@@ -22,12 +24,14 @@ build dependencies. Commands run from the repository root. Tests generate their
 own small fixtures; no external datasets or checker services are needed. Cargo
 may need network access on the first build to retrieve locked dependencies.
 
-The HDF5 and NetCDF catalogs require the independent command-line tools on
-`PATH`: HDF Group `h5dump`, `h5ls`, `h5diff`, `h5repack`, and Unidata `ncdump`,
-`nccopy`, `nc-config` with NetCDF-4 and CDF-5 support. On Linux CI these come
-from the `hdf5-tools` and `netcdf-bin` packages. The CF catalog also runs an
-independent checker that must be installed once from the pinned requirements
-file; the pinned IOOS checker requires Python 3.11 or newer (CI uses 3.12):
+The HDF5, NetCDF, GeoTIFF, and ENVI catalogs require the independent
+command-line tools on `PATH`: HDF Group `h5dump`, `h5ls`, `h5diff`, `h5repack`;
+Unidata `ncdump`, `nccopy`, and `nc-config` with NetCDF-4 and CDF-5 support;
+and GDAL/libtiff `gdalinfo`, `gdal_translate`, `tiffinfo`, and `tiffdump`. On
+Linux CI these come from the `hdf5-tools`, `netcdf-bin`, `gdal-bin`, and
+`libtiff-tools` packages. The CF catalog also runs an independent checker that
+must be installed once from the pinned requirements file; the pinned IOOS
+checker requires Python 3.11 or newer (CI uses 3.12):
 
 ```sh
 python3 -m venv conformance/independent/ioos/.venv
@@ -42,9 +46,11 @@ python3 conformance/verify.py scientific-reference-validation
 python3 conformance/verify.py cf-1.13
 python3 conformance/verify.py hdf5-backend-1
 python3 conformance/verify.py netcdf-model-1
+python3 conformance/verify.py geotiff-1
+python3 conformance/verify.py envi-raster-1
 ```
 
-`verify.py cf-1.13` executes 77 Rust checks (128 distinct named tests) plus the `ioos-json`
+`verify.py cf-1.13` executes 80 Rust checks (133 distinct named tests) plus the `ioos-json`
 adapter over 14 generated exports. The adapter invokes the pinned IOOS
 compliance-checker at `ioos/compliance-checker@d07d07732` with its latest
 available suite, `cf:1.12`; no `cf:1.13` checker suite exists. It parses the
@@ -69,6 +75,15 @@ missing markers, NetCDF-4 special metadata, mutations, the group-copy guard,
 and `nccopy` round trips. The one skipped full data dump is the intentionally
 uninitialized `user_types` fixture and carries a written reason. Raw tool output
 is written under `independent-netcdf/` in the report directory.
+
+`verify.py geotiff-1` executes thirteen named Rust checks plus the `gdal-json`
+adapter over five generated GeoTIFF fixtures. `verify.py envi-raster-1`
+executes fourteen named Rust checks plus the same adapter over eight generated ENVI
+fixtures. The adapter uses `gdalinfo`, `gdal_translate`, `tiffinfo`, and
+`tiffdump` to verify driver recognition, dimensions, band types and values,
+pixel-center coordinates, geotransforms, CRS text, nodata, pixel-is-area/point
+metadata, and raw GeoTIFF tags. Raw tool output is written under
+`independent-gdal/` in the report directory.
 
 `verify.py scientific-reference-validation` and
 `verify.py scientific-reproducibility` execute named Rust checks plus the
@@ -105,12 +120,12 @@ python3 -m unittest discover -s conformance/tests -v
 python3 conformance/verify.py --all
 ```
 
-The Linux CI job installs Python 3.12, `hdf5-tools`, and `netcdf-bin`, and
-creates the pinned checker environment before running `verify.py --all`, so the
-independent HDF5, NetCDF, CF, and real-product checks are part of normal
-pull-request and push testing rather than optional manual steps. Raw tool
-output, checker JSON, and `summary.json` are included in the conformance
-artifact.
+The Linux CI job installs Python 3.12, `hdf5-tools`, `netcdf-bin`, `gdal-bin`,
+and `libtiff-tools`, and creates the pinned checker environment before running
+`verify.py --all`, so the independent HDF5, NetCDF, raster, CF, and
+real-product checks are part of normal pull-request and push testing rather
+than optional manual steps. Raw tool output, checker JSON, and `summary.json`
+are included in the conformance artifact.
 
 `--check-implemented` is available for explicitly incomplete development catalogs,
 but is not used by the current CI gate. It allows exit 0 for INCOMPLETE coverage, while keeping

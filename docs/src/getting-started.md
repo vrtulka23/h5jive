@@ -120,6 +120,14 @@ Use **Files** to enter a path or open a file picker, or pass one or two paths on
 the command line. Both file trees remain available in the sidebar, and clicking
 the file name under **File A** or **File B** opens the picker for that tab.
 
+Supported inputs are HDF5, NetCDF-4, classic NetCDF, EnMAP ZIP archives,
+standalone ENVI rasters (a `.hdr` header with matching BSQ, BIL, or BIP data),
+and GeoTIFF images (`.tif` or `.tiff`). HDF5 and NetCDF-4 support cell and
+attribute editing; classic NetCDF, EnMAP, ENVI, and GeoTIFF inputs are
+read-only. ENVI and GeoTIFF geography is read from their headers and GeoKeys,
+so georeferenced rasters appear in the world map and globe views without a
+separate DIPL format entry.
+
 You can also drag one local file at a time over the H5Jive window. Two drop
 panels appear: drop on the left for File A or on the right for File B. If File A
 is empty, a file dropped on B waits until A is loaded. Native file drops are
@@ -131,8 +139,8 @@ contents. See [File drops on Linux](#file-drops-on-linux) for display details.
 
 ### Try the examples
 
-Installed releases include the general, metadata, satellite, climate, and
-Plugin Lab fixtures. Open them from **Files → Example files**. Single-file
+Installed releases include the general, metadata, raster, satellite, climate,
+and Plugin Lab fixtures. Open them from **Files → Example files**. Single-file
 examples load into A and clear B; comparison examples fill both A and B.
 
 The bundled `examples/arrays/space_demo.hdf5` contains 1D–4D datasets. The
@@ -154,6 +162,13 @@ days of GridMET daily minimum temperature. It preserves the packed `ushort`
 storage, scale factor, offset, fill values, and descending latitude, so it
 exercises both physical/stored value switching and fill handling. See its
 [data licence and citation](https://github.com/vrtulka23/h5jive/blob/main/examples/climate/LICENSE.md).
+
+The bundled `examples/rasters/envi_geographic.bsq` finds its sibling `.hdr`
+header and contains a synthetic three-band WGS 84 geographic scene with fill
+cells. The bundled `examples/rasters/geotiff_utm.tif` contains a synthetic
+single-band WGS 84 / UTM zone 32N scene with nodata cells. Both open in the 2D,
+world map, and globe views. See their
+[data licence](https://github.com/vrtulka23/h5jive/blob/main/examples/rasters/LICENSE.md).
 
 ## Requirements
 

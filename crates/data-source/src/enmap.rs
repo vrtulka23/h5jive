@@ -1,4 +1,14 @@
-use super::{AttributeValue, DataError, DatasetInfo, Entry, Kind, Region};
+use super::envi::{braced_value, datatype_for, read_scalar};
+use super::raster::{
+    attribute, coordinate_attributes, coordinate_bounds_attributes, coordinate_bounds_dataset_info,
+    coordinate_dataset_info, coordinate_entries, derived_group, derived_path, fwhm_attributes,
+    fwhm_entry, projected_axis_attributes, projected_axis_entries,
+    read_coordinate_bounds_region as read_raster_bounds_region,
+    read_coordinate_region as read_raster_coordinate_region, read_vector_region,
+    vector_dataset_info, vector_values, wavelength_attributes, wavelength_entry, CoordinateRole,
+    ProjectedAxisRole, ProjectedAxisValues, RasterGeoreference,
+};
+use super::{AttributeValue, DataError, DatasetInfo, Entry, Kind, Region, REGION_VALUE_LIMIT};
 use std::{
     fs,
     io::{self, Cursor, Read},
@@ -7,12 +17,6 @@ use std::{
 };
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-#[derive(Clone, Copy)]
-enum CoordinateRole {
-    Latitude,
-    Longitude,
-}
 
 pub(crate) struct EnmapCube {
     pub(crate) path: String,
@@ -29,26 +33,22 @@ pub(crate) struct EnmapCube {
     pub(crate) map_info: Option<String>,
     pub(crate) coordinate_system: Option<String>,
     pub(crate) band_names: Vec<String>,
-    utm: Option<UtmGrid>,
+    georef: Option<RasterGeoreference>,
     bounding_polygon: Option<BoundingPolygon>,
     pub(crate) wavelengths: Vec<f64>,
     pub(crate) fwhm: Vec<f64>,
+    pub(crate) wavelength_units: Option<String>,
+    pub(crate) data_format: Option<String>,
+    pub(crate) data_unit: Option<String>,
+    projected_axes: Option<ProjectedAxisValues>,
     pub(crate) mmap: Option<memmap2::Mmap>,
 }
 
-#[derive(Clone, Copy)]
-struct UtmGrid {
-    projection: Projection,
-    easting: f64,
-    northing: f64,
-    x_size: f64,
-    y_size: f64,
-}
-
-#[derive(Clone, Copy)]
-enum Projection {
-    Utm { zone: u8, north: bool },
-    Geographic,
+enum EnmapVectorKind {
+    Wavelength,
+    Fwhm,
+    Easting,
+    Northing,
 }
 
 #[derive(Clone, Copy)]
@@ -163,11 +163,22 @@ impl EnmapCube {
             attribute("data type", self.data_type.to_string()),
             attribute("interleave", self.interleave.clone()),
             attribute("byte order", self.byte_order.to_string()),
-            attribute(
-                "coordinates",
-                format!("{} {}", self.latitude_path(), self.longitude_path()),
-            ),
         ];
+        if let Some(format) = &self.data_format {
+            attributes.push(attribute("data format", format.clone()));
+        }
+        if let Some(units) = &self.data_unit {
+            attributes.push(attribute("units", units.clone()));
+        }
+        if self.georef.is_some() || self.bounding_polygon.is_some() {
+            attributes.push(attribute(
+                "coordinates",
+                "derived/latitude derived/longitude".into(),
+            ));
+        }
+        if let Some(georef) = &self.georef {
+            attributes.push(attribute("crs", georef.crs_label()));
+        }
         if let Some(map_info) = &self.map_info {
             attributes.push(attribute("map info", map_info.clone()));
         }
@@ -191,15 +202,48 @@ impl EnmapCube {
                 .iter()
                 .copied()
                 .fold(f64::NEG_INFINITY, f64::max);
-            attributes.push(attribute("wavelength units", "nm".into()));
+            attributes.push(attribute(
+                "wavelength units",
+                self.wavelength_units.as_deref().unwrap_or("nm").to_owned(),
+            ));
             attributes.push(attribute("wavelength min", minimum.to_string()));
             attributes.push(attribute("wavelength max", maximum.to_string()));
+            if !self.fwhm.is_empty() {
+                let minimum = self.fwhm.iter().copied().fold(f64::INFINITY, f64::min);
+                let maximum = self.fwhm.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                attributes.push(attribute("fwhm min", minimum.to_string()));
+                attributes.push(attribute("fwhm max", maximum.to_string()));
+            }
         }
         attributes
     }
 
     pub(crate) fn axis_names(&self) -> Vec<String> {
-        vec!["band".into(), "line".into(), "sample".into()]
+        vec![
+            if self.wavelengths.len() == self.bands {
+                "wavelength".into()
+            } else {
+                "band".into()
+            },
+            if self.projected_axes.is_some() {
+                "northing".into()
+            } else {
+                "line".into()
+            },
+            if self.projected_axes.is_some() {
+                "easting".into()
+            } else {
+                "sample".into()
+            },
+        ]
+    }
+
+    fn axis_coordinates(&self) -> Vec<Option<String>> {
+        vec![
+            (self.wavelengths.len() == self.bands).then(|| self.wavelength_path()),
+            self.projected_axes.as_ref().map(|_| self.northing_path()),
+            self.projected_axes.as_ref().map(|_| self.easting_path()),
+        ]
     }
 
     pub(crate) fn read_region(
@@ -223,8 +267,10 @@ impl EnmapCube {
             .iter()
             .try_fold(1_usize, |value, &length| value.checked_mul(length))
             .ok_or_else(|| DataError("EnMAP region size overflow".into()))?;
-        if total > 1_000_000 {
-            return Err(DataError("EnMAP region exceeds 1,000,000 values".into()));
+        if total > REGION_VALUE_LIMIT {
+            return Err(DataError(format!(
+                "EnMAP region exceeds {REGION_VALUE_LIMIT} values"
+            )));
         }
         let mmap = self
             .mmap
@@ -273,19 +319,56 @@ impl EnmapCube {
     }
 
     pub(crate) fn latitude_path(&self) -> String {
-        format!("{}/latitude", self.path)
+        format!("{}/latitude", self.derived_path())
     }
 
     pub(crate) fn longitude_path(&self) -> String {
-        format!("{}/longitude", self.path)
+        format!("{}/longitude", self.derived_path())
     }
 
     pub(crate) fn latitude_bounds_path(&self) -> String {
-        format!("{}/latitude_bounds", self.path)
+        format!("{}/latitude_bounds", self.derived_path())
     }
 
     pub(crate) fn longitude_bounds_path(&self) -> String {
-        format!("{}/longitude_bounds", self.path)
+        format!("{}/longitude_bounds", self.derived_path())
+    }
+
+    pub(crate) fn wavelength_path(&self) -> String {
+        format!("{}/wavelength", self.derived_path())
+    }
+
+    pub(crate) fn fwhm_path(&self) -> String {
+        format!("{}/fwhm", self.derived_path())
+    }
+
+    pub(crate) fn northing_path(&self) -> String {
+        format!("{}/northing", self.derived_path())
+    }
+
+    pub(crate) fn easting_path(&self) -> String {
+        format!("{}/easting", self.derived_path())
+    }
+
+    pub(crate) fn derived_path(&self) -> String {
+        derived_path(&self.path)
+    }
+
+    fn vector(&self, path: &str) -> Option<(&[f64], EnmapVectorKind)> {
+        if path == self.wavelength_path() && self.wavelengths.len() == self.bands {
+            return Some((&self.wavelengths, EnmapVectorKind::Wavelength));
+        }
+        if path == self.fwhm_path() && self.fwhm.len() == self.bands {
+            return Some((&self.fwhm, EnmapVectorKind::Fwhm));
+        }
+        let projected = self.projected_axes.as_ref()?;
+        if path == self.northing_path() {
+            Some((&projected.northing, EnmapVectorKind::Northing))
+        } else if path == self.easting_path() {
+            Some((&projected.easting, EnmapVectorKind::Easting))
+        } else {
+            None
+        }
     }
 }
 
@@ -399,6 +482,7 @@ impl EnmapArchive {
         let mut wavelengths = Vec::new();
         let mut fwhm = Vec::new();
         let mut bounding_polygon = None;
+        let mut product_formats = Vec::new();
         for xml_name in xml_names {
             let mut text = String::new();
             {
@@ -417,15 +501,37 @@ impl EnmapArchive {
             if bounding_polygon.is_none() {
                 bounding_polygon = parse_bounding_polygon(&text);
             }
+            let parsed_formats = parse_product_formats(&text);
+            if !parsed_formats.is_empty() {
+                product_formats = parsed_formats;
+            }
         }
         for cube in &mut cubes {
-            if wavelengths.len() == cube.bands {
+            if cube.wavelengths.len() != cube.bands && wavelengths.len() == cube.bands {
                 cube.wavelengths = wavelengths.clone();
                 cube.fwhm = fwhm.clone();
+                cube.wavelength_units = Some("nm".into());
             }
-            if cube.utm.is_none() {
+            if cube.wavelengths.len() != cube.bands {
+                cube.wavelengths.clear();
+                cube.fwhm.clear();
+                cube.wavelength_units = None;
+            }
+            if cube.georef.is_none() {
                 cube.bounding_polygon = bounding_polygon;
             }
+            if let Some((_, format)) = product_formats
+                .iter()
+                .find(|(stem, _)| stem.eq_ignore_ascii_case(&cube.name))
+            {
+                cube.data_format = Some(format.clone());
+                cube.data_unit = parse_data_unit(format);
+            }
+        }
+        if cubes.len() == 1 && cubes[0].data_format.is_none() && product_formats.len() == 1 {
+            let format = &product_formats[0].1;
+            cubes[0].data_format = Some(format.clone());
+            cubes[0].data_unit = parse_data_unit(format);
         }
 
         let mut layers = Vec::new();
@@ -476,58 +582,34 @@ impl EnmapArchive {
     pub(crate) fn tree_children(&self) -> Vec<Entry> {
         let mut children = Vec::new();
         for cube in &self.cubes {
-            let cube_children = vec![
-                Entry {
-                    name: "data".into(),
-                    path: cube.data_path(),
-                    kind: Kind::Dataset {
-                        shape: cube.shape().to_vec(),
-                        numeric: true,
-                    },
-                    is_dimension_scale: false,
-                    children: Vec::new(),
+            let mut cube_children = vec![Entry {
+                name: "data".into(),
+                path: cube.data_path(),
+                kind: Kind::Dataset {
+                    shape: cube.shape().to_vec(),
+                    numeric: true,
                 },
-                Entry {
-                    name: "latitude".into(),
-                    path: cube.latitude_path(),
-                    kind: Kind::Dataset {
-                        shape: vec![cube.lines, cube.samples],
-                        numeric: true,
-                    },
-                    is_dimension_scale: false,
-                    children: Vec::new(),
-                },
-                Entry {
-                    name: "longitude".into(),
-                    path: cube.longitude_path(),
-                    kind: Kind::Dataset {
-                        shape: vec![cube.lines, cube.samples],
-                        numeric: true,
-                    },
-                    is_dimension_scale: false,
-                    children: Vec::new(),
-                },
-                Entry {
-                    name: "latitude_bounds".into(),
-                    path: cube.latitude_bounds_path(),
-                    kind: Kind::Dataset {
-                        shape: vec![cube.lines, cube.samples, 4],
-                        numeric: true,
-                    },
-                    is_dimension_scale: false,
-                    children: Vec::new(),
-                },
-                Entry {
-                    name: "longitude_bounds".into(),
-                    path: cube.longitude_bounds_path(),
-                    kind: Kind::Dataset {
-                        shape: vec![cube.lines, cube.samples, 4],
-                        numeric: true,
-                    },
-                    is_dimension_scale: false,
-                    children: Vec::new(),
-                },
-            ];
+                is_dimension_scale: false,
+                children: Vec::new(),
+            }];
+            let derived = derived_path(&cube.path);
+            let mut derived_children = Vec::new();
+            if let Some(entry) = wavelength_entry(&derived, cube.bands, &cube.wavelengths) {
+                derived_children.push(entry);
+            }
+            if let Some(entry) = fwhm_entry(&derived, cube.bands, &cube.fwhm) {
+                derived_children.push(entry);
+            }
+            if cube.georef.is_some() || cube.bounding_polygon.is_some() {
+                derived_children.extend(coordinate_entries(&derived, cube.lines, cube.samples));
+            }
+            derived_children.extend(projected_axis_entries(
+                &derived,
+                cube.projected_axes.as_ref(),
+            ));
+            if let Some(group) = derived_group(&cube.path, derived_children) {
+                cube_children.push(group);
+            }
             children.push(Entry {
                 name: cube.name.clone(),
                 path: cube.path.clone(),
@@ -543,35 +625,14 @@ impl EnmapArchive {
     }
 
     pub(crate) fn dataset_info(&self, path: &str) -> Result<DatasetInfo, DataError> {
+        if let Some((_, values, _)) = self.cube_vector(path) {
+            return Ok(vector_dataset_info(values.len()));
+        }
         if let Some((cube, _)) = self.coordinate_bounds(path) {
-            let shape = vec![cube.lines, cube.samples, 4];
-            let elements = cube.lines as u128 * cube.samples as u128 * 4;
-            return Ok(DatasetInfo {
-                shape,
-                elements,
-                byte_size: elements * 8,
-                datatype: "float64".into(),
-                numeric: true,
-                storage_layout: "Contiguous".into(),
-                chunk_shape: None,
-                compression: "None".into(),
-                stored_byte_size: None,
-            });
+            return Ok(coordinate_bounds_dataset_info(cube.lines, cube.samples));
         }
         if let Some((cube, _)) = self.coordinate(path) {
-            let shape = vec![cube.lines, cube.samples];
-            let elements = cube.lines as u128 * cube.samples as u128;
-            return Ok(DatasetInfo {
-                shape,
-                elements,
-                byte_size: elements * 8,
-                datatype: "float64".into(),
-                numeric: true,
-                storage_layout: "Contiguous".into(),
-                chunk_shape: None,
-                compression: "None".into(),
-                stored_byte_size: None,
-            });
+            return Ok(coordinate_dataset_info(cube.lines, cube.samples));
         }
         if let Some(layer) = self.layer(path) {
             return Ok(layer.dataset_info());
@@ -580,11 +641,25 @@ impl EnmapArchive {
     }
 
     pub(crate) fn attributes(&self, path: &str) -> Result<Vec<AttributeValue>, DataError> {
+        if let Some((cube, _, kind)) = self.cube_vector(path) {
+            return Ok(match kind {
+                EnmapVectorKind::Wavelength => {
+                    wavelength_attributes(cube.wavelength_units.as_deref())
+                }
+                EnmapVectorKind::Fwhm => fwhm_attributes(cube.wavelength_units.as_deref()),
+                EnmapVectorKind::Easting => projected_axis_attributes(ProjectedAxisRole::Easting),
+                EnmapVectorKind::Northing => projected_axis_attributes(ProjectedAxisRole::Northing),
+            });
+        }
         if let Some((_, role)) = self.coordinate_bounds(path) {
             return Ok(coordinate_bounds_attributes(role));
         }
         if let Some((cube, role)) = self.coordinate(path) {
-            return Ok(coordinate_attributes(cube, role));
+            let bounds = match role {
+                CoordinateRole::Latitude => cube.latitude_bounds_path(),
+                CoordinateRole::Longitude => cube.longitude_bounds_path(),
+            };
+            return Ok(coordinate_attributes(&bounds, role));
         }
         if let Some(layer) = self.layer(path) {
             return Ok(vec![
@@ -593,10 +668,27 @@ impl EnmapArchive {
                 attribute("height", layer.height.to_string()),
             ]);
         }
+        if path == "/" {
+            return Ok(Vec::new());
+        }
+        if self.cubes.iter().any(|cube| path == cube.derived_path()) {
+            return Ok(Vec::new());
+        }
+        if let Some(cube) = self.cubes.iter().find(|cube| cube.path == path) {
+            return Ok(cube.attributes());
+        }
         Ok(self.cube(path)?.attributes())
     }
 
     pub(crate) fn axis_names(&self, path: &str) -> Result<Vec<String>, DataError> {
+        if let Some((_, _, kind)) = self.cube_vector(path) {
+            return Ok(vec![match kind {
+                EnmapVectorKind::Wavelength | EnmapVectorKind::Fwhm => "band",
+                EnmapVectorKind::Easting => "sample",
+                EnmapVectorKind::Northing => "line",
+            }
+            .into()]);
+        }
         if self.coordinate_bounds(path).is_some() {
             return Ok(vec!["line".into(), "sample".into(), "corner".into()]);
         }
@@ -612,6 +704,9 @@ impl EnmapArchive {
         start: &[usize],
         count: &[usize],
     ) -> Result<Region, DataError> {
+        if let Some((_, values, _)) = self.cube_vector(path) {
+            return read_vector_region(values, start, count);
+        }
         if let Some((cube, role)) = self.coordinate_bounds(path) {
             return read_coordinate_bounds_region(cube, role, start, count);
         }
@@ -625,6 +720,9 @@ impl EnmapArchive {
     }
 
     pub(crate) fn values(&self, path: &str, limit: usize) -> Result<Region, DataError> {
+        if let Some((_, values, _)) = self.cube_vector(path) {
+            return vector_values(values, limit);
+        }
         if let Some((cube, role)) = self.coordinate_bounds(path) {
             let total = cube.lines * cube.samples * 4;
             if total > limit {
@@ -661,12 +759,37 @@ impl EnmapArchive {
             .ok_or_else(|| DataError(format!("Unknown EnMAP dataset path: {path}")))
     }
 
+    fn cube_vector(&self, path: &str) -> Option<(&EnmapCube, &[f64], EnmapVectorKind)> {
+        self.cubes
+            .iter()
+            .find_map(|cube| cube.vector(path).map(|(values, kind)| (cube, values, kind)))
+    }
+
+    pub(crate) fn axis_coordinates(&self, path: &str) -> Vec<Option<String>> {
+        if self.coordinate_bounds(path).is_some() {
+            return vec![None, None, None];
+        }
+        if self.coordinate(path).is_some() {
+            return vec![None, None];
+        }
+        if self.cube_vector(path).is_some() {
+            return vec![None];
+        }
+        self.cubes
+            .iter()
+            .find(|cube| cube.data_path() == path)
+            .map_or_else(Vec::new, EnmapCube::axis_coordinates)
+    }
+
     fn layer(&self, path: &str) -> Option<&EnmapLayer> {
         self.layers.iter().find(|layer| layer.path == path)
     }
 
     fn coordinate(&self, path: &str) -> Option<(&EnmapCube, CoordinateRole)> {
         self.cubes.iter().find_map(|cube| {
+            if cube.georef.is_none() && cube.bounding_polygon.is_none() {
+                return None;
+            }
             if path == cube.latitude_path() {
                 Some((cube, CoordinateRole::Latitude))
             } else if path == cube.longitude_path() {
@@ -679,6 +802,9 @@ impl EnmapArchive {
 
     fn coordinate_bounds(&self, path: &str) -> Option<(&EnmapCube, CoordinateRole)> {
         self.cubes.iter().find_map(|cube| {
+            if cube.georef.is_none() && cube.bounding_polygon.is_none() {
+                return None;
+            }
             if path == cube.latitude_bounds_path() {
                 Some((cube, CoordinateRole::Latitude))
             } else if path == cube.longitude_bounds_path() {
@@ -687,14 +813,6 @@ impl EnmapArchive {
                 None
             }
         })
-    }
-}
-
-fn attribute(name: &str, value: String) -> AttributeValue {
-    AttributeValue {
-        name: name.to_owned(),
-        value,
-        float_values: None,
     }
 }
 
@@ -753,40 +871,15 @@ fn insert_layer_entry(children: &mut Vec<Entry>, layer: &EnmapLayer) {
     });
 }
 
-fn coordinate_attributes(cube: &EnmapCube, role: CoordinateRole) -> Vec<AttributeValue> {
-    match role {
-        CoordinateRole::Latitude => vec![
-            attribute("standard_name", "latitude".into()),
-            attribute("units", "degrees_north".into()),
-            attribute("bounds", cube.latitude_bounds_path()),
-        ],
-        CoordinateRole::Longitude => vec![
-            attribute("standard_name", "longitude".into()),
-            attribute("units", "degrees_east".into()),
-            attribute("bounds", cube.longitude_bounds_path()),
-        ],
-    }
-}
-
-fn coordinate_bounds_attributes(role: CoordinateRole) -> Vec<AttributeValue> {
-    match role {
-        CoordinateRole::Latitude => vec![
-            attribute("standard_name", "latitude_bounds".into()),
-            attribute("units", "degrees_north".into()),
-        ],
-        CoordinateRole::Longitude => vec![
-            attribute("standard_name", "longitude_bounds".into()),
-            attribute("units", "degrees_east".into()),
-        ],
-    }
-}
-
 fn read_coordinate_region(
     cube: &EnmapCube,
     role: CoordinateRole,
     start: &[usize],
     count: &[usize],
 ) -> Result<Region, DataError> {
+    if let Some(georef) = &cube.georef {
+        return read_raster_coordinate_region(georef, cube.lines, cube.samples, role, start, count);
+    }
     if start.len() != 2 || count.len() != 2 {
         return Err(DataError(
             "EnMAP coordinate region must have two dimensions".into(),
@@ -801,9 +894,7 @@ fn read_coordinate_region(
     let mut data = Vec::with_capacity(count[0] * count[1]);
     for line in start[0]..start[0] + count[0] {
         for sample in start[1]..start[1] + count[1] {
-            let (latitude, longitude) = if let Some(utm) = cube.utm {
-                utm.pixel_center(line, sample)
-            } else if let Some(polygon) = cube.bounding_polygon {
+            let (latitude, longitude) = if let Some(polygon) = cube.bounding_polygon {
                 polygon.pixel_center(cube.lines, cube.samples, line, sample)
             } else {
                 return Err(DataError(
@@ -830,6 +921,9 @@ fn read_coordinate_bounds_region(
     start: &[usize],
     count: &[usize],
 ) -> Result<Region, DataError> {
+    if let Some(georef) = &cube.georef {
+        return read_raster_bounds_region(georef, cube.lines, cube.samples, role, start, count);
+    }
     if start.len() != 3 || count.len() != 3 {
         return Err(DataError(
             "EnMAP coordinate bounds region must have three dimensions".into(),
@@ -852,9 +946,7 @@ fn read_coordinate_bounds_region(
     for line in start[0]..start[0] + count[0] {
         for sample in start[1]..start[1] + count[1] {
             for corner in start[2]..start[2] + count[2] {
-                let (latitude, longitude) = if let Some(utm) = cube.utm {
-                    utm.pixel_corner(line, sample, corner)
-                } else if let Some(polygon) = cube.bounding_polygon {
+                let (latitude, longitude) = if let Some(polygon) = cube.bounding_polygon {
                     polygon.pixel_corner(cube.lines, cube.samples, line, sample, corner)
                 } else {
                     return Err(DataError(
@@ -972,87 +1064,6 @@ fn parse_bounding_polygon(text: &str) -> Option<BoundingPolygon> {
     })
 }
 
-impl UtmGrid {
-    fn parse(map_info: &str) -> Option<Self> {
-        let parts: Vec<String> = map_info
-            .split(',')
-            .map(|part| part.trim().to_owned())
-            .collect();
-        match parts.first().map(String::as_str) {
-            Some("UTM") => {
-                let old_style = parts
-                    .get(1)
-                    .is_some_and(|part| part.parse::<f64>().is_err());
-                if old_style {
-                    let (zone, north) = parse_utm_zone_north(parts.get(1)?)?;
-                    return Some(Self {
-                        projection: Projection::Utm { zone, north },
-                        easting: parts.get(4)?.parse::<f64>().ok()?,
-                        northing: parts.get(5)?.parse::<f64>().ok()?,
-                        x_size: parts.get(6)?.parse::<f64>().ok()?,
-                        y_size: parts.get(7)?.parse::<f64>().ok()?,
-                    });
-                }
-                if parts.len() < 9 {
-                    return None;
-                }
-                let zone = parts.get(7)?.parse::<u8>().ok()?;
-                let north = parts.get(8)?.eq_ignore_ascii_case("North");
-                Some(Self {
-                    projection: Projection::Utm { zone, north },
-                    easting: parts.get(3)?.parse::<f64>().ok()?,
-                    northing: parts.get(4)?.parse::<f64>().ok()?,
-                    x_size: parts.get(5)?.parse::<f64>().ok()?,
-                    y_size: parts.get(6)?.parse::<f64>().ok()?,
-                })
-            }
-            Some("Geographic Lat/Lon") => {
-                if parts.len() < 7 {
-                    return None;
-                }
-                Some(Self {
-                    projection: Projection::Geographic,
-                    easting: parts.get(3)?.parse::<f64>().ok()?,
-                    northing: parts.get(4)?.parse::<f64>().ok()?,
-                    x_size: parts.get(5)?.parse::<f64>().ok()?,
-                    y_size: parts.get(6)?.parse::<f64>().ok()?,
-                })
-            }
-            _ => None,
-        }
-    }
-
-    fn pixel_center(self, line: usize, sample: usize) -> (f64, f64) {
-        let easting = self.easting + (sample as f64 + 0.5) * self.x_size;
-        let northing = self.northing - (line as f64 + 0.5) * self.y_size;
-        match self.projection {
-            Projection::Utm { zone, north } => utm_to_lat_lon(easting, northing, zone, north),
-            Projection::Geographic => (northing, easting),
-        }
-    }
-
-    fn pixel_corner(self, line: usize, sample: usize, corner: usize) -> (f64, f64) {
-        let x = sample as f64 + usize::from(corner == 1 || corner == 2) as f64;
-        let y = line as f64 + usize::from(corner == 2 || corner == 3) as f64;
-        let easting = self.easting + x * self.x_size;
-        let northing = self.northing - y * self.y_size;
-        match self.projection {
-            Projection::Utm { zone, north } => utm_to_lat_lon(easting, northing, zone, north),
-            Projection::Geographic => (northing, easting),
-        }
-    }
-}
-
-fn parse_utm_zone_north(value: &str) -> Option<(u8, bool)> {
-    let zone = value
-        .split_whitespace()
-        .find_map(|part| part.parse::<u8>().ok())?;
-    let upper = value.to_ascii_uppercase();
-    let south = upper.contains("SOUTH") || upper.ends_with('S');
-    let north = upper.contains("NORTH") || upper.ends_with('N') || !south;
-    Some((zone, north))
-}
-
 impl BoundingPolygon {
     fn pixel_center(self, lines: usize, samples: usize, line: usize, sample: usize) -> (f64, f64) {
         let x = (sample as f64 + 0.5) / samples as f64;
@@ -1093,64 +1104,6 @@ fn lerp_longitude(start: f64, end: f64, amount: f64) -> f64 {
     (start + delta * amount + 180.0).rem_euclid(360.0) - 180.0
 }
 
-fn utm_to_lat_lon(easting: f64, northing: f64, zone: u8, north: bool) -> (f64, f64) {
-    const SEMI_MAJOR: f64 = 6_378_137.0;
-    const FLATTENING: f64 = 1.0 / 298.257_223_563;
-    const SCALE: f64 = 0.9996;
-    let semi_minor = SEMI_MAJOR * (1.0 - FLATTENING);
-    let eccentricity_sq = 1.0 - (semi_minor * semi_minor) / (SEMI_MAJOR * SEMI_MAJOR);
-    let ep2 = eccentricity_sq / (1.0 - eccentricity_sq);
-    let x = easting - 500_000.0;
-    let y = if north {
-        northing
-    } else {
-        northing - 10_000_000.0
-    };
-    let meridian = ((zone as f64) * 6.0 - 183.0).to_radians();
-    let m = y / SCALE;
-    let mu = m
-        / (SEMI_MAJOR
-            * (1.0
-                - eccentricity_sq / 4.0
-                - 3.0 * eccentricity_sq.powi(2) / 64.0
-                - 5.0 * eccentricity_sq.powi(3) / 256.0));
-    let e1 = (1.0 - (1.0 - eccentricity_sq).sqrt()) / (1.0 + (1.0 - eccentricity_sq).sqrt());
-    let sin_2mu = (2.0 * mu).sin();
-    let sin_4mu = (4.0 * mu).sin();
-    let sin_6mu = (6.0 * mu).sin();
-    let sin_8mu = (8.0 * mu).sin();
-    let phi1 = mu
-        + (3.0 * e1 / 2.0 - 27.0 * e1.powi(3) / 32.0) * sin_2mu
-        + (21.0 * e1.powi(2) / 16.0 - 55.0 * e1.powi(4) / 32.0) * sin_4mu
-        + (151.0 * e1.powi(3) / 96.0) * sin_6mu
-        + (1097.0 * e1.powi(4) / 512.0) * sin_8mu;
-    let sin_phi = phi1.sin();
-    let cos_phi = phi1.cos();
-    let tan_phi = phi1.tan();
-    let n1 = SEMI_MAJOR / (1.0 - eccentricity_sq * sin_phi * sin_phi).sqrt();
-    let t1 = tan_phi * tan_phi;
-    let c1 = ep2 * cos_phi * cos_phi;
-    let r1 = SEMI_MAJOR * (1.0 - eccentricity_sq)
-        / (1.0 - eccentricity_sq * sin_phi * sin_phi).powf(1.5);
-    let d = x / (n1 * SCALE);
-    let latitude = phi1
-        - (n1 * tan_phi / r1)
-            * (d * d / 2.0
-                - (5.0 + 3.0 * t1 + 10.0 * c1 - 4.0 * c1 * c1 - 9.0 * ep2) * d.powi(4) / 24.0
-                + (61.0 + 90.0 * t1 + 298.0 * c1 + 45.0 * t1 * t1 - 252.0 * ep2 - 3.0 * c1 * c1)
-                    * d.powi(6)
-                    / 720.0);
-    let longitude = meridian
-        + (d - (1.0 + 2.0 * t1 + c1) * d.powi(3) / 6.0
-            + (5.0 - 2.0 * c1 + 28.0 * t1 - 3.0 * c1 * c1 + 8.0 * ep2 + 24.0 * t1 * t1)
-                * d.powi(5)
-                / 120.0)
-            / cos_phi;
-    let latitude = latitude.to_degrees();
-    let longitude = (longitude.to_degrees() + 180.0).rem_euclid(360.0) - 180.0;
-    (latitude, longitude)
-}
-
 fn parse_hdr(name: &str, text: &str) -> Result<EnmapCube, DataError> {
     let cube_name = Path::new(name)
         .file_stem()
@@ -1165,6 +1118,7 @@ fn parse_hdr(name: &str, text: &str) -> Result<EnmapCube, DataError> {
     let mut byte_order = 0_u8;
     let mut header_offset = 0_usize;
     let mut interleave = String::new();
+    let mut wavelength_units = None;
     for line in text.lines() {
         let line = line.trim();
         if let Some((key, value)) = line.split_once('=') {
@@ -1178,6 +1132,7 @@ fn parse_hdr(name: &str, text: &str) -> Result<EnmapCube, DataError> {
                 "byte order" => byte_order = parse_u8(&value, key.as_str())?,
                 "header offset" => header_offset = parse_usize(&value, key.as_str())?,
                 "interleave" => interleave = value.to_ascii_lowercase(),
+                "wavelength units" => wavelength_units = Some(value.to_ascii_lowercase()),
                 _ => {}
             }
         }
@@ -1197,7 +1152,27 @@ fn parse_hdr(name: &str, text: &str) -> Result<EnmapCube, DataError> {
                 .collect()
         })
         .unwrap_or_default();
-    let utm = map_info.as_deref().and_then(UtmGrid::parse);
+    let georef = map_info.as_deref().and_then(|map_info| {
+        RasterGeoreference::from_envi_map_info(map_info, coordinate_system.as_deref())
+    });
+    let mut wavelengths = braced_value(text, "wavelength")
+        .map(|value| parse_number_list(&value))
+        .unwrap_or_default();
+    let mut fwhm = braced_value(text, "fwhm")
+        .map(|value| parse_number_list(&value))
+        .unwrap_or_default();
+    if wavelengths.len() != bands {
+        wavelengths.clear();
+        fwhm.clear();
+    }
+    if fwhm.len() != bands {
+        fwhm.clear();
+    }
+    let wavelength_units = (!wavelengths.is_empty())
+        .then(|| normalize_wavelength_units(wavelength_units.as_deref().unwrap_or("nm")));
+    let projected_axes = georef
+        .as_ref()
+        .and_then(|georef| georef.projected_axes(lines, samples));
     Ok(EnmapCube {
         path,
         name: cube_name,
@@ -1213,33 +1188,70 @@ fn parse_hdr(name: &str, text: &str) -> Result<EnmapCube, DataError> {
         map_info,
         coordinate_system,
         band_names,
-        utm,
+        georef,
         bounding_polygon: None,
-        wavelengths: Vec::new(),
-        fwhm: Vec::new(),
+        wavelengths,
+        fwhm,
+        wavelength_units,
+        data_format: None,
+        data_unit: None,
+        projected_axes,
         mmap: None,
     })
 }
 
-fn braced_value(text: &str, key: &str) -> Option<String> {
-    let needle = format!("{key} =");
-    let start = text.to_ascii_lowercase().find(&needle)?;
-    let rest = &text[start + needle.len()..];
-    let open = rest.find('{')?;
-    let mut depth = 0_u32;
-    for (offset, byte) in rest[open..].bytes().enumerate() {
-        match byte {
-            b'{' => depth += 1,
-            b'}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(rest[open + 1..open + offset].trim().to_owned());
-                }
-            }
-            _ => {}
-        }
+fn parse_number_list(value: &str) -> Vec<f64> {
+    value
+        .split(|character: char| character == ',' || character.is_whitespace())
+        .filter_map(|part| part.trim().parse::<f64>().ok())
+        .collect()
+}
+
+fn normalize_wavelength_units(value: &str) -> String {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "micrometers" | "micrometer" | "um" | "µm" => "um".into(),
+        "nanometers" | "nanometer" | "nm" => "nm".into(),
+        other => other.to_owned(),
     }
-    None
+}
+
+fn parse_product_formats(text: &str) -> Vec<(String, String)> {
+    let Some(image_start) = text.find("<image>") else {
+        return Vec::new();
+    };
+    let image_end = text[image_start..]
+        .find("</image>")
+        .map_or(text.len(), |offset| image_start + offset);
+    let block = &text[image_start..image_end];
+    let mut formats = Vec::new();
+    let mut rest = block;
+    while let Some(name_start) = rest.find("<name>") {
+        let after_open = &rest[name_start + "<name>".len()..];
+        let Some(name_end) = after_open.find("</name>") else {
+            break;
+        };
+        let raw_name = after_open[..name_end].trim();
+        let after_name = &after_open[name_end + "</name>".len()..];
+        let scope_end = after_name.find("<name>").unwrap_or(after_name.len());
+        if let Some(format) = xml_tag(&after_name[..scope_end], "format") {
+            let stem = raw_name.rsplit_once('.').map_or(raw_name, |(stem, _)| stem);
+            formats.push((stem.to_ascii_lowercase(), format.trim().to_owned()));
+        }
+        rest = after_name;
+    }
+    formats
+}
+
+fn parse_data_unit(format: &str) -> Option<String> {
+    let lower = format.to_ascii_lowercase();
+    let unit_index = lower.find("unit:")?;
+    let after = format[unit_index + "unit:".len()..].trim();
+    let lower_after = after.to_ascii_lowercase();
+    if let Some(index) = lower_after.rfind(" in ") {
+        let unit = after[index + 4..].trim();
+        return (!unit.is_empty()).then(|| unit.to_owned());
+    }
+    (!after.is_empty() && !after.chars().any(char::is_whitespace)).then(|| after.to_owned())
 }
 
 fn parse_usize(value: &str, key: &str) -> Result<usize, DataError> {
@@ -1252,75 +1264,6 @@ fn parse_u8(value: &str, key: &str) -> Result<u8, DataError> {
     value
         .parse()
         .map_err(|_| DataError(format!("Invalid EnMAP {key} value")))
-}
-
-fn datatype_for(data_type: u8) -> Option<(&'static str, usize)> {
-    match data_type {
-        1 => Some(("uint8", 1)),
-        2 => Some(("int16", 2)),
-        3 => Some(("int32", 4)),
-        4 => Some(("float32", 4)),
-        5 => Some(("float64", 8)),
-        12 => Some(("uint16", 2)),
-        13 => Some(("uint32", 4)),
-        _ => None,
-    }
-}
-
-fn read_scalar(bytes: &[u8], data_type: u8, byte_order: u8) -> Option<f64> {
-    let little = byte_order == 0;
-    match data_type {
-        1 => Some(bytes.first().copied()? as f64),
-        2 => {
-            let value = if little {
-                i16::from_le_bytes(bytes.try_into().ok()?)
-            } else {
-                i16::from_be_bytes(bytes.try_into().ok()?)
-            };
-            Some(value as f64)
-        }
-        3 => {
-            let value = if little {
-                i32::from_le_bytes(bytes.try_into().ok()?)
-            } else {
-                i32::from_be_bytes(bytes.try_into().ok()?)
-            };
-            Some(value as f64)
-        }
-        4 => {
-            let bits = if little {
-                u32::from_le_bytes(bytes.try_into().ok()?)
-            } else {
-                u32::from_be_bytes(bytes.try_into().ok()?)
-            };
-            Some(f32::from_bits(bits) as f64)
-        }
-        5 => {
-            let bits = if little {
-                u64::from_le_bytes(bytes.try_into().ok()?)
-            } else {
-                u64::from_be_bytes(bytes.try_into().ok()?)
-            };
-            Some(f64::from_bits(bits))
-        }
-        12 => {
-            let value = if little {
-                u16::from_le_bytes(bytes.try_into().ok()?)
-            } else {
-                u16::from_be_bytes(bytes.try_into().ok()?)
-            };
-            Some(value as f64)
-        }
-        13 => {
-            let value = if little {
-                u32::from_le_bytes(bytes.try_into().ok()?)
-            } else {
-                u32::from_be_bytes(bytes.try_into().ok()?)
-            };
-            Some(value as f64)
-        }
-        _ => None,
-    }
 }
 
 #[cfg(test)]
@@ -1428,25 +1371,36 @@ mod tests {
 
     #[test]
     fn geographic_lat_lon_map_info_reads_coordinate_values() {
-        let grid = UtmGrid::parse(
+        let grid = RasterGeoreference::from_envi_map_info(
             "Geographic Lat/Lon, 1, 1, -10.0, 50.0, 0.1, 0.2, WGS-84, units=Degrees",
+            None,
         )
         .unwrap();
-        assert_eq!(grid.pixel_center(0, 0), (49.9, -9.95));
-        assert_eq!(grid.pixel_corner(0, 0, 0), (50.0, -10.0));
-        assert_eq!(grid.pixel_corner(0, 0, 1), (50.0, -9.9));
-        assert_eq!(grid.pixel_corner(0, 0, 2), (49.8, -9.9));
-        assert_eq!(grid.pixel_corner(0, 0, 3), (49.8, -10.0));
+        let center = grid.pixel_center(0, 0).unwrap();
+        assert!((center.0 - 49.9).abs() < 1e-12);
+        assert!((center.1 + 9.95).abs() < 1e-12);
+        let upper_left = grid.pixel_corner(0, 0, 0).unwrap();
+        assert!((upper_left.0 - 50.0).abs() < 1e-12);
+        assert!((upper_left.1 + 10.0).abs() < 1e-12);
+        let upper_right = grid.pixel_corner(0, 0, 1).unwrap();
+        assert!((upper_right.0 - 50.0).abs() < 1e-12);
+        assert!((upper_right.1 + 9.9).abs() < 1e-12);
+        let lower_right = grid.pixel_corner(0, 0, 2).unwrap();
+        assert!((lower_right.0 - 49.8).abs() < 1e-12);
+        assert!((lower_right.1 + 9.9).abs() < 1e-12);
+        let lower_left = grid.pixel_corner(0, 0, 3).unwrap();
+        assert!((lower_left.0 - 49.8).abs() < 1e-12);
+        assert!((lower_left.1 + 10.0).abs() < 1e-12);
     }
 
     #[test]
     fn utm_map_info_with_zone_in_second_field_reads_coordinate_values() {
-        let grid = UtmGrid::parse(
+        let grid = RasterGeoreference::from_envi_map_info(
             "UTM, Zone 32 North, 1, 1, 315705, 5942535, 30, 30, WGS-84, units=Meters",
+            None,
         )
         .unwrap();
-        assert_eq!(grid.pixel_center(0, 0).0, grid.pixel_center(0, 0).0);
-        let (latitude, longitude) = grid.pixel_center(0, 0);
+        let (latitude, longitude) = grid.pixel_center(0, 0).unwrap();
         assert!((50.0..54.0).contains(&latitude), "{latitude}");
         assert!((4.0..8.0).contains(&longitude), "{longitude}");
     }

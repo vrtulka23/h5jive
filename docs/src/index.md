@@ -1,6 +1,7 @@
 # H5Jive Guide
 
-H5Jive is a native desktop application for exploring HDF5 and NetCDF data.
+H5Jive is a native desktop application for exploring HDF5, NetCDF, ENVI, and
+GeoTIFF data.
 This guide is organized around the task you want to complete: install or update
 the app, find products in a data repository, inspect values, visualize arrays,
 export results, or configure the viewer.

@@ -19,6 +19,8 @@ pub struct Entry {
 pub enum FileFormat {
     Hdf5,
     Enmap,
+    Envi,
+    GeoTiff,
     Netcdf4,
     Netcdf4Classic,
     NetcdfClassic,
@@ -65,6 +67,8 @@ impl FileFormat {
         match self {
             Self::Hdf5 => "HDF5",
             Self::Enmap => "EnMAP (ZIP)",
+            Self::Envi => "ENVI",
+            Self::GeoTiff => "GeoTIFF",
             Self::Netcdf4 => "NetCDF-4 (HDF5)",
             Self::Netcdf4Classic => "NetCDF-4 classic model (HDF5)",
             Self::NetcdfClassic => "NetCDF-3 classic",
@@ -154,4 +158,23 @@ pub struct CoordinateAxis {
     pub units: Option<String>,
     pub first: Option<f64>,
     pub last: Option<f64>,
+}
+
+/// A coordinate variable associated with a dataset in addition to its
+/// dimension axes, such as CF auxiliary latitude/longitude grids, their
+/// bounds, or projected x/y coordinates.
+#[derive(Debug, Clone)]
+pub struct AuxiliaryCoordinate {
+    pub name: String,
+    pub path: String,
+    /// True only for virtual arrays reconstructed by a raster backend.
+    /// A native file group named `derived` does not imply reconstruction.
+    pub is_derived: bool,
+    pub role: String,
+    pub shape: Vec<usize>,
+    pub units: Option<String>,
+    pub standard_name: Option<String>,
+    pub long_name: Option<String>,
+    pub bounds: Option<String>,
+    pub crs: Option<String>,
 }

@@ -1,0 +1,486 @@
+{
+  "schema_version": 1,
+  "id": "geotiff-1",
+  "title": "GeoTIFF and TIFF interpretation for H5Jive raster workflows",
+  "category": "standard",
+  "target": "OGC GeoTIFF Standard 1.1 (OGC 19-008r4) and TIFF 6.0 (H5Jive raster scope)",
+  "scope": "Detection and read-only opening of TIFF/GeoTIFF rasters; single-band and chunky multiband decoding for the tested integer and IEEE floating-point sample types; top-left orientation acceptance and explicit rejection of other orientations; ModelPixelScaleTag/ModelTiepointTag and ModelTransformationTag georeferencing; WGS 84 geographic, WGS 84 UTM, and WGS 84 Transverse Mercator GeoKeys; GTRasterTypeGeoKey pixel-is-area/pixel-is-point handling; four-corner latitude/longitude bounds; virtual Derived-group arrays for reconstructed geographic and axis-aligned projected coordinates; GDAL nodata extension handling; and pixel-only fallback when no supported CRS is present. This is not a complete TIFF 6.0 or GeoTIFF 1.1 validator, writer, compression matrix, datum-transformation engine, or arbitrary-CRS implementation. Boundaries are documented in README.md.",
+  "inventory_reviewed": true,
+  "inventory_note": "Reviewed product scope: the GeoTIFF/TIFF features H5Jive exposes through its backend. The OGC GeoTIFF Standard and TIFF 6.0 cover broader file and CRS features; unsupported features remain explicitly excluded in README.md. Read-only behavior and the GDAL nodata extension are H5Jive scope boundaries rather than claims of complete OGC conformance.",
+  "sources": [
+    {
+      "path": "conformance/standards/geotiff-1/source/ogc-19-008r4.html",
+      "url": "https://docs.ogc.org/is/19-008r4/19-008r4.html",
+      "sha256": "11bdc2ae93beba691276f94294d8e4c61c7953c53c6522a45d269127b85d9beb",
+      "retrieved": "2026-12-20",
+      "version": "OGC GeoTIFF Standard 1.1, OGC 19-008r4"
+    },
+    {
+      "path": "conformance/standards/geotiff-1/source/tiff6.pdf",
+      "url": "https://download.osgeo.org/libtiff/doc/TIFF6.pdf",
+      "sha256": "8cb1e1a2226e423ba8b88f57366a30ef1b7ad6109443ebdda072b952739a8d76",
+      "retrieved": "2026-12-20",
+      "version": "TIFF Specification Revision 6.0 (Adobe, June 3, 1992)"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "GTIFF-001",
+      "level": "required",
+      "statement": "Detect TIFF/GeoTIFF files by .tif/.tiff extension or TIFF magic bytes, expose them as read-only GeoTIFF rasters, accept absent or top-left TIFF orientation, and reject other orientations explicitly. Reject WhiteIsZero photometric interpretation because the decoder changes stored scientific samples.",
+      "status": "implemented",
+      "source": "https://docs.ogc.org/is/19-008r4/19-008r4.html#_underlying_tiff_requirements",
+      "implementation": [
+        "crates/data-source/src/geotiff.rs",
+        "crates/data-source/src/file.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "geotiff-detection-orientation",
+        "independent-gdal",
+        "geotiff-white-is-zero"
+      ]
+    },
+    {
+      "id": "GTIFF-002",
+      "level": "required",
+      "statement": "Decode single-band and chunky multiband TIFF rasters into [line, sample] or [band, line, sample] shapes, preserving interleaved sample values across the tested 8-64-bit integer and IEEE floating-point sample types.",
+      "status": "implemented",
+      "source": "https://docs.ogc.org/is/19-008r4/19-008r4.html#_raster_space",
+      "implementation": [
+        "crates/data-source/src/geotiff.rs",
+        "crates/data-source/src/file.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "geotiff-geographic",
+        "geotiff-utm-multiband",
+        "geotiff-sample-types",
+        "independent-gdal",
+        "geotiff-white-is-zero"
+      ]
+    },
+    {
+      "id": "GTIFF-003",
+      "level": "required",
+      "statement": "Interpret ModelPixelScaleTag and ModelTiepointTag as an affine raster-to-model transform, derive pixel centers and four-corner bounds ordered upper-left, upper-right, lower-right, lower-left, and recognize WGS 84 geographic GeoKeys with degree angular units.",
+      "status": "implemented",
+      "source": "https://docs.ogc.org/is/19-008r4/19-008r4.html#_requirements_class_modeltiepointtag",
+      "implementation": [
+        "crates/data-source/src/geotiff.rs",
+        "crates/data-source/src/raster.rs",
+        "crates/data-source/src/file.rs"
+      ],
+      "checks": [
+        "geotiff-geographic",
+        "independent-gdal"
+      ]
+    },
+    {
+      "id": "GTIFF-004",
+      "level": "required",
+      "statement": "Interpret ModelTransformationTag affine matrices, including rotated or sheared transforms, and apply GTRasterTypeGeoKey pixel-is-area versus pixel-is-point rules to pixel centers and bounds.",
+      "status": "implemented",
+      "source": "https://docs.ogc.org/is/19-008r4/19-008r4.html#_requirements_class_modeltransformationtag",
+      "implementation": [
+        "crates/data-source/src/geotiff.rs",
+        "crates/data-source/src/raster.rs"
+      ],
+      "checks": [
+        "geotiff-transformation",
+        "independent-gdal"
+      ]
+    },
+    {
+      "id": "GTIFF-005",
+      "level": "required",
+      "statement": "Recognize WGS 84 UTM projected GeoKeys and WGS 84 Transverse Mercator user-defined projection parameters, expose a CRS label, and transform raster coordinates to latitude and longitude for map and globe geolocation.",
+      "status": "implemented",
+      "source": "https://docs.ogc.org/is/19-008r4/19-008r4.html#_map_projection_geokeys",
+      "implementation": [
+        "crates/data-source/src/geotiff.rs",
+        "crates/data-source/src/raster.rs",
+        "crates/data-source/src/crs.rs"
+      ],
+      "checks": [
+        "geotiff-utm-multiband",
+        "geotiff-transverse-mercator",
+        "independent-gdal"
+      ]
+    },
+    {
+      "id": "GTIFF-006",
+      "level": "required",
+      "statement": "Expose the GDAL nodata extension (TIFF tag 42113) as _FillValue for GeoTIFF rasters and exclude matching samples from masked reads and statistics. Compare floating markers at stored sample precision and classify 64-bit integer markers before conversion to f64; retain the original marker text in attributes.",
+      "status": "implemented",
+      "source": "https://gdal.org/en/stable/drivers/raster/gtiff.html#nodata-value",
+      "implementation": [
+        "crates/data-source/src/geotiff.rs",
+        "crates/data-source/src/raster.rs",
+        "crates/data-source/src/file.rs"
+      ],
+      "checks": [
+        "geotiff-geographic",
+        "independent-gdal",
+        "geotiff-float-nodata",
+        "geotiff-wide-integer-nodata",
+        "geotiff-white-is-zero"
+      ]
+    },
+    {
+      "id": "GTIFF-007",
+      "level": "required",
+      "statement": "Open TIFF/GeoTIFF files without a supported CRS, read their pixel values, and expose no geographic coordinates or CRS claim.",
+      "status": "implemented",
+      "source": "https://docs.ogc.org/is/19-008r4/19-008r4.html#_conformance",
+      "implementation": [
+        "crates/data-source/src/geotiff.rs",
+        "crates/data-source/src/raster.rs",
+        "crates/data-source/src/file.rs"
+      ],
+      "checks": [
+        "geotiff-no-crs",
+        "independent-gdal"
+      ]
+    },
+    {
+      "id": "GTIFF-008",
+      "level": "required",
+      "statement": "Keep GeoTIFF rasters read-only in the file API: reading values, coordinates, attributes, and statistics is supported, while cell-edit validation rejects editing with an explicit HDF5/NetCDF-4-only error.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/geotiff.rs",
+        "crates/data-source/src/file.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "geotiff-read-only"
+      ]
+    },
+    {
+      "id": "GTIFF-009",
+      "level": "required",
+      "statement": "Expose reconstructed geographic coordinates and bounds plus axis-aligned projected easting/northing axes as read-only virtual datasets under a separate Derived group beside the native data dataset, resolve aligned projected axes as dataset coordinate axes and auxiliary coordinates, and omit independent one-dimensional projected axes for rotated or sheared affine transforms while retaining per-pixel geographic geolocation.",
+      "status": "implemented",
+      "source": "https://docs.ogc.org/is/19-008r4/19-008r4.html#_raster_space",
+      "implementation": [
+        "crates/data-source/src/geotiff.rs",
+        "crates/data-source/src/raster.rs",
+        "crates/data-source/src/file.rs",
+        "crates/data-source/src/geolocation.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "geotiff-derived-group",
+        "geotiff-rotated-projected-axes"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "geotiff-detection-orientation",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "geotiff",
+        "geotiff_rejects_non_top_left_orientation_and_detects_tiff_magic",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "geotiff_rejects_non_top_left_orientation_and_detects_tiff_magic"
+      ],
+      "test_files": [
+        "crates/data-source/tests/geotiff.rs"
+      ]
+    },
+    {
+      "id": "geotiff-geographic",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "geotiff",
+        "reads_geotiff_pixels_geographic_coordinates_bounds_and_nodata",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "reads_geotiff_pixels_geographic_coordinates_bounds_and_nodata"
+      ],
+      "test_files": [
+        "crates/data-source/tests/geotiff.rs"
+      ]
+    },
+    {
+      "id": "geotiff-utm-multiband",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "geotiff",
+        "reads_multiband_chunky_geotiff_and_utm_geokeys",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "reads_multiband_chunky_geotiff_and_utm_geokeys"
+      ],
+      "test_files": [
+        "crates/data-source/tests/geotiff.rs"
+      ]
+    },
+    {
+      "id": "geotiff-transformation",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "geotiff",
+        "geotiff_transformation_tag_and_pixel_is_point_control_coordinates",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "geotiff_transformation_tag_and_pixel_is_point_control_coordinates"
+      ],
+      "test_files": [
+        "crates/data-source/tests/geotiff.rs"
+      ]
+    },
+    {
+      "id": "geotiff-transverse-mercator",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "geotiff",
+        "geotiff_custom_transverse_mercator_geokeys_georeference_pixels",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "geotiff_custom_transverse_mercator_geokeys_georeference_pixels"
+      ],
+      "test_files": [
+        "crates/data-source/tests/geotiff.rs"
+      ]
+    },
+    {
+      "id": "geotiff-sample-types",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "geotiff",
+        "geotiff_supported_sample_types_decode_to_numeric_values",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "geotiff_supported_sample_types_decode_to_numeric_values"
+      ],
+      "test_files": [
+        "crates/data-source/tests/geotiff.rs"
+      ]
+    },
+    {
+      "id": "geotiff-no-crs",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "geotiff",
+        "geotiff_without_supported_crs_still_reads_pixels_without_geolocation",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "geotiff_without_supported_crs_still_reads_pixels_without_geolocation"
+      ],
+      "test_files": [
+        "crates/data-source/tests/geotiff.rs"
+      ]
+    },
+    {
+      "id": "geotiff-read-only",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "geotiff",
+        "geotiff_rasters_reject_cell_edits_as_read_only",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "geotiff_rasters_reject_cell_edits_as_read_only"
+      ],
+      "test_files": [
+        "crates/data-source/tests/geotiff.rs"
+      ]
+    },
+    {
+      "id": "geotiff-derived-group",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "geotiff",
+        "geotiff_projected_axes_live_under_derived_group",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "geotiff_projected_axes_live_under_derived_group"
+      ],
+      "test_files": [
+        "crates/data-source/tests/geotiff.rs"
+      ]
+    },
+    {
+      "id": "geotiff-rotated-projected-axes",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "geotiff",
+        "geotiff_rotated_projected_transform_omits_one_dimensional_axes",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "geotiff_rotated_projected_transform_omits_one_dimensional_axes"
+      ],
+      "test_files": [
+        "crates/data-source/tests/geotiff.rs"
+      ]
+    },
+    {
+      "id": "independent-gdal",
+      "adapter": "gdal-json",
+      "command": [
+        "python3",
+        "conformance/independent/gdal/run.py"
+      ],
+      "expected_tests": [
+        "geotiff_geographic",
+        "geotiff_utm_multiband",
+        "geotiff_transform",
+        "geotiff_transverse_mercator",
+        "geotiff_no_crs"
+      ],
+      "test_files": [
+        "conformance/independent/gdal/run.py",
+        "crates/data-source/examples/raster_conformance_fixtures.rs"
+      ]
+    },
+    {
+      "id": "geotiff-float-nodata",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "geotiff",
+        "geotiff_float_nodata_uses_storage_precision_without_masking_adjacent_values",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "geotiff_float_nodata_uses_storage_precision_without_masking_adjacent_values"
+      ],
+      "test_files": [
+        "crates/data-source/tests/geotiff.rs"
+      ]
+    },
+    {
+      "id": "geotiff-wide-integer-nodata",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "geotiff",
+        "geotiff_wide_integer_nodata_masks_precede_float_conversion",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "geotiff_wide_integer_nodata_masks_precede_float_conversion"
+      ],
+      "test_files": [
+        "crates/data-source/tests/geotiff.rs"
+      ]
+    },
+    {
+      "id": "geotiff-white-is-zero",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "geotiff",
+        "geotiff_rejects_white_is_zero_before_values_or_nodata_are_changed",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "geotiff_rejects_white_is_zero_before_values_or_nodata_are_changed"
+      ],
+      "test_files": [
+        "crates/data-source/tests/geotiff.rs"
+      ]
+    }
+  ]
+}

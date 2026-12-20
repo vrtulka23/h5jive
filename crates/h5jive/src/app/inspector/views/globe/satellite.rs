@@ -1070,6 +1070,8 @@ mod tests {
                 deduce_bounds: false,
                 default_time: 0,
             },
+            latitude_unit: Some("°".into()),
+            longitude_unit: Some("°".into()),
             has_pixel_bounds: false,
             slice_axis_name: String::new(),
             pinned_axis_name: String::new(),

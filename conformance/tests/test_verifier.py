@@ -1,6 +1,8 @@
 """Guard against false passing conformance reports."""
 import importlib.util
 import copy
+import contextlib
+import io
 import json
 from pathlib import Path
 import tempfile
@@ -12,6 +14,25 @@ spec.loader.exec_module(v)
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_stderr_diagnostics_do_not_break_or_forge_passing_tests(self):
+        command = [v.sys.executable, "-c", 'import sys; sys.stdout.write("test actual ... "); sys.stdout.flush(); sys.stderr.write("HDF5-DIAG: diagnostic\\ntest forged ... ok\\n"); sys.stdout.write("ok\\n")']
+        with tempfile.TemporaryDirectory() as directory:
+            output_dir = Path(directory)
+            cache = {}
+            for expected, status in [("actual", "PASS"), ("forged", "FAIL")]:
+                catalog = {
+                    "id": "test-streams", "target": "stream isolation", "scope": "verifier regression",
+                    "inventory_reviewed": True, "sources": [], "requirements": [],
+                    "checks": [{"id": "streams", "command": command, "expected_tests": [expected],
+                                "test_files": ["conformance/tests/test_verifier.py"]}],
+                }
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(v.run_catalog(catalog, output_dir, cache), status)
+                log = (output_dir / "test-streams-streams.log").read_text()
+                self.assertIn("test actual ... ok", log)
+                self.assertIn("--- stderr ---\nHDF5-DIAG:", log)
+                self.assertIn("test forged ... ok", log)
+
     def test_zero_tests_or_ignored_tests_do_not_count(self):
         self.assertEqual(v.verified_tests("test a ... ignored\ntest result: ok. 0 passed; 1 ignored\n"), set())
         self.assertEqual(v.verified_tests("test a ... ok\ntest b ... FAILED\n"), {"a"})
@@ -33,6 +54,8 @@ class EvidenceTests(unittest.TestCase):
             "standards/cf-1.13/reference-inventory.json",
             "standards/hdf5-backend-1/requirements.json",
             "standards/netcdf-model-1/requirements.json",
+            "standards/geotiff-1/requirements.json",
+            "standards/envi-raster-1/requirements.json",
             "scientific/numeric/requirements.json",
             "scientific/reproducibility/requirements.json",
             "scientific/reference-validation/requirements.json",
@@ -187,6 +210,7 @@ BACKEND_TOOLS = {
     "hdf5-json": ("h5dump", "h5ls", "h5diff", "h5repack"),
     "netcdf-json": ("ncdump", "nccopy", "nc-config"),
     "real-products-json": ("ncdump", "nc-config"),
+    "gdal-json": ("gdalinfo", "gdal_translate", "tiffinfo", "tiffdump"),
 }
 BACKEND_FIXTURES = {
     "hdf5-json": (
@@ -217,6 +241,21 @@ BACKEND_FIXTURES = {
         "era5_series",
         "era5_mosaic",
         "gridmet_native",
+    ),
+    "gdal-json": (
+        "envi_bsq",
+        "envi_bil",
+        "envi_bip",
+        "envi_geographic",
+        "envi_utm",
+        "envi_offset_big_endian",
+        "envi_arbitrary",
+        "envi_crs_string",
+        "geotiff_geographic",
+        "geotiff_utm_multiband",
+        "geotiff_transform",
+        "geotiff_transverse_mercator",
+        "geotiff_no_crs",
     ),
 }
 

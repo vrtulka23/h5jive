@@ -1354,6 +1354,7 @@ impl App {
                 hover_heading,
                 hovered && !exporting,
                 hovered_pics,
+                source.as_ref(),
                 &self.pane.label_metadata,
                 &self.settings,
             );

@@ -3,7 +3,7 @@ name = "h5jive-data"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "HDF5 and NetCDF data access and export for H5Jive"
+description = "HDF5, NetCDF, ENVI, and GeoTIFF data access for H5Jive"
 
 [dependencies]
 dunce = "1.0"
@@ -17,6 +17,7 @@ ndarray = "0.17"
 zip = { version = "2.6", default-features = false, features = ["deflate-flate2", "flate2"] }
 memmap2 = "0.9"
 tiff = "0.11"
+half = "2"
 proj4rs = { version = "=0.3.1", default-features = false }
 scinumtools3 = "=0.12.1"
 sha2 = "0.10"

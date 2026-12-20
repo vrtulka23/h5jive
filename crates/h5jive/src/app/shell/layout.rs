@@ -2258,7 +2258,28 @@ pub(in crate::app) fn is_supported_input_file(path: &std::path::Path) -> bool {
             .and_then(|extension| extension.to_str())
             .map(str::to_ascii_lowercase)
             .as_deref(),
-        Some("nc" | "nc3" | "nc4" | "cdf" | "netcdf" | "h5" | "hdf5" | "hdf" | "he5" | "diph5")
+        Some(
+            "nc" | "nc3"
+                | "nc4"
+                | "cdf"
+                | "netcdf"
+                | "h5"
+                | "hdf5"
+                | "hdf"
+                | "he5"
+                | "diph5"
+                | "zip"
+                | "hdr"
+                | "bsq"
+                | "bil"
+                | "bip"
+                | "dat"
+                | "img"
+                | "raw"
+                | "bin"
+                | "tif"
+                | "tiff"
+        )
     )
 }
 
@@ -2271,7 +2292,7 @@ mod file_picker_tests {
     use std::path::Path;
 
     #[test]
-    fn picker_accepts_netcdf_hdf5_and_diph5_extensions_case_insensitively() {
+    fn picker_accepts_supported_data_extensions_case_insensitively() {
         for name in [
             "data.nc",
             "data.NC4",
@@ -2280,6 +2301,17 @@ mod file_picker_tests {
             "data.HDF5",
             "data.he5",
             "data.diph5",
+            "enmap.zip",
+            "scene.hdr",
+            "scene.BSQ",
+            "scene.bil",
+            "scene.bip",
+            "scene.dat",
+            "scene.img",
+            "scene.raw",
+            "scene.bin",
+            "scene.tif",
+            "scene.TIFF",
         ] {
             assert!(is_supported_input_file(Path::new(name)), "{name}");
         }

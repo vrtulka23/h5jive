@@ -72,7 +72,7 @@ jobs:
             libhdf5-dev libnetcdf-dev libxcb1-dev libxrandr-dev libdbus-1-dev libx11-dev \
             libwayland-dev libegl-dev libxkbcommon-dev libxkbcommon-x11-dev \
             libgl1-mesa-dev libvulkan-dev libgl1-mesa-dri xvfb xauth python3-venv \
-            hdf5-tools netcdf-bin
+            hdf5-tools netcdf-bin gdal-bin libtiff-tools
 
       - name: Install macOS build dependencies
         if: runner.os == 'macOS'

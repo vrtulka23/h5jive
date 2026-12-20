@@ -564,7 +564,7 @@ fn draw_inspector_help_details(view: ViewMode, ui: &Ui, palette: &Palette) {
             help_paragraph(
                 ui,
                 palette,
-                "Select a group or dataset in the file tree. Numeric HDF5 and NetCDF-4 cells can be edited directly: click a cell, type a value, and press Enter to stage it. Type Fill (or fill) to use the dataset's _FillValue, or NaN, +Inf, or -Inf for floating-point datasets. Use Apply or Discard in the bar between the table and slice controls; staged edits stay attached to their dataset coordinates while you change slices.",
+                "Select a group or dataset in the file tree. Numeric HDF5 and NetCDF-4 cells can be edited directly: click a cell, type a value, and press Enter to stage it. Standalone ENVI, GeoTIFF, classic NetCDF, and EnMAP inputs are read-only. Type Fill (or fill) to use the dataset's _FillValue, or NaN, +Inf, or -Inf for floating-point datasets. Use Apply or Discard in the bar between the table and slice controls; staged edits stay attached to their dataset coordinates while you change slices.",
             );
             help_heading(ui, palette, "Views and statistics");
             help_paragraph(

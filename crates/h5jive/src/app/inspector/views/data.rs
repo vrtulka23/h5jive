@@ -133,7 +133,9 @@ impl App {
         self.draw_home_update_banner(ui);
         section_title(ui, &self.settings.palette, "Welcome to H5Jive");
         ui.spacing();
-        ui.text_wrapped("H5Jive inspects HDF5 and NetCDF files. Start in three steps:");
+        ui.text_wrapped(
+            "H5Jive inspects HDF5, NetCDF, ENVI, and GeoTIFF files. Start in three steps:",
+        );
         ui.text_wrapped("1. Load file A from the Files menu, or drag a file onto the window.");
         ui.text_wrapped("2. Add file B for Plugin Lab or side-by-side comparisons.");
         ui.text_wrapped("3. Select a dataset in the file tree to inspect it.");

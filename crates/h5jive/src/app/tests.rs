@@ -45,7 +45,8 @@ fn test_settings() -> &'static Settings {
 
 #[test]
 fn satellite_animation_settings_load_with_presentable_defaults() {
-    let settings = test_settings();
+    // Test release defaults independently of persisted local preferences.
+    let settings = Settings::for_screenshot("").unwrap();
     assert!(settings.globe_satellite_radius_factor > 1.0);
     assert!(settings.globe_satellite_radius_factor <= 2.0);
     assert_eq!(settings.globe_satellite_playback_duration.as_secs(), 20);

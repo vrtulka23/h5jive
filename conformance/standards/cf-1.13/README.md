@@ -21,7 +21,7 @@ or a requirement to add unsupported scientific workflows.
 | Wide integer subset exports | Restricted and tested | Masks are compared as integers. Valid 64-bit values not exactly representable as doubles are rejected before publication |
 | Scientific figure labels | Tested for existing inspector and comparison workflows | Available long names, dataset units, and discovered axis units are displayed and retained in figures; unity (`1`) and blank units are treated as absent; coordinate values equal to their source index are omitted from table, plot, 3D-axis, and hover labels; the shared structured data-value hover layout, delayed figure hover dwell/reset behavior, tree metadata tooltips, wrapping, pane isolation, and reloads are covered. The Dataset value comparison plugin uses the primary dataset's coordinate metadata, long name, and units, offers Physical/Stored encoding for packed inputs, and provides zoom, Linear/Log, and shared Auto/Quart/Custom colorbar ranges; comparison Quart uses preview Q1-Q3 with fallback, and operation-specific auto ranges and result units are covered. Figure colorbars use shared Auto/Quart/Custom range modes; finite constant ranges remain visible as a solid labeled bar and map to the middle colormap color; inspector Quart reuses the Statistics/Distribution cache, and the control spacing and bottom alignment apply to all figure views, including 3D. No unit conversion or validation |
 | GUI missing-value classification | Tested | Tables/scalars, profiles, heatmaps, volumes, and shared world/globe data use explicit validity. Sampling, profile zoom-window reads, aggregation, and map caches preserve it |
-| Regular 1D geographic axes and static geolocated swaths | Supported, with focused tests | Generic NetCDF/CF dimension coordinates, geographic aliases and explicit / ancestor references take precedence; DIPL fills nonstandard metadata. No dimension-aware lateral lookup |
+| Regular 1D geographic axes and static geolocated swaths | Supported, with focused tests | Generic NetCDF/CF dimension coordinates, geographic aliases and explicit / ancestor references take precedence; DIPL fills nonstandard metadata. Native and derived auxiliary coordinates, their bounds, and grid mappings are listed in the Coordinates tab with source, role, shape, units, bounds, and CRS. No dimension-aware lateral lookup |
 | Globe satellite swath animation | Supported when a DIPL mapping resolves geometry and time variables | Accepts per-pixel, per-scanline, and per-column geometry variables, broadcasts scanline and column arrays to pixels, interprets CF-style elapsed-time unit prefixes including milliseconds, microseconds, minutes, hours, and days into seconds, reads bounded tiles, filters fill/non-finite/out-of-range positions and non-positive altitude, preserves real elapsed time, altitude, positions, and angles with declared units, uses deterministic uniform reservoir sampling when the sample budget is exceeded, selects the nearest stored sample without interpolation, expands a compact figure-clamped bottom-left Satellite swath bubble on click, draws the orbit trail, scan ray, satellite icon, and pixel target with paired dark/light contrast rendering, keeps all readout values in that expandable bubble with no second moving readout, keeps the globe interactive during playback and pause without dismissing the bubble, and uses an illustrative compressed orbit radius while real values remain in the readout. Interactive-only; no orbit propagation or altitude/angle unit conversion |
 | Projected Transverse Mercator / UTM grids | Supported for map and globe geolocation | Reads CF `grid_mapping` WKT or CF Transverse Mercator parameters and 1D projected x/y axes, then converts cell centers and corners to longitude/latitude. Both spatial orders use dimension identity. Declared bounds take precedence; midpoint deduction requires `deduce_bounds = true`, and gaps are not aggregated into rectangles. Axis units must be metres or kilometres; CF offsets follow each axis's units. WKT uses metres/degrees, WGS 84 and Greenwich. Other datums, units, ellipsoids and projections are rejected rather than transformed |
 | Footprints and bounds | Partial | Rendering uses explicit quadrilaterals or configured regular-grid deduction. Bounds editing validates dimension identities and interval/polygon vertex counts; arbitrary polygons are not rendered |
@@ -57,8 +57,8 @@ conformance/independent/ioos/.venv/bin/python -m pip install \
   -r conformance/independent/ioos/requirements.txt
 ```
 
-The verifier executes 77 Rust checks covering 128 distinct named tests, plus
-the independent `ioos-json` adapter over 14 generated exports: 78 checks in
+The verifier executes 80 Rust checks covering 133 distinct named tests, plus
+the independent `ioos-json` adapter over 14 generated exports: 81 checks in
 total. The JSON catalog contains every exact command and
 implementation link. Tests create deterministic local fixtures and include
 classic NetCDF, NetCDF-4 and CDF-5 where relevant. A passing test is evidence
@@ -155,6 +155,10 @@ New exact tests supplement the table above:
 - `cf_exports_drop_placeholder_standard_names`
 - `cf_generic_dimension_coordinates_take_precedence_over_dipl_fallback`
 - `cf_projected_grid_mapping_geolocates_transverse_mercator_axes`
+- `auxiliary_coordinates_discover_cf_coordinates_bounds_and_grid_mapping`
+- `app::inspector::details::coordinates::tests::auxiliary_coordinate_rows_mark_derived_paths_and_omit_unity_units`
+- `app::inspector::views::geo_figure::tests::geo_tooltip_respects_coordinate_units`
+- `app::inspector::views::geo_figure::tests::degree_aliases_and_unity_units_are_handled_for_geo_coordinates`
 - `app::inspector::views::world_map::data::tests::projected_utm_grid_geolocates_derives_footprints_and_aggregates_on_map`
 - `core::cf_conformance::tests::cf_gui_consumers_preserve_valid_decoded_fill_collisions`
 - `core::cf_conformance::tests::cf_gui_consumers_preserve_adjacent_64_bit_integer_masks`
@@ -205,9 +209,18 @@ numeric text and source indexes remain unchanged.
 `unity_units_are_treated_as_no_unit_everywhere` checks that unity (`1`) and
 blank units are absent from labels, hover `Unit:` and coordinate lines,
 colorbars, and comparison details.
+`geo_tooltip_respects_coordinate_units` and
+`degree_aliases_and_unity_units_are_handled_for_geo_coordinates` check that
+map and globe positions use declared coordinate units without conversion,
+render CF degree aliases as `°`, omit unity, and retain the degree default when
+units are missing or blank.
 `coordinate_labels_omit_values_equal_to_the_index` checks that identity
 coordinates display as the source index alone across coordinate labels and
 hover lines, while distinct values and physical units remain visible.
+`auxiliary_coordinates_discover_cf_coordinates_bounds_and_grid_mapping` and
+`auxiliary_coordinate_rows_mark_derived_paths_and_omit_unity_units` check
+explicit `coordinates`, `bounds`, and `grid_mapping` discovery and the
+Native/Derived distinction in the Coordinates tab.
 `hover_tip_waits_for_the_configured_delay`,
 `hover_tip_resets_when_the_pointer_leaves_the_figure`, and
 `zero_delay_shows_the_hover_tip_immediately` check the shared dwell timer;

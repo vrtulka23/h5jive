@@ -26,14 +26,17 @@ mod dataset_content;
 mod dataset_operations;
 mod dipl_data_pattern;
 mod enmap;
+mod envi;
 mod file;
 mod file_operations;
 mod find_replace;
 mod formats;
 mod geolocation;
+mod geotiff;
 mod metadata;
 mod model;
 mod numeric;
+mod raster;
 use numeric::NumericMetadata;
 mod satellite;
 mod statistics;
@@ -55,6 +58,7 @@ pub use dipl_data_pattern::{
     DataPatternValue, DiplDataPattern,
 };
 use enmap::EnmapArchive;
+use envi::EnviRaster;
 pub use file_operations::{
     copy_hdf5_object, copy_missing_objects, copy_plan, dataset_path_parts, replace_hdf5_object,
     same_file, CopyItem, CopyOutcome, Hdf5ObjectKind, StagedOutput, WritableFile,
@@ -68,6 +72,7 @@ pub use geolocation::{
     GeographicAxes, Geolocation, GeolocationRule, ProjectedGeolocation, ScanDirection,
     ScanDirectionClass, ScanDirectionRule, ScanFilter,
 };
+use geotiff::GeoTiffRaster;
 pub use metadata::{
     apply_metadata_delete, apply_metadata_edit, attribute_copy_restriction,
     copy_metadata_attribute, inspect_metadata, inspect_metadata_batch, validate_metadata_delete,
@@ -216,6 +221,8 @@ enum Backend {
     Hdf5(H5File),
     ClassicNetcdf(NcFile),
     Enmap(EnmapArchive),
+    Envi(EnviRaster),
+    GeoTiff(GeoTiffRaster),
     Unavailable,
 }
 

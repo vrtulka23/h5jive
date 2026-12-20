@@ -5,6 +5,8 @@ pub(crate) struct GeoSource {
     pub(crate) selection: Selection,
     pub(crate) shape: Vec<usize>,
     pub(crate) geolocation: Geolocation,
+    pub(crate) latitude_unit: Option<String>,
+    pub(crate) longitude_unit: Option<String>,
     pub(crate) has_pixel_bounds: bool,
     pub(crate) slice_axis_name: String,
     pub(crate) pinned_axis_name: String,
@@ -366,10 +368,20 @@ impl App {
             && geolocation.longitude_bounds.is_some())
             || (geolocation.deduce_bounds
                 && regular_grid_axes(&self.session.files[selection.file], &shape, &geolocation));
+        let latitude_unit = self
+            .cached_dataset_metadata(selection.file, &geolocation.latitude)
+            .and_then(|metadata| metadata.units);
+        let latitude_unit = coordinate_display_unit(latitude_unit.as_deref());
+        let longitude_unit = self
+            .cached_dataset_metadata(selection.file, &geolocation.longitude)
+            .and_then(|metadata| metadata.units);
+        let longitude_unit = coordinate_display_unit(longitude_unit.as_deref());
         Some(GeoSource {
             selection,
             shape,
             geolocation,
+            latitude_unit,
+            longitude_unit,
             has_pixel_bounds,
             slice_axis_name: control_axis_name(&self.pane.coordinate_controls, 0),
             slice_axis_tip: control_axis_tip(&self.pane.coordinate_controls, 0).to_owned(),
@@ -689,13 +701,59 @@ pub(super) fn geo_hover_heading(data: &MapData) -> &'static str {
     }
 }
 
+fn is_degree_unit(unit: &str) -> bool {
+    matches!(
+        unit.trim().to_ascii_lowercase().as_str(),
+        "°" | "deg"
+            | "degree"
+            | "degrees"
+            | "degree_n"
+            | "degrees_n"
+            | "degreen"
+            | "degreesn"
+            | "degree_north"
+            | "degrees_north"
+            | "degree_e"
+            | "degrees_e"
+            | "degreee"
+            | "degreese"
+            | "degree_east"
+            | "degrees_east"
+            | "degree_w"
+            | "degrees_w"
+            | "degree_west"
+            | "degrees_west"
+    )
+}
+
+fn coordinate_display_unit(units: Option<&str>) -> Option<String> {
+    let unit = units.map(str::trim).filter(|unit| !unit.is_empty());
+    match unit {
+        None => Some("°".into()),
+        Some("1") => None,
+        Some(unit) if is_degree_unit(unit) => Some("°".into()),
+        Some(unit) => Some(unit.to_owned()),
+    }
+}
+
+fn format_geo_coordinate(value: f64, unit: Option<&str>) -> String {
+    match unit {
+        Some("°") => format!("{value:.3}°"),
+        Some(unit) => format!("{value:.3} {unit}"),
+        None => format!("{value:.3}"),
+    }
+}
+
 fn geo_nearest_tooltip_text(
     nearest: Option<(f32, f32, f64, Option<SpecialValue>)>,
     heading: &str,
+    source: Option<&GeoSource>,
     label_metadata: &DatasetLabelMetadata,
     settings: &Settings,
 ) -> Option<String> {
     let (latitude, longitude, value, special) = nearest?;
+    let latitude_unit = source.and_then(|source| source.latitude_unit.as_deref());
+    let longitude_unit = source.and_then(|source| source.longitude_unit.as_deref());
     let tooltip = label_metadata
         .hover_value(
             heading,
@@ -703,8 +761,14 @@ fn geo_nearest_tooltip_text(
             special,
             settings,
         )
-        .position("Longitude", &format!("{longitude:.3}°"))
-        .position("Latitude", &format!("{latitude:.3}°"));
+        .position(
+            "Longitude",
+            &format_geo_coordinate(f64::from(longitude), longitude_unit),
+        )
+        .position(
+            "Latitude",
+            &format_geo_coordinate(f64::from(latitude), latitude_unit),
+        );
     Some(tooltip.render())
 }
 
@@ -715,13 +779,14 @@ pub(super) fn show_geo_nearest_tooltip(
     heading: &str,
     figure_hovered: bool,
     hovered_pics: bool,
+    source: Option<&GeoSource>,
     label_metadata: &DatasetLabelMetadata,
     settings: &Settings,
 ) {
     let text = if hovered_pics {
         None
     } else {
-        geo_nearest_tooltip_text(nearest, heading, label_metadata, settings)
+        geo_nearest_tooltip_text(nearest, heading, source, label_metadata, settings)
     };
     show_hover_tip(
         hover_tip,
@@ -855,6 +920,8 @@ mod tests {
                 deduce_bounds: false,
                 default_time: 0,
             },
+            latitude_unit: Some("°".into()),
+            longitude_unit: Some("°".into()),
             has_pixel_bounds: false,
             slice_axis_name: String::new(),
             pinned_axis_name: String::new(),
@@ -873,6 +940,7 @@ mod tests {
         let text = geo_nearest_tooltip_text(
             Some((52.1, 13.2, 283.15, None)),
             "Mean map cell",
+            Some(&satellite_source()),
             &metadata,
             &settings,
         )
@@ -884,6 +952,7 @@ mod tests {
         let special = geo_nearest_tooltip_text(
             Some((52.1, 13.2, f64::NAN, Some(SpecialValue::Nan))),
             "Map point",
+            Some(&satellite_source()),
             &metadata,
             &settings,
         )
@@ -892,6 +961,51 @@ mod tests {
             special,
             "Map point\nValue: NaN\nLongitude: 13.200°\nLatitude: 52.100°"
         );
+    }
+
+    #[test]
+    fn geo_tooltip_respects_coordinate_units() {
+        let settings = Settings::load().unwrap();
+        let metadata = DatasetLabelMetadata::default();
+        let mut source = satellite_source();
+        source.latitude_unit = Some("m".into());
+        source.longitude_unit = Some("km".into());
+        let text = geo_nearest_tooltip_text(
+            Some((52.1, 13.2, 1.0, None)),
+            "Map point",
+            Some(&source),
+            &metadata,
+            &settings,
+        )
+        .unwrap();
+        assert!(text.ends_with("Longitude: 13.200 km\nLatitude: 52.100 m"));
+        source.latitude_unit = None;
+        source.longitude_unit = None;
+        let text = geo_nearest_tooltip_text(
+            Some((52.1, 13.2, 1.0, None)),
+            "Map point",
+            Some(&source),
+            &metadata,
+            &settings,
+        )
+        .unwrap();
+        assert!(text.ends_with("Longitude: 13.200\nLatitude: 52.100"));
+    }
+
+    #[test]
+    fn degree_aliases_and_unity_units_are_handled_for_geo_coordinates() {
+        assert_eq!(coordinate_display_unit(None).as_deref(), Some("°"));
+        assert_eq!(
+            coordinate_display_unit(Some("degrees_north")).as_deref(),
+            Some("°")
+        );
+        assert_eq!(
+            coordinate_display_unit(Some("degree_east")).as_deref(),
+            Some("°")
+        );
+        assert_eq!(coordinate_display_unit(Some("1")), None);
+        assert_eq!(coordinate_display_unit(Some("")), Some("°".into()));
+        assert_eq!(coordinate_display_unit(Some("m")).as_deref(), Some("m"));
     }
 
     #[test]

@@ -4,6 +4,8 @@ enum BackendRef<'a> {
     Hdf5(&'a H5File),
     ClassicNetcdf(&'a NcFile),
     Enmap(&'a EnmapArchive),
+    Envi(&'a EnviRaster),
+    GeoTiff(&'a GeoTiffRaster),
 }
 
 impl File {
@@ -12,6 +14,8 @@ impl File {
             Backend::Hdf5(file) => Ok(BackendRef::Hdf5(file)),
             Backend::ClassicNetcdf(file) => Ok(BackendRef::ClassicNetcdf(file)),
             Backend::Enmap(archive) => Ok(BackendRef::Enmap(archive)),
+            Backend::Envi(raster) => Ok(BackendRef::Envi(raster)),
+            Backend::GeoTiff(raster) => Ok(BackendRef::GeoTiff(raster)),
             Backend::Unavailable => Err(error("file is being updated")),
         }
     }
@@ -19,9 +23,10 @@ impl File {
     fn hdf5_for_edit(&self) -> Result<&H5File> {
         match self.backend()? {
             BackendRef::Hdf5(file) => Ok(file),
-            BackendRef::ClassicNetcdf(_) | BackendRef::Enmap(_) => {
-                Err(error("Editing requires an HDF5 or NetCDF-4 file"))
-            }
+            BackendRef::ClassicNetcdf(_)
+            | BackendRef::Enmap(_)
+            | BackendRef::Envi(_)
+            | BackendRef::GeoTiff(_) => Err(error("Editing requires an HDF5 or NetCDF-4 file")),
         }
     }
 }
@@ -259,6 +264,8 @@ impl File {
                     })?
             }
             BackendRef::Enmap(_) => NumericMetadata::read(|_| Vec::new()).map_err(error)?,
+            BackendRef::Envi(raster) => raster.numeric_metadata(path)?,
+            BackendRef::GeoTiff(raster) => raster.numeric_metadata(path)?,
         })
     }
     pub fn dataset_info(&self, path: &str) -> Result<DatasetInfo> {
@@ -306,6 +313,8 @@ impl File {
                 )
             }
             BackendRef::Enmap(archive) => return archive.dataset_info(path),
+            BackendRef::Envi(raster) => return raster.dataset_info(path),
+            BackendRef::GeoTiff(raster) => return raster.dataset_info(path),
         };
         let elements = shape
             .iter()
@@ -374,6 +383,8 @@ impl File {
                 Ok(convert(variable.attributes()))
             }
             BackendRef::Enmap(archive) => archive.attributes(path),
+            BackendRef::Envi(raster) => raster.attributes(path),
+            BackendRef::GeoTiff(raster) => raster.attributes(path),
         }
     }
     pub fn axis_names(&self, path: &str) -> Result<Vec<String>> {
@@ -446,15 +457,42 @@ impl File {
                 .map(|dimension| dimension.name.clone())
                 .collect()),
             BackendRef::Enmap(archive) => archive.axis_names(path),
+            BackendRef::Envi(raster) => raster.axis_names(path),
+            BackendRef::GeoTiff(raster) => raster.axis_names(path),
         }
     }
+
+    fn explicit_axis_coordinates(&self, path: &str) -> Vec<Option<String>> {
+        match &self.inner {
+            Backend::Enmap(archive) => archive.axis_coordinates(path),
+            Backend::Envi(raster) => raster.axis_coordinates(path),
+            Backend::GeoTiff(raster) => raster.axis_coordinates(path),
+            Backend::Hdf5(_) | Backend::ClassicNetcdf(_) | Backend::Unavailable => Vec::new(),
+        }
+    }
+
+    pub(crate) fn is_derived_coordinate(&self, path: &str) -> bool {
+        let in_derived_group = |root: &str| path.starts_with(&format!("{root}/derived/"));
+        match &self.inner {
+            Backend::Enmap(archive) => archive
+                .cubes
+                .iter()
+                .any(|cube| in_derived_group(&cube.path)),
+            Backend::Envi(raster) => in_derived_group(&raster.path),
+            Backend::GeoTiff(raster) => in_derived_group(&raster.path),
+            Backend::Hdf5(_) | Backend::ClassicNetcdf(_) | Backend::Unavailable => false,
+        }
+    }
+
     pub fn coordinate_axes(&self, path: &str) -> Result<Vec<CoordinateAxis>> {
         let shape = self.dataset_info(path)?.shape;
         let names = self.axis_names(path)?;
+        let explicit = self.explicit_axis_coordinates(path);
         Ok(names
             .into_iter()
             .zip(shape)
-            .map(|(name, length)| {
+            .enumerate()
+            .map(|(axis_index, (name, length))| {
                 let parent = path.rsplit_once('/').map_or("", |(parent, _)| parent);
                 let mut candidates = vec![format!("{parent}/{name}")];
                 let mut ancestor = parent;
@@ -466,7 +504,10 @@ impl File {
                     }
                 }
                 candidates.push(format!("/coordinates/{name}"));
-                let variable = candidates.into_iter().find(|candidate| {
+                let matches_axis = |candidate: &str| {
+                    if candidate == path {
+                        return false;
+                    }
                     let Some(Entry {
                         kind:
                             Kind::Dataset {
@@ -489,7 +530,17 @@ impl File {
                                 )
                         })
                     })
-                });
+                };
+                let variable = explicit
+                    .get(axis_index)
+                    .cloned()
+                    .flatten()
+                    .filter(|candidate| matches_axis(candidate))
+                    .or_else(|| {
+                        candidates
+                            .into_iter()
+                            .find(|candidate| matches_axis(candidate))
+                    });
                 let (units, first, last) = if let Some(variable) = &variable {
                     let units = self.attributes(variable).ok().and_then(|attributes| {
                         attributes
@@ -550,16 +601,17 @@ impl File {
                 self.region(path, start, count)?
             };
         let metadata = self.numeric_metadata(path)?;
-        let missing: Vec<bool> =
-            if let Some(mask) = self.integer_missing_mask(path, start, count)? {
-                mask
-            } else {
-                region
-                    .data
-                    .iter()
-                    .map(|value| metadata.is_missing(*value))
-                    .collect()
-            };
+        let missing: Vec<bool> = if let Some(mask) = region.missing {
+            mask
+        } else if let Some(mask) = self.integer_missing_mask(path, start, count)? {
+            mask
+        } else {
+            region
+                .data
+                .iter()
+                .map(|value| metadata.is_missing(*value))
+                .collect()
+        };
         let values = region
             .data
             .into_iter()
@@ -689,7 +741,7 @@ impl File {
                     _ => None,
                 }
             }
-            BackendRef::Enmap(_) => None,
+            BackendRef::Enmap(_) | BackendRef::Envi(_) | BackendRef::GeoTiff(_) => None,
         })
     }
 
@@ -770,6 +822,8 @@ impl File {
                 .map(|&n| n as usize)
                 .collect(),
             BackendRef::Enmap(archive) => archive.dataset_info(path)?.shape,
+            BackendRef::Envi(raster) => raster.dataset_info(path)?.shape,
+            BackendRef::GeoTiff(raster) => raster.dataset_info(path)?.shape,
         };
         if shape.len() != count.len()
             || start
@@ -787,7 +841,7 @@ impl File {
                 REGION_VALUE_LIMIT
             )));
         }
-        let (data, fill_value) = match self.backend()? {
+        let (data, fill_value, missing) = match self.backend()? {
             BackendRef::Hdf5(file) => {
                 let slices: Vec<SliceOrIndex> = start
                     .iter()
@@ -804,7 +858,7 @@ impl File {
                     .map_err(error)?
                     .into_raw_vec_and_offset()
                     .0;
-                (data, fill_value)
+                (data, fill_value, None)
             }
             BackendRef::ClassicNetcdf(file) => {
                 let fill_value = file
@@ -829,18 +883,26 @@ impl File {
                     .map_err(error)?
                     .into_raw_vec_and_offset()
                     .0;
-                (data, fill_value)
+                (data, fill_value, None)
             }
             BackendRef::Enmap(archive) => {
                 let region = archive.read_region(path, start, count)?;
-                (region.data, region.fill_value)
+                (region.data, region.fill_value, region.missing)
+            }
+            BackendRef::Envi(raster) => {
+                let region = raster.read_region(path, start, count)?;
+                (region.data, region.fill_value, region.missing)
+            }
+            BackendRef::GeoTiff(raster) => {
+                let region = raster.read_region(path, start, count)?;
+                (region.data, region.fill_value, region.missing)
             }
         };
         let mut region = Region {
             data,
             shape: count.to_vec(),
             fill_value,
-            missing: None,
+            missing,
         };
         if encoding == ValueEncoding::Physical {
             self.numeric_metadata(path)?
@@ -871,6 +933,19 @@ impl File {
             let archive = EnmapArchive::open(path)?;
             let children = archive.tree_children();
             (Backend::Enmap(archive), None, FileFormat::Enmap, children)
+        } else if envi::is_envi_path(path) {
+            let raster = EnviRaster::open(path)?;
+            let children = raster.tree_children();
+            (Backend::Envi(raster), None, FileFormat::Envi, children)
+        } else if geotiff::looks_like_geotiff(path) {
+            let raster = GeoTiffRaster::open(path)?;
+            let children = raster.tree_children();
+            (
+                Backend::GeoTiff(raster),
+                None,
+                FileFormat::GeoTiff,
+                children,
+            )
         } else if let Ok(hdf5) = hdf5_builder.open(path) {
             let root = hdf5.group("/").map_err(error)?;
             let netcdf_metadata = if root.attr("_NCProperties").is_ok() {
@@ -989,6 +1064,20 @@ impl File {
                     fill_value: region.fill_value,
                 })
             }
+            BackendRef::Envi(raster) => {
+                let region = raster.values(path, limit)?;
+                Ok(Values {
+                    data: region.data,
+                    fill_value: region.fill_value,
+                })
+            }
+            BackendRef::GeoTiff(raster) => {
+                let region = raster.values(path, limit)?;
+                Ok(Values {
+                    data: region.data,
+                    fill_value: region.fill_value,
+                })
+            }
         }?;
         if encoding == ValueEncoding::Physical {
             let metadata = self.numeric_metadata(path)?;
@@ -1006,7 +1095,9 @@ impl File {
                 read_h5_scalar_text(&dataset)
             }
             BackendRef::ClassicNetcdf(file) => read_netcdf_scalar_text(file, path),
-            BackendRef::Enmap(_) => Err(error("EnMAP datasets do not contain text values")),
+            BackendRef::Enmap(_) | BackendRef::Envi(_) | BackendRef::GeoTiff(_) => {
+                Err(error("Raster datasets do not contain text values"))
+            }
         }
     }
     /// Read textual dataset values for table display.
@@ -1017,7 +1108,9 @@ impl File {
                 read_h5_text_values(&dataset, limit)
             }
             BackendRef::ClassicNetcdf(file) => read_netcdf_text_values(file, path, limit),
-            BackendRef::Enmap(_) => Err(error("EnMAP datasets do not contain text values")),
+            BackendRef::Enmap(_) | BackendRef::Envi(_) | BackendRef::GeoTiff(_) => {
+                Err(error("Raster datasets do not contain text values"))
+            }
         }
     }
 }

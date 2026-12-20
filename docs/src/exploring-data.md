@@ -11,13 +11,19 @@ Use the **File A** and **File B** tabs in the left tree, expand groups, and
 select a dataset to inspect it. The details panel reports its shape, storage
 size, datatype, fill value, summary statistics, and attributes. Dataset and
 group markers indicate whether geographic coordinates were discovered.
+EnMAP, ENVI, and GeoTIFF rasters keep the native raster array under `data` and
+place reconstructed coordinate, bounds, projected-axis, and spectral arrays in
+a separate virtual `Derived` group, making generated data distinct from stored
+data.
 
 Hover over a dataset in the tree to see its `long_name` and `units` when
 available. These metadata tooltips remain visible when Tutorial tips are off.
 
 The **File** tab opens by default and summarizes the file's location, format,
 size, and timestamps. **Attributes** lists the selected object's attributes;
-**Coordinates** shows dataset axis metadata. Open **Statistics** or
+**Coordinates** shows dataset dimension axes and any auxiliary coordinates
+(native or derived latitude/longitude, bounds, projected axes, and grid
+mapping) with role, shape, units, bounds, and CRS. Open **Statistics** or
 **Distribution** to load those calculations on demand. Use the **Metadata**
 view to edit attributes.
 

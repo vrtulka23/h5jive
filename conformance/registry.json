@@ -24,6 +24,14 @@
     {
       "id": "netcdf-model-1",
       "path": "standards/netcdf-model-1/requirements.json"
+    },
+    {
+      "id": "geotiff-1",
+      "path": "standards/geotiff-1/requirements.json"
+    },
+    {
+      "id": "envi-raster-1",
+      "path": "standards/envi-raster-1/requirements.json"
     }
   ]
 }
