@@ -28,6 +28,7 @@ pub(crate) struct MapPlaneKey {
 }
 
 pub(crate) struct MapPoint {
+    pub(crate) rgb: Option<[u8; 3]>,
     pub(crate) latitude: f32,
     pub(crate) longitude: f32,
     pub(crate) value: f64,
@@ -36,6 +37,7 @@ pub(crate) struct MapPoint {
     pub(crate) footprint: Option<[[f32; 2]; 4]>, // longitude, latitude corners
 }
 pub(crate) struct MapData {
+    pub(crate) rgb_samples: Option<RgbSamples>,
     pub(crate) points: Vec<MapPoint>,
     pub(crate) ranges: ColorRanges,
     pub(crate) aggregated: bool,
@@ -580,6 +582,19 @@ impl VolumeSlice {
                 .collect(),
         }
     }
+
+    pub(crate) fn for_rgb(shape: &[usize]) -> Self {
+        Self {
+            axes: [shape.get(1).map(|_| 1), shape.get(2).map(|_| 2), None],
+            hidden: shape.first().map(|_| 0),
+            pinned: 0,
+            ranges: shape
+                .iter()
+                .map(|&length| [0, length.saturating_sub(1)])
+                .collect(),
+        }
+    }
+
     pub(crate) fn visible_count(&self) -> usize {
         self.axes.iter().flatten().count()
     }
@@ -596,6 +611,42 @@ impl VolumeSlice {
         }
     }
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct VolumeRgbKey {
+    pub(crate) lower: u64,
+    pub(crate) upper: u64,
+    pub(crate) gamma: u64,
+    pub(crate) fill: [u32; 4],
+}
+
+impl VolumeRgbKey {
+    pub(crate) fn new(lower: f64, upper: f64, gamma: f64, fill: [f32; 4]) -> Self {
+        Self {
+            lower: lower.to_bits(),
+            upper: upper.to_bits(),
+            gamma: gamma.to_bits(),
+            fill: fill.map(f32::to_bits),
+        }
+    }
+
+    pub(crate) fn lower(&self) -> f64 {
+        f64::from_bits(self.lower)
+    }
+
+    pub(crate) fn upper(&self) -> f64 {
+        f64::from_bits(self.upper)
+    }
+
+    pub(crate) fn gamma(&self) -> f64 {
+        f64::from_bits(self.gamma)
+    }
+
+    pub(crate) fn fill(&self) -> [f32; 4] {
+        self.fill.map(f32::from_bits)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum VolumeResolution {
     Adaptive { preview_limit: usize },
@@ -634,14 +685,41 @@ pub(crate) struct VolumeKey {
     pub(crate) path: String,
     pub(crate) slice: VolumeSlice,
     pub(crate) resolution: VolumeResolution,
+    pub(crate) rgb: Option<VolumeRgbKey>,
 }
 pub(crate) struct ExactVolumeData {
     pub(crate) values: Vec<f32>,
     pub(crate) specials: Vec<u8>,
+    pub(crate) direct_colors: Option<Vec<[u8; 4]>>,
     pub(crate) dimensions: [usize; 3],
     pub(crate) strides: [usize; 3],
     pub(crate) bounds: [[f32; 2]; 3],
     pub(crate) color_range: Option<(f64, f64)>,
     pub(crate) log_color_range: Option<(f64, f64)>,
     pub(crate) sampled: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rgb_volume_slice_keeps_the_channel_axis_hidden_and_rows_columns_visible() {
+        let slice = VolumeSlice::for_rgb(&[3, 4, 5]);
+        assert_eq!(slice.axes, [Some(1), Some(2), None]);
+        assert_eq!(slice.hidden, Some(0));
+        assert_eq!(slice.pinned, 0);
+        assert_eq!(slice.visible_count(), 2);
+        assert_eq!(slice.ranges, vec![[0, 2], [0, 3], [0, 4]]);
+    }
+
+    #[test]
+    fn rgb_volume_key_round_trips_stretch_and_fill_settings() {
+        let key = VolumeRgbKey::new(2.0, 98.0, 1.5, [0.1, 0.2, 0.3, 0.4]);
+        assert_eq!(key.lower(), 2.0);
+        assert_eq!(key.upper(), 98.0);
+        assert_eq!(key.gamma(), 1.5);
+        assert_eq!(key.fill(), [0.1, 0.2, 0.3, 0.4]);
+        assert_ne!(key, VolumeRgbKey::new(5.0, 98.0, 1.5, [0.1, 0.2, 0.3, 0.4]));
+    }
 }

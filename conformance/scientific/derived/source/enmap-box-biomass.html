@@ -1,0 +1,839 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" data-content_root="../../../">
+<head>
+  <meta charset="utf-8" />
+  <meta name="readthedocs-addons-api-version" content="1"><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2. Regression-based mapping of forest aboveground biomass &mdash; EnMAP-Box 3.14 documentation</title>
+      <link rel="stylesheet" type="text/css" href="../../../_static/pygments.css?v=03e43079" />
+      <link rel="stylesheet" type="text/css" href="../../../_static/css/theme.css?v=9edc463e" />
+      <link rel="stylesheet" type="text/css" href="../../../_static/copybutton.css?v=76b2166b" />
+      <link rel="stylesheet" type="text/css" href="https://cdn.datatables.net/1.13.4/css/jquery.dataTables.min.css" />
+      <link rel="stylesheet" type="text/css" href="../../../_static/css/custom.css?v=ef59b527" />
+
+
+    <link rel="shortcut icon" href="../../../_static/icon.png"/>
+      <script src="../../../_static/jquery.js?v=5d32c60e"></script>
+      <script src="../../../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
+      <script src="../../../_static/documentation_options.js?v=672fcdc7"></script>
+      <script src="../../../_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="../../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+      <script src="../../../_static/clipboard.min.js?v=a7894cd8"></script>
+      <script src="../../../_static/copybutton.js?v=f281be69"></script>
+      <script defer="defer" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js"></script>
+      <script src="https://cdn.datatables.net/1.13.4/js/jquery.dataTables.min.js"></script>
+      <script src="../../../_static/activate_datatables.js"></script>
+    <script src="../../../_static/js/theme.js"></script>
+    <script src="../../../_static/js/versions.js"></script>
+    <link rel="index" title="Index" href="../../../genindex.html" />
+    <link rel="search" title="Search" href="../../../search.html" />
+    <link rel="next" title="3. Ocean Colour analysis with ONNS" href="../ocean_colour/onns.html" />
+    <link rel="prev" title="1. Regression-based unmixing of urban land cover" href="../urban_unmixing/tutorial.html" />
+<script async type="text/javascript" src="/_/static/javascript/readthedocs-addons.js"></script><meta name="readthedocs-project-slug" content="enmap-box" /><meta name="readthedocs-version-slug" content="latest" /><meta name="readthedocs-resolver-filename" content="/usr_section/application_tutorials/biomass_regression/tutorial.html" /><meta name="readthedocs-http-status" content="200" /></head>
+
+<body class="wy-body-for-nav">
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search" >
+
+
+
+          <a href="../../../index.html" class="icon icon-home">
+            EnMAP-Box
+              <img src="../../../_static/logo_enmapbox.svg" class="logo" alt="Logo"/>
+          </a>
+              <div class="switch-menus">
+                <div class="version-switch"></div>
+                <div class="language-switch"></div>
+              </div>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="../../../search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <p class="caption" role="heading"><span class="caption-text">General</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../../general/about.html">About</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../general/features.html">Features</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../general/news.html">News</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../general/contribute.html">Contribute</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../general/faq_trouble.html">FAQ &amp; Troubleshooting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../general/roadmap.html">Roadmap</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../general/glossary.html">Glossary</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../general/data_access.html">Data Access</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">User Section</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="../../usr_installation.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../usr_gettingstarted.html">Getting Started</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../usr_cookbook/usr_cookbook.html">Cookbook</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../usr_manual/usr_manual.html">User Manual</a></li>
+<li class="toctree-l1 current"><a class="reference internal" href="../index.html">Application Tutorials</a><ul class="current">
+<li class="toctree-l2 current"><a class="reference internal" href="../index.html#tutorial-catalog">Tutorial Catalog</a><ul class="current">
+<li class="toctree-l3"><a class="reference internal" href="../urban_unmixing/tutorial.html">1. Regression-based unmixing of urban land cover</a></li>
+<li class="toctree-l3 current"><a class="current reference internal" href="#">2. Regression-based mapping of forest aboveground biomass</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="#introduction">2.1. Introduction</a><ul>
+<li class="toctree-l5"><a class="reference internal" href="#background">2.1.1. 1. Background</a></li>
+<li class="toctree-l5"><a class="reference internal" href="#content">2.1.2. 2. Content</a></li>
+<li class="toctree-l5"><a class="reference internal" href="#requirements">2.1.3. 3. Requirements</a></li>
+<li class="toctree-l5"><a class="reference internal" href="#further-reading">2.1.4. 4. Further reading</a></li>
+<li class="toctree-l5"><a class="reference internal" href="#data">2.1.5. 5. Data</a></li>
+</ul>
+</li>
+<li class="toctree-l4"><a class="reference internal" href="#exercise-a-getting-started-with-the-enmap-box">2.2. Exercise A: Getting started with the EnMAP-Box</a><ul>
+<li class="toctree-l5"><a class="reference internal" href="#start-the-enmap-box">2.2.1. 1. Start the EnMAP-Box</a></li>
+<li class="toctree-l5"><a class="reference internal" href="#load-data">2.2.2. 2. Load data</a></li>
+<li class="toctree-l5"><a class="reference internal" href="#visualize-raster-data">2.2.3. 3. Visualize raster data</a></li>
+<li class="toctree-l5"><a class="reference internal" href="#basic-navigation-tools">2.2.4. 4. Basic navigation tools</a></li>
+<li class="toctree-l5"><a class="reference internal" href="#multiple-map-views">2.2.5. 5. Multiple map views</a></li>
+<li class="toctree-l5"><a class="reference internal" href="#visualize-vector-data">2.2.6. 6. Visualize vector data</a></li>
+<li class="toctree-l5"><a class="reference internal" href="#extract-visualize-image-spectra">2.2.7. 7. Extract &amp; visualize image spectra</a></li>
+</ul>
+</li>
+<li class="toctree-l4"><a class="reference internal" href="#exercise-b-regression-based-mapping-of-agb">2.3. Exercise B: Regression based mapping of AGB</a><ul>
+<li class="toctree-l5"><a class="reference internal" href="#use-the-regression-dataset-manager-for-data-preparation">2.3.1. 1. Use the Regression Dataset Manager for data preparation</a></li>
+<li class="toctree-l5"><a class="reference internal" href="#use-the-regression-workflow-for-estimating-agb">2.3.2. 2. Use the Regression Workflow for estimating AGB</a></li>
+<li class="toctree-l5"><a class="reference internal" href="#assess-the-model-performance-for-agb-estimation">2.3.3. 3. Assess the model performance for AGB estimation</a></li>
+<li class="toctree-l5"><a class="reference internal" href="#visualize-agb-results">2.3.4. 4. Visualize AGB results</a></li>
+<li class="toctree-l5"><a class="reference internal" href="#learning-activities">2.3.5. Learning Activities</a></li>
+</ul>
+</li>
+<li class="toctree-l4"><a class="reference internal" href="#exercise-c-compare-agb-estimates-with-the-ndvi">2.4. Exercise C: Compare AGB estimates with the NDVI</a><ul>
+<li class="toctree-l5"><a class="reference internal" href="#introduction-to-raster-math">2.4.1. 1. Introduction to Raster Math</a></li>
+<li class="toctree-l5"><a class="reference internal" href="#calculate-ndvi">2.4.2. 2. Calculate NDVI</a></li>
+<li class="toctree-l5"><a class="reference internal" href="#create-a-forest-mask">2.4.3. 3. Create a forest mask</a></li>
+<li class="toctree-l5"><a class="reference internal" href="#apply-the-forest-mask-to-the-agb-estimates">2.4.4. 4. Apply the forest mask to the AGB estimates</a></li>
+<li class="toctree-l5"><a class="reference internal" href="#apply-the-forest-mask-to-the-ndvi">2.4.5. 5. Apply the forest mask to the NDVI</a></li>
+<li class="toctree-l5"><a class="reference internal" href="#visualize-agb-vs-ndvi-with-the-scatter-plot-tool">2.4.6. 6. Visualize AGB vs. NDVI with the Scatter Plot tool</a></li>
+<li class="toctree-l5"><a class="reference internal" href="#id15">2.4.7. Learning Activities</a></li>
+</ul>
+</li>
+<li class="toctree-l4"><a class="reference internal" href="#additional-exercises">2.5. Additional Exercises</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../ocean_colour/onns.html">3. Ocean Colour analysis with ONNS</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../engeomap/tutorial_engeomap.html">4. EnGeoMAP 3.2 Manual</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../ensomap/tutorial_ensomap.html">5. EnSoMap - Tutorial</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../spectral_library/spectral_library_tut.html">6. Spectral Libraries</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../hpc/run_on_hpc.html">7. HPC environments / SLURM</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../specdeepmap/tutorial_specdeepmap.html">8. Spectral Imaging Deep Learning Mapper (SpecDeepMap): A Tutorial for Semantic Segmentation</a></li>
+<li class="toctree-l3"><a class="reference external" href="https://enmap-box-lmu-vegetation-apps.readthedocs.io/en/latest/tutorials/IVVRM_tut.html">9. Manual Retrieval of Vegetation Variables using IVVRM</a></li>
+<li class="toctree-l3"><a class="reference external" href="https://trier-for-enmap-box.readthedocs.io/tuts/tut1.html">10. SIO and DASF for N Estimation</a></li>
+<li class="toctree-l3"><a class="reference external" href="https://enmap.git-pages.gfz-potsdam.de/GFZ_Tools_EnMAP_BOX/EnPT/doc/tutorial.html">11. EnPT</a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Developer Section</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../../dev_section/dev_installation.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../dev_section/dev_enmapboxrepository.html">EnMAP-Box repository</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../dev_section/dev_publish_enmapbox.html">Build and publish the EnMAP-Box</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../dev_section/cookbook/index.html">Cookbook</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../dev_section/rfc_list/index.html">RFC</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../dev_section/styleguide.html">Documentation Guidelines</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../../dev_section/icon_links_viewer.html">EnMAP-Box Icons</a></li>
+</ul>
+
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="../../../index.html">EnMAP-Box</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content style-external-links">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+      <li><a href="../../../index.html" class="icon icon-home" aria-label="Home"></a></li>
+          <li class="breadcrumb-item"><a href="../index.html">Application Tutorials</a></li>
+      <li class="breadcrumb-item active"><span class="section-number">2. </span>Regression-based mapping of forest aboveground biomass</li>
+      <li class="wy-breadcrumbs-aside">
+            <a href="../../../_sources/usr_section/application_tutorials/biomass_regression/tutorial.rst.txt" rel="nofollow"> View page source</a>
+      </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+
+  <section id="regression-based-mapping-of-forest-aboveground-biomass">
+<span id="tutorial-biomass"></span><h1><span class="section-number">2. </span>Regression-based mapping of forest aboveground biomass<a class="headerlink" href="#regression-based-mapping-of-forest-aboveground-biomass" title="Link to this heading"></a></h1>
+<p><strong>Authors:</strong>  Sam Cooper, Akpona Okujeni, Patrick Hostert, Benjamin Jakimow, Andreas Janz, Fabian Thiel, &amp; Sebastian van der Linden</p>
+<p><strong>Contributors:</strong> Klara Busse, Clemens Jaenicke</p>
+<p><strong>Publication date:</strong> 03/07/2020</p>
+<p><strong>Latest update:</strong> 23/01/2024</p>
+<section id="introduction">
+<h2><span class="section-number">2.1. </span>Introduction<a class="headerlink" href="#introduction" title="Link to this heading"></a></h2>
+<section id="background">
+<h3><span class="section-number">2.1.1. </span>1. Background<a class="headerlink" href="#background" title="Link to this heading"></a></h3>
+<a class="reference internal image-reference" href="../../../_images/hyperedu_logo.png"><img alt="hyperEDU logo" class="align-right" src="../../../_images/hyperedu_logo.png" style="width: 30%;" />
+</a>
+<p>This tutorial is featured on the <a class="reference external" href="https://eo-college.org/resource-spectrum/hyperspectral/">HYPERedu online learning platform</a>, an educational initiative under the <a class="reference external" href="https://www.enmap.org/">EnMAP mission</a> hosted on EO College. HYPERedu offers annotated slide collections and hands-on tutorials utilizing the open-source EnMAP-Box software, covering fundamental principles, methods, and applications of imaging spectroscopy.</p>
+<p>Slide collections with annotations for the tutorial <em>Regression-based mapping of forest aboveground biomass</em> and a software description unit for the EnMAP-Box can be found here:</p>
+<ul class="simple">
+<li><p><a class="reference external" href="https://eo-college.org/resource/regression-based-mapping-of-forest-aboveground-biomass/">Slide collection</a></p></li>
+<li><p><a class="reference external" href="https://eo-college.org/resource/enmap-box/">EnMAP software description</a></p></li>
+</ul>
+</section>
+<section id="content">
+<h3><span class="section-number">2.1.2. </span>2. Content<a class="headerlink" href="#content" title="Link to this heading"></a></h3>
+<p>Forest aboveground biomass (AGB) is a measure of the living and dead plant material in a given area. As such, it is
+often used for forest management, assessing fire potential, and is an important metric used in modelling carbon and
+nutrient cycles. AGB can be directly measured at a plot level by harvesting and weighing vegetation, but this is both
+an expensive and highly invasive process. Through the use of statistical modelling and remotely sensed imagery, AGB can
+be mapped across broad, spatially continuous areas using only a small number of directly measured reference plots.
+This tutorial focuses on regression-based modeling of forest AGB using the EnMAP-Box. A hyperspectral image mosaic
+from the EnMAP sensor (here simulated from AVIRIS imagery) and a corresponding vector dataset containing plot-based AGB
+references are used for this tutorial. The aim is to provide an introduction into the functionality of the
+EnMAP-Box, as well as hands-on training for implementing regression-based mapping.</p>
+</section>
+<section id="requirements">
+<h3><span class="section-number">2.1.3. </span>3. Requirements<a class="headerlink" href="#requirements" title="Link to this heading"></a></h3>
+<p>This tutorial is designed for EnMAP-Box 3, version 3.13.0 or higher. Minor changes may be present in subsequent versions, such as modified menu labels or added parameter options.</p>
+</section>
+<section id="further-reading">
+<h3><span class="section-number">2.1.4. </span>4. Further reading<a class="headerlink" href="#further-reading" title="Link to this heading"></a></h3>
+<p>We recommend <a class="footnote-reference brackets" href="#id5" id="id1" role="doc-noteref"><span class="fn-bracket">[</span>1<span class="fn-bracket">]</span></a> and <a class="footnote-reference brackets" href="#id6" id="id2" role="doc-noteref"><span class="fn-bracket">[</span>2<span class="fn-bracket">]</span></a> for a comprehensive overview of imaging spectroscopy of terrestrial ecosystems, <a class="footnote-reference brackets" href="#id7" id="id3" role="doc-noteref"><span class="fn-bracket">[</span>3<span class="fn-bracket">]</span></a> for
+an overview of remote sensing of forest AGB and <a class="footnote-reference brackets" href="#id8" id="id4" role="doc-noteref"><span class="fn-bracket">[</span>4<span class="fn-bracket">]</span></a> for a companion study using the same data.</p>
+<aside class="footnote-list brackets">
+<aside class="footnote brackets" id="id5" role="doc-footnote">
+<span class="label"><span class="fn-bracket">[</span><a role="doc-backlink" href="#id1">1</a><span class="fn-bracket">]</span></span>
+<p>Foerster, S., Guanter, L., Lopez, T., Moreno, J., Rast, M., Schaepman, M.E. (2019) Exploring the Earth System with Imaging Spectroscopy. Springer International Publishing</p>
+</aside>
+<aside class="footnote brackets" id="id6" role="doc-footnote">
+<span class="label"><span class="fn-bracket">[</span><a role="doc-backlink" href="#id2">2</a><span class="fn-bracket">]</span></span>
+<p>Thenkabail, P. S., &amp; Lyon, J. G. (2016). Hyperspectral remote sensing of vegetation. CRC press.</p>
+</aside>
+<aside class="footnote brackets" id="id7" role="doc-footnote">
+<span class="label"><span class="fn-bracket">[</span><a role="doc-backlink" href="#id3">3</a><span class="fn-bracket">]</span></span>
+<p>Lu, D., Chen, Q., Wang, G., Liu, L., Li, G., &amp; Moran, E. (2016). A survey of remote sensing-based aboveground biomass estimation methods in forest ecosystems. International Journal of Digital Earth, 9(1), 63-105.</p>
+</aside>
+<aside class="footnote brackets" id="id8" role="doc-footnote">
+<span class="label"><span class="fn-bracket">[</span><a role="doc-backlink" href="#id4">4</a><span class="fn-bracket">]</span></span>
+<p>Cooper, S., Okujeni, A., Pflugmacher, D., van der Linden, S., &amp; Hostert, P. (2021). Combining simulated hyperspectral EnMAP and Landsat time series for forest aboveground biomass mapping. International Journal of Applied Earth Observation and Geoinformation, 98.</p>
+</aside>
+</aside>
+</section>
+<section id="data">
+<h3><span class="section-number">2.1.5. </span>5. Data<a class="headerlink" href="#data" title="Link to this heading"></a></h3>
+<p>You can download the data for this exercise here: <a class="reference external" href="https://box.hu-berlin.de/f/c64b035316f54be08ebb/?dl=1">Download Data</a></p>
+<p>The tutorial data contains a simulated hyperspectral EnMAP image, plot-based AGB references
+as well as a land cover map for a small study area located in Sonoma County, California, USA. The simulated EnMAP
+image is a subset extracted from the “2013 Simulated EnMAP Mosaics for the San Francisco Bay Area, USA” dataset <a class="footnote-reference brackets" href="#id12" id="id9" role="doc-noteref"><span class="fn-bracket">[</span>5<span class="fn-bracket">]</span></a>.
+AGB reference data was sampled from an existing LiDAR derived AGB map <a class="footnote-reference brackets" href="#id13" id="id10" role="doc-noteref"><span class="fn-bracket">[</span>6<span class="fn-bracket">]</span></a>. The land cover map was
+taken from the 2011 National Landcover Database (NLCD) <a class="footnote-reference brackets" href="#id14" id="id11" role="doc-noteref"><span class="fn-bracket">[</span>7<span class="fn-bracket">]</span></a>.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Data type</p></th>
+<th class="head"><p>Filename</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Raster</p></td>
+<td><p><code class="file docutils literal notranslate"><span class="pre">enmap_sonoma.tif</span></code></p></td>
+<td><p>Simulated spaceborne hyperspectral data from the EnMAP sensor with a spatial resolution of 30m, 195 bands, and 1000x200 pixels (GeoTIFF <code class="docutils literal notranslate"><span class="pre">tif``with</span> <span class="pre">QGIS</span> <span class="pre">layer</span> <span class="pre">style</span> <span class="pre">file</span> <span class="pre">``qml</span></code>)</p></td>
+</tr>
+<tr class="row-odd"><td><p>Raster</p></td>
+<td><p><code class="file docutils literal notranslate"><span class="pre">nlcd_sonoma.tif</span></code></p></td>
+<td><p>National Land Cover Database 30m classification for the study region (GeoTIFF <code class="docutils literal notranslate"><span class="pre">tif</span></code> with QGIS layer style file <code class="docutils literal notranslate"><span class="pre">qml</span></code>)</p></td>
+</tr>
+<tr class="row-even"><td><p>Vector</p></td>
+<td><p><code class="file docutils literal notranslate"><span class="pre">agb_sonoma.gpkg</span></code></p></td>
+<td><p>343 AGB reference points sampled from the existing LiDAR derived AGB map (GeoPackage <code class="docutils literal notranslate"><span class="pre">gpkg</span></code>)</p></td>
+</tr>
+</tbody>
+</table>
+<aside class="footnote-list brackets">
+<aside class="footnote brackets" id="id12" role="doc-footnote">
+<span class="label"><span class="fn-bracket">[</span><a role="doc-backlink" href="#id9">5</a><span class="fn-bracket">]</span></span>
+<p>Dubayah, R.O., A. Swatantran, W. Huang, L. Duncanson, H. Tang, K. Johnson, J.O. Dunne, and G.C. Hurtt. 2017. CMS: LiDAR-derived Biomass, Canopy Height and Cover, Sonoma County, California, 2013. ORNL DAAC, Oak Ridge, Tennessee, USA. <a class="reference external" href="https://doi.org/10.3334/ORNLDAAC/1523">https://doi.org/10.3334/ORNLDAAC/1523</a></p>
+</aside>
+<aside class="footnote brackets" id="id13" role="doc-footnote">
+<span class="label"><span class="fn-bracket">[</span><a role="doc-backlink" href="#id10">6</a><span class="fn-bracket">]</span></span>
+<p>Cooper, S.; Okujeni, A.; Jänicke, C.; Segl, K.; van der Linden, S.; Hostert, P. (2020): 2013 Simulated EnMAP Mosaics for the San Francisco Bay Area, USA. GFZ Data Services. <a class="reference external" href="https://doi.org/10.5880/enmap.2020.002">https://doi.org/10.5880/enmap.2020.002</a></p>
+</aside>
+<aside class="footnote brackets" id="id14" role="doc-footnote">
+<span class="label"><span class="fn-bracket">[</span><a role="doc-backlink" href="#id11">7</a><span class="fn-bracket">]</span></span>
+<p>Multi-Resolution Land Characteristics Consortium (MRLC) (2018). National Land Cover Database 2011 (NLCD 2011). Multi-Resolution Land Characteristics Consortium (MRLC). <a class="reference external" href="https://data.nal.usda.gov/dataset/national-land-cover-database-2011-nlcd-2011">https://data.nal.usda.gov/dataset/national-land-cover-database-2011-nlcd-2011</a>. Accessed 2022-08-08.</p>
+</aside>
+</aside>
+<div class="line-block">
+<div class="line"><br /></div>
+</div>
+</section>
+</section>
+<section id="exercise-a-getting-started-with-the-enmap-box">
+<h2><span class="section-number">2.2. </span>Exercise A: Getting started with the EnMAP-Box<a class="headerlink" href="#exercise-a-getting-started-with-the-enmap-box" title="Link to this heading"></a></h2>
+<div class="admonition-description admonition">
+<p class="admonition-title">Description</p>
+<p>This exercise introduces basic functionalities of the EnMAP-Box for this tutorial. You will get to know the graphical
+user interface and will learn how to load data, visualize raster and vector data, and use the basic navigation tools.
+Additionally, you will learn to work with multiple map views and how to visualize image spectra using Spectral
+Library Windows.</p>
+<p>Duration: 30 min</p>
+</div>
+<section id="start-the-enmap-box">
+<h3><span class="section-number">2.2.1. </span>1. Start the EnMAP-Box<a class="headerlink" href="#start-the-enmap-box" title="Link to this heading"></a></h3>
+<ul class="simple">
+<li><p>Start QGIS and click the <a class="reference internal" href="../../../_images/enmapbox.svg"><img alt="enmapbox" src="../../../_images/enmapbox.svg" style="width: 28px;" /></a> icon in the toolbar to open the EnMAP-Box. The GUI of the EnMAP-Box consists of
+a <strong>Menu</strong> and a <strong>Toolbar</strong> as well as panels for <strong>Data Sources</strong> and <strong>Data Views</strong>.</p></li>
+<li><p>The <strong>QGIS Processing Toolbox</strong> including the EnMAP-Box algorithms can be optionally added to the GUI by clicking
+on <span class="guilabel">View</span> in the Menu and by checking the <span class="guilabel">Processing Toolbox</span> from the <span class="guilabel">Panel</span> list.</p></li>
+</ul>
+<a class="reference internal image-reference" href="../../../_images/ex_a_agb_tutorial_figure_1.png"><img alt="../../../_images/ex_a_agb_tutorial_figure_1.png" src="../../../_images/ex_a_agb_tutorial_figure_1.png" style="width: 100%;" />
+</a>
+</section>
+<section id="load-data">
+<h3><span class="section-number">2.2.2. </span>2. Load data<a class="headerlink" href="#load-data" title="Link to this heading"></a></h3>
+<ul class="simple">
+<li><p>To load new datasets into the EnMAP-Box, click the <a class="reference internal" href="../../../_images/mActionDataSourceManager.svg"><img alt="mActionDataSourceManager" src="../../../_images/mActionDataSourceManager.svg" style="width: 28px;" /></a> icon and navigate to the file directory
+containing your data. Select <code class="file docutils literal notranslate"><span class="pre">agb_sonoma.gpkg</span></code> from the Open data source dialogue and select <span class="guilabel">Open</span>.</p></li>
+<li><p>Alternatively, the EnMAP-Box offers simple drag &amp; drop capabilities to load data from an external file manager
+(e.g. Windows File Explorer). Load <code class="file docutils literal notranslate"><span class="pre">enmap_sonoma.tif</span></code> by dragging and dropping the file from your file manager
+into the <span class="guilabel">Data Sources</span> panel.</p></li>
+<li><p>All data currently open in the EnMAP-Box will appear in the Data Sources panel.</p></li>
+</ul>
+<a class="reference internal image-reference" href="../../../_images/ex_a_agb_tutorial_figure_2.png"><img alt="../../../_images/ex_a_agb_tutorial_figure_2.png" src="../../../_images/ex_a_agb_tutorial_figure_2.png" style="width: 100%;" />
+</a>
+</section>
+<section id="visualize-raster-data">
+<h3><span class="section-number">2.2.3. </span>3. Visualize raster data<a class="headerlink" href="#visualize-raster-data" title="Link to this heading"></a></h3>
+<ul>
+<li><p>The EnMAP-Box offers <strong>Map Views</strong> (Map #) for visualizing raster and vector data. Click the <a class="reference internal" href="../../../_images/viewlist_mapdock.svg"><img alt="viewlist_mapdock" src="../../../_images/viewlist_mapdock.svg" style="width: 28px;" /></a> icon to open a
+new Map View and drag <code class="file docutils literal notranslate"><span class="pre">enmap_sonoma.tif</span></code> from the <span class="guilabel">Data Sources</span> panel into Map #1.</p></li>
+<li><p>In addition to a new Map View opening, a corresponding Data View entry is created in the <span class="guilabel">Data Views</span> panel
+which shows all data currently loaded in a given Map View.</p></li>
+<li><p>The <code class="file docutils literal notranslate"><span class="pre">enmap_sonoma.tif</span></code> image will be displayed as true color RGB composite. True color rendering is based on predefined
+RGB band combinations (R: 658 nm, G: 569 nm, B: 479 nm) stored in the QGIS Style File <code class="file docutils literal notranslate"><span class="pre">enmap_sonoma.qml</span></code>.</p>
+<a class="reference internal image-reference" href="../../../_images/ex_a_agb_tutorial_figure_3.png"><img alt="../../../_images/ex_a_agb_tutorial_figure_3.png" src="../../../_images/ex_a_agb_tutorial_figure_3.png" style="width: 100%;" />
+</a>
+</li>
+<li><p><strong>Raster Layer Styling</strong> is a versatile tool for defining or modifying the RGB representation of raster images, either manually or through pre-defined settings. To change the RGB representation of <code class="file docutils literal notranslate"><span class="pre">enmap_sonoma.tif</span></code>, open the Raster Layer Styling panel by clicking the <a class="reference internal" href="../../../_images/symbology.svg"><img alt="symbology" src="../../../_images/symbology.svg" style="width: 28px;" /></a> icon in the <span class="guilabel">Data Views</span> panel.</p>
+<blockquote>
+<div><ul class="simple">
+<li><p>Choose <code class="file docutils literal notranslate"><span class="pre">enmap_sonoma.tif</span></code> from the dropdown menu and the <span class="guilabel">RGB tab</span> as render type.</p></li>
+<li><p>You can now choose between various pre-defined RGB representations from the dropdown menu (note: rasters needs to have wavelength information) or manually specify your RGB band combination.</p></li>
+<li><p>You may further use the functionalities offered for contrast enhancement (e.g. Cumulative count cut: 2-98%).</p></li>
+</ul>
+</div></blockquote>
+</li>
+</ul>
+<a class="reference internal image-reference" href="../../../_images/ex_a_agb_tutorial_figure_4.png"><img alt="../../../_images/ex_a_agb_tutorial_figure_4.png" src="../../../_images/ex_a_agb_tutorial_figure_4.png" style="width: 100%;" />
+</a>
+</section>
+<section id="basic-navigation-tools">
+<h3><span class="section-number">2.2.4. </span>4. Basic navigation tools<a class="headerlink" href="#basic-navigation-tools" title="Link to this heading"></a></h3>
+<ul class="simple">
+<li><p>The Toolbar offers common navigation tools for exploring visualized datasets. Make yourself familiar with the
+following navigation tools: <a class="reference internal" href="../../../_images/navtools.png"><img alt="navtools" src="../../../_images/navtools.png" style="height: 27px;" /></a>.</p></li>
+<li><p>Note that the mouse wheel can be used alternatively for zooming
+(roll mouse wheel forward/backward) and panning (press and hold mouse wheel).</p></li>
+<li><p>For a better orientation when exploring visualized raster images, you may switch on the crosshairs (right click into
+Map View and activate <span class="menuselection">Crosshair ‣ Show</span>.</p></li>
+<li><p>Make yourself familiar with the <a class="reference internal" href="../../../_images/cursorlocationinfo.svg"><img alt="cursorlocationinfo" src="../../../_images/cursorlocationinfo.svg" style="width: 28px;" /></a> icon on the toolbar to view pixel values of the displayed raster.
+Note: <a class="reference internal" href="../../../_images/select_location.svg"><img alt="select_location" src="../../../_images/select_location.svg" style="width: 28px;" /></a> <sup>Identify Cursor Info</sup> must be activated to access this tool. When activated and used, a new
+Cursor Location Values window will open displaying data from the selected pixel. This tool similarly works for
+viewing attribute information of displayed vector data.</p></li>
+</ul>
+</section>
+<section id="multiple-map-views">
+<h3><span class="section-number">2.2.5. </span>5. Multiple map views<a class="headerlink" href="#multiple-map-views" title="Link to this heading"></a></h3>
+<ul class="simple">
+<li><p>The EnMAP-Box enables users to work with multiple Map Views, which can be flexibly organized and geospatially linked.</p></li>
+<li><p>Open a new Map View (Map #2) by clicking the <a class="reference internal" href="../../../_images/viewlist_mapdock.svg"><img alt="viewlist_mapdock" src="../../../_images/viewlist_mapdock.svg" style="width: 28px;" /></a> icon. A new Data view appears corresponding to the newly added Map View.</p></li>
+<li><p>Display <code class="file docutils literal notranslate"><span class="pre">enmap_sonoma.tif</span></code> as an RGB composite of your choice in Map #2.</p></li>
+</ul>
+<div class="admonition tip">
+<p class="admonition-title">Tip</p>
+<p>When loading a raster image to a map view, you may also right click the filename in the <span class="guilabel">Data Sources</span>
+panel and select either <span class="guilabel">Open in existing map</span> or <span class="guilabel">Open in new map</span>. If the raster image has wavelength
+information associated with it, you may also select a predefined composite from the context menu.</p>
+</div>
+<ul class="simple">
+<li><p>To establish geospatial linking, click the <a class="reference internal" href="../../../_images/link_basic.svg"><img alt="link_basic" src="../../../_images/link_basic.svg" style="width: 28px;" /></a> icon to open the <span class="guilabel">Map Linking</span> window. Choose the <a class="reference internal" href="../../../_images/link_all_mapscale_center.svg"><img alt="link_all_mapscale_center" src="../../../_images/link_all_mapscale_center.svg" style="width: 28px;" /></a> <sup>Link Map Scale and Center</sup> option, and close the dialog.</p></li>
+</ul>
+<a class="reference internal image-reference" href="../../../_images/ex_a_agb_tutorial_figure_5.png"><img alt="../../../_images/ex_a_agb_tutorial_figure_5.png" src="../../../_images/ex_a_agb_tutorial_figure_5.png" style="width: 100%;" />
+</a>
+<div class="admonition tip">
+<p class="admonition-title">Tip</p>
+<p>Map Windows can be re-arranged by clicking on the blue Map title bar (Map #) and dragging it to the desired position.
+A transparent blue rectangle will appear indicating the docking position once you release the mouse button.
+You may also undock map views from the EnMAP-Box window by selecting <img alt="float_window" src="../../../_images/float_window.png" /> from the blue Map title bar.
+To re-dock a Map View, click and drag the blue Map title bar to an open Map View already docked in the EnMAP-Box window.</p>
+</div>
+</section>
+<section id="visualize-vector-data">
+<h3><span class="section-number">2.2.6. </span>6. Visualize vector data<a class="headerlink" href="#visualize-vector-data" title="Link to this heading"></a></h3>
+<ul>
+<li><p>Close Map #2 from the previous step.</p></li>
+<li><p>Load <code class="file docutils literal notranslate"><span class="pre">agb_sonoma.gpkg</span></code> to Map #1.</p></li>
+<li><p>To change the order of stacked layers, go to the <span class="guilabel">Data Views</span> panel and drag one layer on top or below
+another one. Arrange the layer stack so that <code class="file docutils literal notranslate"><span class="pre">agb_sonoma.gpkg</span></code> is displayed on top of <code class="file docutils literal notranslate"><span class="pre">enmap_sonoma.tif</span></code>.</p></li>
+<li><p>By default, vector files are displayed with a single uniform symbol. To change this symbology, right
+click on <code class="file docutils literal notranslate"><span class="pre">agb_sonoma.gpkg</span></code> in the <span class="guilabel">Data Views</span> panel, select <span class="guilabel">Layer Properties</span> and navigate to <span class="guilabel">Symbology</span>
+in the Layer Properties window. You can now change the symbology in accordance to the QGIS functionality.</p>
+<blockquote>
+<div><ul class="simple">
+<li><p>Select <span class="guilabel">Graduated</span> from the dropdown menu, and select <code class="docutils literal notranslate"><span class="pre">biomass</span></code> in <span class="guilabel">Value</span> and <code class="docutils literal notranslate"><span class="pre">Color</span></code> in <span class="guilabel">Method</span>.</p></li>
+<li><p>Set the <span class="guilabel">Color ramp</span> to run from white to green.</p></li>
+<li><p>Press <span class="guilabel">Classify</span> and then <span class="guilabel">OK</span> to display the biomass values associated with each point.</p></li>
+</ul>
+</div></blockquote>
+</li>
+</ul>
+<a class="reference internal image-reference" href="../../../_images/ex_a_agb_tutorial_figure_6.png"><img alt="../../../_images/ex_a_agb_tutorial_figure_6.png" src="../../../_images/ex_a_agb_tutorial_figure_6.png" style="width: 100%;" />
+</a>
+</section>
+<section id="extract-visualize-image-spectra">
+<h3><span class="section-number">2.2.7. </span>7. Extract &amp; visualize image spectra<a class="headerlink" href="#extract-visualize-image-spectra" title="Link to this heading"></a></h3>
+<ul>
+<li><p>The EnMAP-Box offers <strong>Spectral Library Windows</strong> (SpectralLibrary #) for visualizing spectra and handling
+their metadata.</p></li>
+<li><p>This tool may also be used to extract and visualize spectra which are spatially associated with vector
+data open in the EnMAP-Box, i.e., the AGB reference points. To do this, open a new Spectral Library
+window by selecting the <a class="reference internal" href="../../../_images/viewlist_spectrumdock.svg"><img alt="viewlist_spectrumdock" src="../../../_images/viewlist_spectrumdock.svg" style="width: 28px;" /></a> icon on the toolbar.</p></li>
+<li><p>Next, import spectral profiles from other sources by clicking at the <a class="reference internal" href="../../../_images/speclib_add.svg"><img alt="speclib_add" src="../../../_images/speclib_add.svg" style="width: 28px;" /></a> icon in the SpectralLibrary #1
+menu. Specify the following settings:</p>
+<blockquote>
+<div><ul class="simple">
+<li><p><span class="guilabel">Format</span> = Raster Layer</p></li>
+<li><p><a class="reference internal" href="../../../_images/mIconCollapse.svg"><img alt="mIconCollapse" src="../../../_images/mIconCollapse.svg" style="width: 28px;" /></a> <span class="guilabel">Options</span>: Raster = <code class="file docutils literal notranslate"><span class="pre">enmap_sonoma.tif</span></code>, Vector = <code class="file docutils literal notranslate"><span class="pre">agb_sonoma.gpkg</span></code></p></li>
+<li><p><a class="reference internal" href="../../../_images/mIconCollapse.svg"><img alt="mIconCollapse" src="../../../_images/mIconCollapse.svg" style="width: 28px;" /></a> <span class="guilabel">Field Value Import</span>: Click on the <a class="reference internal" href="../../../_images/mSourceFields.svg"><img alt="mSourceFields" src="../../../_images/mSourceFields.svg" style="width: 28px;" /></a> icon, select <code class="docutils literal notranslate"><span class="pre">biomass</span></code> and click <span class="guilabel">OK</span>.</p></li>
+</ul>
+</div></blockquote>
+</li>
+<li><p>Terminate the Import Spectral Profile dialogue with <span class="guilabel">OK</span>. A spectral library is automatically built based on the
+geographic location of each point in the vector file. The associated attribute information is displayed in the table on the right.</p></li>
+<li><p>In Exercise B, you will learn how to create regression models based on the illustrated spectra and related AGB quantities
+to predict AGB across the whole image.</p></li>
+</ul>
+<a class="reference internal image-reference" href="../../../_images/ex_a_agb_tutorial_figure_7.png"><img alt="../../../_images/ex_a_agb_tutorial_figure_7.png" src="../../../_images/ex_a_agb_tutorial_figure_7.png" style="width: 100%;" />
+</a>
+<div class="admonition-learning-activities admonition">
+<p class="admonition-title">Learning Activities</p>
+<ul class="simple">
+<li><p><strong>A1</strong>: What land cover types are present in the imagery? How are the AGB reference plots distributed throughout the scene?</p></li>
+<li><p><strong>A2</strong>: What different information can you see when switching from a true color composite to a NIR false color composite?</p></li>
+</ul>
+</div>
+<div class="line-block">
+<div class="line"><br /></div>
+</div>
+</section>
+</section>
+<section id="exercise-b-regression-based-mapping-of-agb">
+<h2><span class="section-number">2.3. </span>Exercise B: Regression based mapping of AGB<a class="headerlink" href="#exercise-b-regression-based-mapping-of-agb" title="Link to this heading"></a></h2>
+<div class="admonition-description admonition">
+<p class="admonition-title">Description</p>
+<p>One of the strengths of remote sensing comes from its ability to take high-quality plot measurements of a
+variable of interest and building statistical models with which wall to wall maps of this variable can
+be created. One of the most common ways of doing this is to create regression models based on the optical
+properties of the training data and applying it to large scale imagery. This exercise …</p>
+<ul class="simple">
+<li><p>Introduces a regression-based mapping approach for taking plot measurements of AGB and generating
+spatial AGB estimates using an input raster of hyperspectral imagery.</p></li>
+<li><p>Demonstrates the Regression Dataset Manager and the Regression Workflow applications of the EnMAP-Box.</p></li>
+</ul>
+<p>Duration: 20 min</p>
+</div>
+<section id="use-the-regression-dataset-manager-for-data-preparation">
+<h3><span class="section-number">2.3.1. </span>1. Use the Regression Dataset Manager for data preparation<a class="headerlink" href="#use-the-regression-dataset-manager-for-data-preparation" title="Link to this heading"></a></h3>
+<ul class="simple">
+<li><p>The <strong>Regression Dataset Manager</strong> offers different options to prepare data for the <strong>Regression workflow</strong>
+application. In the context of this tutorial, you will create a Regression Dataset from a raster and a vector
+layer containing the spectral features (independent variable) and the target variable (dependent variable),
+respectively. The regression dataset will be stored as pickle file (<code class="file docutils literal notranslate"><span class="pre">.pkl</span></code>).</p></li>
+<li><p>Open <code class="file docutils literal notranslate"><span class="pre">enmap_sonoma.tif</span></code> and <code class="file docutils literal notranslate"><span class="pre">agb_sonoma.gpkg</span></code> in a single <strong>Map Window</strong>. Close all other
+opened <strong>Map</strong> and <strong>Spectral Library Windows</strong>.</p></li>
+<li><p>Navigate to <span class="guilabel">Applications</span> in the Menu, choose <span class="guilabel">Regression</span>, and then <span class="guilabel">Regression Dataset Manager</span>.</p></li>
+<li><p>To create the Regression Dataset from a raster and a vector layer, click on the <a class="reference internal" href="../../../_images/processing_collapse.svg"><img alt="processing_collapse" src="../../../_images/processing_collapse.svg" style="width: 28px;" /></a>
+icon and select <a class="reference internal" href="../../../_images/mIconPolygonLayer.svg"><img alt="mIconPolygonLayer" src="../../../_images/mIconPolygonLayer.svg" style="width: 28px;" /></a> <sup>Create regression dataset (from continuous-valued vector layer and feature raster)</sup>.
+A new widget will be opened. Run the dialog with the following inputs:</p></li>
+</ul>
+<p>mIconPolygonLayer</p>
+<blockquote>
+<div><ul class="simple">
+<li><p><span class="guilabel">Continuous-valued vector layer</span>: select <code class="file docutils literal notranslate"><span class="pre">agb_sonoma.gpkg</span></code></p></li>
+<li><p><span class="guilabel">Raster layer with features</span>: select <code class="file docutils literal notranslate"><span class="pre">enmap_sonoma.tif</span></code></p></li>
+<li><p><span class="guilabel">Fields with targets</span>: select attribute <code class="docutils literal notranslate"><span class="pre">biomass</span></code></p></li>
+<li><p><span class="guilabel">Output dataset</span>: select <span class="menuselection">… ‣ Save to File…</span> and define an output path and file name
+(e.g. <code class="file docutils literal notranslate"><span class="pre">agb_regression_data.pkl</span></code>).</p></li>
+</ul>
+</div></blockquote>
+<ul class="simple">
+<li><p>After running the dialog, <code class="file docutils literal notranslate"><span class="pre">agb_regression_data.pkl</span></code> will be opened under <span class="guilabel">Models</span> in the Data Sources
+panel. Close the Regression Dataset Manager.</p></li>
+</ul>
+<a class="reference internal image-reference" href="../../../_images/ex_b_agb_tutorial_figure_1.png"><img alt="../../../_images/ex_b_agb_tutorial_figure_1.png" src="../../../_images/ex_b_agb_tutorial_figure_1.png" style="width: 100%;" />
+</a>
+<div class="admonition tip">
+<p class="admonition-title">Tip</p>
+<p>The Regression Dataset Manager offers different random sampling options, e.g. for splitting Regression data
+into training and validation data. Once the Regression data is prepared, you can access these options
+through the <a class="reference internal" href="../../../_images/processingAlgorithm.svg"><img alt="processingAlgorithm" src="../../../_images/processingAlgorithm.svg" style="width: 28px;" /></a> <span class="guilabel">Random Sample</span> button.</p>
+</div>
+</section>
+<section id="use-the-regression-workflow-for-estimating-agb">
+<h3><span class="section-number">2.3.2. </span>2. Use the Regression Workflow for estimating AGB<a class="headerlink" href="#use-the-regression-workflow-for-estimating-agb" title="Link to this heading"></a></h3>
+<ul>
+<li><p>The <strong>Regression Workflow</strong> application offers several state-of-the-art regression algorithms from the
+scikit-learn library (see <a class="reference external" href="https://scikit-learn.org/stable/index.html">https://scikit-learn.org/stable/index.html</a>) for predicting continuous variables.
+The application further includes an optional cross-validation for assessing model performances.</p></li>
+<li><p>Click on <span class="guilabel">Applications</span> in the Menu, select <span class="guilabel">Regression</span>, and then <span class="guilabel">Regression workflow</span> to open the regression application.</p>
+<blockquote>
+<div><ul class="simple">
+<li><p>Choose <code class="file docutils literal notranslate"><span class="pre">agb_regression_data.pkl</span></code> as <span class="guilabel">Training dataset</span>.</p></li>
+<li><p>Select <code class="docutils literal notranslate"><span class="pre">RandomForestRegressor</span></code> (default, due to the low processing time) as <span class="guilabel">Regressor</span>,
+and use the default model parameters. Note that the different algorithms provided lead to varying accuracies
+and processing times. Refer to the scikit-learn documentation for more information.</p></li>
+<li><p><span class="guilabel">Raster layer with features</span> specifies the raster image to which the regression model will be applied.
+Select <code class="file docutils literal notranslate"><span class="pre">enmap_sonoma.tif</span></code>.</p></li>
+<li><p>To make use of a cross-validation, set the <span class="guilabel">Number of cross-validation folds’ to ``10`</span> (default)
+and leave the <span class="guilabel">Open output cross-validation regressor…</span> option checked. Specify output path and file name
+(e.g. <code class="file docutils literal notranslate"><span class="pre">agb_estimation_cv.html</span></code>) under <span class="guilabel">Output cross-validation regressor performance report</span> to save the report in
+your working directory.</p></li>
+<li><p>The regression model can be optionally saved, e.g. for applying the model again to a dataset.
+Specify output path and file name (e.g. <code class="file docutils literal notranslate"><span class="pre">agb_rfmodel.pkl</span></code>) under <span class="guilabel">Output regressor</span> to save the
+result in your working directory.</p></li>
+<li><p>Specify output path and file name (e.g. <code class="file docutils literal notranslate"><span class="pre">agb_estimation.tif</span></code>)
+under <span class="guilabel">Output regressor layer</span> to save the result in your working directory.</p></li>
+<li><p>Click run to start the Regression Workflow.</p></li>
+</ul>
+</div></blockquote>
+</li>
+</ul>
+<a class="reference internal image-reference" href="../../../_images/ex_b_agb_tutorial_figure_2.png"><img alt="../../../_images/ex_b_agb_tutorial_figure_2.png" src="../../../_images/ex_b_agb_tutorial_figure_2.png" style="width: 100%;" />
+</a>
+<div class="admonition tip">
+<p class="admonition-title">Tip</p>
+<p>All processing options of the <strong>Regression Workflow</strong> that are labeled as [optional] can be disregarded by
+setting the <span class="guilabel">Output</span> to <code class="docutils literal notranslate"><span class="pre">Skip</span> <span class="pre">Output</span></code>.</p>
+</div>
+</section>
+<section id="assess-the-model-performance-for-agb-estimation">
+<h3><span class="section-number">2.3.3. </span>3. Assess the model performance for AGB estimation<a class="headerlink" href="#assess-the-model-performance-for-agb-estimation" title="Link to this heading"></a></h3>
+<ul class="simple">
+<li><p>After running the Regression Workflow, the performance report with scatterplots and statistical measures
+will be opened in your default web browser.</p></li>
+<li><p>Based on the 10-fold cross-validation, you can now access the performance of your model to predict AGB.</p></li>
+</ul>
+<a class="reference internal image-reference" href="../../../_images/ex_b_agb_tutorial_figure_3.png"><img alt="../../../_images/ex_b_agb_tutorial_figure_3.png" src="../../../_images/ex_b_agb_tutorial_figure_3.png" style="width: 100%;" />
+</a>
+</section>
+<section id="visualize-agb-results">
+<h3><span class="section-number">2.3.4. </span>4. Visualize AGB results<a class="headerlink" href="#visualize-agb-results" title="Link to this heading"></a></h3>
+<ul class="simple">
+<li><p>After running the Regression Workflow, all outputs will appear in the Data Sources panel.</p></li>
+<li><p>Close all opened Map/SpectralLibrary Windows. Open <code class="file docutils literal notranslate"><span class="pre">enmap_sonoma.tif</span></code> as an RGB composite of your choice in Map #1.</p></li>
+<li><p>Open the <code class="file docutils literal notranslate"><span class="pre">agb_estimation.tif</span></code> in a new Map View and link to the Map #1. Use the Layer Properties to change the color ramp to white-green (Singleband pseudocolor).</p></li>
+</ul>
+<a class="reference internal image-reference" href="../../../_images/ex_b_agb_tutorial_figure_4.png"><img alt="../../../_images/ex_b_agb_tutorial_figure_4.png" src="../../../_images/ex_b_agb_tutorial_figure_4.png" style="width: 100%;" />
+</a>
+</section>
+<section id="learning-activities">
+<h3><span class="section-number">2.3.5. </span>Learning Activities<a class="headerlink" href="#learning-activities" title="Link to this heading"></a></h3>
+<div class="admonition-learning-activities admonition">
+<p class="admonition-title">Learning Activities</p>
+<ul class="simple">
+<li><p><strong>B1</strong>: What general trends do you see in the biomass estimations? How do they compare to landscape features seen in the EnMAP imagery?</p></li>
+<li><p><strong>B2</strong>: Discuss the accuracy results, both in terms of the statistical measures, as well as the form of the scatterplot and histograms.</p></li>
+</ul>
+</div>
+<div class="line-block">
+<div class="line"><br /></div>
+</div>
+</section>
+</section>
+<section id="exercise-c-compare-agb-estimates-with-the-ndvi">
+<h2><span class="section-number">2.4. </span>Exercise C: Compare AGB estimates with the NDVI<a class="headerlink" href="#exercise-c-compare-agb-estimates-with-the-ndvi" title="Link to this heading"></a></h2>
+<div class="admonition-description admonition">
+<p class="admonition-title">Description</p>
+<p>In this exercise, you will learn how to use the Raster Math application to calculate a NDVI map and
+generate a forest mask based on the NLCD land cover map. Based on the forest area only, you will then
+assess the AGB prediction from Exercise B relative to the NDVI using the Scatter Plot Tool.</p>
+<p>Duration: 30 min</p>
+</div>
+<section id="introduction-to-raster-math">
+<h3><span class="section-number">2.4.1. </span>1. Introduction to Raster Math<a class="headerlink" href="#introduction-to-raster-math" title="Link to this heading"></a></h3>
+<ul>
+<li><p><strong>Raster math</strong> is a powerful raster calculator inspired by the QGIS Raster calculator, the GDAL Raster calculator and ENVI Band Math. In addition to those tools, the EnMAP-Box Raster math calculator supports multi-band arrays, vector layer inputs, multi-line code fragments and metadata handling. In the following sections, you will utilize Raster Math to…</p>
+<blockquote>
+<div><ul class="simple">
+<li><p>to calculate a NDVI map from two bands of our EnMAP imagery,</p></li>
+<li><p>to generate a forest mask from the NLCD land cover map,</p></li>
+<li><p>and to apply a forest mask to both the NDVI and AGB maps.</p></li>
+</ul>
+</div></blockquote>
+</li>
+<li><p>Close all opened Map/Spectral Library Windows. Display <code class="file docutils literal notranslate"><span class="pre">enmap_sonoma.tif</span></code>, <code class="file docutils literal notranslate"><span class="pre">nlcd_sonoma.tif</span></code>
+and <code class="file docutils literal notranslate"><span class="pre">agb_estimation.tif</span></code> in a single or in multiple Map Views.</p></li>
+<li><p>Open the ** Raster Math** application by going to <span class="guilabel">Applications</span> then selecting <span class="guilabel">Raster math</span></p></li>
+<li><p>Raster Math consists of several panels, including the :</p>
+<ul class="simple">
+<li><p><span class="guilabel">Code</span>: text editor to define a single-line expression or a multi-line code fragment for raster calculations on input datasets</p></li>
+<li><p><span class="guilabel">Data sources</span>: list of available datasets to conduct the calculations</p></li>
+</ul>
+</li>
+</ul>
+<a class="reference internal image-reference" href="../../../_images/ex_c_agb_tutorial_figure_1.png"><img alt="../../../_images/ex_c_agb_tutorial_figure_1.png" src="../../../_images/ex_c_agb_tutorial_figure_1.png" style="width: 100%;" />
+</a>
+</section>
+<section id="calculate-ndvi">
+<h3><span class="section-number">2.4.2. </span>2. Calculate NDVI<a class="headerlink" href="#calculate-ndvi" title="Link to this heading"></a></h3>
+<ul>
+<li><p>The Normalized Difference Vegetation Index (NDVI) is a commonly used vegetation index that is correlated with
+both vegetation cover and AGB. The formula for NDVI is:</p>
+<div class="math notranslate nohighlight">
+\[NDVI = \frac{NIR-Red}{NIR+Red}\]</div>
+<p>where NIR is the near-infrared band reflectance (~850nm) and Red is the red band reflectance (~660nm).
+We will now calculate NDVI from the EnMAP imagery using Raster Math.</p>
+</li>
+<li><p>In the Code Editor, define the Red and NIR bands in our EnMAP imagery. These correspond to bands 45 (658 nm) and 71 (847 nm),
+respectively:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">red</span> <span class="o">=</span> <span class="n">enmap_sonoma</span><span class="o">@</span><span class="mi">45</span>
+<span class="n">nir</span> <span class="o">=</span> <span class="n">enmap_sonoma</span><span class="o">@</span><span class="mi">71</span>
+</pre></div>
+</div>
+<p>… then, define the NDVI formula:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">ndvi</span> <span class="o">=</span> <span class="p">(</span><span class="n">nir</span> <span class="o">-</span> <span class="n">red</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="n">nir</span> <span class="o">+</span> <span class="n">red</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>… and, finally, delete the temporary variables used for calculating the NDVI:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="k">del</span> <span class="n">red</span><span class="p">,</span><span class="n">nir</span>
+</pre></div>
+</div>
+</li>
+<li><p>Specify output path and file name (e.g. <code class="file docutils literal notranslate"><span class="pre">ndvi.tif</span></code>) under <span class="guilabel">Output raster layer</span> to save the result in your working directory.</p></li>
+<li><p>Click run to start the calculation. A new raster dataset <code class="file docutils literal notranslate"><span class="pre">ndvi.tif</span></code> will appear in the Data Sources panel.</p></li>
+</ul>
+<a class="reference internal image-reference" href="../../../_images/ex_c_agb_tutorial_figure_2.png"><img alt="../../../_images/ex_c_agb_tutorial_figure_2.png" src="../../../_images/ex_c_agb_tutorial_figure_2.png" style="width: 100%;" />
+</a>
+</section>
+<section id="create-a-forest-mask">
+<h3><span class="section-number">2.4.3. </span>3. Create a forest mask<a class="headerlink" href="#create-a-forest-mask" title="Link to this heading"></a></h3>
+<ul class="simple">
+<li><p>As the model was trained using AGB reference plots from forest areas, only limited inference can be made of the non-forest AGB estimates.
+We will therefore apply a forest mask to our AGB map as well as to the NDVI map. The forest mask will be generated based on the available NLCD land cover map.</p></li>
+<li><p>Below are the NLCD classes and color legend represented in the raster data. We will consider any pixel to be
+forest which is labelled as Deciduous (41), Evergreen (42), or Mixed (43) forest according to the NLCD classification.</p></li>
+</ul>
+<a class="reference internal image-reference" href="../../../_images/ex_c_agb_tutorial_figure_3.png"><img alt="../../../_images/ex_c_agb_tutorial_figure_3.png" src="../../../_images/ex_c_agb_tutorial_figure_3.png" style="width: 100%;" />
+</a>
+<ul>
+<li><p>Open the <strong>Raster Math</strong> application and enter the following code into the code editor to calculate the forest masks:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">forest_mask</span> <span class="o">=</span> <span class="n">nlcd_sonoma</span>
+<span class="n">forest_classes</span> <span class="o">=</span> <span class="p">[</span><span class="mi">42</span><span class="p">,</span> <span class="mi">43</span><span class="p">,</span> <span class="mi">44</span><span class="p">]</span>
+<span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">forest_mask</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]):</span>
+     <span class="k">for</span> <span class="n">y</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">forest_mask</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">2</span><span class="p">]):</span>
+          <span class="k">if</span> <span class="n">forest_mask</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">]</span> <span class="ow">in</span> <span class="n">forest_classes</span><span class="p">:</span>
+              <span class="n">forest_mask</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">]</span> <span class="o">=</span> <span class="mi">0</span>
+          <span class="k">else</span><span class="p">:</span>
+              <span class="n">forest_mask</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">]</span> <span class="o">=</span> <span class="mi">1</span>
+</pre></div>
+</div>
+</li>
+<li><p>Line by line, this</p>
+<ol class="arabic simple">
+<li><p>Copies the NLCD information to a new object we will manipulate to create the mask</p></li>
+<li><p>Creates a list of classes which we consider forest</p></li>
+<li><p>Loops through the x dimension of the raster.</p></li>
+<li><p>Loops through the y dimension of the raster.</p></li>
+<li><p>Check if the element at the current x and y position is in the forest_classes list</p></li>
+<li><p>If it is, set that value to 0</p></li>
+<li><p>Else</p></li>
+<li><p>Set that value to 1</p></li>
+</ol>
+</li>
+<li><p>Specify output path and file name (e.g. <code class="file docutils literal notranslate"><span class="pre">forest_mask.tif</span></code>) under <span class="guilabel">Output raster layer</span> to save the result in your working directory.</p></li>
+<li><p>Click run to start the calculation. A new raster dataset <code class="file docutils literal notranslate"><span class="pre">forest_mask.tif</span></code> will appear in the Data Sources panel. The resulting mask now has a value of 0 for forested pixels, and 1 for non-forested pixels.</p></li>
+</ul>
+<a class="reference internal image-reference" href="../../../_images/ex_c_agb_tutorial_figure_4.png"><img alt="../../../_images/ex_c_agb_tutorial_figure_4.png" src="../../../_images/ex_c_agb_tutorial_figure_4.png" style="width: 100%;" />
+</a>
+</section>
+<section id="apply-the-forest-mask-to-the-agb-estimates">
+<h3><span class="section-number">2.4.4. </span>4. Apply the forest mask to the AGB estimates<a class="headerlink" href="#apply-the-forest-mask-to-the-agb-estimates" title="Link to this heading"></a></h3>
+<ul class="simple">
+<li><p>Open the <strong>Raster Math</strong> application and enter the following code into the code editor to apply the forest mask to the AGB and NDVI images.:</p></li>
+</ul>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">mask</span> <span class="o">=</span> <span class="n">forest_mask</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">bool</span><span class="p">)</span>
+<span class="n">agb_masked</span> <span class="o">=</span> <span class="n">agb_estimation</span>
+<span class="n">agb_masked</span><span class="p">[</span><span class="n">mask</span><span class="p">]</span> <span class="o">=</span> <span class="o">-</span><span class="mi">99</span>
+<span class="n">agb_masked</span><span class="o">.</span><span class="n">setNoDataValue</span><span class="p">(</span><span class="o">-</span><span class="mi">99</span><span class="p">)</span>
+<span class="k">del</span> <span class="n">mask</span>
+</pre></div>
+</div>
+<ul class="simple">
+<li><p>Line by line, this script:</p>
+<ol class="arabic simple">
+<li><p>Sets the mask to a Boolean data type (i.e. True/False). The mask file contains binary values where 0
+indicates forest (i.e. non-masked pixels) and 1 indicates non-forest (i.e. pixels to be ignored).
+In Python, 1 also represents True while 0 represents False, and by setting the datatype to <code class="docutils literal notranslate"><span class="pre">bool</span></code>,
+we explicitly tell Python to treat these values in this manner.</p></li>
+<li><p>Copies the AGB values to a new array.</p></li>
+<li><p>Steps through each value in the new array and sets the value to -99 if the mask value is True.
+In numpy array speak, this line can therefore read: “For each value in <code class="docutils literal notranslate"><span class="pre">agb_masked</span></code>, if the corresponding
+value in <code class="docutils literal notranslate"><span class="pre">forest_mask</span></code> is True (i.e. non-forest), then set that value to -99”. If the mask value is False
+(i.e. forested), nothing will happen, and the biomass value will remain in the array.</p></li>
+<li><p>Sets the no data value for the masked array to -99. This helps the EnMAP-Box to automatically display the
+data correctly, and since it is not a realistic value for both AGB and NDVI, we can safely ignore it.</p></li>
+<li><p>Deletes the temporary variables used for calculating the NDVI.</p></li>
+</ol>
+</li>
+<li><p>Specify output path and file name (e.g. <code class="file docutils literal notranslate"><span class="pre">agb_masked.tif</span></code>) under <span class="guilabel">Output raster layer</span> to save the result in your working directory.</p></li>
+<li><p>Click run to start the calculation. A new raster dataset <code class="file docutils literal notranslate"><span class="pre">agb_masked.tif</span></code> will appear in the Data Sources panel. The resulting raster now displays AGB estimates for forest areas, while any other land cover types are masked.</p></li>
+</ul>
+</section>
+<section id="apply-the-forest-mask-to-the-ndvi">
+<h3><span class="section-number">2.4.5. </span>5. Apply the forest mask to the NDVI<a class="headerlink" href="#apply-the-forest-mask-to-the-ndvi" title="Link to this heading"></a></h3>
+<ul class="simple">
+<li><p>Apply the forest mask to the NDVI by using <strong>Raster Math</strong>.</p></li>
+</ul>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">mask</span> <span class="o">=</span> <span class="n">forest_mask</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">bool</span><span class="p">)</span>
+<span class="n">ndvi_masked</span> <span class="o">=</span> <span class="n">ndvi</span>
+<span class="n">ndvi_masked</span><span class="p">[</span><span class="n">mask</span><span class="p">]</span> <span class="o">=</span> <span class="o">-</span><span class="mi">99</span>
+<span class="n">ndvi_masked</span><span class="o">.</span><span class="n">setNoDataValue</span><span class="p">(</span><span class="o">-</span><span class="mi">99</span><span class="p">)</span>
+<span class="k">del</span> <span class="n">mask</span>
+</pre></div>
+</div>
+<ul class="simple">
+<li><p>Specify output path and file name (e.g. <code class="file docutils literal notranslate"><span class="pre">ndvi_masked.tif</span></code>) under <span class="guilabel">Output raster layer</span> to save the result in your working directory.</p></li>
+<li><p>Click run to start the calculation. A new raster dataset <code class="file docutils literal notranslate"><span class="pre">ndvi_masked.tif</span></code> will appear in the Data Sources panel. The resulting raster now displays the NDVI for forest areas, while any other land cover types are masked.</p></li>
+</ul>
+</section>
+<section id="visualize-agb-vs-ndvi-with-the-scatter-plot-tool">
+<h3><span class="section-number">2.4.6. </span>6. Visualize AGB vs. NDVI with the Scatter Plot tool<a class="headerlink" href="#visualize-agb-vs-ndvi-with-the-scatter-plot-tool" title="Link to this heading"></a></h3>
+<ul class="simple">
+<li><p>Close all Map Views.</p></li>
+<li><p>Open an RGB composite of <code class="file docutils literal notranslate"><span class="pre">enmap_sonoma.tif</span></code> in Map #1.</p></li>
+<li><p>Display <code class="file docutils literal notranslate"><span class="pre">agb_masked.tif</span></code> and <code class="file docutils literal notranslate"><span class="pre">ndvi_masked.tif</span></code> in Map#2 and Map#3, respectively and
+use the Layer Properties to change the color ramp of both maps to white-green. Link all Map Views.</p></li>
+</ul>
+<a class="reference internal image-reference" href="../../../_images/ex_c_agb_tutorial_figure_5.png"><img alt="../../../_images/ex_c_agb_tutorial_figure_5.png" src="../../../_images/ex_c_agb_tutorial_figure_5.png" style="width: 100%;" />
+</a>
+<ul>
+<li><p>To investigate the relationship between estimated AGB and NDVI, we will make use of the EnMAP-Box’s Scatter Plot tool.
+This is one of several tools integrated into the EnMAP-Box to support data visualization and assessment</p></li>
+<li><p>Open the <strong>Scatter Plot</strong> tool by going to <span class="guilabel">Tools</span> then selecting <span class="guilabel">Scatter Plot</span>.</p>
+<blockquote>
+<div><ul class="simple">
+<li><p>Select <code class="file docutils literal notranslate"><span class="pre">agb_masked.tif</span></code> and <em>Band 1</em> for specifying <span class="guilabel">X values</span> and
+<code class="file docutils literal notranslate"><span class="pre">ndvi_masked.tif</span></code> and <em>Band 1</em> for specifying <span class="guilabel">Y values</span>.
+If a selected raster has multiple bands, you would specify the desired band from the dropdown.</p></li>
+<li><p>Click on <span class="guilabel">Apply</span> to visualize the Scatter Plot.</p></li>
+</ul>
+</div></blockquote>
+</li>
+<li><dl class="simple">
+<dt>The <a class="reference internal" href="../../../_images/mIconCollapse.svg"><img alt="mIconCollapse" src="../../../_images/mIconCollapse.svg" style="width: 28px;" /></a> <span class="guilabel">Settings</span> offer different options for visualizing the scatter plot.</dt><dd><ul class="simple">
+<li><p>You may change the <span class="guilabel">Min</span> and <span class="guilabel">Max</span> values, <span class="guilabel">Coloring</span> or <span class="guilabel">Cumulative count cut</span>
+options to improve your visualization.</p></li>
+<li><p>Under <span class="guilabel">Extent</span> you may choose <code class="docutils literal notranslate"><span class="pre">Current</span> <span class="pre">canvas</span></code> or <code class="docutils literal notranslate"><span class="pre">Whole</span> <span class="pre">raster</span></code> to display data of the current map canvas only or to
+display all raster data. Choose <code class="docutils literal notranslate"><span class="pre">Whole</span> <span class="pre">raster</span></code>.</p></li>
+<li><p>Under <span class="guilabel">Accuracy</span> you may choose to display <code class="docutils literal notranslate"><span class="pre">Estimated</span></code> or <code class="docutils literal notranslate"><span class="pre">Actual</span></code>. <code class="docutils literal notranslate"><span class="pre">Actual</span></code> will display all available data, while
+<code class="docutils literal notranslate"><span class="pre">Estimated</span></code> will only display a random subset. For large raster extents, <code class="docutils literal notranslate"><span class="pre">Estimated</span></code> is much faster, and for that reason is the default.
+Leave <span class="guilabel">Accuracy</span> as <code class="docutils literal notranslate"><span class="pre">Estimated</span></code>.</p></li>
+<li><p>Click on <span class="guilabel">Apply</span> to update the Scatter Plot. If Live update is checked, visualization of the scatter plot will be automatically updated.</p></li>
+</ul>
+</dd>
+</dl>
+</li>
+<li><p>The <a class="reference internal" href="../../../_images/mIconCollapse.svg"><img alt="mIconCollapse" src="../../../_images/mIconCollapse.svg" style="width: 28px;" /></a> <span class="guilabel">Analytics</span> offers options to assess the relationship between x and y values.</p>
+<ul class="simple">
+<li><p>The <span class="guilabel">1:1 line</span> represents the linear 1:1 relationship between the two variables of the same unit if they were perfectly correlated.</p></li>
+<li><p>The <span class="guilabel">Fitted line</span> represents the linear regression line fitted between the actual data from the two variables.
+The linear regression function, the coefficient of determination (r^2) and the Root Mean Squared Error (rmse) will
+be additionally displayed. Activate the <em>Min-max line</em> by checking the box to its left.</p></li>
+</ul>
+</li>
+</ul>
+<a class="reference internal image-reference" href="../../../_images/ex_c_agb_tutorial_figure_6.png"><img alt="../../../_images/ex_c_agb_tutorial_figure_6.png" src="../../../_images/ex_c_agb_tutorial_figure_6.png" style="width: 100%;" />
+</a>
+</section>
+<section id="id15">
+<h3><span class="section-number">2.4.7. </span>Learning Activities<a class="headerlink" href="#id15" title="Link to this heading"></a></h3>
+<div class="admonition-learning-activities admonition">
+<p class="admonition-title">Learning Activities</p>
+<ul class="simple">
+<li><p><strong>C1</strong>: Why was it necessary to mask the AGB results?</p></li>
+<li><p><strong>C2</strong>: What relationships can you see between AGB and NDVI? Do these relationships hold true if you look at
+the un-masked AGB and NDVI maps?</p></li>
+<li><p><strong>C3</strong>: Given the relationships between AGB and NDVI, do you think NDVI could be used to map AGB?
+What limitations would you expect from such a model?</p></li>
+</ul>
+</div>
+</section>
+</section>
+<section id="additional-exercises">
+<h2><span class="section-number">2.5. </span>Additional Exercises<a class="headerlink" href="#additional-exercises" title="Link to this heading"></a></h2>
+<div class="admonition-learning-activities admonition">
+<p class="admonition-title">Learning Activities</p>
+<ul class="simple">
+<li><p><strong>AE1</strong>: Use the <strong>Image Statistics</strong> tool in the <span class="guilabel">Tools</span> menu to look at the band statistics for the
+biomass predictions both with and without the tree mask applied.</p></li>
+<li><p><strong>AE2</strong>: Because we randomly subsetted the training data prior to model training, the performance of the model
+has an element of uncertainty to it. To better understand this, rerun the regression workflow 3-5 times. Then use
+the <strong>Raster Math</strong> tool to calculate the average estimate and variance. How does running the regression in such an
+ensemble approach affect the results? What is the spatial pattern of variation in estimates?</p></li>
+<li><p><strong>AE3</strong>: Rerun regression (Exercise B) using NDVI as the input rather than the hyperspectral imagery.</p></li>
+</ul>
+</div>
+</section>
+</section>
+
+
+           </div>
+          </div>
+          <!--Thanks to https://stackoverflow.com/questions/5585250/how-can-i-add-a-custom-footer-to-sphinx-documentation-restructuredtext -->
+<footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
+        <a href="../urban_unmixing/tutorial.html" class="btn btn-neutral float-left" title="1. Regression-based unmixing of urban land cover" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="../ocean_colour/onns.html" class="btn btn-neutral float-right" title="3. Ocean Colour analysis with ONNS" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; Copyright 2018-2025, Andreas Janz, Benjamin Jakimow,
+Fabian Thiel, Aryan Goswami, Sebastian van der Linden, Patrick Hostert.</p>
+  </div>
+
+  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
+    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
+    provided by <a href="https://readthedocs.org">Read the Docs</a>.
+
+<!-- your html code here -->
+<p>
+    Sidebar image credits: ESA adapted-<a href="https://www.esa.int/ESA_Multimedia/Images/2017/05/Amsterdam_Netherlands" target="_blank">Amsterdam</a>,
+    ESA adapted-<a href="https://www.esa.int/ESA_Multimedia/Images/2019/01/Uruguay_River_wetlands" target="_blank">Uruguay River wetlands</a>,
+    EUSI/ESA adapted-<a href="https://www.esa.int/ESA_Multimedia/Images/2012/03/Algerian_sands" target="_blank">Algerian Sands</a>,
+    ESA adapted-<a href="https://www.esa.int/ESA_Multimedia/Images/2012/05/Kenya_Tanzania_Uganda" target="_blank">Kenya, Tanzania, Uganda</a> |
+    <a href="https://creativecommons.org/licenses/by-sa/3.0/igo/">CC BY-SA 3.0 IGO</a>
+</p>
+
+
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script>
+
+</body>
+</html>

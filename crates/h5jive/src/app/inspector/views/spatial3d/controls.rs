@@ -51,6 +51,8 @@ impl App {
             ui.text("Empty dataset");
             return;
         }
+        let is_rgb = self.session.files[selection.file].derived_semantics(&selection.path)
+            == Some(h5jive_data::DerivedSemantics::Rgb);
         let height = (ui.content_region_avail()[1] - self.pane.volume.footer_height)
             .max(self.settings.panel_min_height);
         let origin = ui.cursor_screen_pos();
@@ -59,7 +61,7 @@ impl App {
             .size([0.0, height])
             .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
             .build(ui, || {
-                self.draw_volume_canvas(ui, plot_ui, &selection, &shape);
+                self.draw_volume_canvas(ui, plot_ui, &selection, &shape, is_rgb);
             });
         let footer_start = ui.cursor_pos_y();
         let width = ui.content_region_avail()[0];
@@ -72,7 +74,7 @@ impl App {
             button_width,
             260.0,
         ) {
-            self.draw_volume_controls(ui, &shape);
+            self.draw_volume_controls(ui, &shape, is_rgb);
             if columns.stacked {
                 ui.table_next_row();
             }
@@ -91,7 +93,7 @@ impl App {
                 &mut self.pane.volume.applied_slice,
             )
             .pending()
-                || self.pane.volume.draft_opacity != self.pane.volume.opacity;
+                || (!is_rgb && self.pane.volume.draft_opacity != self.pane.volume.opacity);
             let special_height = 2.0 * 26.0 + 24.0 + 2.0 * ui.clone_style().item_spacing()[1];
             let update_height = self.settings.update_button_height.max(special_height + 4.0);
             if draw_update_button_with_height(ui, &self.settings, pending, update_height) {
@@ -100,7 +102,9 @@ impl App {
                     &mut self.pane.volume.applied_slice,
                 )
                 .apply();
-                self.pane.volume.opacity = self.pane.volume.draft_opacity;
+                if !is_rgb {
+                    self.pane.volume.opacity = self.pane.volume.draft_opacity;
+                }
                 if slice_changed {
                     self.pane.volume.cache = None;
                     self.pane.volume.overview_cache = None;
@@ -115,11 +119,11 @@ impl App {
         self.pane.volume.footer_height = (ui.cursor_pos_y() - footer_start).max(1.0);
     }
 
-    fn draw_volume_controls(&mut self, ui: &Ui, shape: &[usize]) {
+    fn draw_volume_controls(&mut self, ui: &Ui, shape: &[usize], is_rgb: bool) {
         let Some(mut slice) = self.pane.volume.draft_slice.clone() else {
             return;
         };
-        if (2..=3).contains(&shape.len()) {
+        if !is_rgb && (2..=3).contains(&shape.len()) {
             let mut hidden_enabled = slice.hidden.is_some();
             if ui.checkbox(
                 "Pin a hidden axis##volume_hidden_toggle",
@@ -135,6 +139,7 @@ impl App {
             );
         }
         let visible_count = slice.visible_count();
+        let show_hidden_slot = !is_rgb && slice.hidden.is_some();
         let labels = control_axis_options(&self.pane.coordinate_controls, shape);
         let controls_width = ui.content_region_avail()[0].max(1.0);
         let select_width = (controls_width * 0.38)
@@ -147,8 +152,8 @@ impl App {
                 TableColumnFlags::NONE,
                 (controls_width - select_width - PANEL_GAP).max(1.0),
             );
-            for slot in 0..visible_count + usize::from(slice.hidden.is_some()) {
-                let hidden_slot = slot == visible_count;
+            for slot in 0..visible_count + usize::from(show_hidden_slot) {
+                let hidden_slot = show_hidden_slot && slot == visible_count;
                 let mut selected = if hidden_slot {
                     slice.hidden.unwrap()
                 } else {
@@ -162,15 +167,27 @@ impl App {
                     ["X", "Y", "Z"][slot]
                 });
                 ui.same_line_with_spacing(0.0, PANEL_GAP);
-                ui.set_next_item_width(ui.content_region_avail()[0].max(1.0));
-                if ui.combo_simple_string(format!("##volume_axis_{slot}"), &mut selected, &labels) {
-                    assign_volume_axis(&mut slice, slot, selected);
+                if is_rgb {
+                    ui.text(control_axis_name(&self.pane.coordinate_controls, selected));
+                } else {
+                    ui.set_next_item_width(ui.content_region_avail()[0].max(1.0));
+                    if ui.combo_simple_string(
+                        format!("##volume_axis_{slot}"),
+                        &mut selected,
+                        &labels,
+                    ) {
+                        assign_volume_axis(&mut slice, slot, selected);
+                    }
                 }
                 item_tip(
                     ui,
                     self.settings.tutorial_tips,
                     control_axis_tip(&self.pane.coordinate_controls, selected),
-                    "Choose which dataset dimension maps to this view axis.",
+                    if is_rgb {
+                        "RGB composites keep their row and column axes planar."
+                    } else {
+                        "Choose which dataset dimension maps to this view axis."
+                    },
                 );
                 ui.table_next_column();
                 if hidden_slot {
@@ -200,6 +217,9 @@ impl App {
             }
         }
         self.pane.volume.draft_slice = Some(slice);
+        if is_rgb {
+            return;
+        }
         let mut opacity_position = self.pane.volume.draft_opacity.sqrt();
         let available = ui.content_region_avail()[0].max(1.0);
         let label_width = ui.calc_text_size("Normal opacity 0.000")[0];

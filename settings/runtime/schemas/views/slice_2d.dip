@@ -1,5 +1,39 @@
 ?descr "Two-dimensional array slice and color mapping settings."
 ?rationale "Controls the visible cells and numeric-to-color mapping for 2D slices."
+spectral
+  ?descr "Automatic virtual spectral recipes and RGB display defaults. No derived files are written."
+  enabled bool = true
+    ?descr "Add virtual RGB entries to supported spectral cubes when opening a file."
+
+  normalized_difference bool = true
+    ?descr "Also add (NIR - red)/(NIR + red) when both wavelengths are available; this is NDVI for reflectance inputs."
+
+  red_wavelength float = 658 nm
+    !condition (all_finite({.}) && {.} > 0 nm)
+
+  green_wavelength float = 569 nm
+    !condition (all_finite({.}) && {.} > 0 nm)
+
+  blue_wavelength float = 479 nm
+    !condition (all_finite({.}) && {.} > 0 nm)
+
+  nir_wavelength float = 847 nm
+    !condition (all_finite({.}) && {.} > 0 nm)
+
+  wavelength_tolerance float = 30 nm
+    ?descr "Maximum difference between a preset wavelength and an available band center; missing matches require manual selection."
+    !condition (all_finite({.}) && {.} >= 0 nm)
+
+  lower_percentile float = 2 %
+    !condition (all_finite({.}) && {.} >= 0 % && {.} < {.upper_percentile})
+
+  upper_percentile float = 98 %
+    !condition (all_finite({.}) && {.} > {.lower_percentile} && {.} <= 100 %)
+
+  gamma float = 1.0
+    ?descr "RGB display exponent uses 1/gamma after independent percentile stretches."
+    !condition (all_finite({.}) && {.} >= 0.1 && {.} <= 5.0)
+
 colormap str = "viridis"
   ?descr "Deprecated compatibility setting; select the active data colormap from Appearance > Data colors."
   !options ["theme", "viridis", "grayscale"]

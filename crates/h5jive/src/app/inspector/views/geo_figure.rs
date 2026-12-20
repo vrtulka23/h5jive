@@ -2,6 +2,7 @@ use super::super::*;
 use super::figure_layout::FigureLegendGeometry;
 
 pub(crate) struct GeoSource {
+    pub(crate) rgb: bool,
     pub(crate) selection: Selection,
     pub(crate) shape: Vec<usize>,
     pub(crate) geolocation: Geolocation,
@@ -332,7 +333,7 @@ impl App {
     pub(crate) fn selected_geo_source(&mut self) -> Option<GeoSource> {
         let selection = self.session.selection.clone()?;
         let entry = find_entry(&self.session.files[selection.file].tree, &selection.path)?;
-        let shape = match &entry.kind {
+        let mut shape = match &entry.kind {
             Kind::Dataset {
                 shape,
                 numeric: true,
@@ -355,12 +356,21 @@ impl App {
                 .tree_geolocation_cache
                 .insert(cache_key.clone(), result.ok().flatten());
         }
-        let geolocation = self
+        let mut geolocation = self
             .dataset
             .tree_geolocation_cache
             .get(&cache_key)
             .cloned()
             .flatten()?;
+        let rgb = self.session.files[selection.file].derived_semantics(&selection.path)
+            == Some(h5jive_data::DerivedSemantics::Rgb);
+        if rgb {
+            shape.remove(0);
+            if let Some(projected) = geolocation.projected.as_mut() {
+                projected.x_axis = projected.x_axis.checked_sub(1)?;
+                projected.y_axis = projected.y_axis.checked_sub(1)?;
+            }
+        }
         let has_pixel_bounds = geolocation.projected.as_ref().is_some_and(|projected| {
             (projected.x_bounds.is_some() && projected.y_bounds.is_some())
                 || geolocation.deduce_bounds
@@ -377,6 +387,7 @@ impl App {
             .and_then(|metadata| metadata.units);
         let longitude_unit = coordinate_display_unit(longitude_unit.as_deref());
         Some(GeoSource {
+            rgb,
             selection,
             shape,
             geolocation,
@@ -485,6 +496,12 @@ impl App {
             .map(|(_, plane)| Arc::clone(plane));
         let generation = GenerationToken::capture(&self.pane.geo.map_load_generation);
         let encoding = key.version.encoding;
+        let rgb_stretch = [
+            self.settings.spectral.lower,
+            self.settings.spectral.upper,
+            self.settings.spectral.gamma,
+        ];
+        let rgb_fill = self.settings.data_colors().fill;
         self.pane
             .geo
             .map_job
@@ -501,7 +518,8 @@ impl App {
                         (shape[0], shape[1])
                     };
                     let single_time = shape.len() == 2 || shape[0] == 1 || time.is_some();
-                    let cacheable = single_time
+                    let cacheable = file.derived_recipe(&path).is_none()
+                        && single_time
                         && rows
                             .checked_mul(columns)
                             .is_some_and(|count| count <= MAX_PLANE_CELLS);
@@ -527,7 +545,17 @@ impl App {
                                 .spectral(spectral)
                                 .preview(true)
                                 .encoding(encoding);
-                        if let Ok(preview) = load_map_data(&file, &request) {
+                        if let Ok(mut preview) =
+                            load_map_data_with_cancel(&file, &request, &cancelled)
+                        {
+                            crate::rendering::rgb::color_rgb_map(
+                                &mut preview,
+                                rgb_stretch[0],
+                                rgb_stretch[1],
+                                rgb_stretch[2],
+                                rgb_fill,
+                                &cancelled,
+                            )?;
                             if !progress(preview) {
                                 return Err("Map request cancelled".into());
                             }
@@ -559,11 +587,19 @@ impl App {
                         .time(time)
                         .spectral(spectral)
                         .encoding(encoding);
-                    let data = if let Some(decoded) = plane.as_deref() {
-                        load_map_data(&file, &request.radiance(decoded))?
+                    let mut data = if let Some(decoded) = plane.as_deref() {
+                        load_map_data_with_cancel(&file, &request.radiance(decoded), &cancelled)?
                     } else {
-                        load_map_data(&file, &request)?
+                        load_map_data_with_cancel(&file, &request, &cancelled)?
                     };
+                    crate::rendering::rgb::color_rgb_map(
+                        &mut data,
+                        rgb_stretch[0],
+                        rgb_stretch[1],
+                        rgb_stretch[2],
+                        rgb_fill,
+                        &cancelled,
+                    )?;
                     Ok((data, plane))
                 })()
             });
@@ -669,10 +705,14 @@ pub(super) fn draw_geo_figure_legend(
     value_units: Option<&str>,
     state: &mut ColorbarState,
     resolved: &mut ResolvedColorRange,
+    rgb: bool,
     logarithmic: &mut bool,
     exporting: bool,
     settings: &Settings,
 ) -> bool {
+    if rgb {
+        return false;
+    }
     draw_colorbar(
         ui,
         ColorbarDrawContext {
@@ -746,6 +786,7 @@ fn format_geo_coordinate(value: f64, unit: Option<&str>) -> String {
 
 fn geo_nearest_tooltip_text(
     nearest: Option<(f32, f32, f64, Option<SpecialValue>)>,
+    rgb: Option<[f64; 3]>,
     heading: &str,
     source: Option<&GeoSource>,
     label_metadata: &DatasetLabelMetadata,
@@ -754,13 +795,19 @@ fn geo_nearest_tooltip_text(
     let (latitude, longitude, value, special) = nearest?;
     let latitude_unit = source.and_then(|source| source.latitude_unit.as_deref());
     let longitude_unit = source.and_then(|source| source.longitude_unit.as_deref());
+    let value_text = rgb.map_or_else(
+        || format_value(value, settings.display_decimals),
+        |values| {
+            format!(
+                "R {}, G {}, B {}",
+                format_value(values[0], settings.display_decimals),
+                format_value(values[1], settings.display_decimals),
+                format_value(values[2], settings.display_decimals)
+            )
+        },
+    );
     let tooltip = label_metadata
-        .hover_value(
-            heading,
-            &format_value(value, settings.display_decimals),
-            special,
-            settings,
-        )
+        .hover_value(heading, &value_text, special, settings)
         .position(
             "Longitude",
             &format_geo_coordinate(f64::from(longitude), longitude_unit),
@@ -776,6 +823,7 @@ pub(super) fn show_geo_nearest_tooltip(
     hover_tip: &mut HoverTooltipState,
     ui: &Ui,
     nearest: Option<(f32, f32, f64, Option<SpecialValue>)>,
+    rgb: Option<[f64; 3]>,
     heading: &str,
     figure_hovered: bool,
     hovered_pics: bool,
@@ -786,7 +834,7 @@ pub(super) fn show_geo_nearest_tooltip(
     let text = if hovered_pics {
         None
     } else {
-        geo_nearest_tooltip_text(nearest, heading, source, label_metadata, settings)
+        geo_nearest_tooltip_text(nearest, rgb, heading, source, label_metadata, settings)
     };
     show_hover_tip(
         hover_tip,
@@ -888,6 +936,7 @@ mod tests {
 
     fn satellite_source() -> GeoSource {
         GeoSource {
+            rgb: false,
             selection: Selection {
                 file: 0,
                 path: "/radiance".into(),
@@ -939,6 +988,7 @@ mod tests {
         };
         let text = geo_nearest_tooltip_text(
             Some((52.1, 13.2, 283.15, None)),
+            None,
             "Mean map cell",
             Some(&satellite_source()),
             &metadata,
@@ -951,6 +1001,7 @@ mod tests {
         );
         let special = geo_nearest_tooltip_text(
             Some((52.1, 13.2, f64::NAN, Some(SpecialValue::Nan))),
+            None,
             "Map point",
             Some(&satellite_source()),
             &metadata,
@@ -972,6 +1023,7 @@ mod tests {
         source.longitude_unit = Some("km".into());
         let text = geo_nearest_tooltip_text(
             Some((52.1, 13.2, 1.0, None)),
+            None,
             "Map point",
             Some(&source),
             &metadata,
@@ -983,6 +1035,7 @@ mod tests {
         source.longitude_unit = None;
         let text = geo_nearest_tooltip_text(
             Some((52.1, 13.2, 1.0, None)),
+            None,
             "Map point",
             Some(&source),
             &metadata,
@@ -1011,6 +1064,7 @@ mod tests {
     #[test]
     fn geo_hover_heading_distinguishes_sampled_and_mean_cells() {
         let map_data = |aggregated, sampled, preview| MapData {
+            rgb_samples: None,
             points: Vec::new(),
             ranges: ColorRanges::default(),
             aggregated,

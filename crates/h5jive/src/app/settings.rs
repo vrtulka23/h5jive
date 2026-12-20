@@ -1253,7 +1253,29 @@ impl ViewerValues<'_> {
     }
 }
 
+#[derive(Clone, Debug)]
+pub(super) struct SpectralSettings {
+    pub(super) enabled: bool,
+    pub(super) normalized_difference: bool,
+    pub(super) wavelengths: [f64; 4], // red, green, blue, NIR in nm
+    pub(super) tolerance: f64,
+    pub(super) lower: f64,
+    pub(super) upper: f64,
+    pub(super) gamma: f64,
+}
+
+impl SpectralSettings {
+    pub(super) fn options(&self) -> Option<h5jive_data::SpectralDefaults> {
+        self.enabled.then_some(h5jive_data::SpectralDefaults {
+            wavelengths: self.wavelengths,
+            tolerance: self.tolerance,
+            normalized_difference: self.normalized_difference,
+        })
+    }
+}
+
 pub(super) struct Settings {
+    pub(super) spectral: SpectralSettings,
     pub(super) tutorial_tips: bool,
     pub(super) show_hidden_files: bool,
     pub(super) update_check_on_startup: bool,
@@ -1953,6 +1975,21 @@ impl Settings {
             table_value_column_width: values.pixels("views.data.table.value_column_width")?,
             table_scrollbar_padding: values.pixels("views.data.table.scrollbar_padding")?,
             heatmap_cell_size: values.pixels("views.slice_2d.cell_size")?,
+            spectral: SpectralSettings {
+                enabled: values.boolean("views.slice_2d.spectral.enabled")?,
+                normalized_difference: values
+                    .boolean("views.slice_2d.spectral.normalized_difference")?,
+                wavelengths: [
+                    values.decimal("views.slice_2d.spectral.red_wavelength")?,
+                    values.decimal("views.slice_2d.spectral.green_wavelength")?,
+                    values.decimal("views.slice_2d.spectral.blue_wavelength")?,
+                    values.decimal("views.slice_2d.spectral.nir_wavelength")?,
+                ],
+                tolerance: values.decimal("views.slice_2d.spectral.wavelength_tolerance")?,
+                lower: values.decimal("views.slice_2d.spectral.lower_percentile")?,
+                upper: values.decimal("views.slice_2d.spectral.upper_percentile")?,
+                gamma: values.decimal("views.slice_2d.spectral.gamma")?,
+            },
             heatmap_range_preference,
             heatmap_value_min,
             heatmap_value_max,

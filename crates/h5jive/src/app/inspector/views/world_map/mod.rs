@@ -512,6 +512,7 @@ impl App {
         )
         .build();
         let mut nearest: Option<(&MapPoint, f32)> = None;
+        let mut nearest_rgb = None;
         let map_data = self.visible_geo_data(key.as_ref());
         let mut log_scale = self.pane.geo.map_log_scale;
         let map_auto_range = map_data
@@ -536,7 +537,7 @@ impl App {
             let filled_footprints = options.pixel_style == 2;
             let draw_points = || {
                 for special_pass in [false, true] {
-                    for point in data.points.iter().step_by(stride) {
+                    for (point_index, point) in data.points.iter().enumerate().step_by(stride) {
                         if !options.scan_filter.allows(point.scan_direction) {
                             continue;
                         }
@@ -646,6 +647,10 @@ impl App {
                             ) {
                                 if nearest.is_none_or(|(_, previous)| distance <= previous) {
                                     nearest = Some((point, distance));
+                                    nearest_rgb = data
+                                        .rgb_samples
+                                        .as_ref()
+                                        .map(|samples| samples.values[point_index]);
                                 }
                             }
                         }
@@ -706,7 +711,11 @@ impl App {
         );
         if map_ok {
             let legend = layout.legend_geometry(encoding_supported, exporting);
-            export_legend_rect = Some(legend.export_rect);
+            export_legend_rect = if source.as_ref().is_some_and(|source| source.rgb) {
+                None
+            } else {
+                Some(legend.export_rect)
+            };
             draw_geo_figure_legend(
                 ui,
                 "world",
@@ -714,6 +723,7 @@ impl App {
                 value_units.as_deref(),
                 &mut self.pane.geo.map_colorbar,
                 &mut resolved,
+                source.as_ref().is_some_and(|source| source.rgb),
                 &mut log_scale,
                 exporting,
                 &self.settings,
@@ -722,6 +732,7 @@ impl App {
                 &mut self.pane.hover_tip,
                 ui,
                 nearest,
+                nearest_rgb,
                 hover_heading,
                 hovered && !exporting,
                 hovered_pics,

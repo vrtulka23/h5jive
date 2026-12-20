@@ -15,6 +15,7 @@ failed checks and incomplete coverage.
 | GeoTIFF and TIFF 1 | 9 scoped requirements for read-only detection, sample decoding, affine/GeoKey georeferencing, WGS 84 geographic/UTM/Transverse Mercator, virtual `Derived` coordinate arrays, nodata, no-CRS fallback, and edit rejection | [GeoTIFF coverage, exact tests, and independent GDAL/libtiff check](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/geotiff-1) |
 | ENVI raster 1 | 9 scoped requirements for standalone BSQ/BIL/BIP headers, sample types, offsets, ignore values, map-info/coordinate-string georeferencing, virtual `Derived` coordinate/spectral arrays, Arbitrary fallback, and read-only edits | [ENVI coverage, exact tests, and independent GDAL check](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/envi-raster-1) |
 | Scientific numeric contract 1 | Seven implemented requirements for stored-space validity, exact integer masks, default fills, and physical export encoding | [Numeric contract and exact tests](https://github.com/vrtulka23/h5jive/tree/main/conformance/scientific/numeric) |
+| Virtual derived-dataset contract | Eight implemented requirements for canonical recipes, on-demand physical reads, RGB stretch, planar 3D rendering, and collocation, normalized difference, spectral matching, and geolocation transformations | [Derived-dataset contract and exact tests](https://github.com/vrtulka23/h5jive/tree/main/conformance/scientific/derived) |
 | Reproducible export provenance | Five required provenance invariants covering version, revision, timestamp, selection, per-source SHA-256 identity, mode-specific settings, and real-product validation | [Provenance contract and independent check](https://github.com/vrtulka23/h5jive/tree/main/conformance/scientific/reproducibility) |
 | Independent reference validation | Six required invariants covering high-offset statistics, deterministic sampling, committed real-product statistics/exports, and GOME-2 discovery | [Reference-validation contract and independent ncdump check](https://github.com/vrtulka23/h5jive/tree/main/conformance/scientific/reference-validation) |
 
@@ -70,6 +71,7 @@ python3 -m venv conformance/independent/ioos/.venv
 conformance/independent/ioos/.venv/bin/python -m pip install \
   -r conformance/independent/ioos/requirements.txt
 python3 conformance/verify.py scientific-numeric
+python3 conformance/verify.py scientific-derived
 python3 conformance/verify.py scientific-reproducibility
 python3 conformance/verify.py scientific-reference-validation
 python3 conformance/verify.py cf-1.13

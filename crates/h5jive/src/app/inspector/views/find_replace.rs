@@ -134,6 +134,7 @@ impl App {
         let path = self.session.file_paths[dialog.selection.file].clone();
         let dataset = dialog.selection.path.clone();
         let options = OpenOptions {
+            spectral: None,
             max_depth: self.settings.tree_max_depth,
             max_objects: self.settings.tree_max_objects,
         };

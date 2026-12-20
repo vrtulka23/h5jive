@@ -183,7 +183,13 @@ settings change their initial state or advanced behavior.
 | `viewer.views.profiles_1d.invert_value_axis` | `false` | Draw profile values from top to bottom instead of bottom-left origin |
 | `viewer.views.slice_2d.invert_row_axis` | `true` | Row 0 at the top; set `false` for a bottom-left origin |
 | `viewer.views.slice_2d.colorbar_range_drag` | `true` | Show draggable colorbar range handles; set `false` to hide them |
-| `viewer.views.spatial_3d.preview_max_voxels` | schema default | Voxel preview budget, subject to the compiled resource ceiling |
+| `viewer.views.slice_2d.spectral.enabled` | `true` | Automatically add virtual derived RGB and normalized-difference entries for supported spectral cubes |
+| `viewer.views.slice_2d.spectral.normalized_difference` | `true` | Add a virtual normalized-difference entry when the NIR and red bands match |
+| `viewer.views.slice_2d.spectral.red_wavelength` / `green_wavelength` / `blue_wavelength` / `nir_wavelength` | `658` / `569` / `479` / `847` nm | Preset band-center wavelengths used for automatic spectral matching |
+| `viewer.views.slice_2d.spectral.wavelength_tolerance` | `30 nm` | Maximum difference between a preset wavelength and an available band center |
+| `viewer.views.slice_2d.spectral.lower_percentile` / `upper_percentile` | `2 %` / `98 %` | Per-channel RGB display stretch percentiles over jointly valid samples |
+| `viewer.views.slice_2d.spectral.gamma` | `1.0` | RGB display exponent; values are raised to `1/gamma` after clamping |
+| `viewer.views.spatial_3d.preview_max_voxels` | schema default | Scalar voxel or planar RGB sample preview budget, subject to the compiled resource ceiling |
 | `viewer.views.spatial_3d.hover_tooltip` | `true` | Show the structured voxel hover tooltip |
 | `viewer.views.spatial_3d.axis_tick_length` | `7` | Inward screen-space tick length in logical pixels |
 | `viewer.views.spatial_3d.axis_label_gap` | `6` | Minimum gap between axis names and measured labels in logical pixels |
@@ -212,14 +218,25 @@ Adaptive follows zoom; Fixed keeps the requested percentage of native detail.
 When a compiled ceiling caps full resolution, the slider stops at the highest
 available percentage.
 
+Virtual derived datasets are read-only and session-scoped; they are never
+written to the file. Automatic RGB and normalized-difference entries use the
+`viewer.views.slice_2d.spectral` settings above, and RGB display stretches are
+presentation-only. In the 3D projection, RGB composites use the same stretch and
+fill color but load through `viewer.views.spatial_3d.preview_max_voxels` and the
+3D Adaptive/Fixed resolution policy. See
+[Virtual derived datasets](methodologies.md#virtual-derived-datasets) for the
+matching rules, limitations, and on-demand evaluation policy.
+
 The colorbar range selector shared by the 2D slice, 3D projection, flat map, and
-globe uses `viewer.views.slice_2d.range_mode` (`auto`, `quart`, or `fixed`) and
-the stored custom bounds in `value_min` and `value_max`. `quart` reuses the same
-whole-dataset statistics as the Statistics tab and may be approximate for large
-datasets; `fixed` uses the configured custom numeric bounds. Mode choices are
-local to each view and reset to **Auto** when the selected dataset changes, is
-reloaded, or is cleared. Dragging colorbar handles is controlled by
-`viewer.views.slice_2d.colorbar_range_drag`. See [Methodologies](methodologies.md).
+globe for scalar datasets uses `viewer.views.slice_2d.range_mode` (`auto`, `quart`,
+or `fixed`) and the stored custom bounds in `value_min` and `value_max`. `quart`
+reuses the same whole-dataset statistics as the Statistics tab and may be
+approximate for large datasets; `fixed` uses the configured custom numeric
+bounds. Mode choices are local to each view and reset to **Auto** when the
+selected dataset changes, is reloaded, or is cleared. Dragging colorbar handles
+is controlled by `viewer.views.slice_2d.colorbar_range_drag`. Virtual RGB
+composites omit the scalar colorbar and use the per-channel percentile stretch.
+See [Methodologies](methodologies.md).
 
 3D ticks use a constant inward screen-space length, controlled by
 `viewer.views.spatial_3d.axis_tick_length`. Tick labels stay immediately on the

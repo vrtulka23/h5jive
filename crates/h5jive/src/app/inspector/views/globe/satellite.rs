@@ -1038,6 +1038,7 @@ mod tests {
 
     fn test_source() -> GeoSource {
         GeoSource {
+            rgb: false,
             selection: Selection {
                 file: 0,
                 path: "/radiance".into(),

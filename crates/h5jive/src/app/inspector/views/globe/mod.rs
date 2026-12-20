@@ -1083,13 +1083,14 @@ impl App {
         let map_ok = matches!(map_data, Some(Ok(_)));
         let map_error = map_data.and_then(|result| result.as_ref().err()).cloned();
         let mut nearest: Option<(&MapPoint, f32)> = None;
+        let mut nearest_rgb = None;
         let mut export_legend_rect = None;
         if let Some(Ok(data)) = map_data {
             let stride = geo_point_stride(data.points.len(), max_points);
             let dense = data.points.len().div_ceil(stride) > DENSE_GEO_POINT_THRESHOLD;
             let filled_footprints = options.pixel_style == 2;
             let draw_points = || {
-                for point in data.points.iter().step_by(stride) {
+                for (point_index, point) in data.points.iter().enumerate().step_by(stride) {
                     if !options.scan_filter.allows(point.scan_direction) {
                         continue;
                     }
@@ -1192,6 +1193,10 @@ impl App {
                         ) {
                             if nearest.is_none_or(|(_, old)| distance <= old) {
                                 nearest = Some((point, distance));
+                                nearest_rgb = data
+                                    .rgb_samples
+                                    .as_ref()
+                                    .map(|samples| samples.values[point_index]);
                             }
                         }
                     }
@@ -1335,7 +1340,11 @@ impl App {
         );
         if map_ok {
             let legend = layout.legend_geometry(encoding_supported, exporting);
-            export_legend_rect = Some(legend.export_rect);
+            export_legend_rect = if source.as_ref().is_some_and(|source| source.rgb) {
+                None
+            } else {
+                Some(legend.export_rect)
+            };
             draw_geo_figure_legend(
                 ui,
                 "globe",
@@ -1343,6 +1352,7 @@ impl App {
                 value_units.as_deref(),
                 &mut self.pane.geo.globe_colorbar,
                 &mut resolved,
+                source.as_ref().is_some_and(|source| source.rgb),
                 &mut log_scale,
                 exporting,
                 &self.settings,
@@ -1351,6 +1361,7 @@ impl App {
                 &mut self.pane.hover_tip,
                 ui,
                 nearest,
+                nearest_rgb,
                 hover_heading,
                 hovered && !exporting,
                 hovered_pics,
@@ -1448,6 +1459,7 @@ mod centering_tests {
 
     fn point(longitude: f32, latitude: f32) -> MapPoint {
         MapPoint {
+            rgb: None,
             longitude,
             latitude,
             value: 1.0,

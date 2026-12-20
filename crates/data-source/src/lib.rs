@@ -24,6 +24,7 @@ pub mod cf;
 mod crs;
 mod dataset_content;
 mod dataset_operations;
+mod derived;
 mod dipl_data_pattern;
 mod enmap;
 mod envi;
@@ -49,6 +50,9 @@ pub use dataset_content::{compare_dataset_contents, DatasetContentComparison};
 pub use dataset_operations::{
     execute_dataset_operation, AxisRange, DatasetOperation, DatasetOperationRequest,
     DatasetOutputTarget,
+};
+pub use derived::{
+    nearest_spectral_band, DerivedPlan, DerivedRecipe, DerivedSemantics, SpectralDefaults,
 };
 pub use dipl_data_pattern::{
     check_dipl_data_pattern_with_snt, extract_classic_netcdf_data_pattern,
@@ -237,6 +241,7 @@ fn file_format_from_netcdf(format: NcFormat) -> FileFormat {
 }
 
 pub struct File {
+    derived: Vec<DerivedRecipe>,
     inner: Backend,
     source_path: PathBuf,
     region_datasets: RefCell<Vec<(String, H5Dataset)>>,
@@ -247,12 +252,14 @@ pub struct File {
 }
 #[derive(Debug, Clone, Copy)]
 pub struct OpenOptions {
+    pub spectral: Option<SpectralDefaults>,
     pub max_depth: usize,
     pub max_objects: usize,
 }
 impl Default for OpenOptions {
     fn default() -> Self {
         Self {
+            spectral: None,
             max_depth: 24,
             max_objects: 10_000,
         }

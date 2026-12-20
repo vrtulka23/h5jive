@@ -39,6 +39,7 @@ impl FileLoadFlow {
         let path = canonical_path(std::path::Path::new(path));
         let worker_path = path.clone();
         let options = OpenOptions {
+            spectral: app.settings.spectral.options(),
             max_depth: app.settings.tree_max_depth,
             max_objects: app.settings.tree_max_objects,
         };

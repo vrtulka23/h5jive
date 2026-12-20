@@ -270,6 +270,10 @@ impl Application for App {
         self.advance_export();
         self.expire_notices(Instant::now());
         self.poll_update_jobs();
+        self.poll_rgb_raster(frame.gpu());
+        if self.workspace.dual_view.is_some() {
+            let _ = self.with_inactive_view_state(|app| app.poll_rgb_raster(frame.gpu()));
+        }
         self.ensure_earth_texture(frame.gpu());
         if self.workspace.dual_view.is_some() {
             let _ = self.with_inactive_view_state(|app| app.ensure_earth_texture(frame.gpu()));
@@ -340,6 +344,7 @@ impl Application for App {
                 .find_replace_dialog
                 .as_ref()
                 .is_some_and(|dialog| dialog.search_job.is_busy())
+            || self.pane.spectral.job.is_busy()
             || self.pane.heatmap.overview_job.is_busy()
             || self.pane.table_reads.is_busy()
             || self.pane.heatmap.view_overview_job.is_busy()
@@ -523,6 +528,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             File::open_with_options(
                 path,
                 OpenOptions {
+                    spectral: settings.spectral.options(),
                     max_depth: settings.tree_max_depth,
                     max_objects: settings.tree_max_objects,
                 },

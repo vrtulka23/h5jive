@@ -236,7 +236,7 @@ pub(crate) fn draw_entry(
         draw_tree_entry_icons(
             ui,
             row_x,
-            leaf_tree_icon(entry),
+            leaf_tree_icon(entry, source.derived_semantics(&entry.path)),
             geolocation.is_some(),
             has_parent,
             palette,
@@ -286,11 +286,18 @@ pub(crate) enum TreeEntryIcon {
     Group,
     Dataset,
     Dimension,
+    Image,
 }
 
-pub(crate) fn leaf_tree_icon(entry: &Entry) -> TreeEntryIcon {
+pub(crate) fn leaf_tree_icon(
+    entry: &Entry,
+    derived_semantics: Option<h5jive_data::DerivedSemantics>,
+) -> TreeEntryIcon {
     match entry.kind {
         Kind::Dataset { .. } if entry.is_dimension_scale => TreeEntryIcon::Dimension,
+        Kind::Dataset { .. } if derived_semantics == Some(h5jive_data::DerivedSemantics::Rgb) => {
+            TreeEntryIcon::Image
+        }
         _ => TreeEntryIcon::Dataset,
     }
 }
@@ -314,7 +321,7 @@ fn draw_tree_entry_icons(
     let y = (min[1] + max[1]) * 0.5;
     let color = match icon {
         TreeEntryIcon::File | TreeEntryIcon::Group => palette.accent,
-        TreeEntryIcon::Dataset | TreeEntryIcon::Dimension => palette.muted,
+        TreeEntryIcon::Dataset | TreeEntryIcon::Dimension | TreeEntryIcon::Image => palette.muted,
     };
     let draw = ui.get_window_draw_list();
     match icon {
@@ -381,6 +388,28 @@ fn draw_tree_entry_icons(
                 draw.add_line([x + 3.0, y + offset], [x + 9.0, y + offset], color)
                     .build();
             }
+        }
+        TreeEntryIcon::Image => {
+            draw.add_rect([x + 0.5, y - 5.5], [x + 11.5, y + 5.5], color)
+                .rounding(1.0)
+                .thickness(1.0)
+                .build();
+            draw.add_circle([x + 8.2, y - 2.4], 1.35, color)
+                .filled(true)
+                .build();
+            draw.add_polyline(
+                vec![
+                    [x + 2.2, y + 4.0],
+                    [x + 5.1, y + 0.2],
+                    [x + 7.0, y + 2.5],
+                    [x + 8.4, y + 1.1],
+                    [x + 10.5, y + 4.0],
+                ],
+                color,
+            )
+            .closed(true)
+            .thickness(1.0)
+            .build();
         }
         TreeEntryIcon::Dimension => {
             // Extension lines and arrows read as a measurement/dimension icon.

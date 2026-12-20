@@ -378,6 +378,7 @@ mod cell_tests {
         let global = (0..36)
             .flat_map(|index| {
                 [-60.0, 0.0, 60.0].map(move |latitude| MapPoint {
+                    rgb: None,
                     longitude: -175.0 + index as f32 * 10.0,
                     latitude,
                     value: 1.0,
@@ -401,6 +402,7 @@ mod cell_tests {
             assert!((0.0..=720.0).contains(&p[0]) && (0.0..=360.0).contains(&p[1]));
         }
         let opposite = [-90.0, 90.0].map(|longitude| MapPoint {
+            rgb: None,
             longitude,
             latitude: 0.0,
             value: 1.0,
@@ -415,6 +417,7 @@ mod cell_tests {
     #[test]
     fn flat_map_fit_keeps_dateline_samples_and_footprints_visible() {
         let points = [-179.9, 179.9].map(|longitude| MapPoint {
+            rgb: None,
             longitude,
             latitude: 0.0,
             value: 1.0,
@@ -448,6 +451,7 @@ mod cell_tests {
     #[test]
     fn extent_wraps_across_the_antimeridian_and_includes_footprints() {
         let point = |longitude: f32, latitude: f32, footprint: Option<[[f32; 2]; 4]>| MapPoint {
+            rgb: None,
             latitude,
             longitude,
             value: 1.0,
@@ -942,6 +946,7 @@ fn sample_line(
     width: usize,
     spectral: usize,
     encoding: h5jive_data::ValueEncoding,
+    component: Option<usize>,
 ) -> Result<Region, String> {
     let (start, count) = if shape.len() == 4 {
         (vec![time, row, 0, spectral], vec![1, 1, width, 1])
@@ -950,8 +955,24 @@ fn sample_line(
     } else {
         (vec![row, 0], vec![1, width])
     };
-    file.masked_region_with_encoding(path, &start, &count, encoding)
-        .map_err(|error| error.to_string())
+    read_map_region(file, path, component, &start, &count, encoding)
+}
+
+fn read_map_region(
+    file: &File,
+    path: &str,
+    component: Option<usize>,
+    start: &[usize],
+    count: &[usize],
+    encoding: h5jive_data::ValueEncoding,
+) -> Result<Region, String> {
+    if let Some(component) = component {
+        file.derived_component_region(path, component, start, count)
+            .map_err(|error| error.to_string())
+    } else {
+        file.masked_region_with_encoding(path, start, count, encoding)
+            .map_err(|error| error.to_string())
+    }
 }
 
 fn sample_coordinate_line(
@@ -965,7 +986,7 @@ fn sample_coordinate_line(
     encoding: h5jive_data::ValueEncoding,
 ) -> Result<Region, String> {
     if shape.len() != 1 {
-        return sample_line(file, path, shape, time, row, width, 0, encoding);
+        return sample_line(file, path, shape, time, row, width, 0, encoding, None);
     }
     let (start, count) = if latitude {
         (vec![row], vec![1])
@@ -1004,7 +1025,7 @@ fn sample_coordinate_rows(
     encoding: h5jive_data::ValueEncoding,
 ) -> Result<Region, String> {
     if shape.len() != 1 {
-        return sample_all_rows(file, path, shape, time, rows, width, 0, encoding);
+        return sample_all_rows(file, path, shape, time, rows, width, 0, encoding, None);
     }
     let region = file
         .masked_region_with_encoding(path, &[0], &[shape[0]], encoding)
@@ -1039,7 +1060,7 @@ fn sample_coordinate_plane(
     if shape.len() == 1 {
         sample_coordinate_rows(file, path, shape, time, rows, width, latitude, encoding)
     } else {
-        sample_spatial_plane(file, path, shape, time, rows, width, 0, encoding)
+        sample_spatial_plane(file, path, shape, time, rows, width, 0, encoding, None)
     }
 }
 
@@ -1052,6 +1073,7 @@ fn sample_all_rows(
     width: usize,
     spectral: usize,
     encoding: h5jive_data::ValueEncoding,
+    component: Option<usize>,
 ) -> Result<Region, String> {
     let (start, count) = if shape.len() == 4 {
         (vec![time, 0, 0, spectral], vec![1, rows, width, 1])
@@ -1060,8 +1082,7 @@ fn sample_all_rows(
     } else {
         (vec![0, 0], vec![rows, width])
     };
-    file.masked_region_with_encoding(path, &start, &count, encoding)
-        .map_err(|error| error.to_string())
+    read_map_region(file, path, component, &start, &count, encoding)
 }
 
 fn sample_spatial_plane(
@@ -1073,6 +1094,7 @@ fn sample_spatial_plane(
     width: usize,
     spectral: usize,
     encoding: h5jive_data::ValueEncoding,
+    component: Option<usize>,
 ) -> Result<Region, String> {
     sample_spatial_plane_with_cancel(
         file,
@@ -1083,6 +1105,7 @@ fn sample_spatial_plane(
         width,
         spectral,
         encoding,
+        component,
         &|| false,
     )
 }
@@ -1096,6 +1119,7 @@ fn sample_spatial_plane_with_cancel(
     width: usize,
     spectral: usize,
     encoding: h5jive_data::ValueEncoding,
+    component: Option<usize>,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Region, String> {
     let rows_per_read = (1_000_000 / width).clamp(1, 512);
@@ -1117,9 +1141,7 @@ fn sample_spatial_plane_with_cancel(
         } else {
             (vec![first, 0], vec![count_rows, width])
         };
-        let region = file
-            .masked_region_with_encoding(path, &start, &count, encoding)
-            .map_err(|error| error.to_string())?;
+        let region = read_map_region(file, path, component, &start, &count, encoding)?;
         fill_value = region.fill_value;
         missing.extend((0..region.data.len()).map(|index| region.is_missing(index)));
         data.extend(region.data);
@@ -1154,6 +1176,7 @@ pub(crate) struct MapLoadRequest<'a> {
     path: &'a str,
     shape: &'a [usize],
     geolocation: &'a Geolocation,
+    component: Option<usize>,
     time: Option<usize>,
     spectral: usize,
     max_points: usize,
@@ -1174,6 +1197,7 @@ impl<'a> MapLoadRequest<'a> {
             path,
             shape,
             geolocation,
+            component: None,
             time: None,
             spectral: 0,
             max_points,
@@ -1249,7 +1273,110 @@ impl<'a> MapRadianceRequest<'a> {
 }
 
 /// Read the selected spectral plane with a point budget shared across times.
+#[cfg(test)]
 pub(crate) fn load_map_data(file: &File, request: &MapLoadRequest<'_>) -> Result<MapData, String> {
+    load_map_data_with_cancel(file, request, &|| false)
+}
+
+pub(crate) fn load_map_data_with_cancel(
+    file: &File,
+    request: &MapLoadRequest<'_>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<MapData, String> {
+    if cancelled() {
+        return Err("Map request cancelled".into());
+    }
+    if request.component.is_none() {
+        if let Some(recipe) = file.derived_recipe(request.path) {
+            if recipe.semantics() == Some(h5jive_data::DerivedSemantics::Rgb) {
+                let native = file
+                    .dataset_info(recipe.source())
+                    .map_err(|error| error.to_string())?
+                    .shape;
+                let shape = [native[1], native[2]];
+                let mut geolocation = request.geolocation.clone();
+                if request.shape.len() == 3 {
+                    if let Some(projected) = geolocation.projected.as_mut() {
+                        projected.x_axis = projected
+                            .x_axis
+                            .checked_sub(1)
+                            .ok_or("Invalid RGB projected axis")?;
+                        projected.y_axis = projected
+                            .y_axis
+                            .checked_sub(1)
+                            .ok_or("Invalid RGB projected axis")?;
+                    }
+                }
+                let channel_count = file
+                    .derived_component_count(request.path)
+                    .map_err(|error| error.to_string())?;
+                if channel_count != 3 {
+                    return Err("RGB derived datasets require three channels".into());
+                }
+                let mut base: Option<MapData> = None;
+                let mut values = Vec::<[f64; 3]>::new();
+                for channel in 0..channel_count {
+                    if cancelled() {
+                        return Err("RGB map request cancelled".into());
+                    }
+                    let scalar = MapLoadRequest {
+                        path: request.path,
+                        shape: &shape,
+                        geolocation: &geolocation,
+                        component: Some(channel),
+                        time: None,
+                        spectral: 0,
+                        max_points: request.max_points,
+                        batch_limit: request.batch_limit,
+                        radiance: None,
+                        preview: request.preview,
+                        encoding: h5jive_data::ValueEncoding::Physical,
+                    };
+                    let layer = load_map_data_with_cancel(file, &scalar, cancelled)?;
+                    if channel == 0 {
+                        values = layer
+                            .points
+                            .iter()
+                            .map(|point| [point.value, 0.0, 0.0])
+                            .collect();
+                        base = Some(layer);
+                    } else {
+                        let reference = base.as_ref().unwrap();
+                        if layer.points.len() != reference.points.len() {
+                            return Err(
+                                "RGB geographic channels produced different pixel layouts".into()
+                            );
+                        }
+                        for (index, (first, next)) in
+                            reference.points.iter().zip(&layer.points).enumerate()
+                        {
+                            if first.latitude != next.latitude
+                                || first.longitude != next.longitude
+                                || first.special != next.special
+                            {
+                                return Err("RGB channels are not collocated".into());
+                            }
+                            values[index][channel] = next.value;
+                        }
+                    }
+                }
+                let mut data = base.unwrap();
+                let count = values.len();
+                let missing = data
+                    .points
+                    .iter()
+                    .map(|point| point.special.is_some())
+                    .collect();
+                data.rgb_samples = Some(RgbSamples {
+                    bounds: [0, 1, 0, count],
+                    grid: [1, count],
+                    values,
+                    missing,
+                });
+                return Ok(data);
+            }
+        }
+    }
     if let Some(projected) = request.geolocation.projected.as_ref() {
         return load_projected_map_data_inner(file, request, projected);
     }
@@ -1282,6 +1409,7 @@ pub(crate) fn read_map_radiance_plane(
         width,
         spectral,
         encoding,
+        None,
         cancelled,
     )
 }
@@ -1295,6 +1423,7 @@ fn load_projected_map_data_inner(
         path,
         shape,
         geolocation,
+        component,
         time,
         spectral,
         max_points,
@@ -1380,7 +1509,9 @@ fn load_projected_map_data_inner(
     for t in times {
         let spectral = spectral.min(shape[shape.len() - 1] - 1);
         let all_values_owned = (aggregate_values && radiance.is_none())
-            .then(|| sample_spatial_plane(file, path, shape, t, ny, nx, spectral, encoding))
+            .then(|| {
+                sample_spatial_plane(file, path, shape, t, ny, nx, spectral, encoding, component)
+            })
             .transpose()?;
         let all_values = radiance.or(all_values_owned.as_ref());
         let all_scan_values = if grouped {
@@ -1398,6 +1529,7 @@ fn load_projected_map_data_inner(
                         nx,
                         0,
                         encoding,
+                        None,
                     )
                 })
                 .transpose()?
@@ -1405,7 +1537,7 @@ fn load_projected_map_data_inner(
             None
         };
         let values_batch = (batch_rows && all_values.is_none())
-            .then(|| sample_all_rows(file, path, shape, t, ny, nx, spectral, encoding))
+            .then(|| sample_all_rows(file, path, shape, t, ny, nx, spectral, encoding, component))
             .transpose()?;
         let scan_batch = if batch_rows {
             geolocation
@@ -1422,6 +1554,7 @@ fn load_projected_map_data_inner(
                         nx,
                         0,
                         encoding,
+                        None,
                     )
                 })
                 .transpose()?
@@ -1432,7 +1565,7 @@ fn load_projected_map_data_inner(
             let values = if let Some(batch) = all_values.or(values_batch.as_ref()) {
                 batch_row(batch, y, nx)
             } else {
-                sample_line(file, path, shape, t, y, nx, spectral, encoding)?
+                sample_line(file, path, shape, t, y, nx, spectral, encoding, component)?
             };
             let scan_values = if let Some(batch) = all_scan_values.as_ref().or(scan_batch.as_ref())
             {
@@ -1452,6 +1585,7 @@ fn load_projected_map_data_inner(
                             nx,
                             0,
                             encoding,
+                            None,
                         )
                     })
                     .transpose()?
@@ -1535,6 +1669,7 @@ fn load_projected_map_data_inner(
                     Some(polygon)
                 });
                 points.push(MapPoint {
+                    rgb: None,
                     latitude: latitude as f32,
                     longitude: ((longitude + 180.0).rem_euclid(360.0) - 180.0) as f32,
                     value,
@@ -1556,6 +1691,7 @@ fn load_projected_map_data_inner(
         }
     }
     Ok(MapData {
+        rgb_samples: None,
         points,
         ranges,
         aggregated: grouped,
@@ -1569,6 +1705,7 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
         path,
         shape,
         geolocation,
+        component,
         time,
         spectral,
         max_points,
@@ -1636,7 +1773,9 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
     for t in times {
         let spectral = spectral.min(shape[shape.len() - 1] - 1);
         let all_values_owned = (aggregate_values && radiance.is_none())
-            .then(|| sample_spatial_plane(file, path, shape, t, ny, nx, spectral, encoding))
+            .then(|| {
+                sample_spatial_plane(file, path, shape, t, ny, nx, spectral, encoding, component)
+            })
             .transpose()?;
         let all_values = radiance.or(all_values_owned.as_ref());
         let all_latitudes = aggregate_footprints
@@ -1682,6 +1821,7 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
                         nx,
                         0,
                         encoding,
+                        None,
                     )
                 })
                 .transpose()?
@@ -1689,7 +1829,7 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
             None
         };
         let values_batch = (batch_rows && all_values.is_none())
-            .then(|| sample_all_rows(file, path, shape, t, ny, nx, spectral, encoding))
+            .then(|| sample_all_rows(file, path, shape, t, ny, nx, spectral, encoding, component))
             .transpose()?;
         let latitudes_batch = batch_rows
             .then(|| {
@@ -1734,6 +1874,7 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
                         nx,
                         0,
                         encoding,
+                        None,
                     )
                 })
                 .transpose()?
@@ -1770,7 +1911,7 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
             let values = if let Some(batch) = all_values.or(values_batch.as_ref()) {
                 batch_row(batch, y, nx)
             } else {
-                sample_line(file, path, shape, t, y, nx, spectral, encoding)?
+                sample_line(file, path, shape, t, y, nx, spectral, encoding, component)?
             };
             let latitudes = if let Some(batch) = all_latitudes.as_ref().or(latitudes_batch.as_ref())
             {
@@ -1820,6 +1961,7 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
                             nx,
                             0,
                             encoding,
+                            None,
                         )
                     })
                     .transpose()?
@@ -1892,7 +2034,7 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
                         value_row_cache.entry(center_row)
                     {
                         entry.insert(sample_line(
-                            file, path, shape, t, center_row, nx, spectral, encoding,
+                            file, path, shape, t, center_row, nx, spectral, encoding, component,
                         )?);
                     }
                     (&value_row_cache[&center_row], x)
@@ -1988,6 +2130,7 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
                     })
                 };
                 points.push(MapPoint {
+                    rgb: None,
                     latitude: latitude as f32,
                     longitude: ((longitude + 180.0).rem_euclid(360.0) - 180.0) as f32,
                     value,
@@ -2015,6 +2158,7 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
         }
     }
     Ok(MapData {
+        rgb_samples: None,
         points,
         ranges,
         aggregated: aggregate_footprints,

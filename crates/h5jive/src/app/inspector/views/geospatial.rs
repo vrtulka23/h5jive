@@ -582,6 +582,14 @@ pub(crate) fn observation_color(
     palette: &Palette,
     logarithmic: bool,
 ) -> [f32; 4] {
+    if let Some(rgb) = point.rgb {
+        return [
+            f32::from(rgb[0]) / 255.0,
+            f32::from(rgb[1]) / 255.0,
+            f32::from(rgb[2]) / 255.0,
+            1.0,
+        ];
+    }
     point.special.map_or_else(
         || {
             let fraction = color_fraction(point.value, range, logarithmic);
@@ -683,6 +691,7 @@ mod tests {
         let mut palette = settings.palette.clone();
         palette.accent = [1.0, 0.0, 0.0, 1.0];
         let mut point = MapPoint {
+            rgb: None,
             latitude: 0.0,
             longitude: 0.0,
             value: 0.0,
@@ -730,6 +739,7 @@ mod tests {
         ] {
             // An explicit class must survive even when its decoded value is finite.
             let point = MapPoint {
+                rgb: None,
                 latitude: 0.0,
                 longitude: 0.0,
                 value: 1.0,

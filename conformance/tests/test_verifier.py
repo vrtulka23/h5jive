@@ -57,6 +57,7 @@ class EvidenceTests(unittest.TestCase):
             "standards/geotiff-1/requirements.json",
             "standards/envi-raster-1/requirements.json",
             "scientific/numeric/requirements.json",
+            "scientific/derived/requirements.json",
             "scientific/reproducibility/requirements.json",
             "scientific/reference-validation/requirements.json",
         ]:

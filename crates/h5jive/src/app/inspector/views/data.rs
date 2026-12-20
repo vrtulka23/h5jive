@@ -43,6 +43,14 @@ impl App {
                 return;
             }
         };
+        if numeric && self.pane.view == ViewMode::Slice2d {
+            if self.session.files[selection.file].derived_semantics(&selection.path)
+                == Some(h5jive_data::DerivedSemantics::Rgb)
+            {
+                self.draw_rgb_view(ui, plot_ui, &selection, &shape);
+                return;
+            }
+        }
         if shape.is_empty() {
             if self.pane.view == ViewMode::Data {
                 self.draw_scalar_value(ui, &selection, numeric);

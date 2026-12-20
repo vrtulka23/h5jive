@@ -1076,6 +1076,7 @@ impl App {
 
     fn screenshot_pane_ready(&self) -> bool {
         let busy = self.dataset.statistics_job.is_busy()
+            || self.pane.spectral.job.is_busy()
             || self.metadata.load_job.is_busy()
             || self.pane.table_reads.is_busy()
             || self.pane.heatmap.tile_job.is_busy()
@@ -1265,9 +1266,11 @@ pub(super) fn render_scene(mut app: App, scene: ScreenshotScene) -> Result<(), A
             };
             app.ensure_earth_texture(&mut gpu);
             app.poll_volume_raster(&mut gpu);
+            app.poll_rgb_raster(&mut gpu);
             app.with_inactive_view_state(|app| {
                 app.ensure_earth_texture(&mut gpu);
                 app.poll_volume_raster(&mut gpu);
+                app.poll_rgb_raster(&mut gpu);
             });
             let token = context.begin_frame();
             let ui = token.ui();

@@ -127,6 +127,7 @@ impl App {
             slot,
             path: self.session.file_paths[slot].clone(),
             options: OpenOptions {
+                spectral: self.settings.spectral.options(),
                 max_depth: self.settings.tree_max_depth,
                 max_objects: self.settings.tree_max_objects,
             },
@@ -139,7 +140,7 @@ impl App {
             path,
             reopened,
         } = completed;
-        let file = match reopened {
+        let mut file = match reopened {
             Ok(file) => file,
             Err(error) => {
                 self.show_notice(
@@ -152,6 +153,14 @@ impl App {
                 return false;
             }
         };
+        for recipe in self.session.files[slot].derived_views() {
+            if let Err(error) = file.add_derived_view(recipe) {
+                self.show_notice(
+                    NoticeKind::Warning,
+                    format!("A derived view is no longer available after writing: {error}"),
+                );
+            }
+        }
         self.session.files[slot] = file;
         self.session.file_revisions[slot] = self.session.file_revisions[slot].wrapping_add(1);
         self.dataset.tree_label_cache.clear();

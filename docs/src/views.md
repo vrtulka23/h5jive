@@ -150,9 +150,10 @@ tooltips remain immediate.
 ## 3D projection
 
 View numeric voxel data with axis remapping, index ranges, opacity, logarithmic
-coloring, and preset orientations. The displayed side lengths follow each axis's
-pixel count, and a perspective camera makes near faces appear larger than
-distant faces.
+coloring, and preset orientations. Virtual RGB derived entries use the same 3D
+camera as a fixed planar true-color image. The displayed side lengths follow
+each axis's pixel count, and a perspective camera makes near faces appear
+larger than distant faces.
 
 ### Move and inspect
 
@@ -181,6 +182,12 @@ native voxels and keep their own alpha when ordinary values are made
 transparent. Near voxels keep their full color, while distant voxels are dimmed
 for depth. Lower opacity to see special values behind ordinary data.
 
+These color, visibility, opacity, colorbar, and depth-shading rules apply to
+scalar volumes. A virtual RGB composite uses its own per-channel display stretch
+and fill color instead: the rendered RGB pixels are shown directly, without the
+scalar colormap, logarithmic mapping, special-value filters, opacity, colorbar,
+or depth dimming.
+
 ### Axes and annotations
 
 All three scene axes share the camera-facing corner as their origin and flip to
@@ -206,6 +213,26 @@ translation, or zoom, and waits for the current image before returning. Sampled
 previews identify the picked source sample. It uses the shared figure hover
 delay; set `viewer.views.spatial_3d.hover_tooltip = false` to disable it.
 
+For an RGB composite, the tooltip reports `RGB display color` or
+`Sampled RGB display color` with the displayed `R`, `G`, and `B` values. It
+shows the row and column source coordinates only; the fixed channel axis is not
+included.
+
+### Virtual RGB composites
+
+RGB entries from spectral cubes open in the 3D projection as a fixed planar
+row/column image. The leading `RGB channel` axis is hidden and pinned at channel
+0; rows and columns stay on the planar axes, and the controls offer only
+row/column range cropping, projection presets, rotation, zoom, and centering.
+
+The view samples the cropped source region within
+`viewer.views.spatial_3d.preview_max_voxels` using the active Adaptive/Fixed
+resolution policy. Each sampled pixel uses the configured lower and upper
+percentiles, gamma, and active data fill color, matching the 2D and map RGB
+views. The status badge reports `Native RGB detail` or `Sampled RGB detail`,
+and the upper-left badge reads `RGB composite`. See
+[Virtual derived datasets](methodologies.md#virtual-derived-datasets).
+
 ## 2D slice
 
 Turn two dimensions of a numeric array into a color image while keeping source
@@ -227,6 +254,13 @@ bottom-left origin. Tick labels show the index first and the coordinate value
 below it only when it differs from the index. Zooming out stops at the full
 slice extent; zoom in further to inspect individual cells. Fill values start
 hidden; use the value buttons to show them.
+
+Virtual RGB entries from spectral cubes open here as display-only composites.
+The view loads bounded channel regions, stretches each channel independently
+between the configured lower and upper percentiles, and applies the configured
+gamma. Scalar derived entries such as normalized difference behave like native
+2D slices and use the active data colormap. See
+[Virtual derived datasets](methodologies.md#virtual-derived-datasets).
 
 ## 1D profiles
 
@@ -264,6 +298,11 @@ time or wavelength); the slider label follows the dimension metadata and `0`
 loads every slice. In 4D data the fourth-axis channel is also pinned. Icon
 buttons to the left of **Update** switch pixel styles immediately.
 
+Virtual scalar and RGB derived datasets from spectral cubes can be mapped when
+the source has usable coordinates. RGB channels must share the same point
+layout and special-value mask; the composite uses the configured RGB display
+stretch, while scalar derived datasets use the active data colormap.
+
 Wheel zoom is centered on the pointer; drag to pan. Use the zoom arrows or
 select a PICS site to zoom in, or select **Center** to refit the selected
 observations. Latitude and longitude labels mark the visible grid lines, with
@@ -293,6 +332,10 @@ pinned fourth-axis channel for 4D). Filled footprints and 80% opacity are the
 initial settings when bounds are available. Fill values start hidden; use the
 value buttons to show them. **Data opacity** controls the transparency of the
 observations.
+
+Virtual RGB and scalar derived datasets follow the same globe behavior; RGB
+channels must be collocated and use the configured RGB display stretch, while
+scalar derived datasets use the active data colormap.
 
 Latitude and longitude labels follow the visible graticule; when zoomed in
 beyond the globe edge, they snap to the viewport border at the grid crossings.

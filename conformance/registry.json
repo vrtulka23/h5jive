@@ -10,6 +10,10 @@
       "path": "scientific/numeric/requirements.json"
     },
     {
+      "id": "scientific-derived",
+      "path": "scientific/derived/requirements.json"
+    },
+    {
       "id": "scientific-reproducibility",
       "path": "scientific/reproducibility/requirements.json"
     },

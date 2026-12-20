@@ -1,7 +1,7 @@
 //! Exact, screen-space rendering of native volume cells.
 use crate::core::{
-    color_fraction, sanitize_color_range, ExactVolumeData, SpecialValue, ValueVisibility,
-    VolumeSlice,
+    color_fraction, overview_sample_index, sanitize_color_range, ExactVolumeData, SpecialValue,
+    ValueVisibility, VolumeSlice,
 };
 use std::sync::Arc;
 use std::thread;
@@ -504,9 +504,43 @@ fn volume_voxel_color(
     }
 }
 
+fn direct_volume_color(data: &ExactVolumeData, offset: usize) -> Option<[u8; 4]> {
+    let colors = data.direct_colors.as_ref()?;
+    Some(colors.get(offset).copied().unwrap_or([0; 4]))
+}
+
+fn volume_hit_coordinates(
+    source: &VolumeSlice,
+    data: &ExactVolumeData,
+    index: [usize; 3],
+    rank: usize,
+) -> Vec<usize> {
+    let mut coordinates = vec![0; rank];
+    if let Some(axis) = source.hidden {
+        coordinates[axis] = source.pinned;
+    }
+    for (slot, axis) in source.axes.iter().enumerate() {
+        let Some(axis) = axis else {
+            continue;
+        };
+        let [first, last] = source.ranges[*axis];
+        let offset = if data.direct_colors.is_some() {
+            overview_sample_index(index[slot], last - first + 1, data.dimensions[slot])
+        } else {
+            // The scalar preview loader samples axis_ticks: integer division,
+            // including endpoints.
+            (index[slot] as u128 * (last - first) as u128
+                / data.dimensions[slot].saturating_sub(1).max(1) as u128) as usize
+        };
+        coordinates[*axis] = first + offset.min(last - first);
+    }
+    coordinates
+}
+
 pub(crate) struct VolumeVoxelHit {
     pub(crate) coordinates: Vec<usize>,
     pub(crate) sampled: bool,
+    pub(crate) rgb: Option<[u8; 3]>,
 }
 
 /// Pick the outermost contributing voxel, never the composited ray color.
@@ -523,6 +557,20 @@ pub(crate) fn pick_volume_voxel(
         let offset = (0..3)
             .map(|axis| hit.index[axis] * data.strides[axis])
             .sum::<usize>();
+        let source = &request
+            .layer_slices
+            .get(hit.layer)
+            .unwrap_or(&request.target_slice);
+        if let Some(color) = direct_volume_color(data, offset) {
+            if color[3] == 0 {
+                continue;
+            }
+            return Some(VolumeVoxelHit {
+                coordinates: volume_hit_coordinates(source, data, hit.index, rank),
+                sampled: data.sampled,
+                rgb: Some([color[0], color[1], color[2]]),
+            });
+        }
         let value = data.values[offset] as f64;
         let special = volume_special(data.specials[offset]);
         let opacity = if special.is_some() {
@@ -535,26 +583,10 @@ pub(crate) fn pick_volume_voxel(
         {
             continue;
         }
-        let source = &request
-            .layer_slices
-            .get(hit.layer)
-            .unwrap_or(&request.target_slice);
-        let mut coordinates = vec![0; rank];
-        if let Some(axis) = source.hidden {
-            coordinates[axis] = source.pinned;
-        }
-        for (slot, axis) in source.axes.iter().enumerate() {
-            if let Some(axis) = axis {
-                let [first, last] = source.ranges[*axis];
-                // The preview loader samples axis_ticks: integer division, including endpoints.
-                let offset = hit.index[slot] as u128 * (last - first) as u128
-                    / data.dimensions[slot].saturating_sub(1).max(1) as u128;
-                coordinates[*axis] = first + offset as usize;
-            }
-        }
         return Some(VolumeVoxelHit {
-            coordinates,
+            coordinates: volume_hit_coordinates(source, data, hit.index, rank),
             sampled: data.sampled,
+            rgb: None,
         });
     }
     None
@@ -595,6 +627,15 @@ fn raycast_pixel_with_special_search(
         let offset = (0..3)
             .map(|axis| index[axis] * data.strides[axis])
             .sum::<usize>();
+        if let Some(color) = direct_volume_color(data, offset) {
+            let color = color.map(|channel| channel as f32 / 255.0);
+            let contribution = (1.0 - accumulated[3]) * color[3];
+            for channel in 0..3 {
+                accumulated[channel] += color[channel] * contribution;
+            }
+            accumulated[3] += contribution;
+            continue;
+        }
         let value = data.values[offset] as f64;
         let special = volume_special(data.specials[offset]);
         if request.visibility.allows_class(value, special) {
@@ -658,6 +699,7 @@ mod tests {
             layers: vec![Arc::new(ExactVolumeData {
                 values: vec![1.0, -2.0, 1.0, -2.0, 1.0, -2.0, 1.0, -2.0],
                 specials: vec![0; 8],
+                direct_colors: None,
                 dimensions: [2, 2, 2],
                 strides: [4, 2, 1],
                 bounds: [[-0.5, 0.5]; 3],
@@ -710,6 +752,7 @@ mod tests {
         let mut fine = ExactVolumeData {
             values: vec![5.0; 4],
             specials: vec![0; 4],
+            direct_colors: None,
             dimensions: [1, 2, 2],
             strides: [4, 2, 1],
             bounds: [[0.0, 0.5], [-0.5, 0.5], [-0.5, 0.5]],
@@ -760,6 +803,127 @@ mod tests {
     }
 
     #[test]
+    fn rgb_volume_raycast_and_picking_use_direct_colors_without_scalar_styling() {
+        let shape = [3, 2, 2];
+        let slice = VolumeSlice::for_rgb(&shape);
+        let colors = vec![
+            [10, 20, 30, 255],
+            [40, 50, 60, 255],
+            [70, 80, 90, 255],
+            [200, 50, 75, 128],
+        ];
+        let data = Arc::new(ExactVolumeData {
+            values: Vec::new(),
+            specials: Vec::new(),
+            direct_colors: Some(colors),
+            dimensions: [2, 2, 1],
+            strides: [2, 1, 0],
+            bounds: [[-0.5, 0.5], [-0.5, 0.5], [-0.04, 0.04]],
+            color_range: None,
+            log_color_range: None,
+            sampled: false,
+        });
+        let request = VolumeRenderRequest {
+            layer_slices: vec![slice.clone()],
+            target_slice: slice,
+            size: [200, 200],
+            render_size: [200, 200],
+            center: [100.0, 100.0],
+            scale: [80.0; 3],
+            rotation: VolumeRotation::identity().0,
+            opacity: 0.05,
+            back_brightness: 0.2,
+            range: Some((0.0, 1.0)),
+            logarithmic: true,
+            visibility: ValueVisibility {
+                positive: false,
+                zero: false,
+                negative: false,
+                nan: false,
+                positive_inf: false,
+                negative_inf: false,
+                fill: false,
+                ..ValueVisibility::default()
+            },
+            special_colors: [[1.0, 0.0, 1.0, 1.0]; 4],
+            layers: vec![data],
+            colors: [[1.0, 0.0, 0.0, 1.0]; 256],
+        };
+        let cases = [
+            ([0.25, 0.25, 0.0], [10, 20, 30, 255], [0, 0, 0]),
+            ([0.25, -0.25, 0.0], [40, 50, 60, 255], [0, 0, 1]),
+            ([-0.25, 0.25, 0.0], [70, 80, 90, 255], [0, 1, 0]),
+            ([-0.25, -0.25, 0.0], [200, 50, 75, 128], [0, 1, 1]),
+        ];
+        for (point, expected_color, expected_coordinates) in cases {
+            let screen = project_rotated(
+                point,
+                request.center,
+                request.scale,
+                VolumeRotation(request.rotation),
+            )
+            .0;
+            assert_eq!(
+                raycast_pixel(&request, screen[0], screen[1]),
+                expected_color
+            );
+            let hit = pick_volume_voxel(&request, screen, 3).unwrap();
+            assert_eq!(hit.coordinates, expected_coordinates);
+            assert_eq!(
+                hit.rgb,
+                Some([expected_color[0], expected_color[1], expected_color[2]])
+            );
+        }
+    }
+
+    #[test]
+    fn rgb_volume_sampled_picking_maps_back_to_source_rows_and_columns() {
+        let shape = [3, 2, 2];
+        let slice = VolumeSlice::for_rgb(&shape);
+        let data = Arc::new(ExactVolumeData {
+            values: Vec::new(),
+            specials: Vec::new(),
+            direct_colors: Some(vec![[90, 10, 20, 255], [20, 90, 10, 255]]),
+            dimensions: [1, 2, 1],
+            strides: [2, 1, 0],
+            bounds: [[-0.5, 0.5], [-0.5, 0.5], [-0.04, 0.04]],
+            color_range: None,
+            log_color_range: None,
+            sampled: true,
+        });
+        let request = VolumeRenderRequest {
+            layer_slices: vec![slice.clone()],
+            target_slice: slice,
+            size: [200, 200],
+            render_size: [200, 200],
+            center: [100.0, 100.0],
+            scale: [80.0; 3],
+            rotation: VolumeRotation::identity().0,
+            opacity: 1.0,
+            back_brightness: 1.0,
+            range: None,
+            logarithmic: false,
+            visibility: ValueVisibility::default(),
+            special_colors: [[1.0; 4]; 4],
+            layers: vec![data],
+            colors: [[1.0; 4]; 256],
+        };
+        for (y, expected_rgb) in [(0.25, [90, 10, 20]), (-0.25, [20, 90, 10])] {
+            let screen = project_rotated(
+                [0.25, y, 0.0],
+                request.center,
+                request.scale,
+                VolumeRotation(request.rotation),
+            )
+            .0;
+            let hit = pick_volume_voxel(&request, screen, 3).unwrap();
+            assert!(hit.sampled);
+            assert_eq!(hit.coordinates, [0, 1, usize::from(y < 0.0)]);
+            assert_eq!(hit.rgb, Some(expected_rgb));
+        }
+    }
+
+    #[test]
     fn perspective_ray_passes_through_the_projected_voxel() {
         let point = [0.17, -0.23, 0.31];
         let center = [240.0, 180.0];
@@ -780,6 +944,7 @@ mod tests {
         let fine = Arc::new(ExactVolumeData {
             values: vec![1.0; 4],
             specials: vec![0; 4],
+            direct_colors: None,
             dimensions: [1, 2, 2],
             strides: [4, 2, 1],
             bounds: [[0.0, 0.5], [-0.5, 0.5], [-0.5, 0.5]],
@@ -790,6 +955,7 @@ mod tests {
         let coarse = Arc::new(ExactVolumeData {
             values: vec![0.0; 8],
             specials: vec![0; 8],
+            direct_colors: None,
             dimensions: [2, 2, 2],
             strides: [4, 2, 1],
             bounds: [[-0.5, 0.5]; 3],
@@ -841,6 +1007,7 @@ mod tests {
         let data = Arc::new(ExactVolumeData {
             values: vec![1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0],
             specials: vec![0; 8],
+            direct_colors: None,
             dimensions: [2, 2, 2],
             strides: [4, 2, 1],
             bounds: [[-0.5, 0.5]; 3],
@@ -914,6 +1081,7 @@ mod tests {
         let data = Arc::new(ExactVolumeData {
             values: vec![f32::NAN],
             specials: vec![2],
+            direct_colors: None,
             dimensions: [1, 1, 1],
             strides: [1, 1, 1],
             bounds: [[-0.5, 0.5]; 3],
@@ -957,6 +1125,7 @@ mod tests {
         let data = Arc::new(ExactVolumeData {
             values: vec![1.0; 64],
             specials,
+            direct_colors: None,
             dimensions: [1, 1, 64],
             strides: [64, 64, 1],
             bounds: [[-0.5, 0.5]; 3],

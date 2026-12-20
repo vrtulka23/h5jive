@@ -652,9 +652,59 @@ mod navigation_tests {
             is_dimension_scale: false,
             children: Vec::new(),
         };
-        assert_eq!(leaf_tree_icon(&entry), TreeEntryIcon::Dataset);
+        assert_eq!(leaf_tree_icon(&entry, None), TreeEntryIcon::Dataset);
         entry.is_dimension_scale = true;
-        assert_eq!(leaf_tree_icon(&entry), TreeEntryIcon::Dimension);
+        assert_eq!(leaf_tree_icon(&entry, None), TreeEntryIcon::Dimension);
+    }
+
+    #[test]
+    fn rgb_derived_dataset_entries_use_the_image_icon() {
+        let mut entry = Entry {
+            name: "RGB (2, 1, 0)".into(),
+            path: "/cube/@h5jive/rgb/2/1/0".into(),
+            kind: Kind::Dataset {
+                shape: vec![3, 32, 48],
+                numeric: true,
+            },
+            is_dimension_scale: false,
+            children: Vec::new(),
+        };
+        assert_eq!(
+            leaf_tree_icon(&entry, Some(h5jive_data::DerivedSemantics::Rgb)),
+            TreeEntryIcon::Image
+        );
+        assert_eq!(
+            leaf_tree_icon(&entry, Some(h5jive_data::DerivedSemantics::Scalar)),
+            TreeEntryIcon::Dataset
+        );
+        assert_eq!(leaf_tree_icon(&entry, None), TreeEntryIcon::Dataset);
+        entry.kind = Kind::Dataset {
+            shape: vec![33],
+            numeric: true,
+        };
+        entry.is_dimension_scale = true;
+        assert_eq!(
+            leaf_tree_icon(&entry, Some(h5jive_data::DerivedSemantics::Rgb)),
+            TreeEntryIcon::Dimension
+        );
+    }
+
+    #[test]
+    fn bundled_envi_rgb_entry_uses_the_image_icon() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/rasters/envi_geographic.bsq");
+        let mut file = File::open(&path).unwrap();
+        let derived = file
+            .add_derived_view(h5jive_data::DerivedRecipe::rgb(
+                "/envi_geographic/data",
+                [0, 1, 2],
+            ))
+            .unwrap();
+        let entry = find_entry(&file.tree, &derived).unwrap();
+        assert_eq!(
+            leaf_tree_icon(entry, file.derived_semantics(&entry.path)),
+            TreeEntryIcon::Image
+        );
     }
 
     #[test]

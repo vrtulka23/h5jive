@@ -1144,3 +1144,232 @@ fn voxel_tooltip_hides_immediately_on_click_and_during_rotation_or_translation()
     context.io_mut().add_mouse_pos_event([390.0, 290.0]);
     assert!(!draw(&mut context, false));
 }
+
+#[cfg(test)]
+#[test]
+fn rgb_volume_loader_uses_planar_layout_bounded_samples_and_cancellation() {
+    use hdf5_metno::File as H5File;
+
+    let path = std::env::temp_dir().join(format!(
+        "h5jive-rgb-volume-loader-{}-{}.h5",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let shape = [3, 2, 2];
+    let values = [
+        0.0_f64,
+        0.0,
+        100.0,
+        100.0, // source band 0 (blue)
+        0.0,
+        100.0,
+        100.0,
+        0.0, // source band 1 (green)
+        f64::NAN,
+        0.0,
+        100.0,
+        0.0, // source band 2 (red), first pixel missing
+    ];
+    {
+        let writer = H5File::create(&path).unwrap();
+        writer
+            .new_dataset::<f64>()
+            .shape(shape)
+            .create("cube")
+            .unwrap()
+            .write_raw(&values)
+            .unwrap();
+    }
+    let mut file = File::open(&path).unwrap();
+    let derived = file
+        .add_derived_view(h5jive_data::DerivedRecipe::rgb("/cube", [2, 1, 0]))
+        .unwrap();
+    assert_eq!(
+        file.derived_semantics(&derived),
+        Some(h5jive_data::DerivedSemantics::Rgb)
+    );
+    let slice = VolumeSlice::for_rgb(&shape);
+    let rgb = VolumeRgbKey::new(0.0, 100.0, 1.0, [0.2, 0.4, 0.6, 1.0]);
+    let exact = load_rgb_volume(
+        &file,
+        &derived,
+        &shape,
+        &slice,
+        VolumeResolution::adaptive(100),
+        &rgb,
+        &|| false,
+    )
+    .unwrap();
+    assert_eq!(exact.dimensions, [2, 2, 1]);
+    assert_eq!(exact.strides, [2, 1, 0]);
+    assert!(exact.values.is_empty());
+    assert!(exact.specials.is_empty());
+    assert!(!exact.sampled);
+    assert_eq!(
+        exact.direct_colors,
+        Some(vec![
+            [51, 102, 153, 255],
+            [0, 255, 0, 255],
+            [255, 255, 255, 255],
+            [0, 0, 255, 255],
+        ])
+    );
+    let bounded = load_rgb_volume(
+        &file,
+        &derived,
+        &shape,
+        &slice,
+        VolumeResolution::adaptive(2),
+        &rgb,
+        &|| false,
+    )
+    .unwrap();
+    assert_eq!(bounded.dimensions, [1, 2, 1]);
+    assert!(bounded.sampled);
+    assert_eq!(
+        bounded.direct_colors,
+        Some(vec![[255, 255, 128, 255], [0, 0, 128, 255]])
+    );
+    let generic = VolumeSlice::new(&shape, false, PinnedDefault::Start);
+    assert!(load_rgb_volume(
+        &file,
+        &derived,
+        &shape,
+        &generic,
+        VolumeResolution::adaptive(100),
+        &rgb,
+        &|| false,
+    )
+    .is_err());
+    assert!(load_rgb_volume(
+        &file,
+        &derived,
+        &shape,
+        &slice,
+        VolumeResolution::adaptive(100),
+        &rgb,
+        &|| true,
+    )
+    .is_err());
+    drop(file);
+    let _ = std::fs::remove_file(path);
+}
+
+#[cfg(test)]
+#[test]
+fn rgb_volume_selection_initializes_planar_slice_and_tooltip_reports_display_color() {
+    use hdf5_metno::File as H5File;
+
+    let path = std::env::temp_dir().join(format!(
+        "h5jive-rgb-volume-selection-{}-{}.h5",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let shape = [3, 2, 2];
+    {
+        let writer = H5File::create(&path).unwrap();
+        writer
+            .new_dataset::<f64>()
+            .shape(shape)
+            .create("cube")
+            .unwrap()
+            .write_raw(&[0.0_f64; 12])
+            .unwrap();
+    }
+    let mut file = File::open(&path).unwrap();
+    let derived = file
+        .add_derived_view(h5jive_data::DerivedRecipe::rgb("/cube", [2, 1, 0]))
+        .unwrap();
+    let selection = Selection {
+        file: 0,
+        path: derived,
+    };
+    let settings = Settings::for_screenshot("").unwrap();
+    let mut app = App {
+        session: SessionState::new(vec![file], &[(path.clone(), None)], Some(selection.clone())),
+        workspace: WorkspaceState::new(&settings),
+        dataset: DatasetState::new(),
+        metadata: MetadataState::default(),
+        pane: PaneState::new(&settings, ViewMode::Spatial3d),
+        resource_monitor: ResourceMonitor::new(),
+        gpu_initialized: Arc::new(AtomicBool::new(false)),
+        wayland_session: false,
+        forwarded_x11: false,
+        display_backend: None,
+        settings,
+    };
+    app.refresh_selected_view();
+    let expected = VolumeSlice::for_rgb(&shape);
+    assert_eq!(app.pane.volume.draft_slice, Some(expected.clone()));
+    assert_eq!(app.pane.volume.applied_slice, Some(expected));
+    let tooltip = app
+        .volume_voxel_tooltip_text(
+            &selection,
+            &VolumeVoxelHit {
+                coordinates: vec![0, 1, 0],
+                sampled: false,
+                rgb: Some([10, 20, 30]),
+            },
+        )
+        .unwrap();
+    assert!(tooltip.starts_with("RGB display color\n"));
+    assert!(tooltip.contains("R 10, G 20, B 30"));
+    assert!(tooltip.contains("X:"));
+    assert!(tooltip.contains("Y:"));
+    assert!(!tooltip.contains("Z:"));
+    drop(app);
+    let _ = std::fs::remove_file(path);
+}
+
+#[test]
+fn rgb_volume_keys_track_stretch_fill_and_resolution() {
+    let slice = VolumeSlice::for_rgb(&[3, 2, 2]);
+    let key = |resolution, rgb| VolumeKey {
+        version: DatasetVersion::default(),
+        file: 0,
+        path: "/cube/@h5jive/rgb/2/1/0".into(),
+        slice: slice.clone(),
+        resolution,
+        rgb: Some(rgb),
+    };
+    let fill = [0.2, 0.4, 0.6, 1.0];
+    let base = key(
+        VolumeResolution::adaptive(100),
+        VolumeRgbKey::new(2.0, 98.0, 1.0, fill),
+    );
+    assert!(volume_keys_compatible(&base, &base));
+    assert!(!volume_keys_compatible(
+        &base,
+        &key(
+            VolumeResolution::adaptive(100),
+            VolumeRgbKey::new(5.0, 98.0, 1.0, fill),
+        )
+    ));
+    assert!(!volume_keys_compatible(
+        &base,
+        &key(
+            VolumeResolution::adaptive(100),
+            VolumeRgbKey::new(2.0, 98.0, 2.0, fill),
+        )
+    ));
+    assert!(!volume_keys_compatible(
+        &base,
+        &key(
+            VolumeResolution::adaptive(100),
+            VolumeRgbKey::new(2.0, 98.0, 1.0, [0.1, 0.2, 0.3, 1.0]),
+        )
+    ));
+    assert!(!volume_keys_compatible(
+        &base,
+        &key(
+            VolumeResolution::adaptive(101),
+            VolumeRgbKey::new(2.0, 98.0, 1.0, fill),
+        )
+    ));
+}

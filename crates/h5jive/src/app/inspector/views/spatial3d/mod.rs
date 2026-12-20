@@ -1,4 +1,6 @@
 use super::super::*;
+use crate::core::{fixed_sample_grid, load_rgb_samples, VolumeRgbKey};
+use crate::rendering::rgb::render_rgb;
 use crate::rendering::volume::{
     project_rotated, volume_camera_distance, DepthShading, VolumeRotation, VolumeVoxelHit,
 };
@@ -19,6 +21,62 @@ fn volume_keys_compatible(cached: &VolumeKey, selected: &VolumeKey) -> bool {
         && cached.slice.hidden == selected.slice.hidden
         && cached.slice.pinned == selected.slice.pinned
         && cached.resolution == selected.resolution
+        && cached.rgb == selected.rgb
+}
+
+fn load_rgb_volume(
+    file: &File,
+    path: &str,
+    shape: &[usize],
+    slice: &VolumeSlice,
+    resolution: VolumeResolution,
+    rgb: &VolumeRgbKey,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<ExactVolumeData, String> {
+    if shape.len() != 3 || shape[0] != 3 {
+        return Err("RGB requires a [channel, row, column] layout".into());
+    }
+    if slice.hidden != Some(0) || slice.axes != [Some(1), Some(2), None] || slice.ranges.len() != 3
+    {
+        return Err("RGB volume requires planar row and column axes".into());
+    }
+    let [r0, r1] = slice.ranges[1];
+    let [c0, c1] = slice.ranges[2];
+    if r0 > r1 || c0 > c1 {
+        return Err("Invalid RGB row or column range".into());
+    }
+    let rows = r1 - r0 + 1;
+    let columns = c1 - c0 + 1;
+    let budget = resolution.sample_limit();
+    let grid = fixed_sample_grid(rows, columns, budget);
+    if grid.contains(&0) {
+        return Err("RGB sample budget is zero".into());
+    }
+    let bounds = [r0, r1 + 1, c0, c1 + 1];
+    let samples = load_rgb_samples(file, path, bounds, grid, budget, cancelled)?;
+    let rgba = render_rgb(
+        &samples,
+        rgb.lower(),
+        rgb.upper(),
+        rgb.gamma(),
+        rgb.fill(),
+        cancelled,
+    )?;
+    let direct_colors = rgba
+        .chunks_exact(4)
+        .map(|pixel| [pixel[0], pixel[1], pixel[2], pixel[3]])
+        .collect();
+    Ok(ExactVolumeData {
+        values: Vec::new(),
+        specials: Vec::new(),
+        direct_colors: Some(direct_colors),
+        dimensions: [samples.grid[0], samples.grid[1], 1],
+        strides: [samples.grid[1], 1, 0],
+        bounds: volume_visible_bounds(slice, shape),
+        color_range: None,
+        log_color_range: None,
+        sampled: resolution.forces_sampling() || samples.grid != [rows, columns],
+    })
 }
 
 fn volume_cell_size(data: &ExactVolumeData) -> f64 {
@@ -41,6 +99,17 @@ fn volume_hover_is_idle(ui: &Ui, hovered: bool, exporting: bool) -> bool {
 }
 
 impl App {
+    fn selected_volume_rgb_key(&self, is_rgb: bool) -> Option<VolumeRgbKey> {
+        is_rgb.then(|| {
+            VolumeRgbKey::new(
+                self.settings.spectral.lower,
+                self.settings.spectral.upper,
+                self.settings.spectral.gamma,
+                self.settings.data_colors().fill,
+            )
+        })
+    }
+
     fn poll_volume(&mut self, key: &VolumeKey, shape: &[usize], allow_refine: bool) {
         let overview_key = VolumeKey {
             version: key.version,
@@ -48,6 +117,7 @@ impl App {
             path: key.path.clone(),
             slice: self.pane.volume.applied_slice.as_ref().unwrap().clone(),
             resolution: key.resolution,
+            rgb: key.rgb.clone(),
         };
         if let Some((working, data)) = self
             .pane
@@ -156,6 +226,7 @@ impl App {
             let slice = load_key.slice.clone();
             let resolution = load_key.resolution;
             let encoding = load_key.version.encoding;
+            let rgb = load_key.rgb.clone();
             let generation = GenerationToken::capture(&self.pane.view_load_generation);
             let refinement = GenerationToken::capture(&self.pane.volume.refine_generation);
             let is_overview = load_key == &overview_key;
@@ -172,15 +243,27 @@ impl App {
                         return Err("3D volume work was cancelled".into());
                     }
                     open_dataset_reader(&path).and_then(|file| {
-                        load_volume_data_with_resolution_and_cancel(
-                            &file,
-                            &dataset_path,
-                            &shape,
-                            &slice,
-                            resolution,
-                            encoding,
-                            &cancelled,
-                        )
+                        if let Some(rgb) = &rgb {
+                            load_rgb_volume(
+                                &file,
+                                &dataset_path,
+                                &shape,
+                                &slice,
+                                resolution,
+                                rgb,
+                                &cancelled,
+                            )
+                        } else {
+                            load_volume_data_with_resolution_and_cancel(
+                                &file,
+                                &dataset_path,
+                                &shape,
+                                &slice,
+                                resolution,
+                                encoding,
+                                &cancelled,
+                            )
+                        }
                         .map(Arc::new)
                     })
                 });
@@ -192,6 +275,33 @@ impl App {
         selection: &Selection,
         hit: &VolumeVoxelHit,
     ) -> Option<String> {
+        if let Some(rgb) = hit.rgb {
+            let heading = if hit.sampled {
+                "Sampled RGB display color"
+            } else {
+                "RGB display color"
+            };
+            let value = format!("R {}, G {}, B {}", rgb[0], rgb[1], rgb[2]);
+            let mut tooltip = HoverValueTooltip::new(heading, &value, None, None);
+            if let Some(slice) = self.pane.volume.applied_slice.clone() {
+                for (slot, axis) in slice.axes.iter().enumerate() {
+                    let Some(axis) = *axis else {
+                        continue;
+                    };
+                    let Some(&index) = hit.coordinates.get(axis) else {
+                        continue;
+                    };
+                    tooltip = self.hover_coordinate(
+                        tooltip,
+                        selection,
+                        ["X", "Y", "Z"][slot],
+                        axis,
+                        index,
+                    );
+                }
+            }
+            return Some(tooltip.render());
+        }
         let region = self.cached_region(&RegionKey {
             version: self.dataset_version(selection.file),
             file: selection.file,
@@ -247,6 +357,7 @@ impl App {
         _plot_ui: &PlotUi<'_>,
         selection: &Selection,
         shape: &[usize],
+        is_rgb: bool,
     ) {
         let Some(slice) = self.pane.volume.applied_slice.clone() else {
             self.pane.hover_tip.reset();
@@ -258,8 +369,8 @@ impl App {
         let resolution_limit = ResolutionLimit::fixed(
             native_total,
             self.settings.volume_preview_max_voxels_limit,
-            "voxels",
-            "3D volume",
+            if is_rgb { "pixels" } else { "voxels" },
+            if is_rgb { "3D RGB" } else { "3D volume" },
         );
         self.pane
             .volume
@@ -300,8 +411,11 @@ impl App {
         );
         let available = ui.content_region_avail();
         let legend_width = plot_value_panel_width(ui);
-        let value_name = self.value_name();
-        let value_units = self.value_units();
+        let (value_name, value_units) = if is_rgb {
+            ("RGB composite".to_owned(), None)
+        } else {
+            (self.value_name(), self.value_units())
+        };
         if available[0] < legend_width + PANEL_GAP + 180.0 || available[1] < 150.0 {
             self.pane.hover_tip.reset();
             empty_state(
@@ -314,8 +428,10 @@ impl App {
         let size = [available[0] - legend_width - PANEL_GAP, available[1] - 2.0];
         let origin = ui.cursor_screen_pos();
         self.pane.figure_rect = [origin[0], origin[1], size[0], size[1]];
-        let encoding_supported = self.pane.numeric_packing.is_some();
-        self.pane.volume.visibility.encoding = self.pane.value_visibility.encoding;
+        let encoding_supported = !is_rgb && self.pane.numeric_packing.is_some();
+        if !is_rgb {
+            self.pane.volume.visibility.encoding = self.pane.value_visibility.encoding;
+        }
         let captured = resolution_captures_pointer(ui, &self.pane.volume.resolution);
         ui.set_next_item_allow_overlap();
         ui.invisible_button_options(
@@ -419,6 +535,7 @@ impl App {
             path: selection.path.clone(),
             slice: request_slice,
             resolution,
+            rgb: self.selected_volume_rgb_key(is_rgb),
         };
         self.poll_volume(
             &key,
@@ -446,8 +563,9 @@ impl App {
             self.settings.volume_axis_label_gap,
             |text| ui.calc_text_size(text),
         );
-        let log_scale = self.pane.volume.log_scale;
-        let quartile_range = if self.pane.volume.colorbar.wants_quartiles(&self.settings) {
+        let log_scale = !is_rgb && self.pane.volume.log_scale;
+        let quartile_range = if !is_rgb && self.pane.volume.colorbar.wants_quartiles(&self.settings)
+        {
             self.poll_statistics_quartiles(selection)
         } else {
             None
@@ -483,32 +601,36 @@ impl App {
         layers.sort_by(|a, b| volume_cell_size(&a.1).total_cmp(&volume_cell_size(&b.1)));
         match layers.first().map(|(_, data)| Arc::clone(data)) {
             Some(data) => {
-                let overview = self
-                    .pane
-                    .volume
-                    .overview_cache
-                    .as_ref()
-                    .and_then(|(_, result)| result.as_ref().ok())
-                    .map(|overview| {
-                        if log_scale {
-                            overview.log_color_range
-                        } else {
-                            overview.color_range
-                        }
-                    })
-                    .flatten();
-                let auto_range = overview.or(if log_scale {
-                    data.log_color_range
+                let range = if is_rgb {
+                    None
                 } else {
-                    data.color_range
-                });
-                resolved = self.pane.volume.colorbar.resolve(
-                    &self.settings,
-                    auto_range,
-                    quartile_range,
-                    log_scale,
-                );
-                let range = resolved.range;
+                    let overview = self
+                        .pane
+                        .volume
+                        .overview_cache
+                        .as_ref()
+                        .and_then(|(_, result)| result.as_ref().ok())
+                        .map(|overview| {
+                            if log_scale {
+                                overview.log_color_range
+                            } else {
+                                overview.color_range
+                            }
+                        })
+                        .flatten();
+                    let auto_range = overview.or(if log_scale {
+                        data.log_color_range
+                    } else {
+                        data.color_range
+                    });
+                    resolved = self.pane.volume.colorbar.resolve(
+                        &self.settings,
+                        auto_range,
+                        quartile_range,
+                        log_scale,
+                    );
+                    resolved.range
+                };
                 let palette = &self.settings.palette;
                 let canvas_size = [
                     size[0].ceil().max(1.0) as u32,
@@ -525,11 +647,23 @@ impl App {
                     center: [center[0] - origin[0], center[1] - origin[1]],
                     scale,
                     rotation: self.pane.volume.rotation.0,
-                    opacity: self.pane.volume.opacity,
-                    back_brightness: self.settings.volume_back_brightness,
+                    opacity: if is_rgb {
+                        1.0
+                    } else {
+                        self.pane.volume.opacity
+                    },
+                    back_brightness: if is_rgb {
+                        1.0
+                    } else {
+                        self.settings.volume_back_brightness
+                    },
                     range,
-                    logarithmic: log_scale,
-                    visibility: self.pane.volume.visibility,
+                    logarithmic: !is_rgb && log_scale,
+                    visibility: if is_rgb {
+                        ValueVisibility::default()
+                    } else {
+                        self.pane.volume.visibility
+                    },
                     preset: self.settings.data_colormap(),
                     color_stops: [
                         palette.heatmap_low,
@@ -640,7 +774,11 @@ impl App {
         );
         if self.session.pending_export.is_none() {
             if let Some((status, render_size, source_sampled)) = render_status {
-                let source = if source_sampled {
+                let source = if is_rgb && source_sampled {
+                    "Sampled RGB detail"
+                } else if is_rgb {
+                    "Native RGB detail"
+                } else if source_sampled {
                     "Sampled voxel detail"
                 } else {
                     "Native voxel detail"
@@ -682,25 +820,44 @@ impl App {
             plot_nav_height(encoding_supported, false),
             exporting,
         );
-        self.pane.figure_legend_rect = Some(legend.export_rect);
-        let range_changed = draw_colorbar(
-            ui,
-            ColorbarDrawContext {
-                id: "volume",
-                origin: legend.origin,
-                size: legend.size,
-                value_units: value_units.as_deref(),
-                state: &mut self.pane.volume.colorbar,
-                resolved: &mut resolved,
-                logarithmic: &mut self.pane.volume.log_scale,
-                pending: false,
-                presentation: ColorbarPresentation::from_settings(&self.settings, !exporting),
-            },
-        );
-        if range_changed || self.pane.volume.colorbar.is_dragging() {
-            self.pane.volume.navigation_at = Some(Instant::now());
+        if is_rgb {
+            self.pane.figure_legend_rect = None;
+        } else {
+            self.pane.figure_legend_rect = Some(legend.export_rect);
+            let range_changed = draw_colorbar(
+                ui,
+                ColorbarDrawContext {
+                    id: "volume",
+                    origin: legend.origin,
+                    size: legend.size,
+                    value_units: value_units.as_deref(),
+                    state: &mut self.pane.volume.colorbar,
+                    resolved: &mut resolved,
+                    logarithmic: &mut self.pane.volume.log_scale,
+                    pending: false,
+                    presentation: ColorbarPresentation::from_settings(&self.settings, !exporting),
+                },
+            );
+            if range_changed || self.pane.volume.colorbar.is_dragging() {
+                self.pane.volume.navigation_at = Some(Instant::now());
+            }
         }
-        let (nav, visibility_changed) = if exporting {
+        let (nav, visibility_changed) = if is_rgb {
+            let nav = if exporting {
+                PlotNavAction::None
+            } else {
+                draw_plot_navigation(
+                    ui,
+                    "volume",
+                    [origin[0] + available[0] - legend_width, origin[1]],
+                    legend_width,
+                    self.pane.volume.zoom,
+                    self.settings.tutorial_tips,
+                    None,
+                )
+            };
+            (nav, ValueVisibilityChange::default())
+        } else if exporting {
             (PlotNavAction::None, ValueVisibilityChange::default())
         } else {
             draw_visibility_navigation(

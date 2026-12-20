@@ -45,6 +45,7 @@ impl App {
         if self.pane.view == view {
             return;
         }
+        self.pane.spectral.job.reset();
         let keep_map_job = matches!(self.pane.view, ViewMode::WorldMap | ViewMode::Globe)
             && matches!(view, ViewMode::WorldMap | ViewMode::Globe);
         self.pane
@@ -669,6 +670,10 @@ impl App {
                 _ => None,
             }
         });
+        let selected_rgb = self.session.selection.as_ref().is_some_and(|selection| {
+            self.session.files[selection.file].derived_semantics(&selection.path)
+                == Some(h5jive_data::DerivedSemantics::Rgb)
+        });
         if selection_changed && selected_shape.is_some() {
             let mut first_is_time = self
                 .pane
@@ -704,9 +709,13 @@ impl App {
                 .as_deref()
                 .map(|shape| ProfileSlice::new(shape, first_is_time, self.settings.pinned_default));
             self.pane.profile.applied_slice = self.pane.profile.draft_slice.clone();
-            self.pane.volume.draft_slice = selected_shape
-                .as_deref()
-                .map(|shape| VolumeSlice::new(shape, first_is_time, self.settings.pinned_default));
+            self.pane.volume.draft_slice = selected_shape.as_deref().map(|shape| {
+                if selected_rgb {
+                    VolumeSlice::for_rgb(shape)
+                } else {
+                    VolumeSlice::new(shape, first_is_time, self.settings.pinned_default)
+                }
+            });
             self.pane.volume.applied_slice = self.pane.volume.draft_slice.clone();
             self.pane.volume.draft_opacity = self.pane.volume.opacity;
             self.pane.table_column_page = 0;

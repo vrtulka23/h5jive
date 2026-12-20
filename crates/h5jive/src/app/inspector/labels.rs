@@ -607,6 +607,7 @@ mod tests {
                 &VolumeVoxelHit {
                     coordinates: vec![0],
                     sampled: false,
+                    rgb: None,
                 },
             )
             .unwrap();

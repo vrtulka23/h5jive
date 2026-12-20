@@ -16,6 +16,13 @@ place reconstructed coordinate, bounds, projected-axis, and spectral arrays in
 a separate virtual `Derived` group, making generated data distinct from stored
 data.
 
+Numeric `[band, row, column]` cubes with matching spectral metadata also get
+session-only virtual `Derived` entries for RGB composites and normalized
+difference. These entries are read-only, computed on demand from the source,
+never written to the file, and removed when the source is closed. See
+[Virtual derived datasets](methodologies.md#virtual-derived-datasets) for the
+selection and display rules.
+
 Hover over a dataset in the tree to see its `long_name` and `units` when
 available. These metadata tooltips remain visible when Tutorial tips are off.
 
@@ -98,7 +105,8 @@ Pending edits stay attached to their dataset coordinates when you change the
 viewed slice. Switching datasets prompts you to apply, discard, or keep editing.
 Edits are held in memory until applied; apply or discard them before closing
 H5Jive. Replacing a file with pending edits is blocked. Classic NetCDF files
-cannot be edited in the table.
+cannot be edited in the table. Derived datasets are read-only; edit the source
+dataset instead.
 
 ## Metadata editing
 

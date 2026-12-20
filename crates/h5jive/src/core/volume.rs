@@ -210,6 +210,7 @@ fn load_exact_volume_with_cancel(
     Ok(ExactVolumeData {
         values,
         specials,
+        direct_colors: None,
         dimensions,
         strides,
         bounds,
@@ -450,6 +451,7 @@ pub(crate) fn load_volume_data_with_resolution_and_cancel(
     Ok(ExactVolumeData {
         values,
         specials,
+        direct_colors: None,
         dimensions,
         strides,
         bounds: volume_visible_bounds(slice, shape),

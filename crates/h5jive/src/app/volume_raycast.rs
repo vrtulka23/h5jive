@@ -89,6 +89,7 @@ fn raster_has_full_overview(
             && layer.file == selected.volume.file
             && layer.path == selected.volume.path
             && layer.resolution == selected.volume.resolution
+            && layer.rgb == selected.volume.rgb
             && &layer.slice == full_slice
     })
 }
@@ -255,7 +256,8 @@ impl App {
                 && cached.volume.slice.axes == key.volume.slice.axes
                 && cached.volume.slice.hidden == key.volume.slice.hidden
                 && cached.volume.slice.pinned == key.volume.slice.pinned
-                && cached.volume.resolution == key.volume.resolution;
+                && cached.volume.resolution == key.volume.resolution
+                && cached.volume.rgb == key.volume.rgb;
             compatible
         };
         let covers = |cached: &VolumeRasterKey| {
@@ -326,6 +328,7 @@ mod tests {
                 path: "/volume".into(),
                 slice,
                 resolution: VolumeResolution::adaptive(500_000),
+                rgb: None,
             },
             layer_keys: Vec::new(),
             size,
@@ -380,6 +383,7 @@ mod tests {
             path: "/volume".into(),
             slice: full_slice.clone(),
             resolution: VolumeResolution::adaptive(500_000),
+            rgb: None,
         }];
         let mut cropped = overview.clone();
         cropped.scale = [200.0; 3];
@@ -391,6 +395,25 @@ mod tests {
         let current_rect = volume_preview_rect(&cropped, &zoomed_out);
         let overview_rect = volume_preview_rect(&overview, &zoomed_out);
         assert!(overview_rect.1[0] - overview_rect.0[0] > current_rect.1[0] - current_rect.0[0]);
+    }
+
+    #[test]
+    fn rgb_volume_stretch_changes_invalidate_the_full_overview_raster() {
+        let full_slice = VolumeSlice::for_rgb(&[3, 8, 8]);
+        let fill = [0.2, 0.4, 0.6, 1.0];
+        let mut overview = raster_key(full_slice.clone(), [400, 300], [200.0, 150.0], [100.0; 3]);
+        overview.volume.rgb = Some(VolumeRgbKey::new(2.0, 98.0, 1.0, fill));
+        overview.layer_keys = vec![overview.volume.clone()];
+        let mut selected = overview.clone();
+        assert!(raster_has_full_overview(&overview, &selected, &full_slice));
+        selected.volume.rgb = Some(VolumeRgbKey::new(5.0, 95.0, 1.0, fill));
+        assert!(!raster_has_full_overview(&overview, &selected, &full_slice));
+        selected.volume.rgb = Some(VolumeRgbKey::new(2.0, 98.0, 2.0, fill));
+        assert!(!raster_has_full_overview(&overview, &selected, &full_slice));
+        selected.volume.rgb = Some(VolumeRgbKey::new(2.0, 98.0, 1.0, [0.1, 0.2, 0.3, 1.0]));
+        assert!(!raster_has_full_overview(&overview, &selected, &full_slice));
+        selected.volume.rgb = None;
+        assert!(!raster_has_full_overview(&overview, &selected, &full_slice));
     }
 
     #[test]
@@ -409,6 +432,7 @@ mod tests {
             path: "/volume".into(),
             slice: full_slice.clone(),
             resolution: VolumeResolution::adaptive(500_000),
+            rgb: None,
         }];
         let colors = std::array::from_fn(|index| {
             if index == 255 {
@@ -422,6 +446,7 @@ mod tests {
             layers: vec![Arc::new(ExactVolumeData {
                 values: vec![1.0; 8],
                 specials: vec![0; 8],
+                direct_colors: None,
                 dimensions: [2, 2, 2],
                 strides: [4, 2, 1],
                 bounds: [[-0.5, 0.5]; 3],
@@ -495,6 +520,7 @@ mod tests {
                 path: String::new(),
                 slice,
                 resolution: VolumeResolution::adaptive(500_000),
+                rgb: None,
             },
             layer_keys: Vec::new(),
             size: [480, 360],

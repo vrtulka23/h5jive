@@ -47,6 +47,7 @@ fn file_menu_label(path: &std::path::Path) -> String {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum LoadingCancel {
+    Spectral(usize),
     TableReads(usize),
     File(usize),
     Map,
@@ -1350,6 +1351,26 @@ impl App {
                 cancel: Some(LoadingCancel::HeatmapOverview),
             });
         }
+        if self.pane.spectral.job.is_busy() {
+            bubbles.push(LoadingBubble {
+                id: format!("spectral-{active}"),
+                label: "Loading virtual spectral view".into(),
+                cancel: Some(LoadingCancel::Spectral(active)),
+            });
+        }
+        if self
+            .workspace
+            .dual_view
+            .as_ref()
+            .and_then(|dual| dual.inactive.as_ref())
+            .is_some_and(PaneViewState::spectral_busy)
+        {
+            bubbles.push(LoadingBubble {
+                id: format!("spectral-{}", 1 - active),
+                label: "Loading other pane's virtual spectral view".into(),
+                cancel: Some(LoadingCancel::Spectral(1 - active)),
+            });
+        }
         if self.pane.heatmap.view_overview_job.is_busy() {
             bubbles.push(LoadingBubble {
                 id: "heatmap-view-overview".to_owned(),
@@ -1503,6 +1524,20 @@ impl App {
 
     fn cancel_loading(&mut self, cancel: &LoadingCancel) {
         match cancel {
+            LoadingCancel::Spectral(pane) => {
+                let active = self
+                    .workspace
+                    .dual_view
+                    .as_ref()
+                    .map_or(0, |dual| dual.active);
+                if *pane == active {
+                    self.pane.spectral.job.cancel();
+                } else {
+                    self.with_inactive_view_state(|app| {
+                        app.pane.spectral.job.cancel();
+                    });
+                }
+            }
             LoadingCancel::TableReads(pane) => {
                 let active = self
                     .workspace

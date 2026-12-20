@@ -131,6 +131,9 @@ impl File {
     }
 
     fn region_h5_dataset(&self, file: &H5File, path: &str) -> Result<H5Dataset> {
+        if self.derived_recipe(path).is_some() {
+            return Err(error("Derived datasets are read-only virtual views"));
+        }
         let mut cached = self.region_datasets.borrow_mut();
         if let Some(index) = cached.iter().position(|(name, _)| name == path) {
             let entry = cached.remove(index);
@@ -222,6 +225,9 @@ impl File {
         Ok(self.numeric_metadata(path)?.packing)
     }
     fn numeric_metadata(&self, path: &str) -> Result<NumericMetadata> {
+        if self.derived_recipe(path).is_some() {
+            return raster::numeric_metadata_for_fill(Some(f64::NAN));
+        }
         Ok(match self.backend()? {
             BackendRef::Hdf5(file) => {
                 let dataset = self.region_h5_dataset(file, path)?;
@@ -269,6 +275,9 @@ impl File {
         })
     }
     pub fn dataset_info(&self, path: &str) -> Result<DatasetInfo> {
+        if let Some(recipe) = self.derived_recipe(path) {
+            return self.derived_info(&recipe);
+        }
         let (
             shape,
             element_size,
@@ -337,6 +346,17 @@ impl File {
     }
 
     pub fn attributes(&self, path: &str) -> Result<Vec<AttributeValue>> {
+        if let Some(source) = path.strip_suffix("/@h5jive/views") {
+            if self.dataset_info(source).is_ok() {
+                return Ok(vec![
+                    raster::attribute("long_name", "Virtual derived views".into()),
+                    raster::attribute("source_dataset", source.to_owned()),
+                ]);
+            }
+        }
+        if let Some(recipe) = self.derived_recipe(path) {
+            return self.derived_attributes(&recipe);
+        }
         match self.backend()? {
             BackendRef::Hdf5(file) => {
                 if let Ok(group) = file.group(path) {
@@ -388,6 +408,11 @@ impl File {
         }
     }
     pub fn axis_names(&self, path: &str) -> Result<Vec<String>> {
+        if let Some(recipe) = self.derived_recipe(path) {
+            let plan = self.derived_plan(&recipe)?;
+            let names = self.axis_names(recipe.source())?;
+            return plan.transform_axis_names(names);
+        }
         match self.backend()? {
             BackendRef::Hdf5(file) => {
                 let dataset = file.dataset(path).map_err(error)?;
@@ -472,6 +497,9 @@ impl File {
     }
 
     pub(crate) fn is_derived_coordinate(&self, path: &str) -> bool {
+        if self.derived_recipe(path).is_some() {
+            return true;
+        }
         let in_derived_group = |root: &str| path.starts_with(&format!("{root}/derived/"));
         match &self.inner {
             Backend::Enmap(archive) => archive
@@ -485,6 +513,11 @@ impl File {
     }
 
     pub fn coordinate_axes(&self, path: &str) -> Result<Vec<CoordinateAxis>> {
+        if let Some(recipe) = self.derived_recipe(path) {
+            let plan = self.derived_plan(&recipe)?;
+            let axes = self.coordinate_axes(recipe.source())?;
+            return plan.transform_coordinate_axes(axes);
+        }
         let shape = self.dataset_info(path)?.shape;
         let names = self.axis_names(path)?;
         let explicit = self.explicit_axis_coordinates(path);
@@ -637,6 +670,9 @@ impl File {
         start: &[usize],
         count: &[usize],
     ) -> Result<Option<Vec<bool>>> {
+        if self.derived_recipe(path).is_some() {
+            return Ok(None);
+        }
         use numeric::integer::IntegerValidity;
         macro_rules! hdf_mask {
             ($dataset:expr, $ty:ty) => {{
@@ -809,6 +845,9 @@ impl File {
         count: &[usize],
         encoding: ValueEncoding,
     ) -> Result<Region> {
+        if let Some(recipe) = self.derived_recipe(path) {
+            return self.derived_region(&recipe, start, count);
+        }
         if start.len() != count.len() || count.is_empty() || count.iter().any(|&n| n == 0) {
             return Err(error("invalid region dimensions"));
         }
@@ -991,7 +1030,8 @@ impl File {
             });
             (Backend::ClassicNetcdf(nc), None, format, entries)
         };
-        Ok(Self {
+        let mut file = Self {
+            derived: Vec::new(),
             inner,
             source_path: canonical_path(path),
             region_datasets: RefCell::new(Vec::new()),
@@ -1005,7 +1045,11 @@ impl File {
                 is_dimension_scale: false,
                 children,
             },
-        })
+        };
+        if let Some(defaults) = options.spectral {
+            file.add_spectral_views(defaults)?;
+        }
+        Ok(file)
     }
     pub fn values(&self, path: &str, limit: usize) -> Result<Values> {
         self.values_with_encoding(path, limit, ValueEncoding::Stored)
@@ -1018,6 +1062,17 @@ impl File {
         limit: usize,
         encoding: ValueEncoding,
     ) -> Result<Values> {
+        if let Some(recipe) = self.derived_recipe(path) {
+            let info = self.derived_info(&recipe)?;
+            if info.elements > limit as u128 {
+                return Err(error("Derived dataset exceeds the requested value limit"));
+            }
+            let region = self.derived_region(&recipe, &vec![0; info.shape.len()], &info.shape)?;
+            return Ok(Values {
+                data: region.data,
+                fill_value: region.fill_value,
+            });
+        }
         let mut values = match self.backend()? {
             BackendRef::Hdf5(file) => {
                 let dataset = file.dataset(path).map_err(error)?;

@@ -272,6 +272,11 @@ impl File {
         path: &str,
         rules: &[GeolocationRule],
     ) -> Result<Option<Geolocation>> {
+        if let Some(recipe) = self.derived_recipe(path) {
+            let plan = self.derived_plan(&recipe)?;
+            return self
+                .derived_geolocation(&plan, self.geolocation_with_rules(recipe.source(), rules)?);
+        }
         let standard = self.geolocation(path)?;
         let shape = self.dataset_info(path)?.shape;
         let root_attributes = self.attributes("/").unwrap_or_default();
@@ -388,6 +393,10 @@ impl File {
     }
 
     pub fn geolocation(&self, path: &str) -> Result<Option<Geolocation>> {
+        if let Some(recipe) = self.derived_recipe(path) {
+            let plan = self.derived_plan(&recipe)?;
+            return self.derived_geolocation(&plan, self.geolocation(recipe.source())?);
+        }
         let shape = self.dataset_info(path)?.shape;
         if !matches!(shape.len(), 2..=4) {
             return Ok(None);

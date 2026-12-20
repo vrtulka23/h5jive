@@ -227,8 +227,11 @@ impl App {
             [cell_width, cell_height],
         );
         let hovered = ui.is_item_hovered();
+        let derived = self.session.files[key.file]
+            .derived_recipe(&key.path)
+            .is_some();
         if hovered {
-            ui.set_mouse_cursor(Some(if physical_values {
+            ui.set_mouse_cursor(Some(if physical_values || derived {
                 MouseCursor::NotAllowed
             } else {
                 MouseCursor::TextInput
@@ -248,13 +251,22 @@ impl App {
             ui,
             self.settings.tutorial_tips,
             &value_tip,
-            if physical_values {
+            if derived {
+                "Derived values are read-only; edit the source dataset instead."
+            } else if physical_values {
                 "Switch to Stored values to edit exact stored samples."
             } else {
                 "Click to edit this cell. Press Enter to stage the change."
             },
         );
         if clicked {
+            if derived {
+                self.show_notice(
+                    NoticeKind::Info,
+                    "Derived values are read-only. Edit the source dataset instead.",
+                );
+                return;
+            }
             if physical_values {
                 self.show_notice(
                     NoticeKind::Info,

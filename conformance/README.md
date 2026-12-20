@@ -14,6 +14,7 @@ The [guide](../docs/src/conformance.md) gives a shorter overview.
 | [GeoTIFF and TIFF 1](standards/geotiff-1/README.md) | Read-only detection, sample decoding, affine/GeoKey georeferencing, WGS 84 geographic/UTM/Transverse Mercator, virtual `Derived` coordinate arrays, nodata, and no-CRS fallback | 9 scoped requirements with 13 named Rust checks and a 5-fixture independent GDAL/libtiff check. Not a general TIFF/GeoTIFF validator |
 | [ENVI raster 1](standards/envi-raster-1/README.md) | Standalone ENVI BSQ/BIL/BIP headers, sample types, offsets, ignore values, map-info/coordinate-string georeferencing, virtual `Derived` coordinate/spectral arrays, and read-only edits | 9 scoped requirements with 14 named Rust checks and an 8-fixture independent GDAL check. ENVI has no formal standard and is covered as a de facto reference scope |
 | [Scientific numeric contract 1](scientific/numeric/README.md) | Missing markers, validity, exact integer masks, default fills, and physical export encoding | Implemented within the stated scope; execute checks to verify a revision |
+| [Virtual derived-dataset contract](scientific/derived/README.md) | Registry-backed recipes, physical-value reads, RGB stretch, planar 3D rendering, and collocation, normalized difference, spectral matching, and geolocation transformations | 8 scoped requirements with 15 named Rust checks covering the data-source, rendering, and view layers. Not a general spectral-index or dynamic-plugin contract |
 | [Reproducible export provenance](scientific/reproducibility/README.md) | H5Jive subset-export version, revision, timestamp, selection, source hashes, and mode-specific settings | 5 scoped requirements with named Rust checks and an independent real-product provenance check. Not arbitrary source-metadata validation |
 | [Independent reference validation](scientific/reference-validation/README.md) | Numerical reference behavior and independent ncdump recomputation of committed real-product statistics, exports, and GOME-2 satellite geometry | 7 scoped requirements with named Rust checks and a seven-fixture independent real-product adapter. Not NIST StRD certification or a universal dataset guarantee |
 
@@ -41,6 +42,7 @@ conformance/independent/ioos/.venv/bin/python -m pip install \
 
 ```sh
 python3 conformance/verify.py scientific-numeric
+python3 conformance/verify.py scientific-derived
 python3 conformance/verify.py scientific-reproducibility
 python3 conformance/verify.py scientific-reference-validation
 python3 conformance/verify.py cf-1.13
@@ -93,6 +95,13 @@ GOME-2 samples, then independently recomputes source hashes, provenance,
 statistics, coordinate selections, and exported arrays from `ncdump` output
 using the Python standard library. Raw ncdump logs and checker summaries are
 written under `independent-real-products/` in the report directory.
+
+`verify.py scientific-derived` executes 15 named Rust checks across the
+data-source integration tests and the app rendering, spectral, and 3D volume
+unit tests. It has no independent external checker; the pinned EnMAP-Box tutorial
+snapshot in the catalog is background reference for band centers, the 2-98%
+stretch, and the NDVI formula, not a claim that the tutorial specifies H5Jive's
+exact display or masking implementation.
 
 The verifier writes JSON reports and complete check logs under
 `conformance/results/`. Reports identify the commit, local modifications,

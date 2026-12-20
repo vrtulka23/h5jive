@@ -1635,6 +1635,7 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
         lab.comparison.start(
             context.file_paths,
             OpenOptions {
+                spectral: None,
                 max_depth: context.settings.tree_max_depth,
                 max_objects: context.settings.tree_max_objects,
             },

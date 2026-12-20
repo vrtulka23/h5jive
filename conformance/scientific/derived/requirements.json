@@ -1,0 +1,476 @@
+{
+  "schema_version": 1,
+  "id": "scientific-derived",
+  "title": "Virtual derived-dataset methodology contract",
+  "category": "scientific",
+  "target": "H5Jive virtual derived datasets 1",
+  "scope": "On-demand, read-only derived datasets backed by the data-source registry: canonical recipe identity, physical-value region/statistics/metadata reads, RGB channel layout and display-only stretch, planar 3D RGB rendering and picking, normalized-difference arithmetic, automatic spectral wavelength matching including the ENVI/GeoTIFF three-band RGB fallback, map/globe RGB collocation, and coordinate/geolocation transformation. This is a self-defined H5Jive contract; it does not claim universal spectral-index support, expression evaluation, dynamic plugins, materialized caches, or arbitrary file conformance.",
+  "inventory_reviewed": true,
+  "sources": [
+    {
+      "path": "conformance/scientific/derived/source/enmap-box-biomass.html",
+      "url": "https://enmap-box.readthedocs.io/en/latest/usr_section/application_tutorials/biomass_regression/tutorial.html",
+      "sha256": "b72593fa3915ce9dfbc1ef1e558b150c272376f04993923a270e10fea25aeb90",
+      "retrieved": "2026-12-20",
+      "version": "EnMAP-Box 3.14 documentation snapshot (tutorial targets EnMAP-Box 3.13.0 or higher)"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "H5-DER-001",
+      "level": "required",
+      "statement": "Derived datasets are addressed by canonical <source>/@h5jive/<operation>/<argument>... paths; unknown operations, noncanonical arguments, invalid band indices, and derived-of-derived recipes are rejected, while native HDF5 objects whose names resemble that namespace retain ordinary file semantics.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/derived/mod.rs",
+        "crates/data-source/src/derived/rgb.rs",
+        "crates/data-source/src/derived/normalized_difference.rs"
+      ],
+      "checks": [
+        "derived-registry",
+        "native-namespace"
+      ]
+    },
+    {
+      "id": "H5-DER-002",
+      "level": "required",
+      "statement": "Derived datasets are read-only and evaluated on demand from physical source values; they expose shapes, masks, statistics, coordinate axes, geolocation, and attributes without writing a derived file or changing the source file, and derived cell edits are rejected.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/derived/mod.rs",
+        "crates/data-source/src/file.rs"
+      ],
+      "checks": [
+        "virtual-reads",
+        "native-namespace"
+      ]
+    },
+    {
+      "id": "H5-DER-003",
+      "level": "required",
+      "statement": "The RGB operation accepts three valid band indices on a numeric [band, row, column] cube, produces a [3, row, column] dataset with an RGB channel leading axis, preserves requested channel order in region and channel-projection reads, and rejects out-of-range bands, zero-length or over-budget regions, and derived-of-derived recipes.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/derived/mod.rs",
+        "crates/data-source/src/derived/rgb.rs"
+      ],
+      "checks": [
+        "rgb-shape-order"
+      ]
+    },
+    {
+      "id": "H5-DER-004",
+      "level": "required",
+      "source": "conformance/scientific/derived/source/enmap-box-biomass.html",
+      "section": "2.2.3. Visualize raster data",
+      "statement": "RGB display rendering computes independent per-channel stretches from samples jointly valid across all three channels using the configured lower and upper percentiles, maps constant channels to the midpoint, clips finite extremes without overflow, applies the display exponent 1/gamma, uses the active fill color for missing pixels, and leaves source samples unchanged.",
+      "status": "implemented",
+      "implementation": [
+        "crates/h5jive/src/rendering/rgb.rs"
+      ],
+      "checks": [
+        "rgb-stretch"
+      ]
+    },
+    {
+      "id": "H5-DER-005",
+      "level": "required",
+      "statement": "RGB 2D views load bounded channel projections within the configured cell budget and honor cancellation; the 3D projection renders a fixed planar row/column RGB image with the channel axis hidden, bounded samples under the 3D preview budget, direct true display colors without scalar colormap, colorbar, opacity, visibility, special-cell, or depth styling, fill colors for missing pixels, and RGB-aware picking of displayed color and planar coordinates; map and globe loading verifies identical point counts, coordinates, and special-value masks across all three channels and propagates cancellation; missing or nonfinite values in any channel mask the whole RGB pixel; switching away from a view cancels active work and clearing the selection drops cached RGB state.",
+      "status": "implemented",
+      "implementation": [
+        "crates/h5jive/src/core/spectral.rs",
+        "crates/h5jive/src/core/geospatial.rs",
+        "crates/h5jive/src/core/model.rs",
+        "crates/h5jive/src/rendering/volume.rs",
+        "crates/h5jive/src/app/volume_raycast.rs",
+        "crates/h5jive/src/app/inspector/jobs.rs",
+        "crates/h5jive/src/app/inspector/views/spatial3d/mod.rs",
+        "crates/h5jive/src/app/inspector/views/spatial3d/controls.rs",
+        "crates/h5jive/src/app/inspector/views/spectral.rs",
+        "crates/h5jive/src/app/inspector/views/geo_figure.rs"
+      ],
+      "checks": [
+        "rgb-bounded",
+        "rgb-map-collocation",
+        "rgb-view",
+        "rgb-3d-plane"
+      ]
+    },
+    {
+      "id": "H5-DER-006",
+      "level": "required",
+      "source": "conformance/scientific/derived/source/enmap-box-biomass.html",
+      "section": "2.4.2. Calculate NDVI",
+      "statement": "The normalized-difference operation computes (A - B)/(A + B) from two distinct physical bands with overflow-safe scaling, masks missing, nonfinite, and zero-denominator results, declares units 1, and preserves map samples and coordinates.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/derived/normalized_difference.rs",
+        "crates/h5jive/src/core/spectral.rs"
+      ],
+      "checks": [
+        "normalized-difference",
+        "normalized-map"
+      ]
+    },
+    {
+      "id": "H5-DER-007",
+      "level": "required",
+      "source": "conformance/scientific/derived/source/enmap-box-biomass.html",
+      "section": "2.2.3. Visualize raster data; 2.4.2. Calculate NDVI",
+      "statement": "Automatic spectral discovery matches configured red 658 nm, green 569 nm, blue 479 nm, and NIR 847 nm presets to the nearest finite positive wavelength within the configured tolerance (30 nm default), converts micrometre leading coordinates to nanometres, adds RGB when all three color bands match and normalized difference when NIR and red match and differ, falls back to bands 0, 1, and 2 for RGB only on three-band ENVI/GeoTIFF cubes without wavelength matches, and skips malformed wavelength metadata without failing file open.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/derived/spectral.rs",
+        "crates/h5jive/src/core/spectral.rs",
+        "crates/h5jive/src/app/settings.rs",
+        "settings/runtime/schemas/views/slice_2d.dip"
+      ],
+      "checks": [
+        "spectral-discovery",
+        "wavelength-match",
+        "malformed-wavelength"
+      ]
+    },
+    {
+      "id": "H5-DER-008",
+      "level": "required",
+      "statement": "Derived scalar operations drop the leading band axis while preserving remaining coordinate axes, projected-axis geolocation indices, and coordinate deduction rules; operations requiring shared spatial coordinates reject band-varying latitude and longitude arrays.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/derived/mod.rs",
+        "crates/data-source/src/file.rs",
+        "crates/data-source/src/geolocation.rs"
+      ],
+      "checks": [
+        "projected-axes"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "derived-registry",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "derived",
+        "derived_recipe_registry_rejects_unknown_and_noncanonical_paths",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "derived_recipe_registry_rejects_unknown_and_noncanonical_paths"
+      ],
+      "test_files": [
+        "crates/data-source/tests/derived.rs"
+      ]
+    },
+    {
+      "id": "native-namespace",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "derived",
+        "virtual_namespace_keeps_native_groups_and_hdf5_views_read_only",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "virtual_namespace_keeps_native_groups_and_hdf5_views_read_only"
+      ],
+      "test_files": [
+        "crates/data-source/tests/derived.rs"
+      ]
+    },
+    {
+      "id": "virtual-reads",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "derived",
+        "virtual_recipes_read_physical_regions_masks_and_statistics_without_files",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "virtual_recipes_read_physical_regions_masks_and_statistics_without_files"
+      ],
+      "test_files": [
+        "crates/data-source/tests/derived.rs"
+      ]
+    },
+    {
+      "id": "rgb-shape-order",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "derived",
+        "virtual_rgb_regions_preserve_channel_order_and_reject_invalid_recipes",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "virtual_rgb_regions_preserve_channel_order_and_reject_invalid_recipes"
+      ],
+      "test_files": [
+        "crates/data-source/tests/derived.rs"
+      ]
+    },
+    {
+      "id": "rgb-stretch",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "rendering::rgb::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "rendering::rgb::tests::rgb_stretch_uses_joint_valid_samples_gamma_and_constant_midpoints",
+        "rendering::rgb::tests::rgb_percentiles_clip_outliers_without_overflowing_finite_extremes"
+      ],
+      "test_files": [
+        "crates/h5jive/src/rendering/rgb.rs"
+      ]
+    },
+    {
+      "id": "rgb-bounded",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::spectral::tests::rgb_samples_are_collocated_bounded_and_cancellable",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::spectral::tests::rgb_samples_are_collocated_bounded_and_cancellable"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/spectral.rs"
+      ]
+    },
+    {
+      "id": "rgb-map-collocation",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::spectral::tests::derived_rgb_map_preserves_channels_collocation_and_cancellation",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::spectral::tests::derived_rgb_map_preserves_channels_collocation_and_cancellation"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/spectral.rs"
+      ]
+    },
+    {
+      "id": "rgb-view",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectral::tests::virtual_rgb_tree_selection_loads_bounded_pixels_without_extra_controls",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectral::tests::virtual_rgb_tree_selection_loads_bounded_pixels_without_extra_controls"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectral.rs"
+      ]
+    },
+    {
+      "id": "rgb-3d-plane",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "rgb_volume_",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::model::tests::rgb_volume_slice_keeps_the_channel_axis_hidden_and_rows_columns_visible",
+        "core::model::tests::rgb_volume_key_round_trips_stretch_and_fill_settings",
+        "rendering::volume::tests::rgb_volume_raycast_and_picking_use_direct_colors_without_scalar_styling",
+        "rendering::volume::tests::rgb_volume_sampled_picking_maps_back_to_source_rows_and_columns",
+        "app::volume_raycast::tests::rgb_volume_stretch_changes_invalidate_the_full_overview_raster",
+        "app::inspector::views::spatial3d::tests::rgb_volume_loader_uses_planar_layout_bounded_samples_and_cancellation",
+        "app::inspector::views::spatial3d::tests::rgb_volume_selection_initializes_planar_slice_and_tooltip_reports_display_color",
+        "app::inspector::views::spatial3d::tests::rgb_volume_keys_track_stretch_fill_and_resolution"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/model.rs",
+        "crates/h5jive/src/rendering/volume.rs",
+        "crates/h5jive/src/app/volume_raycast.rs",
+        "crates/h5jive/src/app/inspector/views/spatial3d/tests.rs"
+      ]
+    },
+    {
+      "id": "normalized-difference",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "derived",
+        "normalized_difference_avoids_overflow_and_masks_zero_denominators",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "normalized_difference_avoids_overflow_and_masks_zero_denominators"
+      ],
+      "test_files": [
+        "crates/data-source/tests/derived.rs"
+      ]
+    },
+    {
+      "id": "normalized-map",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::spectral::tests::derived_normalized_difference_keeps_map_samples_and_coordinates",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::spectral::tests::derived_normalized_difference_keeps_map_samples_and_coordinates"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/spectral.rs"
+      ]
+    },
+    {
+      "id": "spectral-discovery",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "derived",
+        "spectral_discovery_",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "spectral_discovery_uses_defaults_and_three_band_fallback",
+        "spectral_discovery_converts_micrometre_leading_coordinates"
+      ],
+      "test_files": [
+        "crates/data-source/tests/derived.rs"
+      ]
+    },
+    {
+      "id": "wavelength-match",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::spectral::tests::wavelength_selection_honors_units_ready_centers_and_tolerance",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::spectral::tests::wavelength_selection_honors_units_ready_centers_and_tolerance"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/spectral.rs"
+      ]
+    },
+    {
+      "id": "malformed-wavelength",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "derived",
+        "malformed_wavelength_metadata_does_not_fail_opening",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "malformed_wavelength_metadata_does_not_fail_opening"
+      ],
+      "test_files": [
+        "crates/data-source/tests/derived.rs"
+      ]
+    },
+    {
+      "id": "projected-axes",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "derived",
+        "virtual_recipes_keep_projected_axes_and_reject_band_varying_coordinates",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "virtual_recipes_keep_projected_axes_and_reject_band_varying_coordinates"
+      ],
+      "test_files": [
+        "crates/data-source/tests/derived.rs"
+      ]
+    }
+  ]
+}

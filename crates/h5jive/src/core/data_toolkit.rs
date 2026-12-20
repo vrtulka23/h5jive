@@ -60,6 +60,7 @@ pub(crate) fn open_dataset_reader(path: &std::path::Path) -> Result<File, String
     File::open_with_options(
         path,
         OpenOptions {
+            spectral: None,
             max_depth: 1,
             max_objects: 1,
         },
