@@ -1,9 +1,11 @@
 //! DIPL rendering, parsing, and semantic comparison for data patterns.
 
 use h5jive_data::{
-    canonical_path, display_path, DataPatternAttribute, DataPatternDataset, DataPatternDimension,
-    DataPatternFlags, DataPatternFormat, DataPatternGroup, DataPatternOptions, DataPatternType,
-    DataPatternValue, DiplDataPattern,
+    canonical_path, check_dipl_data_pattern_with_snt, display_path,
+    extract_classic_netcdf_data_pattern, extract_dipl_data_pattern_with_snt, DataPatternAttribute,
+    DataPatternCheck, DataPatternDataset, DataPatternDimension, DataPatternFlags,
+    DataPatternFormat, DataPatternGroup, DataPatternOptions, DataPatternType, DataPatternValue,
+    DiplDataPattern,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -44,25 +46,7 @@ impl DataPatternComparison {
 }
 
 pub fn render_data_pattern(pattern: &DiplDataPattern, source: &Path) -> String {
-    let source = canonical_path(source);
-    let modified = std::fs::metadata(&source)
-        .and_then(|metadata| metadata.modified())
-        .ok()
-        .map(format_utc)
-        .unwrap_or_else(|| "unavailable".into());
-    let mut output = String::new();
-    output.push_str("?title \"H5Jive DIPL data pattern\"\n");
-    output.push_str("?authors \"H5Jive\"\n");
-    output.push_str(&format!(
-        "?created {}\n",
-        format_string(&format_utc(SystemTime::now()))
-    ));
-    output.push_str(&format!("?modified {}\n", format_string(&modified)));
-    output.push_str(&format!(
-        "?version {}\n",
-        format_string(env!("CARGO_PKG_VERSION"))
-    ));
-    output.push_str(&format!("?url {}\n", format_string(&display_path(&source))));
+    let mut output = provenance_header(source);
     output.push_str("\n__data_pattern\n");
     output.push_str(&format!("  schema_version uint64 = {HEADER_VERSION}\n"));
     output.push_str(&format!(
@@ -108,6 +92,56 @@ pub fn render_data_pattern(pattern: &DiplDataPattern, source: &Path) -> String {
     output
 }
 
+fn provenance_header(source: &Path) -> String {
+    let source = canonical_path(source);
+    let modified = std::fs::metadata(&source)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .map(format_utc)
+        .unwrap_or_else(|| "unavailable".into());
+    let mut output = String::new();
+    output.push_str("?title \"H5Jive DIPL data pattern\"\n");
+    output.push_str("?authors \"H5Jive\"\n");
+    output.push_str(&format!(
+        "?created {}\n",
+        format_string(&format_utc(SystemTime::now()))
+    ));
+    output.push_str(&format!("?modified {}\n", format_string(&modified)));
+    output.push_str(&format!(
+        "?version {}\n",
+        format_string(env!("CARGO_PKG_VERSION"))
+    ));
+    output.push_str(&format!("?url {}\n", format_string(&display_path(&source))));
+    output
+}
+
+pub fn extract_data_pattern_document(
+    path: &Path,
+    options: DataPatternOptions,
+) -> Result<String, String> {
+    match extract_dipl_data_pattern_with_snt(path, options) {
+        Ok(document) => Ok(with_h5jive_provenance(&document, path)),
+        Err(snt_error) => match extract_classic_netcdf_data_pattern(path, options) {
+            Ok(pattern) => Ok(render_data_pattern(&pattern, path)),
+            Err(_) => Err(snt_error),
+        },
+    }
+}
+
+fn with_h5jive_provenance(document: &str, source: &Path) -> String {
+    let body = document
+        .split_inclusive('\n')
+        .skip_while(|line| {
+            let trimmed = line.trim();
+            trimmed.is_empty() || trimmed.starts_with('?')
+        })
+        .collect::<String>();
+    let mut output = provenance_header(source);
+    output.push('\n');
+    output.push_str(&body);
+    output
+}
+
 #[derive(Default)]
 struct HeaderState {
     provenance: DataPatternProvenance,
@@ -123,40 +157,15 @@ struct HeaderState {
 }
 
 impl HeaderState {
-    fn record(&mut self, key: &str, value: String) -> Result<(), String> {
-        self.provenance.fields.insert(key.to_owned(), value.clone());
-        match key {
-            "h5jive-dipl-data-pattern" => self.version = Some(value),
-            "format" => {
-                self.format = Some(
-                    DataPatternFormat::from_label(&value)
-                        .ok_or_else(|| format!("Unknown data pattern format `{value}`"))?,
-                )
-            }
-            "include-dataset-values" => {
-                self.include_dataset_values = Some(parse_bool(&value, key)?)
-            }
-            "include-attributes" => self.include_attributes = Some(parse_bool(&value, key)?),
-            "include-attribute-values" => {
-                self.include_attribute_values = Some(parse_bool(&value, key)?)
-            }
-            "include-dimensions" => self.include_dimensions = Some(parse_bool(&value, key)?),
-            "include-unlimited-dimensions" => {
-                self.include_unlimited_dimensions = Some(parse_bool(&value, key)?)
-            }
-            "max-dataset-values" => self.max_dataset_values = Some(parse_usize(&value, key)?),
-            "max-attribute-values" => self.max_attribute_values = Some(parse_usize(&value, key)?),
-            _ => {}
-        }
-        Ok(())
-    }
-
-    fn parse_metadata(&mut self, text: &str) -> Result<(), String> {
+    fn parse_provenance(&mut self, text: &str) -> Result<(), String> {
         let (key, raw) = text
             .split_once(' ')
             .ok_or_else(|| format!("Metadata `{text}` is missing its value"))?;
         let value = parse_string(raw.trim())?;
-        self.record(key.trim_start_matches('?'), value)
+        self.provenance
+            .fields
+            .insert(key.trim_start_matches('?').to_owned(), value);
+        Ok(())
     }
 }
 
@@ -329,14 +338,7 @@ pub fn parse_data_pattern(source: &str) -> Result<ParsedDataPattern, String> {
         if trimmed.is_empty() {
             continue;
         }
-        if let Some(comment) = trimmed.strip_prefix('#') {
-            let comment = comment.trim();
-            let Some((key, value)) = comment.split_once(':') else {
-                continue;
-            };
-            let key = key.trim();
-            let value = value.trim().to_owned();
-            header.record(key, value)?;
+        if trimmed.starts_with('#') {
             continue;
         }
         let indent = raw.len() - raw.trim_start_matches(' ').len();
@@ -352,7 +354,7 @@ pub fn parse_data_pattern(source: &str) -> Result<ParsedDataPattern, String> {
         }
         if indent == 0 && nodes.is_empty() && trimmed.starts_with('?') {
             header
-                .parse_metadata(trimmed)
+                .parse_provenance(trimmed)
                 .map_err(|error| format!("Line {line_number}: {error}"))?;
             continue;
         }
@@ -442,6 +444,52 @@ pub fn compare_data_pattern(
         &mut comparison,
     );
     comparison
+}
+
+pub fn compare_data_pattern_file(
+    input: &Path,
+    pattern: &Path,
+) -> Result<DataPatternComparison, String> {
+    match check_dipl_data_pattern_with_snt(input, pattern, MAX_REPORTED_DIFFERENCES) {
+        Ok(check) => Ok(comparison_from_snt(check)),
+        Err(snt_error) => {
+            let source = match std::fs::read_to_string(pattern) {
+                Ok(source) => source,
+                Err(_) => return Err(snt_error),
+            };
+            let parsed = match parse_data_pattern(&source) {
+                Ok(parsed) => parsed,
+                Err(_) => return Err(snt_error),
+            };
+            let actual = match extract_classic_netcdf_data_pattern(input, parsed.pattern.options) {
+                Ok(actual) => actual,
+                Err(_) => return Err(snt_error),
+            };
+            Ok(compare_data_pattern(&parsed.pattern, &actual))
+        }
+    }
+}
+
+fn comparison_from_snt(check: DataPatternCheck) -> DataPatternComparison {
+    DataPatternComparison {
+        differences: check
+            .differences
+            .into_iter()
+            .map(|difference| DataPatternDifference {
+                path: normalize_snt_path(&difference.path),
+                message: difference.message,
+            })
+            .collect(),
+        truncated: check.truncated,
+    }
+}
+
+fn normalize_snt_path(path: &str) -> String {
+    if path.starts_with('/') {
+        path.to_owned()
+    } else {
+        format!("/{path}")
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1962,7 +2010,7 @@ fn render_value_node_named(
     }
 }
 
-fn flag_names(flags: &DataPatternFlags) -> Vec<&'static str> {
+pub(crate) fn flag_names(flags: &DataPatternFlags) -> Vec<&'static str> {
     [
         ("optional", flags.optional),
         ("required", flags.required),
@@ -2119,18 +2167,12 @@ pub(crate) fn join_path(parent: &str, name: &str) -> String {
     }
 }
 
-fn parse_bool(value: &str, key: &str) -> Result<bool, String> {
-    match value {
-        "true" => Ok(true),
-        "false" => Ok(false),
-        _ => Err(format!("Header field {key} must be true or false")),
+pub(crate) fn hdf5_path(parent: &str, name: &str) -> String {
+    if parent == "/" {
+        format!("/{name}")
+    } else {
+        format!("{parent}/{name}")
     }
-}
-
-fn parse_usize(value: &str, key: &str) -> Result<usize, String> {
-    value
-        .parse()
-        .map_err(|_| format!("Header field {key} must be a positive integer"))
 }
 
 pub(crate) fn format_utc(time: SystemTime) -> String {
@@ -2166,6 +2208,22 @@ fn civil_from_days(days_since_epoch: i64) -> (i64, i64, i64) {
 mod tests {
     use super::*;
     use h5jive_data::{DataPatternGroupNode, DataPatternValue};
+    use hdf5_metno::File as H5File;
+    use std::{
+        path::PathBuf,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    fn temp_path(name: &str, extension: &str) -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "h5jive-core-data-pattern-{name}-{}-{stamp}.{extension}",
+            std::process::id()
+        ))
+    }
 
     fn sample() -> DiplDataPattern {
         DiplDataPattern {
@@ -2682,5 +2740,184 @@ mod tests {
             format_utc(UNIX_EPOCH + std::time::Duration::from_secs(1_704_067_199)),
             "2023-12-31T23:59:59Z"
         );
+    }
+
+    #[test]
+    fn snt_document_uses_h5jive_provenance_and_parses_for_preview() {
+        let path = temp_path("provenance", "h5");
+        {
+            let file = H5File::create(&path).unwrap();
+            let group = file.create_group("observations").unwrap();
+            let dataset = group
+                .new_dataset::<f32>()
+                .shape([2, 2])
+                .create("temperature")
+                .unwrap();
+            dataset
+                .write_raw(&[280.0_f32, 281.0, 282.0, 283.0])
+                .unwrap();
+            dataset
+                .new_attr::<i16>()
+                .create("quality")
+                .unwrap()
+                .write_scalar(&7)
+                .unwrap();
+        }
+        let document = extract_data_pattern_document(
+            &path,
+            DataPatternOptions {
+                include_dataset_values: true,
+                ..DataPatternOptions::default()
+            },
+        )
+        .unwrap();
+        assert!(document.starts_with("?title \"H5Jive DIPL data pattern\"\n?authors \"H5Jive\"\n"));
+        assert!(document.contains("?created "));
+        assert!(document.contains("?modified "));
+        assert!(document.contains(&format!("?version \"{}\"", env!("CARGO_PKG_VERSION"))));
+        assert!(document.contains("?url "));
+        assert!(!document.contains("SciNumTools"));
+        assert!(document.contains("schema_version uint64 = 1"));
+        assert!(document.contains("format str = \"hdf5\""));
+        assert!(
+            document.contains("observations.temperature float32[2,2] = [[280, 281], [282, 283]]")
+        );
+
+        let parsed = parse_data_pattern(&document).unwrap();
+        assert_eq!(parsed.provenance.fields.get("authors").unwrap(), "H5Jive");
+        let group = &parsed.pattern.root.groups[0];
+        assert_eq!(group.name, "observations");
+        let dataset = &group.group.datasets[0];
+        assert_eq!(dataset.name, "temperature");
+        assert_eq!(dataset.value.as_ref().unwrap().len(), 4);
+        assert_eq!(dataset.attributes[0].name, "quality");
+        assert_eq!(
+            dataset.attributes[0].value,
+            Some(vec![DataPatternValue::I16(7)])
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn snt_comparison_reports_normalized_object_paths() {
+        let expected = temp_path("compare-expected", "h5");
+        let changed = temp_path("compare-changed", "h5");
+        {
+            let file = H5File::create(&expected).unwrap();
+            let group = file.create_group("observations").unwrap();
+            let dataset = group
+                .new_dataset::<f32>()
+                .shape([2, 2])
+                .create("temperature")
+                .unwrap();
+            dataset.write_raw(&[1.0_f32, 2.0, 3.0, 4.0]).unwrap();
+        }
+        {
+            let file = H5File::create(&changed).unwrap();
+            let group = file.create_group("observations").unwrap();
+            let dataset = group
+                .new_dataset::<f32>()
+                .shape([2, 2])
+                .create("temperature")
+                .unwrap();
+            dataset.write_raw(&[1.0_f32, 2.0, 3.0, 9.0]).unwrap();
+            group
+                .new_dataset::<u8>()
+                .shape([1])
+                .create("extra")
+                .unwrap();
+        }
+        let pattern_path = temp_path("compare-pattern", "dip");
+        let document = extract_data_pattern_document(
+            &expected,
+            DataPatternOptions {
+                include_dataset_values: true,
+                ..DataPatternOptions::default()
+            },
+        )
+        .unwrap();
+        std::fs::write(&pattern_path, document).unwrap();
+
+        assert!(compare_data_pattern_file(&expected, &pattern_path)
+            .unwrap()
+            .matches());
+        let report = compare_data_pattern_file(&changed, &pattern_path).unwrap();
+        assert!(!report.matches());
+        assert!(report.differences.iter().any(|difference| {
+            difference.path == "/observations.temperature"
+                && difference.message.contains("value differs")
+        }));
+        assert!(report.differences.iter().any(|difference| {
+            difference.path == "/observations.extra" && difference.message.contains("extra dataset")
+        }));
+        assert!(report
+            .differences
+            .iter()
+            .all(|difference| difference.path.starts_with('/')));
+
+        std::fs::remove_file(expected).unwrap();
+        std::fs::remove_file(changed).unwrap();
+        std::fs::remove_file(pattern_path).unwrap();
+    }
+
+    #[test]
+    fn snt_profile_two_document_keeps_schemas_after_provenance() {
+        #[repr(C)]
+        #[derive(Clone, Copy, hdf5_metno::H5Type)]
+        struct Particle {
+            id: u64,
+            mass: f32,
+        }
+
+        let path = temp_path("profile-two", "h5");
+        let file = H5File::create(&path).unwrap();
+        file.new_dataset::<Particle>()
+            .shape([2])
+            .create("particles")
+            .unwrap();
+        drop(file);
+
+        let document = extract_data_pattern_document(&path, DataPatternOptions::default()).unwrap();
+        assert!(document.starts_with("?title \"H5Jive DIPL data pattern\"\n"));
+        assert!(!document.contains("SciNumTools"));
+        let schema = document.find("$schema snt_record_1\n").unwrap();
+        let header = document.find("__data_pattern\n").unwrap();
+        assert!(schema < header);
+        assert!(document.contains("schema_version uint64 = 2"));
+        assert!(document.contains("complex_values str = \"metadata-only\""));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn legacy_comment_pattern_headers_are_not_accepted() {
+        let path = temp_path("legacy-fallback", "h5");
+        {
+            let file = H5File::create(&path).unwrap();
+            let group = file.create_group("observations").unwrap();
+            let dataset = group
+                .new_dataset::<f32>()
+                .shape([2, 2])
+                .create("temperature")
+                .unwrap();
+            dataset.write_raw(&[1.0_f32, 2.0, 3.0, 4.0]).unwrap();
+        }
+        let pattern_path = temp_path("legacy-pattern", "dip");
+        let legacy = "# h5jive-dipl-data-pattern: 1\n\
+             # format: hdf5\n\
+             # include-dataset-values: true\n\
+             # include-attributes: true\n\
+             # include-attribute-values: true\n\
+             # include-dimensions: true\n\
+             # include-unlimited-dimensions: false\n\
+             # max-dataset-values: 100000\n\
+             # max-attribute-values: 100000\n\n\
+             observations.temperature float32[2,2] = [[1, 2], [3, 4]]\n";
+        std::fs::write(&pattern_path, legacy).unwrap();
+
+        let error = parse_data_pattern(legacy).unwrap_err();
+        assert!(error.contains("missing __data_pattern header"));
+        assert!(compare_data_pattern_file(&path, &pattern_path).is_err());
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(pattern_path).unwrap();
     }
 }

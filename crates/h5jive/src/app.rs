@@ -1,62 +1,49 @@
 mod background_job;
-mod data_toolkit;
-mod dataset_browser;
-mod dataset_picker;
-mod details;
+mod browser;
 mod export;
-mod file_drop;
-mod file_path_field;
 mod geo_texture;
-mod jobs;
-mod layout;
+mod inspector;
 mod lifecycle;
 mod model;
-mod monitor;
 mod mutations;
 #[path = "plugins/mod.rs"]
 mod plugins;
+mod resolution;
+mod screenshots;
 mod settings;
-mod startup_error;
+mod shell;
 mod state;
-mod tutorial_tips;
-mod ui;
-mod ui_style;
 mod update;
 mod value_visibility;
+mod view_gpu;
 mod view_state;
-mod views;
-pub(crate) use views::coastlines;
 mod volume_raycast;
 
 use crate::core::*;
 use background_job::*;
-use dataset_browser::*;
-use dataset_picker::*;
+use browser::*;
 use export::*;
-use file_drop::*;
-use file_path_field::*;
 use geo_texture::*;
+use inspector::*;
 use model::*;
-use monitor::*;
 use mutations::*;
 use plugins::PluginLoadingTask;
+use resolution::*;
 use settings::*;
-pub(crate) use startup_error::report_startup_error;
+use shell::*;
 use state::*;
-use tutorial_tips::*;
-use ui::*;
-use ui_style::*;
 use value_visibility::*;
 use view_state::*;
-use views::*;
 use volume_raycast::*;
+
+pub(crate) use inspector::views::coastlines;
+pub(crate) use shell::report_startup_error;
 
 use dear_app::{
     imgui::{
-        ChildFlags, ColorEditFlags, ColorStackToken, Condition, DrawListMut, FontConfig,
-        FontSource, ListClipper, MouseCursor, StyleColor, StyleVar, TabItemFlags, TableColumnFlags,
-        TableColumnStateFlags, TableFlags, TableOptions, TableRowFlags, TableSizingPolicy, Ui,
-        WindowFlags,
+        ChildFlags, ColorStackToken, Condition, DrawListMut, FontConfig, FontSource, ListClipper,
+        MouseCursor, StyleColor, StyleVar, TableColumnFlags, TableColumnStateFlags, TableFlags,
+        TableOptions, TableRowFlags, TableSizingPolicy, Ui, WindowFlags,
     },
     run as run_app, wgpu, AppConfig, Application, EventContext, FrameContext, InitContext,
     PrepareFrameContext, RedrawMode, RunError, Theme,
@@ -67,10 +54,11 @@ use dear_implot::{
 };
 use h5jive_data::{
     apply_metadata_delete, apply_metadata_edit, canonical_path, display_path, inspect_metadata,
-    same_file, validate_metadata_delete, validate_metadata_edit, AttributeValue, CellEdit,
-    CoordinateAxis, DatasetAnalysis, DatasetDistribution, DatasetStatistics, Entry, File,
-    Geolocation, GeolocationRule, Kind, MetadataDelete, MetadataEdit, MetadataFormat, MetadataKind,
-    MetadataSnapshot, OpenOptions, Region, ScanFilter,
+    read_satellite_track, same_file, validate_metadata_delete, validate_metadata_edit,
+    AttributeValue, CellEdit, CoordinateAxis, DatasetAnalysis, DatasetDistribution,
+    DatasetStatistics, Entry, File, Geolocation, GeolocationRule, Kind, MetadataDelete,
+    MetadataEdit, MetadataFormat, MetadataKind, MetadataSnapshot, OpenOptions, Region,
+    SatelliteGeometry, SatelliteTrack, ScanFilter,
 };
 use scinumtools3::Project;
 use std::{
@@ -88,21 +76,13 @@ use std::{
 const REFINEMENT_IDLE: Duration = Duration::from_millis(150);
 
 fn value_grid_height() -> f32 {
-    4.0 * PLOT_BUTTON_HEIGHT + 3.0 * PANEL_GAP
+    4.0 * PLOT_BUTTON_HEIGHT + 3.0 * PLOT_CONTROL_GAP
 }
 
-/// Height before the Linear/Log row, including optional adjacent encoding choices.
-fn plot_nav_height(encoding_supported: bool) -> f32 {
-    value_grid_height()
-        + PANEL_GAP
-        + 2.0 * PLOT_BUTTON_HEIGHT
-        + CONTROL_INLINE_GAP
-        + PANEL_GAP
-        + if encoding_supported {
-            PLOT_BUTTON_HEIGHT + PANEL_GAP
-        } else {
-            0.0
-        }
+/// Height before Linear/Log, including optional center and encoding rows.
+fn plot_nav_height(encoding_supported: bool, center_available: bool) -> f32 {
+    let rows = 2 + usize::from(center_available) + usize::from(encoding_supported);
+    value_grid_height() + rows as f32 * (PLOT_BUTTON_HEIGHT + PLOT_CONTROL_GAP) + PLOT_CONTROL_GAP
 }
 
 fn redraw_mode_for_display(forwarded_x11: bool) -> RedrawMode {
@@ -133,10 +113,6 @@ fn present_mode_for_display(forwarded_x11: bool) -> wgpu::PresentMode {
     }
 }
 
-fn volume_camera_distance(scale: [f32; 3]) -> f32 {
-    (scale.iter().sum::<f32>() * 2.0).max(1.0)
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PlotNavAction {
     None,
@@ -145,9 +121,6 @@ enum PlotNavAction {
     ZoomOut,
     ZoomIn,
 }
-
-#[derive(Clone, Copy)]
-struct VolumeRotation([f32; 4]);
 
 #[derive(Clone, Copy)]
 struct GlobeRotation {
@@ -160,10 +133,45 @@ struct GlobeRotation {
 
 #[derive(Clone, PartialEq, Eq)]
 struct ProfileKey {
+    source_range: [usize; 2],
     version: DatasetVersion,
     selection: Selection,
     slice: ProfileSlice,
     visibility: ValueVisibility,
+    resolution: ProfileResolution,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ProfileResolution {
+    mode: ResolutionMode,
+    budget: usize,
+}
+
+impl ProfileResolution {
+    fn adaptive(max_bins: usize) -> Self {
+        Self {
+            mode: ResolutionMode::Adaptive,
+            budget: max_bins.max(1),
+        }
+    }
+
+    fn fixed(budget: usize) -> Self {
+        Self {
+            mode: ResolutionMode::Fixed,
+            budget: budget.max(1),
+        }
+    }
+
+    fn budget(self) -> usize {
+        self.budget
+    }
+
+    fn preview_total(self) -> usize {
+        match self.mode {
+            ResolutionMode::Adaptive => PROFILE_OVERVIEW_SAMPLE_BUDGET,
+            ResolutionMode::Fixed => self.budget.min(PROFILE_OVERVIEW_SAMPLE_BUDGET),
+        }
+    }
 }
 
 struct App {
@@ -171,10 +179,7 @@ struct App {
     workspace: WorkspaceState,
     dataset: DatasetState,
     metadata: MetadataState,
-    heatmap: HeatmapState,
-    profile: ProfileState,
-    volume: VolumeState,
-    geo: GeoState,
+    pane: PaneState,
     settings: Settings,
     resource_monitor: ResourceMonitor,
     gpu_initialized: Arc<AtomicBool>,
@@ -202,8 +207,6 @@ impl Application for App {
         _context: &mut dear_app::InitializedContext<'_>,
         gpu: &mut dear_app::GpuContext<'_>,
     ) -> Result<(), RunError> {
-        #[cfg(any(target_os = "linux", target_os = "windows"))]
-        _context.window().set_window_icon(runtime_window_icon());
         self.gpu_initialized.store(true, Ordering::Relaxed);
         self.resource_monitor
             .set_graphics_adapter(gpu.gpu().device().adapter_info());
@@ -218,7 +221,12 @@ impl Application for App {
     }
 
     fn configure_imgui(&mut self, context: &mut InitContext<'_>) -> Result<(), RunError> {
-        self.display_backend = display_backend_name(context.window(), self.wayland_session);
+        self.display_backend =
+            crate::platform::launch::display_backend_name(context.window(), self.wayland_session);
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        context.window().set_window_icon(runtime_window_icon());
+        #[cfg(target_os = "linux")]
+        crate::platform::launch::set_wayland_app_id(context.window(), "h5jive");
         context
             .imgui()
             .font_atlas()
@@ -266,7 +274,7 @@ impl Application for App {
         if self.workspace.dual_view.is_some() {
             let _ = self.with_inactive_view_state(|app| app.ensure_earth_texture(frame.gpu()));
         }
-        if self.workspace.view == ViewMode::Spatial3d {
+        if self.pane.view == ViewMode::Spatial3d {
             self.poll_volume_raster(frame.gpu());
         }
         let inactive_spatial = self
@@ -274,7 +282,7 @@ impl Application for App {
             .dual_view
             .as_ref()
             .and_then(|dual| dual.inactive.as_ref())
-            .is_some_and(|pane| pane.view == ViewMode::Spatial3d);
+            .is_some_and(|pane| pane.view() == ViewMode::Spatial3d);
         if inactive_spatial {
             let _ = self.with_inactive_view_state(|app| app.poll_volume_raster(frame.gpu()));
         }
@@ -289,9 +297,19 @@ impl Application for App {
             .dual_view
             .as_ref()
             .and_then(|dual| dual.inactive.as_ref())
-            .is_some_and(|pane| pane.view == ViewMode::Globe && pane.globe_rotating());
-        if (self.workspace.view == ViewMode::Globe && self.geo.globe_rotation.is_some())
+            .is_some_and(|pane| pane.view() == ViewMode::Globe && pane.globe_rotating());
+        let inactive_satellite_playing = self
+            .workspace
+            .dual_view
+            .as_ref()
+            .and_then(|dual| dual.inactive.as_ref())
+            .is_some_and(|pane| pane.view() == ViewMode::Globe && pane.satellite_playing());
+        let satellite_playing = (self.pane.view == ViewMode::Globe
+            && self.pane.geo.satellite_animation.is_running())
+            || inactive_satellite_playing;
+        if (self.pane.view == ViewMode::Globe && self.pane.geo.globe_rotation.is_some())
             || inactive_globe_rotating
+            || satellite_playing
         {
             self.request_periodic_redraw(frame, Duration::from_millis(16));
         }
@@ -318,15 +336,19 @@ impl Application for App {
                 .iter()
                 .any(BackgroundJob::is_busy)
             || self
-                .dataset
+                .pane
                 .find_replace_dialog
                 .as_ref()
                 .is_some_and(|dialog| dialog.search_job.is_busy())
-            || self.heatmap.overview_job.is_busy()
-            || self.heatmap.view_overview_job.is_busy()
-            || self.profile.job.is_busy()
-            || self.volume.raster_job.is_some()
-            || self.geo.map_job.is_busy()
+            || self.pane.heatmap.overview_job.is_busy()
+            || self.pane.table_reads.is_busy()
+            || self.pane.heatmap.view_overview_job.is_busy()
+            || self.pane.profile.job.is_busy()
+            || self.pane.volume.raster_job.is_some()
+            || self.pane.geo.map_job.is_busy()
+            || self.pane.geo.satellite_animation.job.is_busy()
+            || self.pane.geo.earth_background_job.is_busy()
+            || self.workspace.earth_background_download_job.is_busy()
             || self.workspace.updater.check_job.is_busy()
             || self.workspace.updater.install_job.is_busy()
             || inactive_busy
@@ -338,15 +360,38 @@ impl Application for App {
             .dual_view
             .as_ref()
             .and_then(|dual| dual.inactive.as_ref())
-            .map(|state| state.navigation_deadlines())
+            .map(|state| state.navigation_deadlines(self.settings.profile_refinement_delay))
             .into_iter()
             .flatten();
-        for activity in [self.heatmap.navigation_at, self.volume.navigation_at]
-            .into_iter()
-            .flatten()
-            .chain(inactive_navigation)
+        let hover_delay = self.settings.hover_tooltip_delay;
+        let hover_deadlines = [
+            self.pane.hover_tip.deadline(hover_delay),
+            self.workspace
+                .dual_view
+                .as_ref()
+                .and_then(|dual| dual.inactive.as_ref())
+                .and_then(|state| state.hover_tip_deadline(hover_delay)),
+            self.workspace.plugins.hover_tip_deadline(hover_delay),
+        ]
+        .into_iter()
+        .flatten();
+        for deadline in [
+            self.pane.heatmap.navigation_at,
+            self.pane.volume.navigation_at,
+        ]
+        .into_iter()
+        .flatten()
+        .map(|activity| activity + REFINEMENT_IDLE)
+        .chain(
+            self.pane
+                .profile
+                .navigation
+                .changed_at
+                .map(|activity| activity + self.settings.profile_refinement_delay),
+        )
+        .chain(inactive_navigation)
+        .chain(hover_deadlines)
         {
-            let deadline = activity + REFINEMENT_IDLE;
             if deadline > Instant::now() {
                 let _ = frame.wake_handle().request_redraw_at(deadline);
             }
@@ -360,6 +405,11 @@ fn runtime_window_icon() -> Option<winit::window::Icon> {
     let image = image::load_from_memory(include_bytes!(concat!(env!("OUT_DIR"), "/h5jive.png")))
         .ok()?
         .into_rgba8();
+    let image = if image.width() > 128 || image.height() > 128 {
+        image::imageops::resize(&image, 128, 128, image::imageops::FilterType::Lanczos3)
+    } else {
+        image
+    };
     let (width, height) = image.dimensions();
     winit::window::Icon::from_rgba(image.into_raw(), width, height).ok()
 }
@@ -397,7 +447,7 @@ impl FilePickerTarget {
     }
     fn accepts(self, path: &std::path::Path) -> bool {
         if let Self::Input(_) = self {
-            return layout::is_supported_input_file(path);
+            return shell::layout::is_supported_input_file(path);
         }
         match path
             .extension()
@@ -434,7 +484,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        println!("H5Jive [--inspect] [--view-VIEW] [FILE_A[:/DATASET]] [FILE_B[:/DATASET]]\nH5Jive update [--version TAG]\nH5Jive --settings-help DIPL_PATH\nH5Jive -v|--version\nVIEW: data, 1d-profiles, 2d-slice, 3d, world-map, globe (requires :/DATASET)\nReads HDF5 and NetCDF files. DIPL: settings/runtime/DIPfile; local overrides and resources are registered in settings/user/");
+        println!("H5Jive [--inspect] [--view-VIEW] [FILE_A[:/DATASET]] [FILE_B[:/DATASET]]\nH5Jive update [--version TAG]\nH5Jive --settings-help DIPL_PATH\nH5Jive --screenshots SCENES.dip [--scene NAME]\nH5Jive -v|--version\nVIEW: data, 1d-profiles, 2d-slice, 3d, world-map, globe (requires :/DATASET)\nReads HDF5 and NetCDF files. DIPL: settings/runtime/DIPfile; local overrides and resources are registered in settings/user/");
         return Ok(());
     }
     if args.first().is_some_and(|arg| arg == "--settings-help") {
@@ -444,13 +494,29 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         println!("{}", settings_help(&args[1])?);
         return Ok(());
     }
-    let (inspect, view_override, inputs) = parse_startup_args(&args)?;
-    let wayland_session = was_wayland_session();
-    if !inspect {
-        prefer_xwayland_for_file_drops();
+    let scene = match screenshots::request(&args)? {
+        Some(screenshots::ScreenshotRequest::Batch) => return Ok(()),
+        Some(screenshots::ScreenshotRequest::Scene(scene)) => Some(scene),
+        None => None,
+    };
+    let (inspect, view_override, inputs) = if let Some(scene) = &scene {
+        (false, scene.view_override(), scene.inputs())
+    } else {
+        parse_startup_args(&args)?
+    };
+    let wayland_session = crate::platform::launch::was_wayland_session();
+    if !inspect && scene.is_none() {
+        crate::platform::launch::prefer_xwayland_for_file_drops();
     }
     let forwarded_x11 = is_forwarded_x11();
-    let mut settings = Settings::load()?;
+    if scene.is_some() {
+        screenshots::install_neutral_path_replacement();
+    }
+    let mut settings = if let Some(scene) = &scene {
+        scene.settings()?
+    } else {
+        Settings::load()?
+    };
     let files: Vec<File> = inputs
         .iter()
         .map(|(path, _)| {
@@ -474,7 +540,12 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         return Ok(());
     }
-    if let Err(error) = settings.record_recent_files(inputs.iter().map(|(path, _)| path.clone())) {
+    let recent_result = if scene.is_none() {
+        settings.record_recent_files(inputs.iter().map(|(path, _)| path.clone()))
+    } else {
+        Ok(())
+    };
+    if let Err(error) = recent_result {
         eprintln!("Could not update recent files: {error}");
     }
     let mut config = AppConfig {
@@ -510,15 +581,14 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             env::var_os("H5JIVE_GL_RETRY").is_some(),
         ),
     );
-    let app = App {
+    let workspace = WorkspaceState::new(&settings);
+    let pane = PaneState::new(&settings, view_override.unwrap_or(settings.default_view));
+    let mut app = App {
         session: SessionState::new(files, &inputs, selection),
-        workspace: WorkspaceState::new(&settings, view_override),
+        workspace,
         dataset: DatasetState::new(),
         metadata: MetadataState::default(),
-        heatmap: HeatmapState::new(&settings),
-        profile: ProfileState::new(&settings),
-        volume: VolumeState::new(&settings),
-        geo: GeoState::new(&settings),
+        pane,
         resource_monitor,
         gpu_initialized: Arc::clone(&gpu_initialized),
         wayland_session,
@@ -526,6 +596,10 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         display_backend: None,
         settings,
     };
+    if let Some(scene) = scene {
+        app.configure_screenshot(scene.clone())?;
+        return screenshots::render_scene(app, scene);
+    }
     match run_app(config, app) {
         Ok(()) => Ok(()),
         Err(error) => {
@@ -560,10 +634,10 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
 
 /// Returns true for command-line invocations that write to stdout or stderr.
 ///
-/// On Windows this decides whether to attach to the parent console. GUI
-/// launches stay detached so closing the launching terminal does not terminate
-/// the application.
-#[cfg(any(target_os = "windows", test))]
+/// On Windows this decides whether to attach to the parent console. On Linux
+/// GUI launches detach from the launching terminal instead. Both keep terminal
+/// closure from terminating the application.
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
 pub(crate) fn uses_parent_console(args: &[String]) -> bool {
     if args.first().is_some_and(|argument| argument == "update") {
         return true;
@@ -577,6 +651,12 @@ pub(crate) fn uses_parent_console(args: &[String]) -> bool {
     if args
         .first()
         .is_some_and(|argument| argument == "--settings-help")
+    {
+        return true;
+    }
+    if args
+        .first()
+        .is_some_and(|argument| argument == "--screenshots")
     {
         return true;
     }
@@ -595,51 +675,6 @@ pub(crate) fn run_update_if_requested(args: &[String]) -> Option<Result<(), Stri
     args.first()
         .is_some_and(|argument| argument == "update")
         .then(|| update::run(&args[1..]))
-}
-
-#[cfg(target_os = "linux")]
-fn prefer_xwayland_for_file_drops() {
-    // dear-app constructs winit's event loop internally. Winit 0.30 chooses
-    // Wayland before X11 when both displays are advertised, but its Wayland
-    // backend does not deliver file-drop events.
-    if env::var("DISPLAY").is_ok_and(|display| !display.is_empty())
-        && env::var("H5JIVE_WINDOW_BACKEND").as_deref() != Ok("wayland")
-    {
-        env::remove_var("WAYLAND_DISPLAY");
-        env::remove_var("WAYLAND_SOCKET");
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-fn prefer_xwayland_for_file_drops() {}
-
-#[cfg(target_os = "linux")]
-fn was_wayland_session() -> bool {
-    ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
-        .iter()
-        .any(|name| env::var(name).is_ok_and(|value| !value.is_empty()))
-        || env::var("XDG_SESSION_TYPE").as_deref() == Ok("wayland")
-}
-
-#[cfg(not(target_os = "linux"))]
-fn was_wayland_session() -> bool {
-    false
-}
-
-fn display_backend_name(
-    window: &winit::window::Window,
-    wayland_session: bool,
-) -> Option<&'static str> {
-    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-
-    match window.window_handle().ok()?.as_raw() {
-        RawWindowHandle::AppKit(_) => Some("WindowServer"),
-        RawWindowHandle::Win32(_) => Some("Windows"),
-        RawWindowHandle::Wayland(_) => Some("Wayland"),
-        RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_) if wayland_session => Some("XWayland"),
-        RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_) => Some("X11"),
-        _ => None,
-    }
 }
 
 fn parse_startup_args(
@@ -703,23 +738,6 @@ fn parse_input_spec(arg: &str) -> Result<(PathBuf, Option<String>), String> {
     } else {
         Ok((PathBuf::from(arg), None))
     }
-}
-
-fn user_home_directory() -> Option<PathBuf> {
-    let home = if cfg!(windows) {
-        env::var_os("USERPROFILE")
-            .or_else(|| env::var_os("HOME"))
-            .or_else(|| {
-                let drive = env::var_os("HOMEDRIVE")?;
-                let path = env::var_os("HOMEPATH")?;
-                let mut home = PathBuf::from(drive);
-                home.push(path);
-                Some(home.into_os_string())
-            })
-    } else {
-        env::var_os("HOME")
-    };
-    home.map(PathBuf::from).filter(|path| path.is_dir())
 }
 
 fn resolve_startup_selection(

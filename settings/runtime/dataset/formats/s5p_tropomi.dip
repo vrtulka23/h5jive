@@ -26,6 +26,27 @@ dataset_formats[s5p_tropomi] : dataset_format
 
   time_coordinate = "time"
 
+  satellite
+    group = "coordinate"
+
+    time_group = "observation"
+
+    delta_time = "delta_time"
+
+    subsatellite_latitude = "satellite_latitude"
+
+    subsatellite_longitude = "satellite_longitude"
+
+    altitude = "satellite_altitude"
+
+    solar_zenith_angle = "solar_zenith_angle"
+
+    solar_azimuth_angle = "solar_azimuth_angle"
+
+    satellite_zenith_angle = "viewing_zenith_angle"
+
+    satellite_azimuth_angle = "viewing_azimuth_angle"
+
   layouts[] : dataset_layout
     file_glob = "S5P_*_L1B_RA_BD?_*.nc"
 

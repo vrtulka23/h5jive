@@ -20,7 +20,7 @@ workflow.
 
 ## Numeric interpretation and missing values
 
-Inspector numeric views default to physical values
+Inspector numeric views and the Dataset value comparison plugin default to physical values
 (`viewer.data.value_encoding = "physical"`): stored samples are decoded
 as `stored * scale_factor + add_offset`. The Physical/Stored choice selects
 the alternative stored representation. In plot views a two-segment control
@@ -33,7 +33,9 @@ enlarged only when needed to fit both full labels of the wider segmented
 control with the global button padding; it does not shrink with the canvas.
 This replaces the old per-view legend fractions. Both selectors use the shared
 GUI button theme. The control layout does not change numeric decoding, scale
-defaults, samples, or derived statistics.
+defaults, samples, or derived statistics. In the Dataset value comparison
+plugin the Physical/Stored selector appears when either selected dataset
+declares CF packing and applies the selected encoding to both inputs.
 
 Missing markers and explicit `valid_range`, `valid_min`, and `valid_max` limits
 are recognized in stored space before decoding. Both `_FillValue` and every
@@ -84,7 +86,7 @@ Missing or unsupported dependency layouts stop the export with an error;
 uncopied regular-axis bounds references are omitted. Series reject incompatible
 relationship metadata and CRS definitions. Mosaics attach the generated count
 field as ancillary data and omit source relationships invalidated by the new
-grid. There is no automatic CRS transformation or categorical-flag aggregation. No quality
+grid. There is no automatic reprojection during subset export or categorical-flag aggregation. No quality
 flag filtering or arbitrary-precision arithmetic is introduced. The shared decoding
 implementation is `crates/data-source/src/numeric.rs`; read adapters are in
 `lib.rs` and `subset/mod.rs`, and mosaic accumulation is in `subset/mosaic.rs`.
@@ -140,12 +142,49 @@ provides fallback mappings for nonstandard layouts and supplies product-specific
 scan rules and preview defaults; it does not replace valid generic coordinates.
 CF time metadata also takes precedence over a configured fallback name.
 All CF latitude/longitude unit aliases are recognized. Rotated geographic and
-projected axis standard names are excluded from ordinary geographic axes;
-transforming those coordinates to geographic positions is not implemented.
+projected axis standard names are excluded from ordinary geographic axes.
+Projected grids are geolocated when a CF `grid_mapping` variable supplies a
+Transverse Mercator or UTM definition, either as WKT (`crs_wkt`, `spatial_ref`,
+or `wkt`) or as CF `grid_mapping_name` plus projection parameters, and the data
+variable has 1D projected x/y axes (`projection_x_coordinate` /
+`projection_y_coordinate`, `axis = X`/`Y`, or easting/northing names). Map and
+globe views inverse-project cell centers and cell corners to longitude and
+latitude. The supported projection family is Transverse Mercator, including
+UTM, on the WGS 84 ellipsoid with no datum shift; other projections,
+ellipsoid/datum transformations, and rotated grids are not transformed.
+Projected axes must declare metre or kilometre units (including their singular
+and plural US/UK spellings); x and y are normalized independently to metres.
+CF false easting/northing use the units of the corresponding axis. Missing or
+unsupported axis units disable projected geolocation. WKT definitions must use
+metres and degrees, a WGS 84 datum/ensemble and ellipsoid, and the Greenwich
+prime meridian. Other datums, units, nonzero datum shifts, and invalid ellipsoids
+are rejected, without falling back from an unsupported WKT to CF parameters.
+CF-only definitions without explicit Earth-shape metadata retain the WGS 84
+default; explicit non-WGS84 metadata is rejected. This is bounded coordinate
+normalization, not a general UDUNITS converter or datum transformation.
+Subset discovery and export still require geographic latitude/longitude
+coordinates, so projected variables are not offered as reprojected subset
+choices. Coordinate conversion is driven by source metadata and always uses physical
+coordinate values, independently of the Stored/Physical observation selector.
+It does not change stored observations or source statistics. NetCDF dimensions
+are matched by identity and HDF5 attached scales by object identity; both X/Y
+spatial orders are supported. Plain HDF5 without scales needs explicit dimension
+names or unique spatial lengths; ambiguous square grids are not guessed. The
+existing leading-slice/trailing-channel layout remains required for 3D/4D maps.
+Poder/Engsager sixth-order Transverse Mercator is provided by pinned pure-Rust
+`proj4rs` 0.3.1, with no native PROJ dependency or datum transformation.
+Independent pyproj 3.8.0 / PROJ 9.8.1 reference coordinates cover both directions,
+high latitudes, nonzero origins and meridian offsets up to 27 degrees. Named
+tests require 1 micrometre in projected coordinates and 2e-11 degrees in
+geographic coordinates at those reference samples. This is sampled validation,
+not a universal accuracy certification. Non-finite results and coordinates
+outside the algorithm's numerical domain are rejected.
 References resolve explicit paths or the closest containing/ancestor group;
 dimension-aware lateral lookup is not implemented. Legacy format-specific
 coordinate-name heuristics remain available. Main implementation:
-`crates/data-source/src/cf/mod.rs` and `geolocation.rs`.
+`crates/data-source/src/cf/mod.rs`, `crates/data-source/src/crs.rs`, and
+`crates/data-source/src/geolocation.rs`; projected map loading is in
+`crates/h5jive/src/core/geospatial.rs`.
 
 ### Time coordinates and date filtering
 
@@ -181,6 +220,20 @@ When a format supplies four-corner latitude and longitude bounds, the world map,
 globe, and gridded mosaic use those corners as the sample footprint. Corner
 values must be finite and latitudes must be within -90 to 90 degrees. A sample
 with invalid corner data falls back to its coordinate center.
+
+For supported projected grids, declared numeric X/Y interval bounds take
+precedence. Their shapes and NetCDF dimension identities must match the
+coordinate; missing/invalid endpoints or intervals excluding their center
+produce errors rather than an invented replacement. Native footprints retain
+gaps and overlaps. Reduced displays use point sampling for disconnected or
+overlapping cells, retaining each sampled native footprint; only contiguous
+interval grids can be combined into rectangular display cells. If no bounds
+are declared, centers render as points by default. Per-format/layout
+`deduce_bounds = true` explicitly permits midpoint inference from monotonic
+projected axes: interior edges are halfway between neighbors, and outer edges
+extend half a spacing. Non-monotonic or duplicate axes cannot be inferred. All
+four corners are inverse-projected. These are display methods; statistics and
+subset export retain their existing methods.
 
 The metadata bounds editor accepts two endpoints for 1D coordinates and at
 least three vertices for multidimensional coordinates, with the same actual
@@ -242,15 +295,203 @@ ceilings, not scientific thresholds.
 
 ### Map and globe display
 
+Geolocated three- and four-dimensional datasets open on one spatial plane.
+The leading non-spatial axis (for example time, wavelength, band, or level) is
+reduced to one slice, and a 4D array also pins its fourth channel axis. Map and
+globe use their own `pinned_default` setting (`start`, `middle`, or `end`;
+default `middle`) for these initial indexes. A positive per-format or
+per-layout `default_time` overrides the leading-axis choice with an explicit
+one-based index. The slice-control label comes from dataset axis metadata, and
+setting that slider to `0` explicitly loads every leading-axis slice, sharing
+the display point budget across them. Auto-fit is controlled by
+`viewer.views.world_map.auto_fit` and `viewer.views.globe.auto_fit` (both `true`
+by default): it frames the selected observations and footprints when a dataset
+opens or **Center** is clicked, while manual pan, rotation, or zoom cancels a
+pending fit. Because the flat map has a fixed seam at +/-180 degrees, a dataset
+whose fitted extent crosses that seam uses the full world view so both sides
+remain visible; the globe retains its compact wrapped extent. Global or antipodal
+observations with no unique spherical mean still receive a conservative extent
+fit; no physical centroid is inferred from cancellation of spherical vectors. The flat map allows zoom up to
+`viewer.views.world_map.max_zoom` (4096 by default) and the globe up to
+`viewer.views.globe.zoom_max` (1024 by default).
+
+The map and globe use the bundled 4096 × 2048 Natural Earth II shaded-relief
+texture by default. An optional user-supplied equirectangular 2:1 image can
+replace it over the visible view at high magnification through
+`viewer.views.earth_background`. Supported local formats are PNG, JPEG, BMP,
+and TIFF. `enabled` (default `true`) controls whether the configured image is
+used; disabling it keeps the image cached but displays only the bundled
+texture. The path may be absolute, start with `~`, or resolve relative to the
+user home folder. On a background worker, H5Jive computes the visible
+longitude/latitude window, adds `detail_buffer` (0.25 of the visible span on
+each side by default), expands it to at least 256 output pixels, and decodes
+only the source-pixel rectangle covering that window. For equirectangular
+RGB/RGBA striped TIFFs, including the 21600 × 10800 Natural Earth II raster,
+only the required TIFF strips are read. Other formats and unsupported TIFF
+layouts use a whole-image decode fallback whose transient allocation budget is
+2 GiB. The region is decimated to at most twice the output size and resampled
+with a triangle filter to match the display's physical pixel density; it is
+capped at `max_width` (8192 pixels by default) and the GPU's maximum 2D texture
+dimension, then drawn over the bundled texture. A region is requested only when
+the view needs more pixels per degree than the bundled texture provides.
+The globe uses a shared longitude/latitude triangle grid, split at detail
+boundaries and restricted to a conservative visible spherical cap (including
+polar and date-line views). Grid spacing decreases with projected globe radius
+to bound geometric interpolation error to
+`viewer.views.globe.texture_error` (0.5 px by default; selectable 0.1 to 4 px).
+The bound is `R * (d_lon + d_lat)^2 / 8`, with angles in
+radians; viewport pixel density is included. Projection arithmetic uses doubles
+until final screen vertices. Base and detail patches share grid edges. This
+controls geometric alignment, not the cartographic resolution or accuracy of
+the Earth raster. It does not change data values or statistics.
+Existing regions are reused while they cover the view at sufficient resolution,
+so panning reloads only after leaving the buffered region. Below `map_zoom`
+(8 by default), below `globe_zoom` (2 by default), while a region is loading,
+or after an error, the bundled texture remains visible. Sources up to
+21600 × 10800 pixels are accepted. Non-equirectangular, oversized, over-budget,
+unreadable, or unsupported images produce an error notice and leave the bundled
+texture active. When no
+local path is configured, crossing the threshold opens a one-time prompt. The
+user can request the public-domain Natural Earth II 1:10m TIFF from the
+configured `download_url` only by confirming the prompt or choosing
+**Appearance > Download high-resolution Earth background...**. H5Jive downloads the ZIP
+with `curl` on a cancellable background worker, extracts the largest TIFF entry
+into `settings/user/.cache/earth_background/`, validates its equirectangular 2:1
+dimensions, and saves the resulting path in `settings/user/overrides.dip` with
+`enabled = true`. Once the image is available, the same Appearance menu entry
+becomes a checkable **High-resolution Earth background** switch that saves
+`enabled` without deleting the cached image.
+Cache identity includes a SHA-256 digest of the complete configured URL, including
+host, directories and query parameters; old filename-only entries are not
+trusted for a new selection. Cached images are reused without downloading again, and any download or
+extraction failure reports an error and leaves the bundled texture active.
+Background texture choice affects presentation only and does not change derived
+dataset statistics. The textures use one mip level; the bundled texture covers
+the whole world, and high-resolution regions are drawn only at or above their
+zoom threshold rather than being minified globally. Background decoding and
+detail planning live in `rendering/earth.rs`, GPU texture registration in
+`rendering/textures.rs`, and download/cache policy and app lifecycle in
+`app/geo_texture.rs`.
+
 Large geolocated datasets first show a labeled sampled preview and then replace
 it with the full map when loading finishes. When the map is zoomed out, reduced
-detail is represented by area-averaged cells rather than by dropping values at
-random. Zooming in loads finer detail and returns to native samples when the
-source resolution is reached. The map cache stores decoded source planes and is
-invalidated when the file changes.
+detail groups neighboring bounded pixels into display cells. Each cell uses the
+arithmetic mean of finite, non-missing source values and the block's outer
+corners; this is not an area-weighted mean. Datasets without bounds use point
+sampling. Zooming in loads finer detail and returns to native samples when the
+source resolution is reached. `viewer.views.world_map.max_points` (30,000 by
+default) sets the whole-world display budget; `zoom_detail_factor` (4 by default)
+controls its growth as zoom doubles. Point-budget totals follow the spatial
+plane of the displayed slice rather than every unselected leading-axis slice.
+Both settings apply to map and globe.
+Each map and globe figure carries a status badge in its upper-right corner.
+Hovering the badge expands a control that switches between **Adaptive** and
+**Fixed** resolution and sets the fixed percentage. Adaptive is the default and
+follows the zoom-dependent budget above. Fixed requests
+`viewer.views.world_map.fixed_resolution` (1–100 %, default 100 %) of the
+native geolocated samples regardless of zoom, rounded up and bounded by the
+native count and the compiled `map_render_max_points` ceiling (1,000,000). This
+lets a zoomed-out view load finer source detail at the cost of read time; the
+fixed slider stops at the highest percentage allowed by the compiled ceiling
+and notes that the ceiling must be lifted to allow 100%.
+Startup defaults come from `viewer.views.world_map.resolution_mode` and
+`viewer.views.world_map.fixed_resolution`, shared by the flat map and
+globe; changing the policy invalidates and reloads the displayed map data.
+Fixed-resolution display cells use the same arithmetic-mean aggregation as
+adaptive cells.
+Display aggregation changes the preview values, not source statistics or subset
+export methods. The map cache stores decoded source planes up to 4,000,000
+cells and is invalidated when the file changes. Main implementation:
+`core/geospatial.rs`.
 
-The latitude/longitude graticule labels are presentation aids. Their positions
-follow the visible grid lines and do not change the underlying coordinates.
+Filled pixel footprints are emitted without per-cell anti-aliased edges so
+adjacent cells share exact, watertight boundaries at high magnification;
+anti-aliasing remains enabled for point markers, footprint outlines, and
+standalone overlays.
+
+The latitude/longitude graticule labels are presentation aids. Meridians label
+where they cross the viewport border, or on the visible equator when the
+meridian stays inside the clipped view. Latitude labels are placed where a
+parallel meets the visible globe silhouette (the left limb, or the right limb
+when the left is clipped) or, when that silhouette is outside the view, where
+the parallel crosses the viewport border. Labels follow the visible grid lines
+and do not change the underlying coordinates. Main implementation:
+`app/inspector/views/globe/mod.rs`.
+
+#### Satellite swath animation
+
+The Globe can animate a per-pixel satellite swath when the selected dataset has
+a DIPL `satellite` mapping and the required geometry and time variables resolve.
+The bundled GOME-2 format maps `delta_time`, sub-satellite latitude and
+longitude, altitude, scanner angle, and solar/satellite zenith and azimuth
+angles from the sibling `GEODATA` and `OBSERVATIONS` groups. The Sentinel-5P
+TROPOMI format maps scanline-level `delta_time`, `satellite_latitude`,
+`satellite_longitude`, and `satellite_altitude`, plus full-swath solar and
+viewing angles; no scanner-angle variable is mapped. Assignment of arrays to
+scanline and pixel comes from the observation's spatial dimensions.
+
+Required geometry and time variables must be numeric. They may match the
+observation's spatial shape (per pixel), store one value per scanline that is
+broadcast across that scanline's pixels, or store one value per column that is
+broadcast across all scanlines. Optional angle arrays may carry one trailing
+angle-sample dimension, and `angle_sample_index` selects which stored sample is
+read. Full-spatial, scanline-broadcast, and column-broadcast layouts are all
+resolved from the observation's two spatial dimensions rather than from product
+names.
+
+The reader loads bounded spatial tiles and excludes fill values, non-finite
+samples, out-of-range latitudes, and zero or negative altitudes. Valid stored
+values are retained without smoothing: scanline, pixel, elapsed time, altitude,
+sub-satellite position, pixel position, scanner angle, and solar/satellite
+zenith and azimuth angles all come from the file. Elapsed time is ordered by the
+stored values. Its `units` attribute is interpreted from the leading unit token
+(for example `seconds`, `minutes`, `hours`, `days`, `milliseconds`,
+`microseconds`, or `nanoseconds`) and converted to seconds for playback and UTC
+timestamps; missing or unrecognized units are treated as seconds. When the
+configured root time reference is valid ISO UTC metadata, the sample time is
+displayed as a UTC timestamp. Coverage start and end root attributes are shown
+when present. Declared altitude, time, and angle units are displayed; blank and
+unity (`1`) units are omitted. Altitude and angles are not converted, while
+elapsed-time unit conversion affects only playback timing and displayed UTC
+timestamps.
+
+Playback maps normalized progress linearly onto the real elapsed-time range and
+selects the nearest stored sample; it never interpolates a sample between
+stored scanlines or pixels. If the valid sample count exceeds
+`viewer.views.globe.satellite_max_samples`, deterministic uniform reservoir
+sampling retains samples across the whole valid track and the control bubble
+marks the playback as subsampled. Playback runs through the swath once and
+stops at the end by default. The control bubble provides play/pause, restart,
+scrubbing, and a `Loop` checkbox; enabling it restarts from the beginning at
+the end and persists `viewer.views.globe.satellite_loop` (default `false`).
+The globe remains navigable while playback runs or is paused; interacting with
+the globe does not dismiss the control bubble. The collapsed bottom-left badge
+is labelled **Satellite swath** and expands on click into a compact,
+semi-transparent bubble anchored to the figure's lower-left corner. Its content
+is measured against the figure bounds, and optional coverage/orbit notes and
+trailing readout rows are trimmed on very small figures so the bubble does not
+extend outside the plot; pointer input on the badge or bubble is reserved for
+its controls rather than globe rotation.
+Changing, reloading, or clearing the dataset invalidates the track and cancels
+any in-flight load.
+
+The satellite icon and local orbit trail use an illustrative spherical radius
+of `globe_radius * viewer.views.globe.satellite_radius_factor` (default `1.14`,
+allowed `> 1.01` to `2.0`). Real satellite altitude is reported in the
+Satellite swath control bubble and is deliberately not used for icon
+placement: a true-scale orbit would sit far outside a usable globe viewport.
+The satellite icon is placed at the stored sub-satellite longitude and
+latitude, rotated to follow the projected orbit direction, connected to the
+current pixel by a screen-space scan ray, and dimmed on the far side. The orbit
+trail, scan ray, satellite icon, and pixel target use paired dark/light casing
+and core rendering so they remain visible over any colormap. No second readout
+bubble follows the moving satellite; all values remain in the bottom-left
+Satellite swath bubble. The orbit trail and icon are presentation aids and do
+not modify values, statistics, color mapping, or exported arrays. The control
+bubble and overlay are interactive-only and omitted from figure exports. Main
+implementation:
+`data-source/src/satellite.rs`, `data-source/src/geolocation.rs`,
+`core/satellite.rs`, and `app/inspector/views/globe/satellite.rs`.
 
 ### Large 3D volumes
 
@@ -258,7 +499,51 @@ The 3D view renders native voxels when the selected volume fits the exact
 loader. Larger selections use a bounded sampled preview, labeled as such in the
 view; crop the axis ranges to inspect native voxels. The preview limit is
 `viewer.views.spatial_3d.preview_max_voxels`, subject to the compiled resource
-ceiling in `settings/build/resource_limits.dip`.
+ceiling in `settings/build/resource_limits.dip`. A single backend region read
+is capped at 4,000,000 values; the exact loader and sampled preview therefore
+reject selected planes above that size. The sampled preview reads only the
+selected source planes and keeps only the bounded sample grid, so it does not
+change statistics or export data.
+
+The top-right status badge expands on hover to choose **Adaptive** (default) or
+**Fixed** resolution. Fixed requests
+`viewer.views.spatial_3d.fixed_resolution` (1–100 %, default 100 %) of the
+full selected volume regardless of zoom, bounded by the native voxel count and
+the compiled 2,000,000-voxel ceiling; a percentage below native forces sampled
+loading even when the exact loader would fit. The fixed slider stops at the
+highest percentage allowed by the compiled ceiling and notes that lifting the
+ceiling is required for 100%. Sampling keeps the axis-strided sample grid and
+does not change statistics or export data.
+
+The 3D hover picker follows the same perspective ray, voxel boundaries, and
+fine-over-coarse layer precedence as rendering. It selects the outermost voxel
+that contributes visible color: value filters and zero alpha/opacity are
+respected; translucent views still report the first contributing voxel rather
+than a blended value. The selected source cell is read through the masked
+Stored/Physical region API and cached, so the tooltip retains source read
+precision instead of reporting the renderer's f32 copy. Source indexes respect
+axis remapping, crops, and the pinned fourth dimension. Sampled previews map
+the display voxel back to the preview loader's source sample and label it as
+sampled; they do not imply native resolution between samples.
+
+The 3D tooltip uses the shared structured value layout: the heading is
+`Outer voxel` or `Sampled outer voxel`, followed by `Value:`, an optional
+`Unit:`, X/Y/Z lines containing the source index and the axis label with its
+cached coordinate value and enabled unit when available, and then any pinned
+coordinates. Pinned coordinates retain the same `Pinned: <axis> <index>
+(<value>)` structure. Coordinate values may appear after the asynchronous
+coordinate read completes; until then the line keeps the source index.
+
+`viewer.views.spatial_3d.hover_tooltip` defaults to `true`. Hover details are
+always suppressed while any figure mouse button is down, during wheel zoom,
+while the displayed raster is stale or at reduced screen resolution, and during
+figure export. Like the other figure data-value tooltips, it waits for
+`viewer.labels.hover_tooltip_delay` after the pointer enters the figure and
+resets when the pointer leaves or interaction begins. Picking does not change
+rendering, source values, masks, or statistics. The shared traversal and picker
+are in `rendering/volume.rs`; job, cache, and preview coordination are in
+`app/volume_raycast.rs`; interaction gating and tooltip composition are in
+`app/inspector/views/spatial3d/mod.rs`.
 
 ## Interpolation policy
 
@@ -269,9 +554,11 @@ In particular:
   new stored samples.
 - 2D slices and 3D volumes may load a sampled overview before native-resolution
   tiles or voxels; the final view identifies when a preview is still in use.
+- Adaptive and Fixed resolution policies choose sampling density and aggregation
+  only; neither interpolates scientific values.
 - Gridded mosaics accumulate overlapping source samples and leave uncovered
   cells as NaN. They do not fill gaps by interpolation.
-- Map and globe reduced-detail cells use area averages for display, not
+- Map and globe reduced-detail cells use arithmetic means for display, not
   interpolation of missing observations.
 
 Any future interpolation or smoothing method must be added here with its
@@ -280,17 +567,205 @@ presented as a data product.
 
 ## Visualizations and color
 
+### Scientific labels
+
+Profile value axes use the selected dataset's `long_name`, or **Data values**
+when it is absent or blank, with available `units` appended in parentheses.
+The 2D, 3D, world-map, and globe figures show the value label in a rounded
+upper-left overlay bubble opposite the resolution badge. The value name and
+units are separate lines, with no parentheses around the units; the 3D value
+badge retains the dataset long name and units, and coordinate metadata remains
+in control and voxel hover tooltips. Coordinate units discovered by the backend
+are appended to 2D and profile figure axis names. 3D scene axes use short
+coordinate names with X/Y/Z prefixes (for example `X: day`, `Y: lat`,
+`Z: lon`), including saved 3D figures. This is a presentation choice and
+changes no coordinates, samples or statistics. Tick
+strokes point inward in screen space on all three scene axes, perpendicular
+to the projected axis, so thin or edge-on dimensions do not hide them. They are
+annotation lengths, not physical distances: `viewer.views.spatial_3d.axis_tick_length`
+defaults to 7 logical pixels (selectable 2 to 32). Tick labels stay immediately
+on the outward side of their projected axis, opposite the inward tick stroke,
+using the projected visible-volume center for cropped or panned volumes. They
+are placed as measured screen rectangles beside the axis instead of being
+ray-exited to the volume silhouette, so long thin perspective volumes keep X
+and Y labels beside their axes rather than sliding them across the thin
+cross-section to the opposite edge. Tick labels then move outward until their
+font-measured rectangles clear every previously placed label, so the origin
+labels of X, Y, and Z are relaxed instead of overlapping at the shared corner.
+All three scene axes share the camera-facing corner of the visible volume as
+their origin. Each axis flips to the user-facing side as the view rotates, so
+the shared origin carries the minimum or maximum coordinate value of an axis
+depending on the rotation and coordinate order; an edge-on axis in a planar
+projection keeps the camera-facing bound so the projection frames the front
+face instead of shrinking to the back. Scene axes and their ticks are
+composited above the volume raster so they remain visible. Axis names start
+beyond each axis end, move outside the projected volume hull, and then move
+outward until their font-measured rectangles clear all tick labels and
+previously placed axis names.
+`viewer.views.spatial_3d.axis_label_gap` sets
+the minimum separation between tick labels and axis names (default 6 logical
+pixels, selectable 0 to 64). Half a pixel protects against raster rounding.
+Live views and saved figures use the same placement. These choices affect
+annotations only, not samples or derived statistics.
+Interactive dimension selectors and slice
+controls use coordinate names alone (for example GridMET's `day`, `lat`, and
+`lon`); selector options may also show dimension length. Coordinate long names
+and units remain available in control hover tooltips, independently of Tutorial
+tips and figure-label preferences. This keeps long time-unit definitions such
+as `days since ...` out of compact controls. 2D/profile axes, value labels and
+export captions retain their scientific metadata. The file tree exposes the same
+dataset long name and units on hover, even with Tutorial tips disabled.
+Labels are cached per dataset and pane and refreshed on file replacement,
+metadata writes, and explicit reload. Long value names and units wrap without
+ellipses inside the value bubble; exported figures retain the bubble, name, and
+units. Log mode does not add a suffix to the value label.
+Numeric data-value hover tooltips across table cells, 2D slices (including
+sampled and native tiles), 3D voxels, maps, globes, and the Dataset value
+comparison plugin use one structured layout owned by `HoverValueTooltip` in
+`app/inspector/labels.rs`. The first line is an optional short heading naming
+the sample class (for example `Pixel`, `Sampled pixel`, `Outer voxel`, `Mean map
+cell`, or `Comparison cell`); table cells omit the heading because the cell
+provides context. Next come `Value:` and an optional `Unit:` line, followed by
+structured coordinate or position lines such as `X: scanline 42 (17.5 km)` and
+`Y: latitude 7`, and any path-specific details. The comparison plugin adds
+`Left`, `Right`, and `Operation` detail lines, and uses the primary (left)
+dataset for axis names, coordinate values, coordinate units, long name, and
+units. Its `Unit:` line is shown for `Left - Right` only when both inputs share
+a physical unit; `Left ÷ Right` is dimensionless.
+Coordinate values in parentheses are shown only when they differ from the
+source index, so an identity coordinate displays as the index alone in tables,
+plot ticks, 3D axes, and hover lines. A hover coordinate line with a non-unity
+physical unit keeps the value and unit.
+
+Ordinary values keep their displayed number text, including exact staged
+table-edit text. Fill, NaN, and infinity class labels remain unchanged and omit
+the `Unit:` line. Missing, blank, and unity (`1`) units are treated as absent
+and add no line or suffix. `show_value_units` controls dataset units in the
+`Unit:` line and comparison details;
+`show_axis_units` controls coordinate units in axis lines and figure axis names.
+Coordinate values appear only when the existing coordinate cache has loaded
+them; otherwise the line keeps the source index. The value comparison plugin
+reads primary coordinate values with its preview. Colorbar range tooltips
+retain their endpoint-unit format. Metadata, control, and status tooltips
+remain narrative rather than using the data-value layout and are not delayed.
+The canonical formatter is `app/inspector/labels.rs`; tooltip chrome,
+suppression, and dwell timing remain in `app/shell/tutorial_tips.rs`; inspector
+coordinate composition is in `app/inspector/data_toolkit.rs`.
+
+Figure data-value tooltips in 2D slices, 3D volumes, the world map, globe, and
+the value comparison plugin wait for `viewer.labels.hover_tooltip_delay`
+(default 250 ms, schema range 0–2000; `0` is immediate) after the pointer enters
+the figure. Moving within the same figure updates a visible tooltip without
+restarting the delay; leaving the figure resets it. The timer only changes
+presentation and never changes samples, statistics, or export data.
+
+The four `viewer.labels` switches default to `true`: `show_value_units`,
+`show_axis_units`, `show_long_name`, and `tree_metadata_tooltips`;
+`hover_tooltip_delay` defaults to 250 ms. These choices affect presentation
+only. Unit text is taken from source metadata, with whitespace normalized; there
+is no unit conversion,
+global-attribute fallback, dimensional analysis, or unit validation. Stored
+mode still shows declared source units alongside its explicit Stored selector.
+Index-based geometry and ticks retain their existing meaning; adding coordinate
+units does not turn index spacing into physical-distance spacing. Samples,
+masks, and derived statistics are unchanged. Implementation:
+`app/inspector/labels.rs`, `app/inspector/data_toolkit.rs`,
+`app/inspector/views/colorbar.rs`, `app/inspector/views/figure_chrome.rs`,
+`app/inspector/details/coordinates.rs`, `app/settings.rs`,
+`app/inspector/views/profiles.rs`, `app/inspector/views/geo_figure.rs`,
+`plugins/value_comparison.rs`, `app/shell/ui.rs`,
+`app/shell/tutorial_tips.rs`, and `settings/runtime/schemas/viewer.dip`.
+
+### Data presentation
+
+- **Tables and exact hover values:** numeric regions, scalar values, text tables,
+  coordinate labels, and native voxel hover values are read on background workers
+  and cached per pane. Missing table regions show `--` until available; coordinate
+  labels temporarily show source indexes, and cached coordinate values equal to
+  their source index are omitted so identity axes display as indexes alone.
+  No sampling, interpolation, or aggregation
+  is introduced by background loading, and statistics are unchanged. Physical/Stored
+  encoding and explicit missing masks survive caching. Runtime settings
+  `viewer.data.region_cache_entries` defaults to 4 (1–64),
+  `viewer.data.table_text_value_limit` to 100000 (1–4000000), and
+  `viewer.data.coordinate_cache_entries` to 8192 (1–4000000). Text datasets exceeding
+  the value limit report an error rather than showing a truncated dataset. Cancellation
+  preserves completed caches; Update, a page change, or source invalidation permits
+  another request. A native backend read already in progress finishes before its
+  cancelled result is discarded. Text memory also depends on individual string sizes.
+  Implementations: `app/inspector/table_reads.rs`, `app/inspector/views/data.rs`,
+  `app/inspector/data_toolkit.rs`, and `app/inspector/views/spatial3d/mod.rs`.
 - **Profiles (1D):** source samples against an index or coordinate axis, linear
   or logarithmic value scaling, optional top-to-bottom value origin via
-  `viewer.views.profiles_1d.invert_value_axis`.
+  `viewer.views.profiles_1d.invert_value_axis`. All valid finite samples are
+  included independently of other views' sign/special-value filters; Log
+  displays positive finite samples only. Physical/Stored selects encoding.
+  Wheel zoom is centered at the pointer, left drag pans, and right drag selects
+  a rectangle. Both axes are bounded by the full source index extent and full
+  finite value range (positive range in Log); constant ranges receive display
+  padding. Zoom reset restores these limits. Navigation is in source-index
+  space, including for irregular coordinates; coordinate tick text annotates
+  indexes rather than resampling the axis, omitting coordinate values equal to
+  the index. Lines are visual connections,
+  not interpolated measurements. Long profiles first show up to 256 sampled
+  source positions across the selected lines. The complete scan preserves
+  first, last, minimum, and maximum values in each display bin, rather than
+  averaging; **Envelope** identifies binned display, **Settled** native samples.
+  The plot badge expands on hover to switch between **Adaptive** (default) and
+  **Fixed** resolution. Fixed requests
+  `viewer.views.profiles_1d.fixed_resolution` (1–100 %, default 100 %) of
+  the axis length as display bins regardless of zoom, bounded by the compiled
+  65,536-bin ceiling; the fixed slider stops at the highest available
+  percentage and notes that lifting the ceiling is required for 100%.
+  Startup defaults come from `viewer.views.profiles_1d.resolution_mode` and
+  `fixed_resolution`.
+  The visible X window is reread after navigation stops, with one neighboring
+  source sample on either side for line continuity. Global Y limits remain
+  fixed to the complete scan. Under `viewer.views.profiles_1d`, defaults are
+  `max_bins = 4096` (128–65536), `max_zoom = 1000000` (X additionally limited
+  to one source-index width), `zoom_factor = 1.25` per wheel step or button,
+  `box_zoom_min = 4 px`, and `refinement_delay = 150 ms`.
+  The initial overview's value range is provisional until the full scan ends.
+  Missing/nonfinite samples do not become measurements; bins containing no
+  valid samples break lines, while aggregation can obscure gaps within a bin.
+  Rendered exports retain the current viewport and displayed sample detail.
+  Navigation changes neither dataset statistics nor stored/exported arrays.
+  Main implementations: `core/profile_view.rs`, `core/model.rs`,
+  `app/inspector/jobs.rs`, and `app/inspector/views/profiles.rs`.
 - **Slices (2D):** row 0 at the top by default to match table order, native zoom
   tiles after the overview, and optional bottom-left origin via
-  `viewer.views.slice_2d.invert_row_axis`.
+  `viewer.views.slice_2d.invert_row_axis`. Fill values start hidden while NaN
+  and infinities start visible; the value buttons change each class
+  independently as a presentation filter. The top-right badge expands on hover
+  to choose **Adaptive** (default) or **Fixed** resolution. Adaptive keeps the
+  overview and zoom-tile behavior under `max_cells`.
+  Fixed requests `viewer.views.slice_2d.fixed_resolution` (1–100 %, default
+  100 %) of the full slice's native cell count as the display-cell
+  budget regardless of zoom, bounded by the compiled 1,000,000-cell ceiling.
+  The overview and visible tiles are sampled to that budget with a
+  budget-driven grid proportional to both native axes, ignoring the adaptive
+  `cell_size` display cap so higher Fixed percentages request more cells even
+  on a small panel. The fixed slider stops at the highest percentage allowed
+  by the compiled ceiling and notes that lifting the ceiling is required for
+  100%.
 - **Volumes (3D):** perspective raycast, native or bounded sampled volume,
   opacity and depth dimming, and special-value visibility independent of the
   ordinary-value opacity.
 - **Maps and globes:** points, pixel edges, or filled footprints; regular-grid
-  footprints are deduced only when the format enables `deduce_bounds`.
+  geographic footprints are deduced only when the format enables
+  `deduce_bounds`, while supported projected grids use declared interval bounds, or explicitly
+  enabled midpoint deduction, for CRS-transformed footprints.
+  Ordinary observations always use the active data colormap, with separate
+  profile colors for fill, NaN, and infinities. Data opacity defaults to 80%
+  in both geographic views and adjusts transparency; set
+  `viewer.views.world_map.default_opacity` or
+  `viewer.views.globe.default_opacity` to change the startup default (0–1).
+  The Data opacity slider changes it during use;
+  the globe also dims colors with depth. Fill values start hidden in both map
+  and globe views while NaN and infinities start visible; the value buttons
+  change each class independently. There is no single-color override.
+  This presentation change does not affect samples or derived statistics.
+  Color mapping is shared in `app/inspector/views/geospatial.rs`.
 
 Continuous color scales use the active data color profile and colormap.
 This includes the value-comparison plugin: both difference and ratio previews
@@ -306,7 +781,7 @@ CIELAB chroma of at least `data_color_profiles[<name>].min_special_chroma`
 colors are rejected. The default Viridis profile uses `#FF00D4` for NaN,
 `#FF9800` for +Inf, `#125BFF` for -Inf, and `#FFB3A1` for fill. Other bundled
 profiles choose chromatic special colors separated from their own colormap;
-see the [data profile defaults](../../settings/runtime/data_colors/README.md).
+see the [data profile defaults](https://github.com/vrtulka23/h5jive/blob/main/settings/runtime/data_colors/README.md).
 The same colors identify visibility filters across inspector views and plugins,
 with an unchanged full-color edge even when hidden or unavailable. GUI profile
 changes do not change these data colors. These are presentation and filtering
@@ -322,30 +797,85 @@ Override these fields to choose categorical series colors. GUI themes and
 notice colors do not change series or comparison colors. Color choices affect
 presentation only; they do not change samples, comparisons, or statistics.
 Categorical colors do not guarantee distinctness for more than six lines.
-Shared heatmap registration is in `app/views/color.rs`, profile rendering in
-`app/views/profiles.rs`, and profile loading/validation in `app/settings.rs`.
+Shared heatmap registration is in `app/inspector/views/color.rs`, profile rendering in
+`app/inspector/views/profiles.rs`, and profile loading/validation in `app/settings.rs`.
 
 Logarithmic color scales use positive finite values only. Automatic 3D linear
 colors use the central 5–95% of ordinary values so rare extremes do not flatten
 the palette; logarithmic colors use the positive finite range. NaN, infinity,
-and fill colors are data-semantic colors, not GUI chrome colors.
+and fill colors are data-semantic colors, not GUI chrome colors. A finite range
+whose minimum equals its maximum is retained as a constant range rather than
+discarded. Views map that value to the middle of the active colormap; the
+colorbar shows a solid middle-color swatch with one exact value label, no drag
+handles, and no missing-value message. 2D and value-comparison heatmap scales
+apply display-only centered padding to a constant range so the rendered value
+matches that midpoint; this padding does not change the reported range, labels,
+samples, or statistics. Missing data still show `No finite values`, and
+nonpositive data in Log still show `No positive finite values`.
 
-In the 2D, 3D, world-map, and globe views, the vertical colorbar also sets the
-display range directly. Dragging the upper or lower handle creates a fixed
-display range and stretches the active colormap between the two handles so
-values inside that interval use the full color scale; values outside it clamp
-to the endpoint colors. Linear handles move in equal value increments and
-logarithmic handles move in geometric increments over positive finite values.
-Handles cannot cross and keep a small visual separation. **Auto** restores the
-automatic range, including the 2D background scan when needed. Switching
-**Linear** / **Log** resets any fixed colorbar limits and returns to the
-automatic range for the selected scale. The handles and
-**Auto** control are interactive-only and are omitted from exported figures,
-which retain the selected fixed range. The behavior defaults to enabled through
+The Dataset value comparison plugin uses the same vertical colorbar and range
+modes. Its **Auto** range is symmetric around zero for **Left − Right**, the
+finite comparison range for **Left ÷ Right**, and the positive finite range on
+a Logarithmic scale; only ordinary finite comparison results contribute.
+**Quart** uses Q1 and Q3 calculated from finite comparison results in the
+preview worker rather than the Statistics tab cache, with the same fallback
+when the interval is unavailable or unusable. The colorbar and value badge use
+the left dataset's units for **Left − Right** only when both inputs share
+them; **Left ÷ Right** is dimensionless. The switch button beside the dataset
+selectors exchanges the Left and Right inputs, so the displayed operation
+direction and primary metadata change with them.
+
+In the inspector 2D slice, 3D projection, world-map, and globe views, the
+vertical colorbar sets the display range through three mutually exclusive
+modes above it: **Auto**,
+**Quart**, and **Custom**. **Auto** uses the data-derived range, including the
+2D overview scan when needed; finite constant ranges remain valid as described
+above. **Quart** uses the whole-dataset first and third
+quartiles (Q1 and Q3) from the same one-pass statistics analysis used by the
+Statistics and Distribution tabs, reusing that cached analysis instead of
+reloading it separately. Quartiles describe the entire selected dataset rather
+than the current 2D slice, visible map window, or 3D crop; for large datasets
+they can be estimated from the bounded statistics sample in the same way as
+the Statistics tab. If Q1/Q3 are pending, missing, not strictly increasing
+(including a constant Q1/Q3 interval), or nonpositive on a logarithmic scale,
+**Quart** falls back temporarily to the automatic range; on a truly constant
+dataset that fallback is the same constant automatic range. **Custom** opens
+the exact `Vmin`/`Vmax` popover and is also
+selected as soon as either colorbar handle is dragged. In custom mode the
+active colormap stretches between the handles so values inside that interval
+use the full color scale; values outside it clamp to the endpoint colors.
+Linear handles move in equal value increments and logarithmic handles move in
+geometric increments over positive finite values. Handles cannot cross and keep
+a small visual separation. The mode selector uses the same control spacing as
+the other plot controls, leaving padding above the bar and its Vmax label, and
+the bar and Vmin label align to the bottom of the figure in every view,
+including 3D. Switching **Linear** / **Log** resets the mode to
+**Auto** for the selected scale. The mode selector and handles are
+interactive-only and are omitted from exported figures, which retain the
+active range. Dragging defaults to enabled through
 `viewer.views.slice_2d.colorbar_range_drag` and can be disabled to hide the
-handles. Colorbar limits, clamp colors, and logarithmic spacing affect
-presentation only; they do not change source samples, masks, or derived
-statistics. The shared implementation is `app/views/colorbar.rs`.
+handles. The DIPL preference `viewer.views.slice_2d.range_mode` accepts `auto`,
+`quart`, or `fixed` (stored custom limits from `value_min` and `value_max`) for
+the shared colorbar preference. Clicking the upper or lower numeric limit
+beside the colorbar opens a transient popover with exact `Vmin` and `Vmax`
+text fields; **Apply** or Enter commits a custom range, **Auto** restores the
+automatic range, and Esc or clicking outside dismisses it without applying
+changes. Entered limits must be finite with `Vmin` below `Vmax` (and positive
+on logarithmic scales); invalid text is reported inline without changing the
+range. Opening Custom or its limit editor from a constant range seeds centered
+linear or geometric bounds around the constant value, since `Vmin` and `Vmax`
+must still differ. The popover occupies no permanent panel space and stays available when
+the drag handles are hidden. Changing the selected dataset, reloading it, or
+clearing the selection returns every graphical colorbar to **Auto** and
+discards custom `Vmin`/`Vmax` values. Colorbar range modes, clamp colors, and
+logarithmic spacing affect presentation only; they do not change source
+samples, masks, or derived statistics. Statistics collection and caching are
+shared in `app/inspector/jobs.rs` and `app/view_state.rs`; colorbar rendering is
+in `app/inspector/views/colorbar.rs`. Constant range normalization and midpoint
+color mapping are shared in `core/data_toolkit.rs`, with heatmap scale
+normalization in `app/shell/ui/plot.rs` and volume scaling in
+`rendering/volume.rs`. Comparison-specific auto ranges, preview quartiles, and
+result units are in `plugins/value_comparison.rs`.
 
 ## Figure export
 
@@ -360,7 +890,9 @@ background, and whether to include the title. Defaults come from
 `viewer.export.format`, `viewer.export.white_background`, and
 `viewer.export.include_title`. Files are written to
 `viewer.export.figure_directory`, falling back to the system Pictures folder and
-then the home folder.
+then the home folder. Native capture is in `platform/capture.rs`, composition
+and image/PDF encoding in `rendering/figure.rs`, and dialog validation, capture
+timing, notices, and file publication in `app/export.rs`.
 
 ## Interpretation limits
 
@@ -380,9 +912,14 @@ then the home folder.
 | --- | --- |
 | Gridded-mosaic sampling and aggregation | `crates/data-source/src/subset/mosaic.rs` |
 | Subset geolocation and coordinate selection | `crates/data-source/src/subset/mod.rs` |
+| Projected CRS parsing and geolocation | `crates/data-source/src/crs.rs`, `crates/data-source/src/geolocation.rs` |
 | Subset-export provenance metadata | `crates/data-source/src/subset/provenance.rs` |
 | Statistics and sampled approximations | `crates/data-source/src/statistics.rs` |
-| Map footprint and reduced-detail aggregation | `crates/h5jive/src/core/geospatial.rs`, `crates/h5jive/src/app/views/world_map/data.rs` |
-| 3D raycast and volume previews | `crates/h5jive/src/app/volume_raycast.rs` |
-| Export figure composition | `crates/h5jive/src/app/export.rs` and the view-specific figure modules |
+| Map footprint and reduced-detail aggregation | `crates/h5jive/src/core/geospatial.rs`, `crates/h5jive/src/app/inspector/views/world_map/data.rs` |
+| Shared map/globe figure orchestration and resolution badge | `crates/h5jive/src/app/inspector/views/geo_figure.rs` |
+| Colorbar rendering, range modes, shared statistics reuse, value badge, and side-legend geometry | `crates/h5jive/src/app/inspector/views/colorbar.rs`, `crates/h5jive/src/app/inspector/jobs.rs`, `crates/h5jive/src/app/view_state.rs`, `crates/h5jive/src/app/inspector/views/figure_layout.rs` |
+| Adaptive/Fixed resolution policy and point budgets | `crates/h5jive/src/core/resolution.rs`, `crates/h5jive/src/app/resolution.rs` |
+| Globe satellite swath animation and illustrative orbit placement | `crates/data-source/src/satellite.rs`, `crates/data-source/src/geolocation.rs`, `crates/h5jive/src/core/satellite.rs`, `crates/h5jive/src/app/inspector/views/globe/satellite.rs`, `crates/h5jive/src/app/inspector/views/globe/mod.rs` |
+| 3D raycast and volume previews | `crates/h5jive/src/rendering/volume.rs`, `crates/h5jive/src/app/volume_raycast.rs` |
+| Export figure composition | `crates/h5jive/src/rendering/figure.rs`, `crates/h5jive/src/platform/capture.rs`, `crates/h5jive/src/app/export.rs`, and the view-specific figure modules |
 | Runtime defaults and limits | `settings/runtime/` and `settings/build/resource_limits.dip` |

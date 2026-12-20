@@ -2,11 +2,21 @@
 
 [Introduction](index.md)
 
+# Use H5Jive
+
 - [Getting started](getting-started.md)
-- [Exploring data](exploring-data.md)
+- [Find data in the browser](dataset-browser.md)
+- [Explore a dataset](exploring-data.md)
+- [Views and figures](views.md)
+- [Plugin Lab](plugin-lab.md)
+- [Settings reference](settings-and-formats.md)
+- [Troubleshooting](troubleshooting.md)
+
+# Reference
+
 - [Methodologies](methodologies.md)
 - [Conformance and scientific assurance](conformance.md)
-- [Settings and data formats](settings-and-formats.md)
-- [Architecture](development.md)
-- [Plugin Lab](plugin-lab.md)
-- [Troubleshooting](troubleshooting.md)
+
+# Build and contribute
+
+- [Architecture and development](development.md)

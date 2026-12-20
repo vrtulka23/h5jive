@@ -1,0 +1,3 @@
+# Capture-only source root for the multi-product GOME-2 example set.
+# Resolves from settings/runtime/ and matches the local mock_datasets layout.
+dataset_sources[gome2].root = "../../../mock_datasets/GOME2"

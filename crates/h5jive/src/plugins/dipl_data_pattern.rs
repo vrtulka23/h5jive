@@ -1,8 +1,8 @@
 use super::*;
+use crate::platform::directories::user_home_directory;
 use h5jive_data::{
-    canonical_path, display_path, extract_dipl_data_pattern, DataPatternAttribute,
-    DataPatternDimension, DataPatternFlags, DataPatternGroup, DataPatternOptions, DataPatternType,
-    DataPatternValue, DiplDataPattern,
+    canonical_path, display_path, DataPatternAttribute, DataPatternDimension, DataPatternFlags,
+    DataPatternGroup, DataPatternOptions, DataPatternType, DataPatternValue, DiplDataPattern,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -147,14 +147,14 @@ fn append_group_entry(
     });
     for child in &group.groups {
         append_group_entry(
-            &hdf5_join(object_path, &child.name),
+            &hdf5_path(object_path, &child.name),
             &join_path(comparison_path, &child.name),
             &child.group,
             entries,
         );
     }
     for dataset in &group.datasets {
-        let dataset_path = hdf5_join(object_path, &dataset.name);
+        let dataset_path = hdf5_path(object_path, &dataset.name);
         let dataset_comparison_path = join_path(comparison_path, &dataset.name);
         let mut details = Vec::new();
         append_attributes(&dataset_comparison_path, &dataset.attributes, &mut details);
@@ -298,33 +298,11 @@ fn value_detail(
         Some(values) => format!("{} value(s)", values.len()),
         None => "none".into(),
     };
-    let tags = flag_names(flags);
+    let tags = flag_names(&flags);
     if tags.is_empty() {
         format!("{kind} - {shape} - {payload}")
     } else {
         format!("{kind} - {shape} - {payload} - tags: {}", tags.join(", "))
-    }
-}
-
-fn flag_names(flags: DataPatternFlags) -> Vec<&'static str> {
-    [
-        ("optional", flags.optional),
-        ("required", flags.required),
-        ("allow-extra", flags.allow_extra),
-        ("ignore-value", flags.ignore_value),
-        ("ignore-attributes", flags.ignore_attributes),
-        ("ignore-dimensions", flags.ignore_dimensions),
-    ]
-    .into_iter()
-    .filter_map(|(name, enabled)| enabled.then_some(name))
-    .collect()
-}
-
-fn hdf5_join(parent: &str, name: &str) -> String {
-    if parent == "/" {
-        format!("/{name}")
-    } else {
-        format!("{parent}/{name}")
     }
 }
 
@@ -421,12 +399,11 @@ impl Default for State {
 }
 
 fn default_output_path(home: Option<std::path::PathBuf>) -> String {
-    home.map(|home| display_path(&home.join("data-pattern.dip")))
-        .unwrap_or_else(|| "data-pattern.dip".into())
+    super::common::default_output_path(home, None, "data-pattern.dip")
 }
 
 impl State {
-    fn configure(&mut self, settings: &Settings) {
+    pub(super) fn configure(&mut self, settings: &Settings) {
         if self.configured {
             return;
         }
@@ -438,6 +415,39 @@ impl State {
         self.max_dataset_values = settings.dipl_data_pattern_max_dataset_values.to_string();
         self.max_attribute_values = settings.dipl_data_pattern_max_attribute_values.to_string();
         self.configured = true;
+    }
+
+    pub(super) fn expand_snapshot(
+        &mut self,
+        options: &super::SnapshotOptions,
+    ) -> Result<(), String> {
+        let Some((_, Ok(preview))) = &self.preview else {
+            return Ok(());
+        };
+        for path in &options.expanded_paths {
+            if !preview
+                .entries
+                .iter()
+                .any(|entry| entry.object_path == *path)
+            {
+                return Err(format!(
+                    "Screenshot data pattern path was not found: {path}"
+                ));
+            }
+        }
+        self.expanded.extend(options.expanded_paths.iter().cloned());
+        Ok(())
+    }
+
+    pub(super) fn snapshot_ready(&self, options: &super::SnapshotOptions) -> bool {
+        self.preview
+            .as_ref()
+            .is_some_and(|(_, result)| result.is_ok())
+            && !self.preview_job.is_busy()
+            && options
+                .expanded_paths
+                .iter()
+                .all(|path| self.expanded.contains(path))
     }
 
     pub fn invalidate(&mut self) {
@@ -553,11 +563,18 @@ impl State {
                 if cancelled() {
                     return Err("Data pattern preview was cancelled".into());
                 }
-                let pattern = extract_dipl_data_pattern(&request.path, request.options)?;
+                let document = extract_data_pattern_document(&request.path, request.options)?;
                 if cancelled() {
                     return Err("Data pattern preview was cancelled".into());
                 }
-                Ok(PatternPreview::from_pattern(&pattern))
+                let parsed = parse_data_pattern(&document).map_err(|error| {
+                    if error.starts_with("Unsupported DIPL data pattern version") {
+                        "SNT3 extended data pattern profiles (compound, fixed-array, or variable-length metadata) can be exported and checked, but the interactive preview currently supports profile 1 only.".to_owned()
+                    } else {
+                        error
+                    }
+                })?;
+                Ok(PatternPreview::from_pattern(&parsed.pattern))
             });
         }
         had_preview || had_result || cancelled_compare || cancelled_preview
@@ -624,7 +641,7 @@ pub(super) fn draw_help_details(ui: &Ui, palette: &Palette) {
     help_paragraph(
         ui,
         palette,
-        "The exporter writes a human-readable DIPL document with groups, datasets, primitive datatypes, exact shapes including zero-length extents, optional values, __attrs metadata, and NetCDF __dims dimension declarations. Groups and datasets use full dotted paths at the top level, while their __attrs, __dims, and __flags blocks remain nested. Arrays whose payload is omitted keep their exact extents and use `= none`. Native DIPL source metadata records the title, authors, H5Jive version, creation time, source modification time, and canonical source path through ?url. A typed __data_pattern header group stores the data pattern schema version, format, and export switches. Provenance is descriptive and is ignored during strict matching.",
+        "The exporter writes a human-readable DIPL document with groups, datasets, primitive datatypes, exact shapes including zero-length extents, optional values, __attrs metadata, and NetCDF __dims dimension declarations. HDF5 and NetCDF-4 extraction and comparison use the bundled SNT3 data-pattern engine; classic NetCDF uses H5Jive's native fallback reader. SNT3 profile 2 descriptors for compound records, fixed-array types, and variable-length element types are exported and checked, while the interactive preview currently parses profile 1 only. Groups and datasets use full dotted paths at the top level, while their __attrs, __dims, and __flags blocks remain nested. Arrays whose payload is omitted keep their exact extents and use `= none`. Native DIPL source metadata records the title, authors, H5Jive version, creation time, source modification time, and canonical source path through ?url. A typed __data_pattern header group stores the data pattern schema version, format, and export switches. Provenance is descriptive and is ignored during strict matching.",
     );
     help_heading(ui, palette, "Layout");
     help_paragraph(
@@ -642,7 +659,7 @@ pub(super) fn draw_help_details(ui: &Ui, palette: &Palette) {
     help_paragraph(
         ui,
         palette,
-        "Comparison is strict for every category enabled in the data pattern header. Missing and extra paths, groups, datasets, attributes, and NetCDF dimensions are reported. Unsupported complex types, null dataspaces, soft or external links, and hard-link aliases fail explicitly rather than producing an incomplete data pattern.",
+        "Comparison is strict for every category enabled in the data pattern header, using SNT3 for HDF5 and NetCDF-4 and the H5Jive fallback for classic NetCDF. Missing and extra paths, groups, datasets, attributes, and NetCDF dimensions are reported. General enums, references used as payloads, null dataspaces, soft or external links, and hard-link aliases fail explicitly rather than producing an incomplete data pattern.",
     );
     help_heading(ui, palette, "Matching flags");
     help_paragraph(
@@ -1035,12 +1052,12 @@ fn draw_controls_panel(ui: &Ui, state: &mut State, context: &mut PluginContext<'
                         if cancelled() {
                             return Err("Data pattern export was cancelled".into());
                         }
-                        let pattern = extract_dipl_data_pattern(&path, options)?;
+                        let source = extract_data_pattern_document(&path, options)?;
                         if cancelled() {
                             return Err("Data pattern export was cancelled".into());
                         }
-                        let output = canonical_path(Path::new(&output));
-                        let source = render_data_pattern(&pattern, &path);
+                        let output =
+                            super::common::resolve_output_path(&output, user_home_directory());
                         std::fs::write(&output, source).map_err(|error| {
                             format!("Could not write {}: {error}", display_path(&output))
                         })?;
@@ -1093,18 +1110,7 @@ fn draw_controls_panel(ui: &Ui, state: &mut State, context: &mut PluginContext<'
                 if cancelled() {
                     return Err("Data pattern comparison was cancelled".into());
                 }
-                let source = std::fs::read_to_string(&pattern_path).map_err(|error| {
-                    format!(
-                        "Could not read {}: {error}",
-                        display_path(Path::new(&pattern_path))
-                    )
-                })?;
-                let parsed = parse_data_pattern(&source)?;
-                if cancelled() {
-                    return Err("Data pattern comparison was cancelled".into());
-                }
-                let actual = extract_dipl_data_pattern(&path, parsed.pattern.options)?;
-                Ok(compare_data_pattern(&parsed.pattern, &actual))
+                compare_data_pattern_file(&path, Path::new(&pattern_path))
             });
         }
     }

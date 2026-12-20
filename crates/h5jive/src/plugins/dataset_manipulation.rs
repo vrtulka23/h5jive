@@ -1,9 +1,9 @@
 use super::*;
+use crate::platform::directories::user_home_directory;
 use h5jive_data::{
     dataset_path_parts, execute_dataset_operation, AxisRange, DatasetOperation as Operation,
     DatasetOperationRequest, DatasetOutputTarget,
 };
-use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Destination {
@@ -50,6 +50,33 @@ impl Default for State {
 }
 
 impl State {
+    pub(super) fn configure_snapshot(
+        &mut self,
+        options: &super::SnapshotOptions,
+        files: &[File],
+    ) -> Result<(), String> {
+        self.choices = numeric_datasets(files, 1);
+        self.left = self
+            .choices
+            .iter()
+            .position(|choice| choice.file == 0 && choice.path == options.dataset_a)
+            .ok_or("Screenshot manipulation source dataset was not found")?;
+        self.right = self
+            .choices
+            .iter()
+            .position(|choice| choice.file == 1 && choice.path == options.dataset_b)
+            .unwrap_or(self.left);
+        self.operation = match options.operation.as_str() {
+            "default" | "slice" => Operation::Slice,
+            "add" => Operation::Sum,
+            "subtract" | "difference" => Operation::Difference,
+            "multiply" => Operation::Product,
+            "divide" | "ratio" => Operation::Ratio,
+            _ => return Err("Unsupported screenshot manipulation operation".into()),
+        };
+        Ok(())
+    }
+
     pub fn invalidate(&mut self) {
         if !self.choices.is_empty() {
             self.restore_left = self
@@ -585,7 +612,11 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
             let destination_file = match state.destination {
                 Destination::A => context.file_paths.first().cloned(),
                 Destination::B => context.file_paths.get(1).cloned(),
-                Destination::NewFile => Some(PathBuf::from(state.new_file.trim())),
+                Destination::NewFile => {
+                    let path = state.new_file.trim();
+                    (!path.is_empty())
+                        .then(|| super::common::resolve_output_path(path, user_home_directory()))
+                }
             };
             let spec = ranges.and_then(|ranges| {
                 let destination_file = destination_file.ok_or("Load file B to save there")?;

@@ -1,76 +1,76 @@
 ?descr "Compiled shared GUI spacing in logical pixels; rebuild to apply changes"
-table_cell_padding_x float = 8.0
+table_cell_padding_x float = 8.0 px
   ?descr "Horizontal inset in property and data table cells"
-  !condition ({.} >= 0 && {.} <= 64)
+  !condition ({.} >= 0 px && {.} <= 64 px)
 
-table_cell_padding_y float = 5.0
+table_cell_padding_y float = 5.0 px
   ?descr "Vertical inset in property and data table cells"
-  !condition ({.} >= 0 && {.} <= 64)
+  !condition ({.} >= 0 px && {.} <= 64 px)
 
-panel_padding_x float = 8.0
+panel_padding_x float = 8.0 px
   ?descr "Horizontal inset in ordinary panels"
-  !condition ({.} >= 0 && {.} <= 64)
+  !condition ({.} >= 0 px && {.} <= 64 px)
 
-panel_padding_y float = 8.0
+panel_padding_y float = 8.0 px
   ?descr "Vertical inset in ordinary panels"
-  !condition ({.} >= 0 && {.} <= 64)
+  !condition ({.} >= 0 px && {.} <= 64 px)
 
-browser_panel_padding_x float = 16.0
+browser_panel_padding_x float = 16.0 px
   ?descr "Horizontal inset in Dataset Browser panels"
-  !condition ({.} >= 0 && {.} <= 64)
+  !condition ({.} >= 0 px && {.} <= 64 px)
 
-browser_panel_padding_y float = 12.0
+browser_panel_padding_y float = 12.0 px
   ?descr "Vertical inset in Dataset Browser panels"
-  !condition ({.} >= 0 && {.} <= 64)
+  !condition ({.} >= 0 px && {.} <= 64 px)
 
-panel_gap float = 8.0
+panel_gap float = 8.0 px
   ?descr "Panel and ordinary item gap; control-table insets use half this value"
-  !condition ({.} >= 0 && {.} <= 64)
+  !condition ({.} >= 0 px && {.} <= 64 px)
 
-control_inline_gap float = 4.0
+control_inline_gap float = 4.0 px
   ?descr "Small horizontal gap within a control row"
-  !condition ({.} >= 0 && {.} <= 64)
+  !condition ({.} >= 0 px && {.} <= 64 px)
 
-control_frame_padding_x float = 6.0
+control_frame_padding_x float = 6.0 px
   ?descr "Horizontal padding inside buttons and inputs"
-  !condition ({.} >= 0 && {.} <= 64)
+  !condition ({.} >= 0 px && {.} <= 64 px)
 
-control_frame_padding_y float = 3.0
+control_frame_padding_y float = 3.0 px
   ?descr "Vertical padding inside buttons and inputs"
-  !condition ({.} >= 0 && {.} <= 64)
+  !condition ({.} >= 0 px && {.} <= 64 px)
 
-compact_item_spacing_x float = 6.0
+compact_item_spacing_x float = 6.0 px
   ?descr "Horizontal gap for compact forms, pickers, and inner control spacing"
-  !condition ({.} >= 0 && {.} <= 64)
+  !condition ({.} >= 0 px && {.} <= 64 px)
 
-compact_item_spacing_y float = 4.0
+compact_item_spacing_y float = 4.0 px
   ?descr "Vertical gap for compact forms, pickers, and inner control spacing"
-  !condition ({.} >= 0 && {.} <= 64)
+  !condition ({.} >= 0 px && {.} <= 64 px)
 
-content_padding_x float = 12.0
+content_padding_x float = 12.0 px
   ?descr "Horizontal inset shared by dialog content and tooltips"
-  !condition ({.} >= 0 && {.} <= 64)
+  !condition ({.} >= 0 px && {.} <= 64 px)
 
-content_padding_y float = 10.0
+content_padding_y float = 10.0 px
   ?descr "Vertical inset shared by dialog content and tooltips"
-  !condition ({.} >= 0 && {.} <= 64)
+  !condition ({.} >= 0 px && {.} <= 64 px)
 
-code_block_padding_x float = 10.0
+code_block_padding_x float = 10.0 px
   ?descr "Horizontal inset in framed help examples"
-  !condition ({.} >= 0 && {.} <= 64)
+  !condition ({.} >= 0 px && {.} <= 64 px)
 
-code_block_padding_y float = 8.0
+code_block_padding_y float = 8.0 px
   ?descr "Vertical inset in framed help examples"
-  !condition ({.} >= 0 && {.} <= 64)
+  !condition ({.} >= 0 px && {.} <= 64 px)
 
-tip_section_gap float = 10.0
+tip_section_gap float = 10.0 px
   ?descr "Vertical gap between sections of a tutorial tooltip"
-  !condition ({.} >= 0 && {.} <= 64)
+  !condition ({.} >= 0 px && {.} <= 64 px)
 
-plot_button_height float = 26.0
+plot_button_height float = 26.0 px
   ?descr "Shared height of plot value filters, zoom actions, and Linear/Log selectors"
-  !condition ({.} >= 20 && {.} <= 48)
+  !condition ({.} >= 20 px && {.} <= 48 px)
 
-plot_value_panel_width float = 107.0
+plot_value_panel_width float = 107.0 px
   ?descr "Minimum value/control/legend panel width shared by 1D, 2D, 3D, world map, and globe views; enlarged only when needed to fit both full labels of the segmented Physical/Stored control"
-  !condition ({.} >= 96 && {.} <= 400)
+  !condition ({.} >= 96 px && {.} <= 400 px)

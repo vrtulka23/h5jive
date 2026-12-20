@@ -1,0 +1,15 @@
+units[]
+  name = "px"
+
+  unit = "1"
+
+schemas[]
+  name = "screenshot_pane"
+  file = "schema_pane.dip"
+
+schemas[]
+  name = "screenshot_scene"
+  file = "schema_scene.dip"
+
+code[]
+  file = "scenes.dip"

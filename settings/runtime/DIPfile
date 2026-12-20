@@ -1,3 +1,8 @@
+units[]
+  name = "px"
+
+  unit = "1"
+
 schemas[]
   name = "h5jive_settings"
 
@@ -79,6 +84,11 @@ schemas[]
   file = "schemas/views/globe.dip"
 
 schemas[]
+  name = "earth_background_view_settings"
+
+  file = "schemas/views/earth_background.dip"
+
+schemas[]
   name = "path_comparison_plugin_settings"
 
   file = "schemas/plugins/path_comparison.dip"
@@ -132,6 +142,11 @@ sources[]
   name = "viewer_globe"
 
   filepath = "viewers/globe.dip"
+
+sources[]
+  name = "viewer_earth_background"
+
+  filepath = "viewers/earth_background.dip"
 
 sources[]
   name = "viewer_plugins"

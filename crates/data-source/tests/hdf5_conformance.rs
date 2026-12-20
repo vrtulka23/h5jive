@@ -1,8 +1,8 @@
 use h5jive_data::{
     apply_metadata_delete, apply_metadata_edit, copy_missing_objects, copy_plan,
-    execute_dataset_operation, inspect_metadata, validate_metadata_edit, AxisRange, CellEdit,
-    CopyItem, DatasetOperation, DatasetOperationRequest, DatasetOutputTarget, File, FileFormat,
-    Hdf5ObjectKind, Kind, MetadataDelete, MetadataEdit, MetadataFormat, MetadataKind,
+    execute_dataset_operation, inspect_metadata, same_file, validate_metadata_edit, AxisRange,
+    CellEdit, CopyItem, DatasetOperation, DatasetOperationRequest, DatasetOutputTarget, File,
+    FileFormat, Hdf5ObjectKind, Kind, MetadataDelete, MetadataEdit, MetadataFormat, MetadataKind,
 };
 use hdf5_metno::{
     dataset::Layout,
@@ -23,6 +23,165 @@ type TestReference = hdf5_metno::ObjectReference2;
 type TestReference = hdf5_metno::ObjectReference1;
 
 static NEXT_TEMP: AtomicUsize = AtomicUsize::new(0);
+
+#[test]
+fn hdf5_group_copy_preserves_cyclic_and_shared_hard_links() {
+    let source = TempPath::new("cyclic-copy-source", "h5");
+    let destination = TempPath::new("cyclic-copy-destination", "h5");
+    {
+        let file = H5File::create(source.path()).unwrap();
+        let group = file.create_group("graph").unwrap();
+        group.link_hard(".", "self").unwrap();
+        let child = group.create_group("child").unwrap();
+        child.link_hard("/graph", "parent").unwrap();
+        group.link_hard("child", "shared").unwrap();
+        group
+            .new_attr::<i32>()
+            .create("root_attribute")
+            .unwrap()
+            .write_scalar(&7)
+            .unwrap();
+        child
+            .new_attr::<i32>()
+            .create("child_attribute")
+            .unwrap()
+            .write_scalar(&8)
+            .unwrap();
+        child
+            .new_dataset_builder()
+            .with_data(&[3_i32, 4])
+            .create("values")
+            .unwrap();
+        H5File::create(destination.path()).unwrap();
+    }
+    let outcome = copy_missing_objects(
+        source.path(),
+        destination.path(),
+        &[CopyItem {
+            path: "/graph".into(),
+            kind: Hdf5ObjectKind::Group,
+        }],
+    );
+    assert!(outcome.error.is_none(), "{outcome:?}");
+    assert_eq!(outcome.copied, 1);
+    let file = H5File::open(destination.path()).unwrap();
+    let group = file.group("graph").unwrap();
+    assert_eq!(
+        group.loc_info().unwrap().token,
+        group.group("self").unwrap().loc_info().unwrap().token
+    );
+    assert_eq!(
+        group.loc_info().unwrap().token,
+        group
+            .group("child/parent")
+            .unwrap()
+            .loc_info()
+            .unwrap()
+            .token
+    );
+    assert_eq!(
+        group.group("child").unwrap().loc_info().unwrap().token,
+        group.group("shared").unwrap().loc_info().unwrap().token
+    );
+    assert_eq!(
+        group
+            .group("self")
+            .unwrap()
+            .attr("root_attribute")
+            .unwrap()
+            .read_scalar::<i32>()
+            .unwrap(),
+        7
+    );
+    assert_eq!(
+        group
+            .group("shared")
+            .unwrap()
+            .attr("child_attribute")
+            .unwrap()
+            .read_scalar::<i32>()
+            .unwrap(),
+        8
+    );
+    assert_eq!(
+        group
+            .dataset("self/shared/values")
+            .unwrap()
+            .read_raw::<i32>()
+            .unwrap(),
+        [3, 4]
+    );
+}
+
+#[test]
+fn hdf5_copy_rejects_hard_links_to_the_same_physical_file() {
+    let source = TempPath::new("same-file-source", "h5");
+    let alias = TempPath::new("same-file-alias", "h5");
+    {
+        let file = H5File::create(source.path()).unwrap();
+        file.new_dataset_builder()
+            .with_data(&[12_i32])
+            .create("value")
+            .unwrap();
+    }
+    std::fs::hard_link(source.path(), alias.path()).unwrap();
+    assert!(same_file(source.path(), alias.path()));
+    let item = CopyItem {
+        path: "/value".into(),
+        kind: Hdf5ObjectKind::Dataset,
+    };
+    let copied = copy_missing_objects(source.path(), alias.path(), std::slice::from_ref(&item));
+    assert_eq!(copied.copied, 0);
+    assert!(copied.error.unwrap().contains("different files"));
+    let replaced = h5jive_data::replace_hdf5_object(source.path(), alias.path(), &item);
+    assert_eq!(replaced.copied, 0);
+    assert!(replaced.error.unwrap().contains("different files"));
+    assert_eq!(
+        H5File::open(source.path())
+            .unwrap()
+            .dataset("value")
+            .unwrap()
+            .read_raw::<i32>()
+            .unwrap(),
+        [12]
+    );
+}
+
+#[test]
+fn hdf5_cyclic_copy_checks_reference_attributes_before_destination_changes() {
+    let source = TempPath::new("cyclic-reference-source", "h5");
+    let destination = TempPath::new("cyclic-reference-destination", "h5");
+    {
+        let file = H5File::create(source.path()).unwrap();
+        let group = file.create_group("graph").unwrap();
+        group.link_hard(".", "self").unwrap();
+        let child = group.create_group("child").unwrap();
+        child.link_hard("/graph", "parent").unwrap();
+        let reference: TestReference = group.reference("child").unwrap();
+        child
+            .new_attr::<TestReference>()
+            .create("reference")
+            .unwrap()
+            .write_scalar(&reference)
+            .unwrap();
+        H5File::create(destination.path()).unwrap();
+    }
+    let outcome = copy_missing_objects(
+        source.path(),
+        destination.path(),
+        &[CopyItem {
+            path: "/graph".into(),
+            kind: Hdf5ObjectKind::Group,
+        }],
+    );
+    assert_eq!(outcome.copied, 0);
+    assert!(outcome.error.unwrap().contains("reference"));
+    assert!(H5File::open(destination.path())
+        .unwrap()
+        .member_names()
+        .unwrap()
+        .is_empty());
+}
 
 struct TempPath(PathBuf);
 

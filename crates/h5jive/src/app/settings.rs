@@ -1,5 +1,16 @@
 use super::*;
+use crate::platform::directories::{system_pictures_directory, user_home_directory};
 use serde::{Deserialize, Serialize};
+
+mod overrides;
+mod packaged;
+mod paths;
+mod view_defaults;
+
+use overrides::*;
+use packaged::*;
+use paths::*;
+use view_defaults::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WorkspaceMode {
@@ -91,6 +102,24 @@ pub(super) enum ViewMode {
     Globe,
     Data,
     Metadata,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ColorRangePreference {
+    Auto,
+    Quartile,
+    Fixed,
+}
+
+impl ColorRangePreference {
+    pub(super) fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "auto" => Some(Self::Auto),
+            "quart" => Some(Self::Quartile),
+            "fixed" => Some(Self::Fixed),
+            _ => None,
+        }
+    }
 }
 impl ViewMode {
     pub(super) const ALL: [Self; 7] = [
@@ -423,8 +452,8 @@ pub(super) struct PicsSite {
     pub(super) center: [f32; 2], // longitude, latitude
     pub(super) reference: bool,
     pub(super) regions: Vec<PicsRegion>,
-    pub(super) usable_km: Option<[i64; 2]>,
-    pub(super) altitude_m: Option<i64>,
+    pub(super) usable: Option<[i64; 2]>,
+    pub(super) altitude: Option<i64>,
     pub(super) landsat_wrs_2: Option<String>,
     pub(super) status: String,
     pub(super) notes: String,
@@ -730,16 +759,16 @@ fn read_pics_sites(dip: &Project) -> Result<Vec<PicsSite>, Box<dyn std::error::E
             center: [number("center_longitude")?, number("center_latitude")?],
             reference,
             regions,
-            usable_km: if general {
+            usable: if general {
                 None
             } else {
                 Some([
-                    dip.node(&key("usable_km_1"))?.as_i64()?,
-                    dip.node(&key("usable_km_2"))?.as_i64()?,
+                    dip.node(&key("usable_width"))?.as_i64()?,
+                    dip.node(&key("usable_height"))?.as_i64()?,
                 ])
             },
-            altitude_m: (!general)
-                .then(|| dip.node(&key("altitude_m"))?.as_i64())
+            altitude: (!general)
+                .then(|| dip.node(&key("altitude"))?.as_i64())
                 .transpose()?,
             landsat_wrs_2: (!general)
                 .then(|| dip.node(&key("landsat_wrs_2"))?.as_string())
@@ -824,6 +853,28 @@ fn read_dataset_rules(dip: &Project) -> Result<Vec<GeolocationRule>, Box<dyn std
                 },
             })
         };
+        let satellite = Some(h5jive_data::SatelliteRule {
+            group: field("satellite.group")?,
+            time_group: field("satellite.time_group")?,
+            delta_time: field("satellite.delta_time")?,
+            subsatellite_latitude: field("satellite.subsatellite_latitude")?,
+            subsatellite_longitude: field("satellite.subsatellite_longitude")?,
+            altitude: field("satellite.altitude")?,
+            scanner_angle: field("satellite.scanner_angle")?,
+            solar_zenith_angle: field("satellite.solar_zenith_angle")?,
+            solar_azimuth_angle: field("satellite.solar_azimuth_angle")?,
+            satellite_zenith_angle: field("satellite.satellite_zenith_angle")?,
+            satellite_azimuth_angle: field("satellite.satellite_azimuth_angle")?,
+            angle_sample_index: dip
+                .node(&format!(
+                    "dataset_formats[{id}].satellite.angle_sample_index"
+                ))?
+                .as_i64()?
+                .try_into()?,
+            time_reference_attribute: field("satellite.time_reference_attribute")?,
+            coverage_start_attribute: field("satellite.coverage_start_attribute")?,
+            coverage_end_attribute: field("satellite.coverage_end_attribute")?,
+        });
         let base = GeolocationRule {
             file_glob: field("identification.file_glob")?,
             platform: field("identification.platform")?,
@@ -843,6 +894,7 @@ fn read_dataset_rules(dip: &Project) -> Result<Vec<GeolocationRule>, Box<dyn std
                 .node(&format!("dataset_formats[{id}].default_time"))?
                 .as_i64()? as usize,
             scan_direction,
+            satellite,
         };
         let layout_node = dip.node(&format!("dataset_formats[{id}].layouts"))?;
         let layouts = layout_node.entries()?;
@@ -1137,6 +1189,27 @@ fn bounded_count(
     Ok(check_compiled_limit(path, values.count(path)?, max)?)
 }
 
+fn resolution_mode(
+    values: &ViewerValues<'_>,
+    path: &str,
+) -> Result<ResolutionMode, Box<dyn std::error::Error>> {
+    let key = values.string(path)?;
+    ResolutionMode::from_key(&key)
+        .ok_or_else(|| format!("viewer.{path} must be adaptive or fixed").into())
+}
+
+fn resolution_percent(
+    values: &ViewerValues<'_>,
+    path: &str,
+) -> Result<usize, Box<dyn std::error::Error>> {
+    let value = values.count(path)?;
+    if (1..=100).contains(&value) {
+        Ok(value)
+    } else {
+        Err(format!("viewer.{path} must be between 1 and 100").into())
+    }
+}
+
 impl ViewerValues<'_> {
     fn string(&self, path: &str) -> Result<String, Box<dyn std::error::Error>> {
         Ok(self.0.node(&format!("viewer.{path}"))?.as_string()?)
@@ -1229,7 +1302,14 @@ pub(super) struct Settings {
     pub(super) pinned_default: PinnedDefault,
     pub(super) value_encoding: h5jive_data::ValueEncoding,
     pub(super) display_decimals: usize,
+    pub(super) show_value_units: bool,
+    pub(super) show_axis_units: bool,
+    pub(super) show_long_name: bool,
+    pub(super) tree_metadata_tooltips: bool,
+    pub(super) hover_tooltip_delay: Duration,
     pub(super) region_cache_entries: usize,
+    pub(super) table_text_value_limit: usize,
+    pub(super) coordinate_cache_entries: usize,
     pub(super) statistics_sample_values: usize,
     pub(super) histogram_bins: usize,
     pub(super) details_max_width: f32,
@@ -1238,126 +1318,67 @@ pub(super) struct Settings {
     pub(super) table_value_column_width: f32,
     pub(super) table_scrollbar_padding: f32,
     pub(super) heatmap_cell_size: f32,
-    pub(super) heatmap_default_log_scale: bool,
     pub(super) heatmap_invert_row_axis: bool,
-    pub(super) heatmap_auto_range: bool,
+    pub(super) heatmap_range_preference: ColorRangePreference,
     pub(super) heatmap_value_min: f64,
     pub(super) heatmap_value_max: f64,
     pub(super) colorbar_range_drag: bool,
     pub(super) heatmap_max_cells: usize,
+    pub(super) slice_max_cells_limit: usize,
     pub(super) distribution_min_width: f32,
     pub(super) distribution_min_height: f32,
     pub(super) distribution_x_tick_spacing: f32,
     pub(super) distribution_y_tick_intervals: usize,
-    pub(super) profile_default_log_scale: bool,
     pub(super) profile_invert_value_axis: bool,
-    pub(super) volume_default_opacity: f32,
-    pub(super) volume_default_log_scale: bool,
+    pub(super) profile_max_zoom: f64,
+    pub(super) profile_zoom_factor: f64,
+    pub(super) profile_max_bins: usize,
+    pub(super) profile_box_zoom_min: f32,
+    pub(super) profile_refinement_delay: Duration,
+    pub(super) volume_hover_tooltip: bool,
+    pub(super) volume_axis_label_gap: f32,
+    pub(super) volume_axis_tick_length: f32,
     pub(super) volume_max_zoom: f32,
     pub(super) volume_back_brightness: f32,
     pub(super) volume_preview_max_voxels: usize,
+    pub(super) volume_preview_max_voxels_limit: usize,
     pub(super) map_max_points: usize,
     pub(super) map_render_max_points: usize,
-    pub(super) map_default_log_scale: bool,
+    pub(super) map_auto_fit: bool,
     pub(super) map_zoom_detail_factor: f32,
     pub(super) map_point_radius: f32,
     pub(super) map_show_pics: bool,
     pub(super) map_grid_labels: bool,
     pub(super) map_pinned_default: PinnedDefault,
     pub(super) globe_pinned_default: PinnedDefault,
-    pub(super) globe_default_log_scale: bool,
+    pub(super) globe_auto_fit: bool,
     pub(super) map_max_zoom: f32,
     pub(super) map_site_zoom: f32,
     pub(super) map_zoom_factor: f32,
     pub(super) globe_zoom_min: f32,
     pub(super) globe_zoom_max: f32,
     pub(super) globe_zoom_factor: f32,
+    pub(super) globe_texture_error: f32,
+    pub(super) globe_satellite_radius_factor: f32,
+    pub(super) globe_satellite_playback_duration: Duration,
+    pub(super) globe_satellite_loop: bool,
+    pub(super) globe_satellite_max_samples: usize,
+    pub(super) globe_satellite_marker_radius: f32,
+    pub(super) earth_background_enabled: bool,
+    pub(super) earth_background_path: Option<PathBuf>,
+    pub(super) earth_background_download_url: String,
+    pub(super) earth_background_max_width: u32,
+    pub(super) earth_background_map_zoom: f32,
+    pub(super) earth_background_globe_zoom: f32,
+    pub(super) earth_background_detail_buffer: f32,
     pub(super) pics_sites: Vec<PicsSite>,
     pub(super) show_dataset_shape: bool,
     pub(super) title: String,
     pub(super) palette: Palette,
+    pub(super) view_defaults: ViewDefaults,
 }
 
-fn expand_home_prefix(value: &str, home: Option<&std::path::Path>) -> PathBuf {
-    let Some(home) = home else {
-        return PathBuf::from(value);
-    };
-    if matches!(value, "~" | "$HOME" | "${HOME}") {
-        return home.to_path_buf();
-    }
-    for prefix in ["~/", "~\\", "$HOME/", "$HOME\\", "${HOME}/", "${HOME}\\"] {
-        if let Some(remainder) = value.strip_prefix(prefix) {
-            return home.join(remainder);
-        }
-    }
-    PathBuf::from(value)
-}
-
-fn resolve_configured_directory(value: &str, home: Option<&std::path::Path>) -> PathBuf {
-    let path = expand_home_prefix(value, home);
-    match home {
-        Some(home) if !path.is_absolute() => home.join(path),
-        _ => path,
-    }
-}
-
-fn resolve_export_directory(
-    configured: &str,
-    home: Option<&std::path::Path>,
-    pictures: Option<&std::path::Path>,
-) -> PathBuf {
-    let configured = configured.trim();
-    if !configured.is_empty() {
-        return canonical_path(&resolve_configured_directory(configured, home));
-    }
-    pictures
-        .filter(|path| path.is_dir())
-        .or_else(|| home.filter(|path| path.is_dir()))
-        .map(canonical_path)
-        .unwrap_or_else(|| canonical_path(std::path::Path::new(".")))
-}
-
-#[cfg(target_os = "linux")]
-fn system_pictures_directory(home: Option<&std::path::Path>) -> Option<PathBuf> {
-    let home = home?;
-    if let Some(value) = std::env::var_os("XDG_PICTURES_DIR").filter(|value| !value.is_empty()) {
-        let path = resolve_configured_directory(&value.to_string_lossy(), Some(home));
-        if path.is_dir() {
-            return Some(canonical_path(&path));
-        }
-    }
-    let config_root = std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .unwrap_or_else(|| home.join(".config"));
-    let user_dirs = std::fs::read_to_string(config_root.join("user-dirs.dirs")).ok()?;
-    user_dirs.lines().find_map(|line| {
-        let value = line
-            .trim()
-            .strip_prefix("XDG_PICTURES_DIR=")?
-            .trim()
-            .trim_matches('"');
-        let path = resolve_configured_directory(value, Some(home));
-        path.is_dir().then(|| canonical_path(&path))
-    })
-}
-
-#[cfg(target_os = "windows")]
-fn system_pictures_directory(home: Option<&std::path::Path>) -> Option<PathBuf> {
-    let home = std::env::var_os("USERPROFILE")
-        .map(PathBuf::from)
-        .or_else(|| home.map(std::path::Path::to_path_buf))?;
-    let pictures = home.join("Pictures");
-    pictures.is_dir().then(|| canonical_path(&pictures))
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "windows")))]
-fn system_pictures_directory(home: Option<&std::path::Path>) -> Option<PathBuf> {
-    let pictures = home?.join("Pictures");
-    pictures.is_dir().then(|| canonical_path(&pictures))
-}
-fn load_runtime_project() -> Result<(Project, PathBuf), Box<dyn std::error::Error>> {
+fn runtime_project_path() -> Result<PathBuf, Box<dyn std::error::Error>> {
     let local_project = std::path::Path::new("settings/runtime/DIPfile");
     // An extracted release keeps its settings tree beside the executable.
     let executable = std::env::current_exe()?;
@@ -1390,10 +1411,15 @@ fn load_runtime_project() -> Result<(Project, PathBuf), Box<dyn std::error::Erro
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile")
     };
     let project = dunce::simplified(&project);
-    let user_directory = user_settings_directory(project);
-    ensure_user_project(project, &user_directory)?;
-    let project_data = load_project_with_user_resources(project, &user_directory)?;
-    Ok((project_data, project.to_path_buf()))
+    Ok(canonical_path(project))
+}
+
+fn load_runtime_project() -> Result<(Project, PathBuf), Box<dyn std::error::Error>> {
+    let project = runtime_project_path()?;
+    let user_directory = user_settings_directory(&project);
+    ensure_user_project(&project, &user_directory)?;
+    let project_data = load_project_with_user_resources(&project, &user_directory)?;
+    Ok((project_data, project))
 }
 
 const USER_DIPFILE: &str = "DIPfile";
@@ -1424,6 +1450,47 @@ const USER_DIPFILE_TEMPLATE: &str = concat!(
     "overrides[]\n",
     "  file = \"overrides.dip\"\n",
 );
+const RENAMED_OVERRIDE_PATHS: &[(&str, &str)] = &[
+    (
+        "viewer.graphics.forwarded_x11_redraw_hz",
+        "viewer.graphics.forwarded_x11_redraw_rate",
+    ),
+    (
+        "viewer.labels.hover_tooltip_delay_ms",
+        "viewer.labels.hover_tooltip_delay",
+    ),
+    (
+        "viewer.views.globe.texture_error_pixels",
+        "viewer.views.globe.texture_error",
+    ),
+    (
+        "viewer.views.profiles_1d.fixed_resolution_percent",
+        "viewer.views.profiles_1d.fixed_resolution",
+    ),
+    (
+        "viewer.views.profiles_1d.box_zoom_min_pixels",
+        "viewer.views.profiles_1d.box_zoom_min",
+    ),
+    (
+        "viewer.views.profiles_1d.refinement_delay_ms",
+        "viewer.views.profiles_1d.refinement_delay",
+    ),
+    (
+        "viewer.views.slice_2d.fixed_resolution_percent",
+        "viewer.views.slice_2d.fixed_resolution",
+    ),
+    (
+        "viewer.views.spatial_3d.fixed_resolution_percent",
+        "viewer.views.spatial_3d.fixed_resolution",
+    ),
+    (
+        "viewer.views.world_map.fixed_resolution_percent",
+        "viewer.views.world_map.fixed_resolution",
+    ),
+    ("usable_km_1", "usable_width"),
+    ("usable_km_2", "usable_height"),
+    ("altitude_m", "altitude"),
+];
 
 fn user_settings_directory(project: &std::path::Path) -> PathBuf {
     let directory = project.parent().unwrap_or_else(|| std::path::Path::new(""));
@@ -1482,8 +1549,46 @@ fn ensure_user_project(
         }
     }
     migrate_legacy_user_state(project, directory)?;
+    migrate_renamed_override_paths(directory)?;
     remove_legacy_runtime_tree(project, directory)?;
     Ok(())
+}
+
+fn migrate_renamed_override_paths(user_directory: &std::path::Path) -> std::io::Result<()> {
+    let path = user_directory.join(USER_OVERRIDE);
+    if !path.is_file() {
+        return Ok(());
+    }
+    let original = std::fs::read_to_string(&path)?;
+    let migrated = original
+        .lines()
+        .map(migrate_override_line)
+        .collect::<Vec<_>>()
+        .join("\n")
+        + if original.ends_with('\n') { "\n" } else { "" };
+    if migrated != original {
+        std::fs::write(path, migrated)?;
+    }
+    Ok(())
+}
+
+fn migrate_override_line(line: &str) -> String {
+    let trimmed = line.trim_start();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+        return line.to_owned();
+    }
+    let (left, right) = match line.split_once('=') {
+        Some((left, right)) => (left, Some(right)),
+        None => (line, None),
+    };
+    let mut migrated = left.to_owned();
+    for (old, new) in RENAMED_OVERRIDE_PATHS {
+        migrated = migrated.replace(old, new);
+    }
+    match right {
+        Some(right) => format!("{migrated}={right}"),
+        None => migrated,
+    }
 }
 
 fn migrate_legacy_user_state(
@@ -1633,6 +1738,25 @@ pub(super) fn settings_help(path: &str) -> Result<String, Box<dyn std::error::Er
 impl Settings {
     pub(super) fn load() -> Result<Self, Box<dyn std::error::Error>> {
         let (dip, project) = load_runtime_project()?;
+        Self::from_project(dip, project, true)
+    }
+
+    /// Capture scenes use release defaults plus explicit scene overrides,
+    /// without importing or writing personal preferences and resources.
+    pub(super) fn for_screenshot(overrides: &str) -> Result<Self, Box<dyn std::error::Error>> {
+        let project = runtime_project_path()?;
+        let mut dip = Project::new()?;
+        dip.add_project(&project)?;
+        dip.add_override(overrides)?;
+        dip.parse()?;
+        Self::from_project(dip, project, false)
+    }
+
+    fn from_project(
+        dip: Project,
+        project: PathBuf,
+        load_user_state: bool,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         let user_directory = user_settings_directory(&project);
         let values = ViewerValues(&dip);
         let default_view = values.string("application.default_view")?;
@@ -1642,9 +1766,9 @@ impl Settings {
         let forwarded_x11_backend =
             parse_graphics_backend(&values.string("graphics.forwarded_x11_backend")?)
                 .expect("DIPL validates viewer.graphics.forwarded_x11_backend");
-        let forwarded_x11_redraw_hz = values.count("graphics.forwarded_x11_redraw_hz")?;
+        let forwarded_x11_redraw_rate = values.count("graphics.forwarded_x11_redraw_rate")?;
         let forwarded_x11_redraw_interval =
-            Duration::from_millis((1000 / forwarded_x11_redraw_hz as u64).max(1));
+            Duration::from_millis((1000 / forwarded_x11_redraw_rate as u64).max(1));
         let pinned_default = values.string("data.pinned_default")?;
         let pinned_default = PinnedDefault::from_key(&pinned_default)
             .expect("DIPL validates viewer.data.pinned_default");
@@ -1655,11 +1779,9 @@ impl Settings {
         };
         let heatmap_value_min = values.decimal("views.slice_2d.value_min")?;
         let heatmap_value_max = values.decimal("views.slice_2d.value_max")?;
-        let heatmap_auto_range = match values.string("views.slice_2d.range_mode")?.as_str() {
-            "auto" => true,
-            "fixed" => false,
-            _ => unreachable!("DIPL validates viewer.views.slice_2d.range_mode"),
-        };
+        let heatmap_range_preference =
+            ColorRangePreference::from_key(&values.string("views.slice_2d.range_mode")?)
+                .expect("DIPL validates viewer.views.slice_2d.range_mode");
         let colorbar_range_drag = values.boolean("views.slice_2d.colorbar_range_drag")?;
         let sidebar_min_width = values.pixels("layout.sidebar_min_width")?;
         let sidebar_max_width = values.pixels("layout.sidebar_max_width")?;
@@ -1688,11 +1810,21 @@ impl Settings {
         apply_data_colors(&mut palette, &data_color_profiles[active_data_colors]);
         let settings_root = project.parent().unwrap_or(std::path::Path::new("."));
         let recent_files_cache_path = recent_files_cache_path(&user_directory);
-        let recent_files = read_recent_files_cache(&recent_files_cache_path, RECENT_FILES_LIMIT);
+        let recent_files = if load_user_state {
+            read_recent_files_cache(&recent_files_cache_path, RECENT_FILES_LIMIT)
+        } else {
+            Vec::new()
+        };
         let file_shortcuts = read_file_shortcuts(&dip, settings_root)?;
         let example_files = read_example_files(&project);
         let example_pairs = read_example_pairs(&project);
-        let home_directory = super::user_home_directory();
+        let home_directory = user_home_directory();
+        let earth_background_enabled = values.boolean("views.earth_background.enabled")?;
+        let earth_background_path = resolve_configured_file(
+            &values.string("views.earth_background.path")?,
+            home_directory.as_deref(),
+        );
+        let earth_background_download_url = values.string("views.earth_background.download_url")?;
         let pictures_directory = system_pictures_directory(home_directory.as_deref());
         let figure_export_directory = resolve_export_directory(
             &values.string("export.figure_directory")?,
@@ -1786,7 +1918,16 @@ impl Settings {
             pinned_default,
             value_encoding,
             display_decimals: values.count("format.decimals")?,
+            show_value_units: values.boolean("labels.show_value_units")?,
+            show_axis_units: values.boolean("labels.show_axis_units")?,
+            show_long_name: values.boolean("labels.show_long_name")?,
+            tree_metadata_tooltips: values.boolean("labels.tree_metadata_tooltips")?,
+            hover_tooltip_delay: Duration::from_millis(
+                values.count("labels.hover_tooltip_delay")? as u64
+            ),
             region_cache_entries: values.count("data.region_cache_entries")?,
+            table_text_value_limit: values.count("data.table_text_value_limit")?,
+            coordinate_cache_entries: values.count("data.coordinate_cache_entries")?,
             statistics_sample_values: bounded_count(
                 &values,
                 "statistics.sample_values",
@@ -1799,25 +1940,32 @@ impl Settings {
             table_value_column_width: values.pixels("views.data.table.value_column_width")?,
             table_scrollbar_padding: values.pixels("views.data.table.scrollbar_padding")?,
             heatmap_cell_size: values.pixels("views.slice_2d.cell_size")?,
-            heatmap_auto_range,
+            heatmap_range_preference,
             heatmap_value_min,
             heatmap_value_max,
             colorbar_range_drag,
-            heatmap_default_log_scale: values.boolean("views.slice_2d.default_log_scale")?,
             heatmap_invert_row_axis: values.boolean("views.slice_2d.invert_row_axis")?,
             heatmap_max_cells: bounded_count(
                 &values,
                 "views.slice_2d.max_cells",
                 compiled_limits::RESOURCE_LIMITS.slice_max_cells,
             )?,
+            slice_max_cells_limit: compiled_limits::RESOURCE_LIMITS.slice_max_cells,
             distribution_min_width: values.pixels("views.profiles_1d.min_width")?,
             distribution_min_height: values.pixels("views.profiles_1d.min_height")?,
             distribution_x_tick_spacing: values.pixels("views.profiles_1d.x_tick_spacing")?,
             distribution_y_tick_intervals: values.count("views.profiles_1d.y_tick_intervals")?,
-            profile_default_log_scale: values.boolean("views.profiles_1d.default_log_scale")?,
             profile_invert_value_axis: values.boolean("views.profiles_1d.invert_value_axis")?,
-            volume_default_opacity: values.fraction("views.spatial_3d.default_opacity")?,
-            volume_default_log_scale: values.boolean("views.spatial_3d.default_log_scale")?,
+            profile_max_zoom: f64::from(values.fraction("views.profiles_1d.max_zoom")?),
+            profile_zoom_factor: f64::from(values.fraction("views.profiles_1d.zoom_factor")?),
+            profile_max_bins: values.count("views.profiles_1d.max_bins")?,
+            profile_box_zoom_min: values.fraction("views.profiles_1d.box_zoom_min")?,
+            profile_refinement_delay: Duration::from_millis(
+                values.count("views.profiles_1d.refinement_delay")? as u64,
+            ),
+            volume_hover_tooltip: values.boolean("views.spatial_3d.hover_tooltip")?,
+            volume_axis_label_gap: values.fraction("views.spatial_3d.axis_label_gap")?,
+            volume_axis_tick_length: values.fraction("views.spatial_3d.axis_tick_length")?,
             volume_max_zoom: values.fraction("views.spatial_3d.max_zoom")?,
             volume_back_brightness: values.fraction("views.spatial_3d.back_brightness")?,
             volume_preview_max_voxels: bounded_count(
@@ -1825,9 +1973,11 @@ impl Settings {
                 "views.spatial_3d.preview_max_voxels",
                 compiled_limits::RESOURCE_LIMITS.volume_preview_max_voxels,
             )?,
+            volume_preview_max_voxels_limit: compiled_limits::RESOURCE_LIMITS
+                .volume_preview_max_voxels,
             map_max_points: values.count("views.world_map.max_points")?,
             map_render_max_points: compiled_limits::RESOURCE_LIMITS.map_render_max_points,
-            map_default_log_scale: values.boolean("views.world_map.default_log_scale")?,
+            map_auto_fit: values.boolean("views.world_map.auto_fit")?,
             map_zoom_detail_factor: values.fraction("views.world_map.zoom_detail_factor")?,
             map_point_radius: values.fraction("views.world_map.point_radius")?,
             map_show_pics: values.boolean("views.world_map.show_pics")?,
@@ -1840,17 +1990,71 @@ impl Settings {
                 &values.string("views.globe.pinned_default")?,
             )
             .expect("DIPL validates globe pinned_default"),
-            globe_default_log_scale: values.boolean("views.globe.default_log_scale")?,
+            globe_auto_fit: values.boolean("views.globe.auto_fit")?,
             map_max_zoom: values.fraction("views.world_map.max_zoom")?,
             map_site_zoom: values.fraction("views.world_map.site_zoom")?,
             map_zoom_factor: values.fraction("views.world_map.zoom_factor")?,
             globe_zoom_min: values.fraction("views.globe.zoom_min")?,
             globe_zoom_max: values.fraction("views.globe.zoom_max")?,
             globe_zoom_factor: values.fraction("views.globe.zoom_factor")?,
+            globe_texture_error: values.fraction("views.globe.texture_error")?,
+            globe_satellite_radius_factor: values
+                .fraction("views.globe.satellite_radius_factor")?,
+            globe_satellite_playback_duration: Duration::from_secs_f32(
+                values
+                    .fraction("views.globe.satellite_playback_duration")?
+                    .max(0.1),
+            ),
+            globe_satellite_loop: values.boolean("views.globe.satellite_loop")?,
+            globe_satellite_max_samples: values.count("views.globe.satellite_max_samples")?,
+            globe_satellite_marker_radius: values.pixels("views.globe.satellite_marker_radius")?,
+            earth_background_enabled,
+            earth_background_path,
+            earth_background_download_url,
+            earth_background_max_width: u32::try_from(
+                values.count("views.earth_background.max_width")?,
+            )
+            .expect("DIPL bounds views.earth_background.max_width"),
+            earth_background_map_zoom: values.fraction("views.earth_background.map_zoom")?,
+            earth_background_globe_zoom: values.fraction("views.earth_background.globe_zoom")?,
+            earth_background_detail_buffer: values
+                .fraction("views.earth_background.detail_buffer")?,
             pics_sites: read_pics_sites(&dip)?,
             show_dataset_shape: values.boolean("tree.show_dataset_shape")?,
             title: values.string("application.title")?,
             palette,
+            view_defaults: ViewDefaults {
+                heatmap_log_scale: values.boolean("views.slice_2d.default_log_scale")?,
+                heatmap_resolution: ResolutionDefaults {
+                    mode: resolution_mode(&values, "views.slice_2d.resolution_mode")?,
+                    fixed_percent: resolution_percent(&values, "views.slice_2d.fixed_resolution")?,
+                },
+                profile_log_scale: values.boolean("views.profiles_1d.default_log_scale")?,
+                profile_resolution: ResolutionDefaults {
+                    mode: resolution_mode(&values, "views.profiles_1d.resolution_mode")?,
+                    fixed_percent: resolution_percent(
+                        &values,
+                        "views.profiles_1d.fixed_resolution",
+                    )?,
+                },
+                volume_opacity: values.fraction("views.spatial_3d.default_opacity")?,
+                volume_log_scale: values.boolean("views.spatial_3d.default_log_scale")?,
+                volume_resolution: ResolutionDefaults {
+                    mode: resolution_mode(&values, "views.spatial_3d.resolution_mode")?,
+                    fixed_percent: resolution_percent(
+                        &values,
+                        "views.spatial_3d.fixed_resolution",
+                    )?,
+                },
+                map_resolution: ResolutionDefaults {
+                    mode: resolution_mode(&values, "views.world_map.resolution_mode")?,
+                    fixed_percent: resolution_percent(&values, "views.world_map.fixed_resolution")?,
+                },
+                map_log_scale: values.boolean("views.world_map.default_log_scale")?,
+                map_opacity: values.fraction("views.world_map.default_opacity")?,
+                globe_log_scale: values.boolean("views.globe.default_log_scale")?,
+                globe_opacity: values.fraction("views.globe.default_opacity")?,
+            },
         };
         Ok(settings)
     }
@@ -1864,6 +2068,32 @@ impl Settings {
     pub(super) fn set_update_check_on_startup(&mut self, enabled: bool) -> std::io::Result<()> {
         write_update_check_override(&self.user_override_path, enabled)?;
         self.update_check_on_startup = enabled;
+        Ok(())
+    }
+
+    pub(super) fn set_show_hidden_files(&mut self, enabled: bool) -> std::io::Result<()> {
+        write_show_hidden_files_override(&self.user_override_path, enabled)?;
+        self.show_hidden_files = enabled;
+        Ok(())
+    }
+
+    pub(super) fn set_globe_satellite_loop(&mut self, enabled: bool) -> std::io::Result<()> {
+        write_globe_satellite_loop_override(&self.user_override_path, enabled)?;
+        self.globe_satellite_loop = enabled;
+        Ok(())
+    }
+
+    pub(super) fn set_earth_background_path(&mut self, path: PathBuf) -> std::io::Result<()> {
+        let path = canonical_path(&path);
+        write_earth_background_selection_override(&self.user_override_path, &path)?;
+        self.earth_background_path = Some(path);
+        self.earth_background_enabled = true;
+        Ok(())
+    }
+
+    pub(super) fn set_earth_background_enabled(&mut self, enabled: bool) -> std::io::Result<()> {
+        write_earth_background_enabled_override(&self.user_override_path, enabled)?;
+        self.earth_background_enabled = enabled;
         Ok(())
     }
 
@@ -1924,138 +2154,56 @@ impl Settings {
     }
 }
 
-fn write_tutorial_tip_override(path: &std::path::Path, enabled: bool) -> std::io::Result<()> {
-    const KEY: &str = "viewer.application.tutorial_tips";
-    write_dipl_override(path, KEY, &enabled.to_string())
-}
-
-fn write_update_check_override(path: &std::path::Path, enabled: bool) -> std::io::Result<()> {
-    const KEY: &str = "viewer.application.update_check_on_startup";
-    write_dipl_override(path, KEY, &enabled.to_string())
-}
-
-fn write_profile_override(path: &std::path::Path, name: &str) -> std::io::Result<()> {
-    write_dipl_override(path, "viewer.appearance.profile", &format!("\"{name}\""))
-}
-
-fn write_data_color_profile_override(path: &std::path::Path, name: &str) -> std::io::Result<()> {
-    write_dipl_override(path, "viewer.data_colors.profile", &format!("\"{name}\""))
-}
-
-fn write_dipl_override(path: &std::path::Path, key: &str, value: &str) -> std::io::Result<()> {
-    use std::io::Write;
-
-    let existing = std::fs::read_to_string(path)?;
-    let mut lines = existing
-        .lines()
-        .filter(|line| {
-            line.split_once('=')
-                .is_none_or(|(name, _)| name.trim() != key)
-        })
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
-    lines.push(format!("{key} = {value}"));
-    let contents = format!("{}\n", lines.join("\n"));
-
-    let parent = path.parent().unwrap_or_else(|| std::path::Path::new("."));
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let temporary = parent.join(format!(".{name}.{}.tmp", std::process::id()));
-    let write_result = (|| {
-        let mut file = std::fs::File::create(&temporary)?;
-        file.write_all(contents.as_bytes())?;
-        file.sync_all()?;
-        std::fs::rename(&temporary, path)
-    })();
-    if write_result.is_err() {
-        let _ = std::fs::remove_file(&temporary);
-    }
-    write_result
-}
-
-fn packaged_settings_project(
-    executable: &std::path::Path,
-) -> Result<Option<std::path::PathBuf>, Box<dyn std::error::Error>> {
-    use std::path::{Path, PathBuf};
-
-    let package = if cfg!(target_os = "linux") {
-        std::env::var_os("APPDIR").map(|dir| PathBuf::from(dir).join("usr/share/h5jive/settings"))
-    } else if cfg!(target_os = "macos") {
-        executable
-            .parent()
-            .and_then(Path::parent)
-            .map(|contents| contents.join("Resources/settings"))
-    } else {
-        None
-    };
-    let Some(package) = package.filter(|dir| dir.join("runtime/DIPfile").is_file()) else {
-        return Ok(None);
-    };
-    let home = std::env::var_os("HOME").ok_or("HOME is needed for packaged settings")?;
-    let destination = if cfg!(target_os = "macos") {
-        PathBuf::from(home).join("Library/Application Support/H5Jive/settings")
-    } else {
-        std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .filter(|dir| dir.is_absolute())
-            .unwrap_or_else(|| PathBuf::from(home).join(".local/share"))
-            .join("h5jive/settings")
-    };
-    copy_packaged_settings(&package, &destination)?;
-    std::fs::create_dir_all(destination.join("user"))?;
-    Ok(Some(destination.join("runtime/DIPfile")))
-}
-
-fn adjacent_bundle_project(executable: &std::path::Path) -> Option<std::path::PathBuf> {
-    if !cfg!(target_os = "macos") {
-        return None;
-    }
-    let app = executable.parent()?.parent()?.parent()?;
-    if !app.extension().is_some_and(|extension| extension == "app") {
-        return None;
-    }
-    app.parent()
-        .map(|directory| directory.join("settings/runtime/DIPfile"))
-}
-
-fn copy_packaged_settings(
-    source: &std::path::Path,
-    destination: &std::path::Path,
-) -> std::io::Result<()> {
-    std::fs::create_dir_all(destination)?;
-    for entry in std::fs::read_dir(source)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        if name == "overrides.dip" || name == ".cache" || name == "user" {
-            continue;
-        }
-        let target = destination.join(name);
-        if entry.file_type()?.is_dir() {
-            copy_packaged_settings(&entry.path(), &target)?;
-        } else if entry.file_type()?.is_file() {
-            std::fs::copy(entry.path(), target)?;
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod settings_tests {
     use super::{
         default_wgpu_backends, ensure_user_project, forwarded_x11_from_env, initial_user_overrides,
         load_project_with_user_resources, read_example_files, read_example_pairs,
         read_file_shortcuts, read_recent_files_cache, recent_files_cache_path,
-        remember_recent_file, resolve_export_directory, user_settings_directory,
-        write_recent_files_cache, Settings,
+        remember_recent_file, resolve_configured_file, resolve_export_directory,
+        user_settings_directory, write_recent_files_cache, ResolutionMode, Settings, ViewerValues,
     };
     use dear_app::wgpu;
     use scinumtools3::Project;
     use std::path::Path;
+    use std::time::Duration;
 
     #[test]
     fn profile_and_slice_origin_defaults_match_conventions() {
         let settings = Settings::load().unwrap();
         assert!(!settings.profile_invert_value_axis);
         assert!(settings.heatmap_invert_row_axis);
+    }
+
+    #[test]
+    fn hover_tooltip_delay_defaults_to_250_ms() {
+        let settings = Settings::load().unwrap();
+        assert_eq!(settings.hover_tooltip_delay, Duration::from_millis(250));
+    }
+
+    #[test]
+    fn view_resolution_defaults_are_loaded_from_dipl() {
+        let settings = Settings::load().unwrap();
+        assert_eq!(
+            settings.view_defaults.heatmap_resolution.mode,
+            ResolutionMode::Adaptive
+        );
+        assert_eq!(settings.view_defaults.heatmap_resolution.fixed_percent, 100);
+        assert_eq!(
+            settings.view_defaults.profile_resolution.mode,
+            ResolutionMode::Adaptive
+        );
+        assert_eq!(settings.view_defaults.profile_resolution.fixed_percent, 100);
+        assert_eq!(
+            settings.view_defaults.volume_resolution.mode,
+            ResolutionMode::Adaptive
+        );
+        assert_eq!(settings.view_defaults.volume_resolution.fixed_percent, 100);
+        assert_eq!(
+            settings.view_defaults.map_resolution.mode,
+            ResolutionMode::Adaptive
+        );
+        assert_eq!(settings.view_defaults.map_resolution.fixed_percent, 100);
     }
 
     #[test]
@@ -2116,6 +2264,72 @@ mod settings_tests {
         assert_eq!(settings.figure_export_format, "png");
         assert!(!settings.figure_export_white_background);
         assert!(settings.figure_export_include_title);
+    }
+
+    #[test]
+    fn earth_background_defaults_and_path_resolution_load_from_dipl() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-earth-background-settings-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let home = root.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let user_directory = root.join("user");
+        std::fs::create_dir_all(&user_directory).unwrap();
+
+        let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile");
+        let project = load_project_with_user_resources(&runtime, &user_directory).unwrap();
+        let values = ViewerValues(&project);
+        let configured_path = values.string("views.earth_background.path").unwrap();
+        assert_eq!(configured_path, "");
+        assert!(resolve_configured_file(&configured_path, Some(&home)).is_none());
+        assert_eq!(
+            values
+                .string("views.earth_background.download_url")
+                .unwrap(),
+            "https://naciscdn.org/naturalearth/10m/raster/NE2_HR_LC_SR_W_DR.zip"
+        );
+        assert!(values.boolean("views.earth_background.enabled").unwrap());
+        assert_eq!(
+            values.count("views.earth_background.max_width").unwrap(),
+            8192
+        );
+        assert_eq!(
+            values.fraction("views.earth_background.map_zoom").unwrap(),
+            8.0
+        );
+        assert_eq!(
+            values
+                .fraction("views.earth_background.globe_zoom")
+                .unwrap(),
+            2.0
+        );
+        assert_eq!(
+            values
+                .fraction("views.earth_background.detail_buffer")
+                .unwrap(),
+            0.25
+        );
+
+        assert_eq!(resolve_configured_file("", Some(&home)), None);
+        assert_eq!(
+            resolve_configured_file("maps/earth.tif", Some(&home)),
+            Some(super::canonical_path(&home.join("maps/earth.tif")))
+        );
+        assert_eq!(
+            resolve_configured_file("~/maps/earth.tif", Some(&home)),
+            Some(super::canonical_path(&home.join("maps/earth.tif")))
+        );
+        let absolute = root.join("absolute.tif");
+        assert_eq!(
+            resolve_configured_file(&absolute.to_string_lossy(), Some(&home)),
+            Some(super::canonical_path(&absolute))
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -2304,6 +2518,57 @@ mod settings_tests {
         assert!(user.join(".cache").is_dir());
         assert!(user.join("dataset/formats").is_dir());
         assert!(user.join("dataset/sources").is_dir());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn renamed_override_paths_are_migrated() {
+        let root = std::env::temp_dir().join(format!(
+            "h5jive-renamed-override-migration-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let runtime = root.join("runtime");
+        let user = root.join("user");
+        std::fs::create_dir_all(&runtime).unwrap();
+        std::fs::create_dir_all(&user).unwrap();
+        std::fs::write(runtime.join("DIPfile"), "").unwrap();
+        let overrides = user.join("overrides.dip");
+        std::fs::write(
+            &overrides,
+            concat!(
+                "# Keep comments and unrelated settings intact.\n",
+                "# viewer.labels.hover_tooltip_delay_ms = 999\n",
+                "viewer.labels.hover_tooltip_delay_ms = 500\n",
+                "viewer.views.world_map.fixed_resolution_percent = 50\n",
+                "viewer.views.profiles_1d.box_zoom_min_pixels = 8\n",
+                "pics[algeria_3].usable_km_1 = 100\n",
+                "pics[algeria_3].altitude_m = 245\n",
+                "viewer.application.file_shortcuts[example].path = \"/data/altitude_m\"\n",
+                "dataset_sources[gome].enabled = false\n",
+            ),
+        )
+        .unwrap();
+
+        ensure_user_project(&runtime.join("DIPfile"), &user).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(&overrides).unwrap(),
+            concat!(
+                "# Keep comments and unrelated settings intact.\n",
+                "# viewer.labels.hover_tooltip_delay_ms = 999\n",
+                "viewer.labels.hover_tooltip_delay = 500\n",
+                "viewer.views.world_map.fixed_resolution = 50\n",
+                "viewer.views.profiles_1d.box_zoom_min = 8\n",
+                "pics[algeria_3].usable_width = 100\n",
+                "pics[algeria_3].altitude = 245\n",
+                "viewer.application.file_shortcuts[example].path = \"/data/altitude_m\"\n",
+                "dataset_sources[gome].enabled = false\n",
+            )
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -2557,8 +2822,9 @@ mod limit_tests {
 #[cfg(test)]
 mod package_tests {
     use super::{
-        copy_packaged_settings, write_data_color_profile_override, write_profile_override,
-        write_tutorial_tip_override,
+        copy_packaged_settings, write_data_color_profile_override,
+        write_globe_satellite_loop_override, write_profile_override,
+        write_show_hidden_files_override, write_tutorial_tip_override,
     };
 
     #[cfg(target_os = "macos")]
@@ -2600,6 +2866,113 @@ mod package_tests {
                 .count(),
             1
         );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn hidden_file_choice_preserves_other_dipl_overrides() {
+        let path = std::env::temp_dir().join(format!(
+            "h5jive-hidden-file-overrides-{}-{}.dip",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(
+            &path,
+            "# keep this\nviewer.appearance.profile = \"light\"\nviewer.application.show_hidden_files = false\n",
+        )
+        .unwrap();
+        write_show_hidden_files_override(&path, true).unwrap();
+        write_show_hidden_files_override(&path, false).unwrap();
+        let result = std::fs::read_to_string(&path).unwrap();
+        assert!(result.contains("# keep this"));
+        assert!(result.contains("viewer.appearance.profile = \"light\""));
+        assert_eq!(
+            result
+                .matches("viewer.application.show_hidden_files = false")
+                .count(),
+            1
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn satellite_loop_choice_preserves_other_dipl_overrides() {
+        let path = std::env::temp_dir().join(format!(
+            "h5jive-satellite-loop-overrides-{}-{}.dip",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(
+            &path,
+            "# keep this\nviewer.appearance.profile = \"light\"\nviewer.views.globe.satellite_loop = false\n",
+        )
+        .unwrap();
+        write_globe_satellite_loop_override(&path, true).unwrap();
+        let result = std::fs::read_to_string(&path).unwrap();
+        assert!(result.contains("# keep this"));
+        assert!(result.contains("viewer.appearance.profile = \"light\""));
+        assert_eq!(
+            result
+                .matches("viewer.views.globe.satellite_loop = true")
+                .count(),
+            1
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn earth_background_selection_override_preserves_other_dipl_overrides() {
+        let path = std::env::temp_dir().join(format!(
+            "h5jive-earth-background-overrides-{}-{}.dip",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(
+            &path,
+            "# keep this\nviewer.appearance.profile = \"dark\"\nviewer.views.earth_background.path = \"/old/earth.tif\"\nviewer.views.earth_background.enabled = false\n",
+        )
+        .unwrap();
+        let background = std::path::Path::new("/tmp/h5jive-cache/earth background.tif");
+        super::write_earth_background_selection_override(&path, background).unwrap();
+        let result = std::fs::read_to_string(&path).unwrap();
+        assert!(result.contains("# keep this"));
+        assert!(result.contains("viewer.appearance.profile = \"dark\""));
+        assert_eq!(
+            result
+                .matches("viewer.views.earth_background.enabled = true")
+                .count(),
+            1
+        );
+        assert_eq!(
+            result
+                .matches("viewer.views.earth_background.path = \"/tmp/h5jive-cache/earth background.tif\"")
+                .count(),
+            1
+        );
+        assert!(!result.contains("/old/earth.tif"));
+
+        super::write_earth_background_enabled_override(&path, false).unwrap();
+        let result = std::fs::read_to_string(&path).unwrap();
+        assert!(result.contains("viewer.appearance.profile = \"dark\""));
+        assert!(result.contains(
+            "viewer.views.earth_background.path = \"/tmp/h5jive-cache/earth background.tif\""
+        ));
+        assert_eq!(
+            result
+                .matches("viewer.views.earth_background.enabled = false")
+                .count(),
+            1
+        );
+        assert!(!result.contains("viewer.views.earth_background.enabled = true"));
         std::fs::remove_file(path).unwrap();
     }
 
@@ -2680,6 +3053,26 @@ mod package_tests {
             project.parse()
         };
         assert!(parse("viewer.data_colors.profile = \"cividis_accessible\"\n").is_ok());
+    }
+
+    #[test]
+    fn colorbar_range_mode_accepts_quart_via_dipl() {
+        use super::{ColorRangePreference, ViewerValues};
+        use scinumtools3::Project;
+
+        let runtime =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile");
+        let mut project = Project::new().unwrap();
+        project.add_project(&runtime).unwrap();
+        project
+            .add_override("viewer.views.slice_2d.range_mode = \"quart\"\n")
+            .unwrap();
+        project.parse().unwrap();
+        let values = ViewerValues(&project);
+        assert_eq!(
+            ColorRangePreference::from_key(&values.string("views.slice_2d.range_mode").unwrap()),
+            Some(ColorRangePreference::Quartile)
+        );
     }
 
     #[test]

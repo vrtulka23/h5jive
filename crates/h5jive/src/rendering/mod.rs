@@ -1,0 +1,6 @@
+//! Prepared-data rendering, GPU texture resources, and figure encoding.
+
+pub(crate) mod earth;
+pub(crate) mod figure;
+pub(crate) mod textures;
+pub(crate) mod volume;

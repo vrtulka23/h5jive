@@ -1,15 +1,46 @@
 //! Discover CF-style auxiliary latitude and longitude variables for a dataset.
 use super::*;
+use crate::satellite::{satellite_variable_shape_supported, SatelliteGeometry, SatelliteRule};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Geolocation {
     pub latitude: String,
     pub longitude: String,
     pub latitude_bounds: Option<String>,
     pub longitude_bounds: Option<String>,
+    pub projected: Option<ProjectedGeolocation>,
     pub scan_direction: Option<ScanDirection>,
+    pub satellite: Option<SatelliteGeometry>,
     pub deduce_bounds: bool,
     pub default_time: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjectedGeolocation {
+    pub x: String,
+    pub y: String,
+    /// Actual dataset dimensions occupied by the two spatial coordinates.
+    pub x_axis: usize,
+    pub y_axis: usize,
+    pub x_bounds: Option<String>,
+    pub y_bounds: Option<String>,
+    pub crs: ProjectedCrs,
+    pub x_metres_per_unit: f64,
+    pub y_metres_per_unit: f64,
+}
+
+impl ProjectedGeolocation {
+    /// Convert source-axis values to longitude/latitude using their declared units.
+    pub fn inverse(&self, x: f64, y: f64) -> Option<(f64, f64)> {
+        self.crs
+            .inverse(x * self.x_metres_per_unit, y * self.y_metres_per_unit)
+    }
+}
+
+impl Geolocation {
+    pub fn is_projected(&self) -> bool {
+        self.projected.is_some()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -230,6 +261,7 @@ pub struct GeolocationRule {
     pub longitude_bounds: String,
     pub time_coordinate: String,
     pub scan_direction: Option<ScanDirectionRule>,
+    pub satellite: Option<SatelliteRule>,
     pub deduce_bounds: bool,
     pub default_time: usize,
 }
@@ -305,6 +337,14 @@ impl File {
             });
             if let Some(mut geolocation) = standard.clone() {
                 geolocation.scan_direction = scan_direction;
+                geolocation.satellite = resolve_satellite_geometry(
+                    self,
+                    rule,
+                    &base,
+                    &shape,
+                    &geolocation.latitude,
+                    &geolocation.longitude,
+                );
                 geolocation.deduce_bounds = rule.deduce_bounds;
                 geolocation.default_time = rule.default_time;
                 return Ok(Some(geolocation));
@@ -333,8 +373,12 @@ impl File {
             return Ok(Some(Geolocation {
                 latitude_bounds: bounds(&rule.latitude_bounds, &latitude),
                 longitude_bounds: bounds(&rule.longitude_bounds, &longitude),
+                satellite: resolve_satellite_geometry(
+                    self, rule, &base, &shape, &latitude, &longitude,
+                ),
                 latitude,
                 longitude,
+                projected: None,
                 scan_direction,
                 deduce_bounds: rule.deduce_bounds,
                 default_time: rule.default_time,
@@ -390,77 +434,304 @@ impl File {
                 _ => {}
             }
         }
-        Ok(latitude.zip(longitude).and_then(|(latitude, longitude)| {
+        if let Some((latitude, longitude)) = latitude.zip(longitude) {
             // Coordinate variables are not observations to plot on the map.
             if latitude.trim_start_matches('/') == path.trim_start_matches('/')
                 || longitude.trim_start_matches('/') == path.trim_start_matches('/')
             {
-                None
-            } else {
-                let bounds = |coordinate: &str, fallback_name: &str| {
-                    let bounds_name = self
-                        .attributes(coordinate)
-                        .ok()?
-                        .into_iter()
-                        .find(|attribute| attribute.name == "bounds")
-                        .map(|attribute| attribute.value.trim().to_owned());
-                    let candidate = bounds_name
-                        .and_then(|name| resolve_variable(self, coordinate, &name))
-                        .or_else(|| resolve_variable(self, coordinate, fallback_name))?;
-                    let coordinate_shape = self.dataset_info(coordinate).ok()?.shape;
-                    let bounds_info = self.dataset_info(&candidate).ok()?;
-                    (bounds_info.numeric
-                        && bounds_info.shape.starts_with(&coordinate_shape)
-                        && bounds_info.shape.get(coordinate_shape.len()) == Some(&4)
-                        && bounds_info.shape.len() == coordinate_shape.len() + 1)
-                        .then_some(candidate)
-                };
-                let latitude_bounds = bounds(&latitude, "latitude_bounds");
-                let longitude_bounds = bounds(&longitude, "longitude_bounds");
-                let attribute = |name: &str| {
-                    attributes
-                        .iter()
-                        .find(|attribute| attribute.name == name)
-                        .map(|attribute| attribute.value.as_str())
-                };
-                let scan_direction = attribute("scan_direction")
-                    .and_then(|name| resolve_variable(self, path, name))
-                    .filter(|scan| {
-                        self.dataset_info(scan).ok().is_some_and(|info| {
-                            info.numeric && compatible_shape(&info.shape, &shape)
-                        })
-                    })
-                    .map(|scan| {
-                        let codes = |key: &str| {
-                            attribute(key)
-                                .unwrap_or("")
-                                .split(|c: char| c == ',' || c.is_whitespace())
-                                .filter_map(|code| code.parse::<i64>().ok())
-                                .collect::<Vec<_>>()
-                        };
-                        ScanDirection {
-                            path: scan,
-                            constant: None,
-                            forward_values: codes("scan_forward_values"),
-                            backward_values: codes("scan_backward_values"),
-                            default_filter: match attribute("scan_default_filter") {
-                                Some("forward") => ScanFilter::Forward,
-                                Some("backward") => ScanFilter::Backward,
-                                _ => ScanFilter::Both,
-                            },
-                        }
-                    });
-                Some(Geolocation {
-                    latitude,
-                    longitude,
-                    latitude_bounds,
-                    longitude_bounds,
-                    scan_direction,
-                    deduce_bounds: false,
-                    default_time: 0,
-                })
+                return Ok(None);
             }
+            let bounds = |coordinate: &str, fallback_name: &str| {
+                let bounds_name = self
+                    .attributes(coordinate)
+                    .ok()?
+                    .into_iter()
+                    .find(|attribute| attribute.name == "bounds")
+                    .map(|attribute| attribute.value.trim().to_owned());
+                let candidate = bounds_name
+                    .and_then(|name| resolve_variable(self, coordinate, &name))
+                    .or_else(|| resolve_variable(self, coordinate, fallback_name))?;
+                let coordinate_shape = self.dataset_info(coordinate).ok()?.shape;
+                let bounds_info = self.dataset_info(&candidate).ok()?;
+                (bounds_info.numeric
+                    && bounds_info.shape.starts_with(&coordinate_shape)
+                    && bounds_info.shape.get(coordinate_shape.len()) == Some(&4)
+                    && bounds_info.shape.len() == coordinate_shape.len() + 1)
+                    .then_some(candidate)
+            };
+            return Ok(Some(Geolocation {
+                latitude_bounds: bounds(&latitude, "latitude_bounds"),
+                longitude_bounds: bounds(&longitude, "longitude_bounds"),
+                latitude,
+                longitude,
+                projected: None,
+                scan_direction: self.scan_direction_from_attributes(path, &attributes, &shape),
+                satellite: None,
+                deduce_bounds: false,
+                default_time: 0,
+            }));
+        }
+        self.projected_geolocation(path, &shape, &attributes)
+    }
+
+    fn scan_direction_from_attributes(
+        &self,
+        path: &str,
+        attributes: &[AttributeValue],
+        shape: &[usize],
+    ) -> Option<ScanDirection> {
+        let attribute = |name: &str| {
+            attributes
+                .iter()
+                .find(|attribute| attribute.name == name)
+                .map(|attribute| attribute.value.as_str())
+        };
+        attribute("scan_direction")
+            .and_then(|name| resolve_variable(self, path, name))
+            .filter(|scan| {
+                self.dataset_info(scan)
+                    .ok()
+                    .is_some_and(|info| info.numeric && compatible_shape(&info.shape, shape))
+            })
+            .map(|scan| {
+                let codes = |key: &str| {
+                    attribute(key)
+                        .unwrap_or("")
+                        .split(|c: char| c == ',' || c.is_whitespace())
+                        .filter_map(|code| code.parse::<i64>().ok())
+                        .collect::<Vec<_>>()
+                };
+                ScanDirection {
+                    path: scan,
+                    constant: None,
+                    forward_values: codes("scan_forward_values"),
+                    backward_values: codes("scan_backward_values"),
+                    default_filter: match attribute("scan_default_filter") {
+                        Some("forward") => ScanFilter::Forward,
+                        Some("backward") => ScanFilter::Backward,
+                        _ => ScanFilter::Both,
+                    },
+                }
+            })
+    }
+
+    fn projected_geolocation(
+        &self,
+        path: &str,
+        shape: &[usize],
+        attributes: &[AttributeValue],
+    ) -> Result<Option<Geolocation>> {
+        let Some(grid_mapping) = attribute_text(attributes, &["grid_mapping"]) else {
+            return Ok(None);
+        };
+        let mapping_name = grid_mapping
+            .split(|character: char| character == ':' || character.is_whitespace())
+            .next()
+            .unwrap_or("");
+        if mapping_name.is_empty() {
+            return Ok(None);
+        }
+        let Some(mapping_path) = resolve_variable(self, path, mapping_name) else {
+            return Ok(None);
+        };
+        let mapping_attributes = self.attributes(&mapping_path).unwrap_or_default();
+        let Some((_rows, _columns)) = spatial_dimensions(shape) else {
+            return Ok(None);
+        };
+        let mut candidates = Vec::new();
+        if let Some(coordinates) = attribute_text(attributes, &["coordinates"]) {
+            for name in coordinates.split_whitespace() {
+                if let Some(candidate) = resolve_variable(self, path, name) {
+                    if !candidates.contains(&candidate) {
+                        candidates.push(candidate);
+                    }
+                }
+            }
+        }
+        for axis in self.coordinate_axes(path).unwrap_or_default() {
+            if let Some(variable) = axis.variable {
+                if !candidates.contains(&variable) {
+                    candidates.push(variable);
+                }
+            }
+        }
+        let mut x_axis = None;
+        let mut y_axis = None;
+        for candidate in candidates {
+            if candidate.trim_start_matches('/') == path.trim_start_matches('/') {
+                continue;
+            }
+            let Ok(info) = self.dataset_info(&candidate) else {
+                continue;
+            };
+            if !info.numeric {
+                continue;
+            }
+            let Some(role) = projected_coordinate_role(
+                &candidate,
+                &self.attributes(&candidate).unwrap_or_default(),
+            ) else {
+                continue;
+            };
+            let Some(axis) = self.projected_coordinate_axis(path, &candidate, shape)? else {
+                continue;
+            };
+            // These are the spatial positions supported by the map plane
+            // reader. Other layouts must not be reinterpreted by length.
+            let first = usize::from(shape.len() >= 3);
+            if axis != first && axis != first + 1 {
+                continue;
+            }
+            match role {
+                ProjectedAxis::X => x_axis = Some((candidate, axis)),
+                ProjectedAxis::Y => y_axis = Some((candidate, axis)),
+            }
+        }
+        let (Some((x, x_axis)), Some((y, y_axis))) = (x_axis, y_axis) else {
+            return Ok(None);
+        };
+        if x_axis == y_axis {
+            return Ok(None);
+        }
+        let x_bounds = self.projected_coordinate_bounds(&x)?;
+        let y_bounds = self.projected_coordinate_bounds(&y)?;
+        let axis_scale = |path: &str| {
+            let attributes = self.attributes(path).ok()?;
+            match attribute_text(&attributes, &["units"])? {
+                "m" | "meter" | "meters" | "metre" | "metres" => Some(1.0),
+                "km" | "kilometer" | "kilometers" | "kilometre" | "kilometres" => Some(1000.0),
+                _ => None,
+            }
+        };
+        let (Some(x_metres_per_unit), Some(y_metres_per_unit)) = (axis_scale(&x), axis_scale(&y))
+        else {
+            return Ok(None);
+        };
+        let Some(crs) = projected_crs_from_attributes(
+            &mapping_attributes,
+            x_metres_per_unit,
+            y_metres_per_unit,
+        ) else {
+            return Ok(None);
+        };
+        Ok(Some(Geolocation {
+            latitude: String::new(),
+            longitude: String::new(),
+            latitude_bounds: None,
+            longitude_bounds: None,
+            projected: Some(ProjectedGeolocation {
+                x,
+                y,
+                x_axis,
+                y_axis,
+                x_bounds,
+                y_bounds,
+                crs,
+                x_metres_per_unit,
+                y_metres_per_unit,
+            }),
+            scan_direction: self.scan_direction_from_attributes(path, attributes, shape),
+            satellite: None,
+            deduce_bounds: false,
+            default_time: 0,
         }))
+    }
+
+    fn projected_coordinate_axis(
+        &self,
+        data: &str,
+        coordinate: &str,
+        shape: &[usize],
+    ) -> Result<Option<usize>> {
+        let data = format!("/{}", data.trim_start_matches('/'));
+        let data = data.as_str();
+        if self.netcdf_metadata.is_some() || matches!(self.inner, Backend::ClassicNetcdf(_)) {
+            let dimensions = cf::dimensions::variable_dimensions(
+                &self.source_path,
+                &[data.to_owned(), coordinate.to_owned()],
+            )
+            .map_err(error)?;
+            let coordinate_dimensions = &dimensions[coordinate];
+            // CF projected dimension coordinates are one-dimensional.
+            return Ok((coordinate_dimensions.len() == 1)
+                .then(|| {
+                    dimensions[data]
+                        .iter()
+                        .position(|id| *id == coordinate_dimensions[0])
+                })
+                .flatten());
+        }
+        if let Backend::Hdf5(file) = &self.inner {
+            let dataset = file.dataset(data).map_err(error)?;
+            let coord = file.dataset(coordinate).map_err(error)?;
+            if let Ok(references) = dataset
+                .attr("DIMENSION_LIST")
+                .and_then(|attribute| attribute.read_raw::<VarLenArray<ObjectReference1>>())
+            {
+                let identity = coord.loc_info().map_err(error)?;
+                return Ok(references.iter().position(|references| {
+                    references.as_slice().iter().any(|reference| {
+                        matches!(dataset.dereference(reference), Ok(ReferencedObject::Dataset(scale))
+                            if scale.loc_info().is_ok_and(|info| info.fileno == identity.fileno && info.token == identity.token))
+                    })
+                }));
+            }
+        }
+        // Plain HDF5 can declare dimension names without H5DS scales. If no
+        // declaration exists, admit only an unambiguous spatial length.
+        let axes = self.coordinate_axes(data)?;
+        let named = axes
+            .iter()
+            .enumerate()
+            .filter(|(_, axis)| axis.variable.as_deref() == Some(coordinate))
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>();
+        if named.len() == 1 {
+            return Ok(Some(named[0]));
+        }
+        let info = self.dataset_info(coordinate)?;
+        let length = match info.shape.as_slice() {
+            [length] | [1, length] => *length,
+            _ => return Ok(None),
+        };
+        let first = usize::from(shape.len() >= 3);
+        let matching = (first..=first + 1)
+            .filter(|&axis| shape[axis] == length)
+            .collect::<Vec<_>>();
+        Ok((matching.len() == 1).then(|| matching[0]))
+    }
+
+    fn projected_coordinate_bounds(&self, coordinate: &str) -> Result<Option<String>> {
+        let attributes = self.attributes(coordinate)?;
+        let Some(name) = attribute_text(&attributes, &["bounds"]) else {
+            return Ok(None);
+        };
+        let bounds = resolve_variable(self, coordinate, name).ok_or_else(|| {
+            error(format!(
+                "Projected coordinate {coordinate} has unresolved bounds {name}"
+            ))
+        })?;
+        let info = self.dataset_info(&bounds)?;
+        let mut expected = self.dataset_info(coordinate)?.shape;
+        expected.push(2);
+        if !info.numeric || info.shape != expected {
+            return Err(error(format!(
+                "Projected bounds {bounds} must be numeric with shape {expected:?}"
+            )));
+        }
+        if self.netcdf_metadata.is_some() || matches!(self.inner, Backend::ClassicNetcdf(_)) {
+            let dimensions = cf::dimensions::variable_dimensions(
+                &self.source_path,
+                &[coordinate.to_owned(), bounds.clone()],
+            )
+            .map_err(error)?;
+            if dimensions[&bounds][..dimensions[coordinate].len()] != dimensions[coordinate] {
+                return Err(error(format!(
+                    "Projected bounds {bounds} do not share the coordinate's dimensions"
+                )));
+            }
+        }
+        Ok(Some(bounds))
     }
 }
 
@@ -495,6 +766,84 @@ fn resolve_variable(file: &File, source: &str, name: &str) -> Option<String> {
         // Legacy, non-CF layout fallback kept distinct from scoped CF lookup.
         let candidate = format!("/coordinates/{name}");
         (!name.contains('/') && file.dataset_info(&candidate).is_ok()).then_some(candidate)
+    })
+}
+
+fn satellite_group<'a>(rule: &'a GeolocationRule, group: &'a str) -> &'a str {
+    match group.trim() {
+        "observation" => rule.observation_group.as_str(),
+        "coordinate" => rule.coordinate_group.as_str(),
+        group => group,
+    }
+}
+
+fn join_dataset_path(base: &str, group: &str, name: &str) -> String {
+    let mut parts = Vec::new();
+    for part in [base, group, name] {
+        let part = part.trim_matches('/');
+        if !part.is_empty() {
+            parts.push(part);
+        }
+    }
+    format!("/{}", parts.join("/"))
+}
+
+fn resolve_satellite_geometry(
+    file: &File,
+    rule: &GeolocationRule,
+    base: &str,
+    observation_shape: &[usize],
+    pixel_latitude: &str,
+    pixel_longitude: &str,
+) -> Option<SatelliteGeometry> {
+    let config = rule.satellite.as_ref()?;
+    if !config.is_configured() {
+        return None;
+    }
+    let group = satellite_group(rule, &config.group);
+    let time_group = satellite_group(rule, &config.time_group);
+    let sample_index = config.angle_sample_index;
+    let resolve = |group: &str, name: &str, angle: bool| -> Option<String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let path = join_dataset_path(base, group, name);
+        let info = file.dataset_info(&path).ok()?;
+        (info.numeric
+            && satellite_variable_shape_supported(
+                &info.shape,
+                observation_shape,
+                angle,
+                sample_index,
+            ))
+        .then_some(path)
+    };
+    let delta_time = resolve(time_group, &config.delta_time, false)?;
+    let subsatellite_latitude = resolve(group, &config.subsatellite_latitude, false)?;
+    let subsatellite_longitude = resolve(group, &config.subsatellite_longitude, false)?;
+    let altitude = resolve(group, &config.altitude, false)?;
+    let optional = |name: &str| resolve(group, name, true);
+    let attribute = |name: &str| {
+        let name = name.trim();
+        (!name.is_empty()).then(|| name.to_owned())
+    };
+    Some(SatelliteGeometry {
+        pixel_latitude: pixel_latitude.to_owned(),
+        pixel_longitude: pixel_longitude.to_owned(),
+        delta_time,
+        subsatellite_latitude,
+        subsatellite_longitude,
+        altitude,
+        scanner_angle: optional(&config.scanner_angle),
+        solar_zenith_angle: optional(&config.solar_zenith_angle),
+        solar_azimuth_angle: optional(&config.solar_azimuth_angle),
+        satellite_zenith_angle: optional(&config.satellite_zenith_angle),
+        satellite_azimuth_angle: optional(&config.satellite_azimuth_angle),
+        angle_sample_index: sample_index,
+        time_reference_attribute: attribute(&config.time_reference_attribute),
+        coverage_start_attribute: attribute(&config.coverage_start_attribute),
+        coverage_end_attribute: attribute(&config.coverage_end_attribute),
     })
 }
 
@@ -548,6 +897,207 @@ fn coordinate_role<'a>(name: &str, attributes: &[AttributeValue]) -> Option<&'a 
         Some(CoordinateRole::Longitude) => Some("longitude"),
         None => None,
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProjectedAxis {
+    X,
+    Y,
+}
+
+fn attribute_text<'a>(attributes: &'a [AttributeValue], names: &[&str]) -> Option<&'a str> {
+    attributes
+        .iter()
+        .find(|attribute| {
+            names
+                .iter()
+                .any(|name| attribute.name.eq_ignore_ascii_case(name))
+        })
+        .map(|attribute| attribute.value.trim())
+        .filter(|value| !value.is_empty())
+}
+
+fn attribute_number(attributes: &[AttributeValue], names: &[&str]) -> Option<f64> {
+    let attribute = attributes.iter().find(|attribute| {
+        names
+            .iter()
+            .any(|name| attribute.name.eq_ignore_ascii_case(name))
+    })?;
+    attribute
+        .float_values
+        .as_ref()
+        .and_then(|values| (values.len() == 1).then_some(values[0]))
+        .or_else(|| attribute.value.trim().parse::<f64>().ok())
+}
+
+fn spatial_dimensions(shape: &[usize]) -> Option<(usize, usize)> {
+    match shape {
+        [rows, columns] => Some((*rows, *columns)),
+        [_, rows, columns] => Some((*rows, *columns)),
+        [_, rows, columns, _] => Some((*rows, *columns)),
+        _ => None,
+    }
+}
+
+fn projected_coordinate_role(path: &str, attributes: &[AttributeValue]) -> Option<ProjectedAxis> {
+    let standard_name = attribute_text(attributes, &["standard_name"])
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if matches!(
+        standard_name.as_str(),
+        "projection_x_coordinate" | "x_coordinate" | "easting"
+    ) {
+        return Some(ProjectedAxis::X);
+    }
+    if matches!(
+        standard_name.as_str(),
+        "projection_y_coordinate" | "y_coordinate" | "northing"
+    ) {
+        return Some(ProjectedAxis::Y);
+    }
+    let axis = attribute_text(attributes, &["axis"])
+        .unwrap_or("")
+        .trim()
+        .to_ascii_uppercase();
+    if axis == "X" {
+        return Some(ProjectedAxis::X);
+    }
+    if axis == "Y" {
+        return Some(ProjectedAxis::Y);
+    }
+    let basename = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    match basename.as_str() {
+        "easting" | "eastings" | "x" | "x_coordinate" | "projection_x" | "proj_x" => {
+            Some(ProjectedAxis::X)
+        }
+        "northing" | "northings" | "y" | "y_coordinate" | "projection_y" | "proj_y" => {
+            Some(ProjectedAxis::Y)
+        }
+        _ => None,
+    }
+}
+
+fn projected_crs_from_attributes(
+    attributes: &[AttributeValue],
+    x_metres_per_unit: f64,
+    y_metres_per_unit: f64,
+) -> Option<ProjectedCrs> {
+    for key in ["crs_wkt", "spatial_ref", "wkt"] {
+        if let Some(wkt) = attribute_text(attributes, &[key]) {
+            // An unsupported WKT must not fall through to a different CRS.
+            return ProjectedCrs::from_wkt(wkt);
+        }
+    }
+    for (key, accepted) in [
+        (
+            "horizontal_datum_name",
+            crate::crs::is_wgs84_datum as fn(&str) -> bool,
+        ),
+        ("reference_ellipsoid_name", crate::crs::is_wgs84_name),
+        ("geographic_crs_name", crate::crs::is_wgs84_name),
+    ] {
+        if attribute_text(attributes, &[key]).is_some_and(|value| !accepted(value)) {
+            return None;
+        }
+    }
+    if attribute_text(attributes, &["prime_meridian_name"])
+        .is_some_and(|value| !value.eq_ignore_ascii_case("Greenwich"))
+        || attribute_number(attributes, &["longitude_of_prime_meridian"])
+            .is_some_and(|value| value != 0.0)
+        || attribute_text(attributes, &["earth_radius"]).is_some()
+    {
+        return None;
+    }
+    let grid_mapping_name = attribute_text(attributes, &["grid_mapping_name"])?;
+    if crate::crs::normalize_identifier(grid_mapping_name) != "transverse_mercator" {
+        return None;
+    }
+    let epsg = attribute_number(attributes, &["epsg", "epsg_code"]).and_then(|value| {
+        (value.is_finite() && value >= 0.0 && value.fract() == 0.0).then_some(value as u32)
+    });
+    let utm_defaults = epsg
+        .and_then(crate::crs::epsg_utm)
+        .map(|(zone, north)| crate::crs::utm_parameters(zone, north));
+    let latitude_of_origin = attribute_number(
+        attributes,
+        &[
+            "latitude_of_origin",
+            "latitude_of_natural_origin",
+            "latitude_of_projection_origin",
+        ],
+    )
+    .or_else(|| utm_defaults.map(|parameters| parameters.latitude_of_origin))
+    .unwrap_or(0.0);
+    let central_meridian = attribute_number(
+        attributes,
+        &[
+            "longitude_of_central_meridian",
+            "longitude_of_natural_origin",
+            "longitude_of_projection_origin",
+            "central_meridian",
+        ],
+    )
+    .or_else(|| utm_defaults.map(|parameters| parameters.central_meridian))?;
+    let scale_factor = attribute_number(
+        attributes,
+        &[
+            "scale_factor_at_central_meridian",
+            "scale_factor_at_natural_origin",
+            "scale_factor",
+        ],
+    )
+    .or_else(|| utm_defaults.map(|parameters| parameters.scale_factor))
+    .unwrap_or(1.0);
+    let false_easting = attribute_number(attributes, &["false_easting"])
+        .map(|value| value * x_metres_per_unit)
+        .or_else(|| utm_defaults.map(|parameters| parameters.false_easting))
+        .unwrap_or(0.0);
+    let false_northing = attribute_number(attributes, &["false_northing"])
+        .map(|value| value * y_metres_per_unit)
+        .or_else(|| utm_defaults.map(|parameters| parameters.false_northing))
+        .unwrap_or(0.0);
+    let semi_major_axis =
+        attribute_number(attributes, &["semi_major_axis"]).unwrap_or(WGS84_SEMI_MAJOR_AXIS);
+    let inverse_flattening =
+        attribute_number(attributes, &["inverse_flattening"]).unwrap_or(WGS84_INVERSE_FLATTENING);
+    let ellipsoid = Ellipsoid {
+        semi_major_axis,
+        inverse_flattening,
+    };
+    let wgs84_minor = WGS84_SEMI_MAJOR_AXIS * (1.0 - 1.0 / WGS84_INVERSE_FLATTENING);
+    if !ellipsoid.is_wgs84()
+        || attribute_number(attributes, &["semi_minor_axis"])
+            .is_some_and(|value| !value.is_finite() || (value - wgs84_minor).abs() > 1e-6)
+    {
+        return None;
+    }
+    if ![
+        latitude_of_origin,
+        central_meridian,
+        scale_factor,
+        false_easting,
+        false_northing,
+        semi_major_axis,
+        inverse_flattening,
+    ]
+    .into_iter()
+    .all(f64::is_finite)
+        || scale_factor == 0.0
+    {
+        return None;
+    }
+    Some(ProjectedCrs::transverse_mercator(
+        "Transverse Mercator",
+        epsg,
+        ellipsoid,
+        TransverseMercator {
+            latitude_of_origin,
+            central_meridian,
+            scale_factor,
+            false_easting,
+            false_northing,
+        },
+    ))
 }
 
 #[cfg(test)]

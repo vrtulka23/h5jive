@@ -13,7 +13,8 @@ B** button loads both demo files into the A and B slots in one step.
 Open **Plugin Lab → A/B path comparison**. The files include matching paths,
 shape and datatype changes, changed and missing attributes, an empty text
 attribute, many per-dataset attributes, a group whose attributes changed,
-objects unique to each side, and a path that changes from a group to a dataset.
+root attributes that match and differ, objects unique to each side, and a path
+that changes from a group to a dataset.
 `value_only` has different numeric values but matching
 metadata. Path filters are metadata-only, but a metadata-identical dataset path
 shows a grey tick until its values are checked. Click the tick to run the
@@ -39,9 +40,12 @@ values are read in bounded chunks only after you
 trigger a check. Click an attribute status
 icon to copy only that attribute in either direction. Unsupported, protected,
 reference-like, and fill-value
-attributes are rejected with a reason. Click a path-level **Different** status
-icon to replace an existing object in either direction. This also replaces
-dataset values or group children, so review the confirmation prompt first.
+attributes are rejected with a reason. The file root `/` is included when it has
+attributes, even if ordinary groups are hidden. The root cannot be copied or
+replaced as a whole; expand it and copy individual root attributes instead.
+Click another path-level **Different** status icon to replace an existing object
+in either direction. This also replaces dataset values or group children, so
+review the confirmation prompt first.
 
 The comparison checks paths, object kinds, dataset shapes and datatypes, and
 group and dataset attributes on separate aligned rows. Attribute values are

@@ -16,23 +16,38 @@ pub(crate) struct GlobeProjection {
 
 impl GlobeProjection {
     pub(crate) fn project(self, longitude: f32, latitude: f32) -> GlobePoint {
+        self.project_f64(f64::from(longitude), f64::from(latitude))
+    }
+
+    pub(crate) fn project_f64(self, longitude: f64, latitude: f64) -> GlobePoint {
         let lon = longitude.to_radians();
         let lat = latitude.to_radians();
         let (sl, cl) = lon.sin_cos();
         let (sp, cp) = lat.sin_cos();
-        let (sy, cy) = self.yaw.sin_cos();
-        let (sx, cx) = self.pitch.sin_cos();
+        let (sy, cy) = f64::from(self.yaw).sin_cos();
+        let (sx, cx) = f64::from(self.pitch).sin_cos();
         let x = cy * cp * sl + sy * cp * cl;
         let z = -sy * cp * sl + cy * cp * cl;
         let y = cx * sp - sx * z;
         GlobePoint {
             point: [
-                self.center[0] + x * self.radius,
-                self.center[1] - y * self.radius,
+                (f64::from(self.center[0]) + x * f64::from(self.radius)) as f32,
+                (f64::from(self.center[1]) - y * f64::from(self.radius)) as f32,
             ],
-            depth: sx * sp + cx * z,
+            depth: (sx * sp + cx * z) as f32,
         }
     }
+}
+
+/// A uniform longitude/latitude triangle grid has interpolation error bounded
+/// by R * (d_lon + d_lat)^2 / 8. Rotation cannot increase the Euclidean bound.
+/// Keeping both steps below sqrt(2*error/R) therefore bounds screen error.
+/// Radius and error must use the same (logical or physical) pixel units.
+pub(crate) fn globe_texture_step_degrees(radius: f32, max_error: f32) -> f64 {
+    (2.0 * f64::from(max_error.max(0.01)) / f64::from(radius.max(1.0)))
+        .sqrt()
+        .to_degrees()
+        .min(5.0)
 }
 
 #[derive(Clone, Copy, Debug)]

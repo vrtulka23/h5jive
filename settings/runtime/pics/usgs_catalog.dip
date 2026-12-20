@@ -29,11 +29,11 @@ pics[egypt_1] : pics_catalog_site
 
   roi_2_east = 26.62
 
-  usable_km_1 = 100
+  usable_width = 100
 
-  usable_km_2 = 100
+  usable_height = 100
 
-  altitude_m = 226
+  altitude = 226
 
   landsat_wrs_2 = "179 / 41"
 
@@ -69,11 +69,11 @@ pics[sudan_1] : pics_catalog_site
 
   roi_2_east = 27.81
 
-  usable_km_1 = 10
+  usable_width = 10
 
-  usable_km_2 = 10
+  usable_height = 10
 
-  altitude_m = 325
+  altitude = 325
 
   landsat_wrs_2 = "177 / 45"
 

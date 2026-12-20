@@ -35,6 +35,59 @@ pub(crate) fn geospatial_center(
     ])
 }
 
+pub(crate) struct GeospatialExtent {
+    pub(crate) center: [f32; 2],
+    pub(crate) longitude_span: f32,
+    pub(crate) latitude_span: f32,
+}
+
+pub(crate) fn geospatial_extent(
+    points: &[MapPoint],
+    scan_filter: h5jive_data::ScanFilter,
+) -> Option<GeospatialExtent> {
+    // Symmetric global/antipodal data have no preferred spherical mean, but
+    // still have a valid extent. A fixed geographic seam is a conservative
+    // anchor in that case; it does not invent a centroid for the observations.
+    let anchor = geospatial_center(points, scan_filter).unwrap_or([0.0, 0.0]);
+    let mut min_lon = f64::INFINITY;
+    let mut max_lon = f64::NEG_INFINITY;
+    let mut min_lat = f64::INFINITY;
+    let mut max_lat = f64::NEG_INFINITY;
+    let mut include = |longitude: f32, latitude: f32| {
+        if !longitude.is_finite() || !latitude.is_finite() || !(-90.0..=90.0).contains(&latitude) {
+            return;
+        }
+        let delta_lon = longitude_delta(f64::from(longitude), f64::from(anchor[0]));
+        let delta_lat = f64::from(latitude) - f64::from(anchor[1]);
+        min_lon = min_lon.min(delta_lon);
+        max_lon = max_lon.max(delta_lon);
+        min_lat = min_lat.min(delta_lat);
+        max_lat = max_lat.max(delta_lat);
+    };
+    for point in points {
+        if !scan_filter.allows(point.scan_direction) {
+            continue;
+        }
+        include(point.longitude, point.latitude);
+        if let Some(corners) = point.footprint {
+            for corner in corners {
+                include(corner[0], corner[1]);
+            }
+        }
+    }
+    if !min_lon.is_finite() || !min_lat.is_finite() {
+        return None;
+    }
+    let center_lon = f64::from(anchor[0]) + (min_lon + max_lon) * 0.5;
+    let center_lat = (f64::from(anchor[1]) + (min_lat + max_lat) * 0.5).clamp(-90.0, 90.0);
+    let center_lon = (center_lon + 180.0).rem_euclid(360.0) - 180.0;
+    Some(GeospatialExtent {
+        center: [center_lon as f32, center_lat as f32],
+        longitude_span: (max_lon - min_lon).max(0.0) as f32,
+        latitude_span: (max_lat - min_lat).max(0.0) as f32,
+    })
+}
+
 pub(crate) fn sampled_indexes(length: usize, wanted: usize) -> Vec<usize> {
     let count = length.min(wanted.max(1));
     if count == 1 {
@@ -197,9 +250,232 @@ fn regular_grid_bounds(
     RegularGridBounds::from_axes(&values(latitude)?, &values(longitude)?)
 }
 
+fn projected_axis_values(
+    file: &File,
+    path: &str,
+    shape: &[usize],
+    expected: usize,
+    encoding: h5jive_data::ValueEncoding,
+) -> Result<Vec<f64>, String> {
+    let (start, count) = match shape {
+        [length] if *length == expected => (vec![0], vec![expected]),
+        [1, length] if *length == expected => (vec![0, 0], vec![1, expected]),
+        _ => {
+            return Err(format!(
+                "Projected coordinate {path} shape {shape:?} does not match spatial axis length {expected}"
+            ))
+        }
+    };
+    let region = file
+        .masked_region_with_encoding(path, &start, &count, encoding)
+        .map_err(|error| error.to_string())?;
+    (0..expected)
+        .map(|index| region.finite_at(index))
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| format!("Projected coordinate {path} contains missing or non-finite values"))
+}
+
+fn projected_axis_edges(values: &[f64]) -> Option<Vec<f64>> {
+    if values.len() < 2 || values.iter().any(|value| !value.is_finite()) {
+        return None;
+    }
+    let mut direction = 0.0_f64;
+    for pair in values.windows(2) {
+        let delta = pair[1] - pair[0];
+        if delta == 0.0 {
+            return None;
+        }
+        if direction == 0.0 {
+            direction = delta.signum();
+        } else if delta.signum() != direction {
+            return None;
+        }
+    }
+    let mut edges = Vec::with_capacity(values.len() + 1);
+    for index in 0..=values.len() {
+        let edge = if index == 0 {
+            values[0] - (values[1] - values[0]) * 0.5
+        } else if index == values.len() {
+            values[values.len() - 1] + (values[values.len() - 1] - values[values.len() - 2]) * 0.5
+        } else {
+            (values[index - 1] + values[index]) * 0.5
+        };
+        edges.push(edge);
+    }
+    Some(edges)
+}
+
+struct ProjectedAxisCells {
+    intervals: Vec<[f64; 2]>,
+    contiguous: bool,
+}
+
+fn projected_axis_cells(
+    file: &File,
+    path: Option<&str>,
+    values: &[f64],
+    deduce: bool,
+) -> Result<Option<ProjectedAxisCells>, String> {
+    let intervals = if let Some(path) = path {
+        let shape = file
+            .dataset_info(path)
+            .map_err(|error| error.to_string())?
+            .shape;
+        if shape.iter().product::<usize>() != values.len().saturating_mul(2)
+            || shape.last() != Some(&2)
+        {
+            return Err(format!(
+                "Projected bounds {path} do not match their coordinate"
+            ));
+        }
+        let region = file
+            .masked_region_with_encoding(
+                path,
+                &vec![0; shape.len()],
+                &shape,
+                h5jive_data::ValueEncoding::Physical,
+            )
+            .map_err(|error| error.to_string())?;
+        values.iter().enumerate().map(|(index, &center)| {
+            let first = region.finite_at(index * 2);
+            let last = region.finite_at(index * 2 + 1);
+            match (first, last) {
+                (Some(first), Some(last)) if center >= first.min(last) && center <= first.max(last) => Ok([first, last]),
+                _ => Err(format!("Projected bounds {path} contain missing/invalid endpoints or exclude their coordinate at index {index}")),
+            }
+        }).collect::<Result<Vec<_>, _>>()?
+    } else if deduce {
+        let Some(edges) = projected_axis_edges(values) else {
+            return Ok(None);
+        };
+        edges.windows(2).map(|pair| [pair[0], pair[1]]).collect()
+    } else {
+        return Ok(None);
+    };
+    let contiguous = intervals.windows(2).all(|pair| {
+        let scale = pair[0][1].abs().max(pair[1][0].abs()).max(1.0);
+        (pair[0][1] - pair[1][0]).abs() <= 32.0 * f64::EPSILON * scale
+            && (pair[0][1] - pair[0][0]).signum() == (pair[1][1] - pair[1][0]).signum()
+    });
+    Ok(Some(ProjectedAxisCells {
+        intervals,
+        contiguous,
+    }))
+}
+
+fn projected_geographic(projected: &ProjectedGeolocation, x: f64, y: f64) -> Option<(f64, f64)> {
+    let (longitude, latitude) = projected.inverse(x, y)?;
+    (longitude.is_finite() && latitude.is_finite() && (-90.0..=90.0).contains(&latitude))
+        .then_some((longitude, latitude))
+}
+
 #[cfg(test)]
 mod cell_tests {
     use super::*;
+
+    #[test]
+    fn global_and_antipodal_extents_remain_fittable() {
+        let global = (0..36)
+            .flat_map(|index| {
+                [-60.0, 0.0, 60.0].map(move |latitude| MapPoint {
+                    longitude: -175.0 + index as f32 * 10.0,
+                    latitude,
+                    value: 1.0,
+                    special: None,
+                    scan_direction: None,
+                    footprint: None,
+                })
+            })
+            .collect::<Vec<_>>();
+        assert!(geospatial_center(&global, h5jive_data::ScanFilter::Both).is_none());
+        let extent = geospatial_extent(&global, h5jive_data::ScanFilter::Both).unwrap();
+        let view = MapViewport::fit(
+            extent.center,
+            extent.longitude_span,
+            extent.latitude_span,
+            4096.0,
+        );
+        assert_eq!(view.zoom, 1.0);
+        for point in &global {
+            let p = view.project([0., 0.], [720., 360.], point.longitude, point.latitude);
+            assert!((0.0..=720.0).contains(&p[0]) && (0.0..=360.0).contains(&p[1]));
+        }
+        let opposite = [-90.0, 90.0].map(|longitude| MapPoint {
+            longitude,
+            latitude: 0.0,
+            value: 1.0,
+            special: None,
+            scan_direction: None,
+            footprint: None,
+        });
+        assert!(geospatial_extent(&opposite, h5jive_data::ScanFilter::Both).is_some());
+        assert!(geospatial_extent(&[], h5jive_data::ScanFilter::Both).is_none());
+    }
+
+    #[test]
+    fn flat_map_fit_keeps_dateline_samples_and_footprints_visible() {
+        let points = [-179.9, 179.9].map(|longitude| MapPoint {
+            longitude,
+            latitude: 0.0,
+            value: 1.0,
+            special: None,
+            scan_direction: None,
+            footprint: Some([
+                [longitude - 0.01, -0.01],
+                [longitude + 0.01, -0.01],
+                [longitude + 0.01, 0.01],
+                [longitude - 0.01, 0.01],
+            ]),
+        });
+        let extent = geospatial_extent(&points, h5jive_data::ScanFilter::Both).unwrap();
+        let view = MapViewport::fit(
+            extent.center,
+            extent.longitude_span,
+            extent.latitude_span,
+            4096.0,
+        );
+        for point in points {
+            for [longitude, latitude] in
+                std::iter::once([point.longitude, point.latitude]).chain(point.footprint.unwrap())
+            {
+                let [x, y] = view.project([0.0, 0.0], [720.0, 360.0], longitude, latitude);
+                assert!((0.0..=720.0).contains(&x), "{longitude} projects to {x}");
+                assert!((0.0..=360.0).contains(&y));
+            }
+        }
+    }
+
+    #[test]
+    fn extent_wraps_across_the_antimeridian_and_includes_footprints() {
+        let point = |longitude: f32, latitude: f32, footprint: Option<[[f32; 2]; 4]>| MapPoint {
+            latitude,
+            longitude,
+            value: 1.0,
+            special: None,
+            scan_direction: None,
+            footprint,
+        };
+        let extent = geospatial_extent(
+            &[
+                point(179.95, 0.1, None),
+                point(
+                    -179.95,
+                    0.2,
+                    Some([
+                        [-179.98, 0.05],
+                        [-179.92, 0.05],
+                        [-179.92, 0.25],
+                        [-179.98, 0.25],
+                    ]),
+                ),
+            ],
+            h5jive_data::ScanFilter::Both,
+        )
+        .unwrap();
+        assert!((extent.center[0].abs() - 180.0).abs() < 0.02);
+        assert!((extent.longitude_span - 0.13).abs() < 0.01);
+        assert!((extent.latitude_span - 0.2).abs() < 0.01);
+    }
 
     #[test]
     fn sampled_cells_cover_every_source_pixel_without_gaps() {
@@ -870,230 +1146,128 @@ fn batch_row(batch: &Region, row: usize, width: usize) -> Region {
     }
 }
 
+const DEFAULT_MAP_BATCH_LIMIT: usize = 250_000;
+
+/// Inputs and options for loading a geospatial map slice.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct MapLoadRequest<'a> {
+    path: &'a str,
+    shape: &'a [usize],
+    geolocation: &'a Geolocation,
+    time: Option<usize>,
+    spectral: usize,
+    max_points: usize,
+    batch_limit: usize,
+    radiance: Option<&'a Region>,
+    preview: bool,
+    encoding: h5jive_data::ValueEncoding,
+}
+
+impl<'a> MapLoadRequest<'a> {
+    pub(crate) fn new(
+        path: &'a str,
+        shape: &'a [usize],
+        geolocation: &'a Geolocation,
+        max_points: usize,
+    ) -> Self {
+        Self {
+            path,
+            shape,
+            geolocation,
+            time: None,
+            spectral: 0,
+            max_points,
+            batch_limit: DEFAULT_MAP_BATCH_LIMIT,
+            radiance: None,
+            preview: false,
+            encoding: h5jive_data::ValueEncoding::Stored,
+        }
+    }
+
+    pub(crate) fn time(mut self, time: Option<usize>) -> Self {
+        self.time = time;
+        self
+    }
+
+    pub(crate) fn spectral(mut self, spectral: usize) -> Self {
+        self.spectral = spectral;
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn batch_limit(mut self, batch_limit: usize) -> Self {
+        self.batch_limit = batch_limit;
+        self
+    }
+
+    pub(crate) fn radiance(mut self, radiance: &'a Region) -> Self {
+        self.radiance = Some(radiance);
+        self
+    }
+
+    pub(crate) fn preview(mut self, preview: bool) -> Self {
+        self.preview = preview;
+        self
+    }
+
+    pub(crate) fn encoding(mut self, encoding: h5jive_data::ValueEncoding) -> Self {
+        self.encoding = encoding;
+        self
+    }
+}
+
+/// Inputs for reading a full radiance plane used as a map value source.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct MapRadianceRequest<'a> {
+    path: &'a str,
+    shape: &'a [usize],
+    time: Option<usize>,
+    spectral: usize,
+    encoding: h5jive_data::ValueEncoding,
+}
+
+impl<'a> MapRadianceRequest<'a> {
+    pub(crate) fn new(
+        path: &'a str,
+        shape: &'a [usize],
+        time: Option<usize>,
+        spectral: usize,
+    ) -> Self {
+        Self {
+            path,
+            shape,
+            time,
+            spectral,
+            encoding: h5jive_data::ValueEncoding::Stored,
+        }
+    }
+
+    pub(crate) fn encoding(mut self, encoding: h5jive_data::ValueEncoding) -> Self {
+        self.encoding = encoding;
+        self
+    }
+}
+
 /// Read the selected spectral plane with a point budget shared across times.
-#[cfg(test)]
-pub(crate) fn load_map_data(
-    file: &File,
-    path: &str,
-    shape: &[usize],
-    geolocation: &Geolocation,
-    time: Option<usize>,
-    spectral: usize,
-    max_points: usize,
-) -> Result<MapData, String> {
-    load_map_data_with_encoding(
-        file,
-        path,
-        shape,
-        geolocation,
-        time,
-        spectral,
-        max_points,
-        h5jive_data::ValueEncoding::Stored,
-    )
+pub(crate) fn load_map_data(file: &File, request: &MapLoadRequest<'_>) -> Result<MapData, String> {
+    if let Some(projected) = request.geolocation.projected.as_ref() {
+        return load_projected_map_data_inner(file, request, projected);
+    }
+    load_map_data_inner(file, request)
 }
 
-pub(crate) fn load_map_data_with_encoding(
-    file: &File,
-    path: &str,
-    shape: &[usize],
-    geolocation: &Geolocation,
-    time: Option<usize>,
-    spectral: usize,
-    max_points: usize,
-    encoding: h5jive_data::ValueEncoding,
-) -> Result<MapData, String> {
-    load_map_data_with_batch_limit_with_encoding(
-        file,
-        path,
-        shape,
-        geolocation,
-        time,
-        spectral,
-        max_points,
-        250_000,
-        encoding,
-    )
-}
-
-#[cfg(test)]
-pub(crate) fn load_map_data_with_batch_limit(
-    file: &File,
-    path: &str,
-    shape: &[usize],
-    geolocation: &Geolocation,
-    time: Option<usize>,
-    spectral: usize,
-    max_points: usize,
-    batch_limit: usize,
-) -> Result<MapData, String> {
-    load_map_data_with_batch_limit_with_encoding(
-        file,
-        path,
-        shape,
-        geolocation,
-        time,
-        spectral,
-        max_points,
-        batch_limit,
-        h5jive_data::ValueEncoding::Stored,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn load_map_data_with_batch_limit_with_encoding(
-    file: &File,
-    path: &str,
-    shape: &[usize],
-    geolocation: &Geolocation,
-    time: Option<usize>,
-    spectral: usize,
-    max_points: usize,
-    batch_limit: usize,
-    encoding: h5jive_data::ValueEncoding,
-) -> Result<MapData, String> {
-    load_map_data_inner(
-        file,
-        path,
-        shape,
-        geolocation,
-        time,
-        spectral,
-        max_points,
-        batch_limit,
-        None,
-        false,
-        encoding,
-    )
-}
-
-#[cfg(test)]
-pub(crate) fn load_map_preview(
-    file: &File,
-    path: &str,
-    shape: &[usize],
-    geolocation: &Geolocation,
-    time: Option<usize>,
-    spectral: usize,
-    max_points: usize,
-) -> Result<MapData, String> {
-    load_map_preview_with_encoding(
-        file,
-        path,
-        shape,
-        geolocation,
-        time,
-        spectral,
-        max_points,
-        h5jive_data::ValueEncoding::Stored,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn load_map_preview_with_encoding(
-    file: &File,
-    path: &str,
-    shape: &[usize],
-    geolocation: &Geolocation,
-    time: Option<usize>,
-    spectral: usize,
-    max_points: usize,
-    encoding: h5jive_data::ValueEncoding,
-) -> Result<MapData, String> {
-    load_map_data_inner(
-        file,
-        path,
-        shape,
-        geolocation,
-        time,
-        spectral,
-        max_points,
-        250_000,
-        None,
-        true,
-        encoding,
-    )
-}
-
-#[cfg(test)]
-pub(crate) fn load_map_data_with_radiance(
-    file: &File,
-    path: &str,
-    shape: &[usize],
-    geolocation: &Geolocation,
-    time: Option<usize>,
-    spectral: usize,
-    max_points: usize,
-    radiance: &Region,
-) -> Result<MapData, String> {
-    load_map_data_with_radiance_and_encoding(
-        file,
-        path,
-        shape,
-        geolocation,
-        time,
-        spectral,
-        max_points,
-        radiance,
-        h5jive_data::ValueEncoding::Stored,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn load_map_data_with_radiance_and_encoding(
-    file: &File,
-    path: &str,
-    shape: &[usize],
-    geolocation: &Geolocation,
-    time: Option<usize>,
-    spectral: usize,
-    max_points: usize,
-    radiance: &Region,
-    encoding: h5jive_data::ValueEncoding,
-) -> Result<MapData, String> {
-    load_map_data_inner(
-        file,
-        path,
-        shape,
-        geolocation,
-        time,
-        spectral,
-        max_points,
-        250_000,
-        Some(radiance),
-        false,
-        encoding,
-    )
-}
-
-#[cfg(test)]
 pub(crate) fn read_map_radiance_plane(
     file: &File,
-    path: &str,
-    shape: &[usize],
-    time: Option<usize>,
-    spectral: usize,
+    request: &MapRadianceRequest<'_>,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<Region, String> {
-    read_map_radiance_plane_with_cancel(
-        file,
+    let MapRadianceRequest {
         path,
         shape,
         time,
         spectral,
-        h5jive_data::ValueEncoding::Stored,
-        &|| false,
-    )
-}
-
-pub(crate) fn read_map_radiance_plane_with_cancel(
-    file: &File,
-    path: &str,
-    shape: &[usize],
-    time: Option<usize>,
-    spectral: usize,
-    encoding: h5jive_data::ValueEncoding,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<Region, String> {
+        encoding,
+    } = *request;
     let (rows, width) = if shape.len() >= 3 {
         (shape[1], shape[2])
     } else {
@@ -1112,19 +1286,297 @@ pub(crate) fn read_map_radiance_plane_with_cancel(
     )
 }
 
-fn load_map_data_inner(
+fn load_projected_map_data_inner(
     file: &File,
-    path: &str,
-    shape: &[usize],
-    geolocation: &Geolocation,
-    time: Option<usize>,
-    spectral: usize,
-    max_points: usize,
-    batch_limit: usize,
-    radiance: Option<&Region>,
-    preview: bool,
-    encoding: h5jive_data::ValueEncoding,
+    request: &MapLoadRequest<'_>,
+    projected: &ProjectedGeolocation,
 ) -> Result<MapData, String> {
+    let MapLoadRequest {
+        path,
+        shape,
+        geolocation,
+        time,
+        spectral,
+        max_points,
+        batch_limit,
+        radiance,
+        preview,
+        encoding,
+    } = *request;
+    if shape.iter().any(|&size| size == 0) {
+        return Err("Empty dataset".into());
+    }
+    let (nt, ny, nx) = if shape.len() >= 3 {
+        (shape[0], shape[1], shape[2])
+    } else {
+        (1, shape[0], shape[1])
+    };
+    let x_shape = file
+        .dataset_info(&projected.x)
+        .map_err(|error| error.to_string())?
+        .shape;
+    let y_shape = file
+        .dataset_info(&projected.y)
+        .map_err(|error| error.to_string())?
+        .shape;
+    let row_axis = usize::from(shape.len() >= 3);
+    let row_is_x = projected.x_axis == row_axis;
+    if ![row_axis, row_axis + 1].contains(&projected.x_axis)
+        || ![row_axis, row_axis + 1].contains(&projected.y_axis)
+        || projected.x_axis == projected.y_axis
+    {
+        return Err("Projected axes do not match the supported spatial plane".into());
+    }
+    // Geolocation is always physical, independently of the data-value selector.
+    let physical = h5jive_data::ValueEncoding::Physical;
+    let x_values = projected_axis_values(
+        file,
+        &projected.x,
+        &x_shape,
+        shape[projected.x_axis],
+        physical,
+    )?;
+    let y_values = projected_axis_values(
+        file,
+        &projected.y,
+        &y_shape,
+        shape[projected.y_axis],
+        physical,
+    )?;
+    let x_cells = projected_axis_cells(
+        file,
+        projected.x_bounds.as_deref(),
+        &x_values,
+        geolocation.deduce_bounds,
+    )?;
+    let y_cells = projected_axis_cells(
+        file,
+        projected.y_bounds.as_deref(),
+        &y_values,
+        geolocation.deduce_bounds,
+    )?;
+    let scan_shape = geolocation
+        .scan_direction
+        .as_ref()
+        .filter(|scan| scan.constant.is_none())
+        .map(|scan| file.dataset_info(&scan.path).map(|info| info.shape))
+        .transpose()
+        .map_err(|error| error.to_string())?;
+    let times: Vec<usize> = time.map_or_else(|| (0..nt).collect(), |index| vec![index]);
+    let budget_per_time = (max_points / times.len()).max(1);
+    let (rows, columns) = map_sample_indexes(ny, nx, budget_per_time, false);
+    let sampled = rows.len() < ny || columns.len() < nx;
+    let grouped = sampled
+        && nx > 1
+        && ny > 1
+        && x_cells.as_ref().is_some_and(|cells| cells.contiguous)
+        && y_cells.as_ref().is_some_and(|cells| cells.contiguous);
+    let aggregate_values = grouped && !preview;
+    let row_cells = sample_cell_edges(&rows, ny);
+    let column_cells = sample_cell_edges(&columns, nx);
+    let batch_rows = rows.len() == ny && ny.saturating_mul(nx) <= batch_limit;
+    let mut points = Vec::with_capacity(times.len() * rows.len() * columns.len());
+    let mut ranges = ColorRanges::default();
+    for t in times {
+        let spectral = spectral.min(shape[shape.len() - 1] - 1);
+        let all_values_owned = (aggregate_values && radiance.is_none())
+            .then(|| sample_spatial_plane(file, path, shape, t, ny, nx, spectral, encoding))
+            .transpose()?;
+        let all_values = radiance.or(all_values_owned.as_ref());
+        let all_scan_values = if grouped {
+            geolocation
+                .scan_direction
+                .as_ref()
+                .zip(scan_shape.as_ref())
+                .map(|(scan, shape)| {
+                    sample_spatial_plane(
+                        file,
+                        &scan.path,
+                        shape,
+                        if shape.len() >= 3 { t } else { 0 },
+                        ny,
+                        nx,
+                        0,
+                        encoding,
+                    )
+                })
+                .transpose()?
+        } else {
+            None
+        };
+        let values_batch = (batch_rows && all_values.is_none())
+            .then(|| sample_all_rows(file, path, shape, t, ny, nx, spectral, encoding))
+            .transpose()?;
+        let scan_batch = if batch_rows {
+            geolocation
+                .scan_direction
+                .as_ref()
+                .zip(scan_shape.as_ref())
+                .map(|(scan, scan_shape)| {
+                    sample_all_rows(
+                        file,
+                        &scan.path,
+                        scan_shape,
+                        if scan_shape.len() >= 3 { t } else { 0 },
+                        ny,
+                        nx,
+                        0,
+                        encoding,
+                    )
+                })
+                .transpose()?
+        } else {
+            None
+        };
+        for (row_index, &y) in rows.iter().enumerate() {
+            let values = if let Some(batch) = all_values.or(values_batch.as_ref()) {
+                batch_row(batch, y, nx)
+            } else {
+                sample_line(file, path, shape, t, y, nx, spectral, encoding)?
+            };
+            let scan_values = if let Some(batch) = all_scan_values.as_ref().or(scan_batch.as_ref())
+            {
+                Some(batch_row(batch, y, nx))
+            } else {
+                geolocation
+                    .scan_direction
+                    .as_ref()
+                    .zip(scan_shape.as_ref())
+                    .map(|(scan, scan_shape)| {
+                        sample_line(
+                            file,
+                            &scan.path,
+                            scan_shape,
+                            if scan_shape.len() >= 3 { t } else { 0 },
+                            y,
+                            nx,
+                            0,
+                            encoding,
+                        )
+                    })
+                    .transpose()?
+            };
+            let rows_cell = if grouped {
+                row_cells[row_index]
+            } else {
+                (y, y)
+            };
+            for (column_index, &x) in columns.iter().enumerate() {
+                let columns_cell = if grouped {
+                    column_cells[column_index]
+                } else {
+                    (x, x)
+                };
+                let (x_cell, y_cell) = if row_is_x {
+                    (rows_cell, columns_cell)
+                } else {
+                    (columns_cell, rows_cell)
+                };
+                let corners = x_cells
+                    .as_ref()
+                    .zip(y_cells.as_ref())
+                    .map(|(x_cells, y_cells)| {
+                        (
+                            x_cells.intervals[x_cell.0][0],
+                            x_cells.intervals[x_cell.1][1],
+                            y_cells.intervals[y_cell.0][0],
+                            y_cells.intervals[y_cell.1][1],
+                        )
+                    });
+                let center = grouped
+                    .then(|| {
+                        corners.and_then(|(x0, x1, y0, y1)| {
+                            projected_geographic(projected, (x0 + x1) * 0.5, (y0 + y1) * 0.5)
+                        })
+                    })
+                    .flatten()
+                    .or_else(|| {
+                        projected_geographic(
+                            projected,
+                            x_values[if row_is_x { y } else { x }],
+                            y_values[if row_is_x { x } else { y }],
+                        )
+                    });
+                let Some((longitude, latitude)) = center else {
+                    return Err("Projected coordinate lies outside the supported Transverse Mercator domain".into());
+                };
+                let (sample_region, sample_index) = if let Some(all) = all_values {
+                    (all, y * nx + x)
+                } else {
+                    (&values, x)
+                };
+                let averaged = aggregate_values
+                    .then(|| {
+                        all_values.and_then(|all| cell_average(all, nx, rows_cell, columns_cell))
+                    })
+                    .flatten();
+                let (value, special) = averaged.map(|value| (value, None)).unwrap_or_else(|| {
+                    (
+                        sample_region.data[sample_index],
+                        SpecialValue::from_region(sample_region, sample_index),
+                    )
+                });
+                if special.is_none() {
+                    ranges.add_finite(value);
+                }
+                let footprint = corners.and_then(|(x0, x1, y0, y1)| {
+                    let mut polygon = [[0.0; 2]; 4];
+                    for (index, (corner_x, corner_y)) in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        let (longitude, latitude) =
+                            projected_geographic(projected, corner_x, corner_y)?;
+                        polygon[index] = [
+                            ((longitude + 180.0).rem_euclid(360.0) - 180.0) as f32,
+                            latitude as f32,
+                        ];
+                    }
+                    Some(polygon)
+                });
+                points.push(MapPoint {
+                    latitude: latitude as f32,
+                    longitude: ((longitude + 180.0).rem_euclid(360.0) - 180.0) as f32,
+                    value,
+                    special,
+                    scan_direction: geolocation.scan_direction.as_ref().and_then(|scan| {
+                        if let Some(direction) = scan.constant {
+                            Some(direction)
+                        } else if let Some(all) = &all_scan_values {
+                            Some(cell_scan_class(scan, all, nx, rows_cell, columns_cell))
+                        } else {
+                            scan_values
+                                .as_ref()
+                                .map(|values| scan.classify(values.data[x], values.fill_at(x)))
+                        }
+                    }),
+                    footprint,
+                });
+            }
+        }
+    }
+    Ok(MapData {
+        points,
+        ranges,
+        aggregated: grouped,
+        sampled,
+        preview,
+    })
+}
+
+fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapData, String> {
+    let MapLoadRequest {
+        path,
+        shape,
+        geolocation,
+        time,
+        spectral,
+        max_points,
+        batch_limit,
+        radiance,
+        preview,
+        encoding,
+    } = *request;
     if shape.iter().any(|&size| size == 0) {
         return Err("Empty dataset".into());
     }

@@ -178,6 +178,7 @@ pub(crate) fn finite_value(value: f64, fill: Option<f64>) -> Option<f64> {
         .then_some(value)
 }
 
+#[cfg(test)]
 pub(crate) fn extend_finite_range(
     range: &mut Option<(f64, f64)>,
     values: &[f64],
@@ -241,7 +242,8 @@ impl ColorRanges {
 /// Reject nonfinite endpoints and, for logarithmic scales, nonpositive endpoints.
 ///
 /// Colorbars must never print `NaN` or `Inf` as limits. Reversed finite ranges are
-/// normalized so every renderer receives an ordered pair.
+/// normalized so every renderer receives an ordered pair. Equal finite endpoints
+/// are preserved as a constant range.
 pub(crate) fn sanitize_color_range(
     range: Option<(f64, f64)>,
     logarithmic: bool,
@@ -260,6 +262,64 @@ pub(crate) fn sanitize_color_range(
     } else {
         Some((min, max))
     }
+}
+
+/// Build a non-degenerate presentation range centered on a finite constant value.
+///
+/// Linear ranges receive a symmetric value margin; logarithmic ranges receive
+/// geometric half/double bounds. This is used only to normalize plot scales and
+/// seed the custom-limit editor, never to change source data or statistics.
+pub(crate) fn centered_constant_color_range(value: f64, logarithmic: bool) -> Option<(f64, f64)> {
+    if !value.is_finite() {
+        return None;
+    }
+    if logarithmic {
+        if value <= 0.0 {
+            return None;
+        }
+        let min = value * 0.5;
+        let max = value * 2.0;
+        (min.is_finite() && max.is_finite() && min > 0.0 && max > min).then_some((min, max))
+    } else {
+        let margin = if value == 0.0 {
+            1.0
+        } else {
+            (value.abs() * 0.05).max(f64::MIN_POSITIVE)
+        };
+        let min = value - margin;
+        let max = value + margin;
+        (min.is_finite() && max.is_finite() && max > min).then_some((min, max))
+    }
+}
+
+/// Parse exact Vmin/Vmax text entered in the colorbar limit editor.
+///
+/// Rejects unparseable or nonfinite numbers, equal or reversed limits, and
+/// nonpositive limits on logarithmic scales. Unlike [`sanitize_color_range`],
+/// reversed input is an error rather than being silently swapped.
+pub(crate) fn parse_fixed_color_limits(
+    vmin: &str,
+    vmax: &str,
+    logarithmic: bool,
+) -> Result<(f64, f64), &'static str> {
+    let min = vmin
+        .trim()
+        .parse::<f64>()
+        .map_err(|_| "Enter finite numbers.")?;
+    let max = vmax
+        .trim()
+        .parse::<f64>()
+        .map_err(|_| "Enter finite numbers.")?;
+    if !min.is_finite() || !max.is_finite() {
+        return Err("Enter finite numbers.");
+    }
+    if min >= max {
+        return Err("Vmin must be below Vmax.");
+    }
+    if logarithmic && min <= 0.0 {
+        return Err("Log limits must be positive.");
+    }
+    Ok((min, max))
 }
 
 /// Map a data value to the 0..1 colorbar fraction used by every continuous view.
@@ -390,6 +450,97 @@ mod tests {
         assert_eq!(
             sanitize_color_range(Some((20.0, 1.0)), true),
             Some((1.0, 20.0))
+        );
+        assert_eq!(
+            sanitize_color_range(Some((7.0, 7.0)), false),
+            Some((7.0, 7.0))
+        );
+        assert_eq!(
+            sanitize_color_range(Some((7.0, 7.0)), true),
+            Some((7.0, 7.0))
+        );
+    }
+
+    #[test]
+    fn constant_color_range_maps_to_midpoint_and_seeds_centered_editor() {
+        let mut ranges = ColorRanges::default();
+        ranges.add(1.0, None);
+        assert_eq!(ranges.linear, Some((1.0, 1.0)));
+        assert_eq!(ranges.logarithmic, Some((1.0, 1.0)));
+        assert_eq!(ranges.select(false), Some((1.0, 1.0)));
+        assert_eq!(ranges.select(true), Some((1.0, 1.0)));
+
+        let mut zeros = ColorRanges::default();
+        zeros.add(0.0, None);
+        assert_eq!(zeros.select(false), Some((0.0, 0.0)));
+        assert_eq!(zeros.select(true), None);
+
+        assert_eq!(color_fraction(1.0, Some((1.0, 1.0)), false), 0.5);
+        assert_eq!(color_fraction(1.0, Some((1.0, 1.0)), true), 0.5);
+        assert_eq!(
+            color_value_at_fraction(0.25, Some((2.5, 2.5)), false),
+            Some(2.5)
+        );
+        assert_eq!(
+            color_value_at_fraction(0.75, Some((2.5, 2.5)), true),
+            Some(2.5)
+        );
+
+        assert_eq!(centered_constant_color_range(0.0, false), Some((-1.0, 1.0)));
+        assert_eq!(
+            centered_constant_color_range(100.0, false),
+            Some((95.0, 105.0))
+        );
+        assert_eq!(centered_constant_color_range(10.0, true), Some((5.0, 20.0)));
+        assert_eq!(centered_constant_color_range(0.0, true), None);
+        assert_eq!(centered_constant_color_range(f64::NAN, false), None);
+    }
+
+    #[test]
+    fn exact_color_limit_text_accepts_ordered_finite_numbers() {
+        assert_eq!(
+            parse_fixed_color_limits(" -2.5 ", " 1e3 ", false),
+            Ok((-2.5, 1000.0))
+        );
+        assert_eq!(
+            parse_fixed_color_limits("1e-6", "2.5E-6", true),
+            Ok((1e-6, 2.5e-6))
+        );
+    }
+
+    #[test]
+    fn exact_color_limit_text_rejects_invalid_or_reversed_limits() {
+        assert_eq!(
+            parse_fixed_color_limits("abc", "1", false),
+            Err("Enter finite numbers.")
+        );
+        assert_eq!(
+            parse_fixed_color_limits("", "1", false),
+            Err("Enter finite numbers.")
+        );
+        assert_eq!(
+            parse_fixed_color_limits("NaN", "1", false),
+            Err("Enter finite numbers.")
+        );
+        assert_eq!(
+            parse_fixed_color_limits("0", "inf", false),
+            Err("Enter finite numbers.")
+        );
+        assert_eq!(
+            parse_fixed_color_limits("2", "2", false),
+            Err("Vmin must be below Vmax.")
+        );
+        assert_eq!(
+            parse_fixed_color_limits("3", "2", false),
+            Err("Vmin must be below Vmax.")
+        );
+        assert_eq!(
+            parse_fixed_color_limits("0", "1", true),
+            Err("Log limits must be positive.")
+        );
+        assert_eq!(
+            parse_fixed_color_limits("-1", "1", true),
+            Err("Log limits must be positive.")
         );
     }
 

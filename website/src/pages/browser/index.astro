@@ -8,7 +8,7 @@ import TopNav from '../../components/TopNav.astro';
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#081b2d" />
-    <meta name="description" content="Find HDF5 and NetCDF products in indexed dataset sources with the H5Jive Dataset Browser." />
+    <meta name="description" content="Find HDF5 and NetCDF products in local dataset folders with the H5Jive Dataset Browser." />
     <link rel="icon" type="image/png" href="../h5jive-icon.png" />
     <link rel="stylesheet" href="../site.css" />
     <link rel="stylesheet" href="../layout.css" />
@@ -25,22 +25,22 @@ import TopNav from '../../components/TopNav.astro';
       <section class="browser-section wrap" aria-labelledby="browser-title">
         <div class="browser-heading">
           <div><p class="eyebrow">H5JIVE / DATASET BROWSER</p><h1 id="browser-title">Find the product.<br />Then explore the data.</h1></div>
-          <p>Register dataset locations in DIPL and browse their indexed products from one place. Filter sources by tag, search by name or path, and use date, time, orbit, or numeric index fields when the source provides them. Open a selection as file A or B in the inspector.</p>
+          <p>Add a folder of data products once, then browse and search its files from one place. Filter by tag, use date, time, orbit, or index fields when available, and open a selection as File A or File B in the inspector.</p>
         </div>
         <figure class="browser-preview">
           <a href="../dataset-browser.png" aria-label="Open full-size Dataset Browser screenshot"><img src="../dataset-browser.png" width="2546" height="1430" alt="H5Jive Dataset Browser showing tagged source repositories, product search, a sortable product table, and file A and B slots" decoding="async" /></a>
           <figcaption>Configured sources on the left · searchable products on the right · selected files below</figcaption>
         </figure>
         <div class="browser-details">
-          <p><strong>Keep the index close.</strong> Refresh a source when its files change; the browser saves the product list for later sessions.</p>
-          <a class="text-link" href="../guide/settings-and-formats.html">Configure dataset sources <span aria-hidden="true">↗</span></a>
+          <p><strong>Keep the index close.</strong> Refresh a source when its files change; the browser saves the product list for later sessions. You can also open a single file directly without adding a source.</p>
+          <a class="text-link" href="../guide/dataset-browser.html">Add a dataset source <span aria-hidden="true">↗</span></a>
         </div>
       </section>
 
       <section class="browser-workflow wrap" aria-labelledby="browser-workflow-title">
         <div><p class="eyebrow">FROM FILES TO FINDINGS</p><h2 id="browser-workflow-title">One place to find a product.</h2></div>
         <ol>
-          <li><strong>Register a source.</strong> Point a DIPL dataset source at a directory of products.</li>
+          <li><strong>Add a source.</strong> Point H5Jive at a local folder of data products.</li>
           <li><strong>Find a product.</strong> Refresh its index, then filter by source tag or search by name, path, and the date, time, orbit, or index fields enabled for that source.</li>
           <li><strong>Open it in H5Jive.</strong> Send the product to File A or B and inspect its datasets in the tree and views.</li>
         </ol>
@@ -49,14 +49,14 @@ import TopNav from '../../components/TopNav.astro';
       <section class="browser-formats wrap" aria-labelledby="browser-formats-title">
         <div class="browser-formats-intro">
           <div><p class="eyebrow">DATASET FORMATS</p><h2 id="browser-formats-title">Geography follows the layout.</h2></div>
-          <p>H5Jive reads CF coordinates directly and uses DIPL rules when a product places measurements and geolocation in different NetCDF groups. The rules describe structures shared across missions and processing releases.</p>
+          <p>H5Jive reads CF coordinates directly and recognizes common mission layouts when measurements and geolocation live in separate groups. Ordinary numeric files open without any format setup.</p>
         </div>
         <div class="browser-format-grid">
           <div class="browser-format-group"><h3>CF coordinate grids</h3><p>Latitude and longitude axes live with the field; time may have a separate coordinate name.</p><strong>ERA5 · GridMET · NASA Ocean Color Level 3 SMI</strong></div>
           <div class="browser-format-group"><h3>Swaths with sibling geolocation</h3><p>H5Jive pairs observation groups with navigation or geodata groups. Scan direction may come from a flag or a mode group.</p><strong>GOME · SCIAMACHY · GOME-2 (MetOp A/B/C) · FDR4ATMOS UVN · TROPOMI radiance · NASA Ocean Color Level 2 (MODIS, VIIRS, PACE OCI) · VIIRS Dark Target</strong></div>
           <div class="browser-format-group"><h3>Swaths with shared product group</h3><p>Measurements and pixel centers live in the same <code>PRODUCT</code> group.</p><strong>TROPOMI Level 2 gas, aerosol, and cloud products</strong></div>
         </div>
-        <p class="browser-formats-note">One mission can have distinct layouts; one layout can serve many product variants. Source entries are examples, and multiple repositories can share a format. <a href="../guide/settings-and-formats.html">See the format registry and registration steps <span aria-hidden="true">→</span></a></p>
+        <p class="browser-formats-note">One mission can have distinct layouts; one layout can serve many product variants. Source entries are examples, and multiple repositories can share a format. <a href="../guide/dataset-browser.html#supported-dataset-formats">See the full format registry <span aria-hidden="true">→</span></a></p>
         <p class="browser-formats-note">Need another dataset layout? <a href="https://github.com/vrtulka23/h5jive/issues/new">Open a GitHub issue</a> with a sample file or a link to its format specification so we can add it.</p>
       </section>
     </main>

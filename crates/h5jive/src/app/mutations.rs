@@ -106,13 +106,13 @@ impl App {
         self.clear_selected_dataset_views();
         self.metadata.load_job.reset();
         self.metadata.snapshot = None;
-        if let Some(dialog) = self.dataset.find_replace_dialog.as_mut() {
+        if let Some(dialog) = self.pane.find_replace_dialog.as_mut() {
             dialog.cancel.store(true, Ordering::Relaxed);
             dialog.search_job.reset();
         }
         self.with_inactive_view_state(|app| {
             app.clear_selected_dataset_views();
-            if let Some(dialog) = app.dataset.find_replace_dialog.as_mut() {
+            if let Some(dialog) = app.pane.find_replace_dialog.as_mut() {
                 dialog.cancel.store(true, Ordering::Relaxed);
                 dialog.search_job.reset();
             }
@@ -154,6 +154,7 @@ impl App {
         };
         self.session.files[slot] = file;
         self.session.file_revisions[slot] = self.session.file_revisions[slot].wrapping_add(1);
+        self.dataset.tree_label_cache.clear();
         self.dataset
             .tree_geolocation_cache
             .retain(|(file, _), _| *file != slot);
@@ -213,13 +214,13 @@ impl App {
             self.session.selection = self.session.selection.take().filter(|selection| {
                 find_entry(&self.session.files[slot].tree, &selection.path).is_some()
             });
-            self.dataset.selection_key = None;
+            self.pane.selection_key = None;
             self.dataset.details_key = None;
             self.metadata.selection = None;
             self.metadata.snapshot = None;
             self.clear_selection_details();
             self.clear_selected_dataset_views();
-            if let Some(dialog) = self.dataset.find_replace_dialog.take() {
+            if let Some(dialog) = self.pane.find_replace_dialog.take() {
                 dialog.cancel.store(true, Ordering::Relaxed);
             }
             self.refresh_selection();

@@ -1,9 +1,9 @@
 notice_display : notice_display_settings
-  info_timeout_secs = 5
+  info_timeout = 5
 
-  success_timeout_secs = 4
+  success_timeout = 4
 
-  warning_timeout_secs = 10
+  warning_timeout = 10
 
   padding_x = 12.0
 

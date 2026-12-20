@@ -31,6 +31,14 @@ fn numbers(
 
 fn write(path: &Path, is_b: bool) -> Result<(), Box<dyn Error>> {
     let file = File::create(path)?;
+    let root = file.group("/")?;
+    group_text_attr(&root, "title", "H5Jive path comparison demo")?;
+    group_text_attr(
+        &root,
+        "processing_level",
+        if is_b { "reprocessed" } else { "baseline" },
+    )?;
+
     let measurements = file.create_group("measurements")?;
     group_text_attr(
         &measurements,

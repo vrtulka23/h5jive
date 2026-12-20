@@ -3,7 +3,15 @@ default_log_scale bool = false
   ?descr "Start the map color scale in logarithmic mode using positive finite values."
   !setup
 
-max_zoom float = 1024.0
+default_opacity float = 0.8
+  ?descr "Initial data opacity from 0 (transparent) to 1 (opaque)."
+  !condition ({.} >= 0 && {.} <= 1)
+  !setup
+
+auto_fit bool = true
+  ?descr "Center and zoom the flat map to fit the selected dataset when it opens or when Center is clicked."
+
+max_zoom float = 4096.0
   ?descr "Maximum flat map magnification relative to the world view."
   !condition ({.} >= 2 && {.} <= 4096)
 
@@ -28,15 +36,26 @@ max_points int = 30000
   !condition ({.} >= 1000 && {.} <= 2000000)
   ?performance_impact "Higher limits retain more swath samples and increase map draw time."
 
+resolution_mode str = "adaptive"
+  ?descr "Resolution policy for map and globe sampling. Adaptive raises detail with zoom; Fixed requests a percentage of native resolution regardless of zoom."
+  !options ["adaptive", "fixed"]
+  !labels ["Adaptive", "Fixed"]
+  !setup
+
+fixed_resolution int = 100 %
+  ?descr "Percentage of native geolocated samples used in Fixed mode; choices stop at the highest percentage allowed by the compiled render ceiling."
+  !condition ({.} >= 1 % && {.} <= 100 %)
+  !setup
+
 zoom_detail_factor float = 4.0
   ?descr "Multiplier for geolocated display cells each time map or globe zoom doubles."
   !condition ({.} >= 1 && {.} <= 8)
 
-point_radius float = 2.0
+point_radius float = 2.0 px
   ?descr "Radius of satellite sample points on the map in pixels."
-  !condition ({.} >= 0.5 && {.} <= 8)
+  !condition ({.} >= 0.5 px && {.} <= 8 px)
 
 pinned_default str = "middle"
-  ?descr "Initial index for the fourth dimension of a geolocated 4D dataset."
+  ?descr "Initial index for the extra non-spatial axes of a geolocated 3D/4D dataset when no format default_time overrides it."
   !options ["start", "middle", "end"]
   !setup

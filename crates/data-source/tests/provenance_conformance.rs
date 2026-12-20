@@ -131,6 +131,7 @@ fn request(
                 backward_groups: vec!["BACKWARD".into()],
                 default_filter: ScanFilter::Forward,
             }),
+            satellite: None,
             deduce_bounds: true,
             default_time: 2,
         }],

@@ -6,6 +6,8 @@ use std::{error::Error, path::PathBuf, str::FromStr};
 const BAND: &str = "/MODE_NADIR/BAND_3";
 const CHANNEL_START: usize = 480;
 const CHANNEL_COUNT: usize = 64;
+const ANGLE_INDEX: usize = 1;
+const ANGLE_COUNT: usize = 3;
 
 fn text_attr(dataset: &Dataset, name: &str, value: &str) -> Result<(), Box<dyn Error>> {
     dataset
@@ -50,6 +52,114 @@ fn copy_spatial(
     Ok(dataset)
 }
 
+fn source_attributes(
+    source: &SourceFile,
+    path: &str,
+) -> Result<Vec<h5jive_data::AttributeValue>, Box<dyn Error>> {
+    Ok(source.attributes(path)?)
+}
+
+fn copy_text_attrs(
+    source: &SourceFile,
+    source_path: &str,
+    dataset: &Dataset,
+) -> Result<(), Box<dyn Error>> {
+    let attributes = source_attributes(source, source_path)?;
+    for name in ["long_name", "description"] {
+        if let Some(attribute) = attributes.iter().find(|attribute| attribute.name == name) {
+            text_attr(dataset, name, &attribute.value)?;
+        }
+    }
+    Ok(())
+}
+
+fn copy_root_text_attr(
+    source: &SourceFile,
+    output: &File,
+    name: &str,
+) -> Result<(), Box<dyn Error>> {
+    let value = source_attributes(source, "/")?
+        .into_iter()
+        .find(|attribute| attribute.name == name)
+        .map(|attribute| attribute.value)
+        .ok_or_else(|| format!("source is missing root attribute {name}"))?;
+    root_attr(output, name, &value)
+}
+
+fn copy_geodata_f32(
+    source: &SourceFile,
+    output: &Group,
+    name: &str,
+    shape: &[usize],
+    units: &str,
+    angle_index: Option<usize>,
+) -> Result<Dataset, Box<dyn Error>> {
+    let input_path = format!("{BAND}/GEODATA/{name}");
+    let source_shape = source.dataset_info(&input_path)?.shape;
+    let (start, count) = match angle_index {
+        Some(index) => {
+            if index >= ANGLE_COUNT
+                || source_shape.len() != shape.len() + 1
+                || source_shape[..shape.len()] != *shape
+                || source_shape.last() != Some(&ANGLE_COUNT)
+            {
+                return Err(format!("unexpected shape for {input_path}: {source_shape:?}").into());
+            }
+            let mut start = vec![0; source_shape.len()];
+            start[shape.len()] = index;
+            let mut count = shape.to_vec();
+            count.push(1);
+            (start, count)
+        }
+        None => {
+            if source_shape != shape {
+                return Err(format!("unexpected shape for {input_path}: {source_shape:?}").into());
+            }
+            (vec![0; shape.len()], shape.to_vec())
+        }
+    };
+    let region = source.region(&input_path, &start, &count)?;
+    let fill = region
+        .fill_value
+        .ok_or_else(|| format!("{input_path} has no fill value"))? as f32;
+    let data: Vec<f32> = region.data.into_iter().map(|value| value as f32).collect();
+    let dataset = output.new_dataset::<f32>().shape(shape).create(name)?;
+    dataset.write_raw(&data)?;
+    dataset
+        .new_attr::<f32>()
+        .create("_FillValue")?
+        .write_scalar(&fill)?;
+    text_attr(&dataset, "units", units)?;
+    copy_text_attrs(source, &input_path, &dataset)?;
+    Ok(dataset)
+}
+
+fn copy_observations_f64(
+    source: &SourceFile,
+    output: &Group,
+    name: &str,
+    shape: &[usize],
+    units: &str,
+) -> Result<Dataset, Box<dyn Error>> {
+    let input_path = format!("{BAND}/OBSERVATIONS/{name}");
+    if source.dataset_info(&input_path)?.shape != shape {
+        return Err(format!("unexpected shape for {input_path}").into());
+    }
+    let region = source.region(&input_path, &vec![0; shape.len()], shape)?;
+    let fill = region
+        .fill_value
+        .ok_or_else(|| format!("{input_path} has no fill value"))?;
+    let dataset = output.new_dataset::<f64>().shape(shape).create(name)?;
+    dataset.write_raw(&region.data)?;
+    dataset
+        .new_attr::<f64>()
+        .create("_FillValue")?
+        .write_scalar(&fill)?;
+    text_attr(&dataset, "units", units)?;
+    copy_text_attrs(source, &input_path, &dataset)?;
+    Ok(dataset)
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let input =
@@ -84,15 +194,19 @@ fn main() -> Result<(), Box<dyn Error>> {
         std::fs::create_dir_all(parent)?;
     }
     let file = File::create(&output)?;
-    for (name, value) in [
-        ("platform", "MetOp M02"),
-        ("sensor", "GOME-2"),
-        ("product_type", "GO2_L1B___"),
-        ("orbit", "32260"),
-        ("source_product", "20130106101404Z_32260_gome.nc"),
+    for name in [
+        "Conventions",
+        "platform",
+        "sensor",
+        "product_type",
+        "orbit",
+        "time_reference",
+        "time_coverage_start",
+        "time_coverage_end",
     ] {
-        root_attr(&file, name, value)?;
+        copy_root_text_attr(&source, &file, name)?;
     }
+    root_attr(&file, "source_product", "20130106101404Z_32260_gome.nc")?;
     let band = file.create_group("MODE_NADIR")?.create_group("BAND_3")?;
     let geodata = band.create_group("GEODATA")?;
     let observations = band.create_group("OBSERVATIONS")?;
@@ -122,6 +236,25 @@ fn main() -> Result<(), Box<dyn Error>> {
         .create("scan_direction")?;
     scan_output.write_raw(&scan)?;
     text_attr(&scan_output, "description", "1 forward, 2 backward")?;
+
+    for (name, units) in [
+        ("latitude_subsatellite", "degrees_north"),
+        ("longitude_subsatellite", "degrees_east"),
+        ("satellite_altitude", "m"),
+    ] {
+        copy_geodata_f32(&source, &geodata, name, &geo_shape, units, None)?;
+    }
+    for (name, units) in [
+        ("solar_zenith_angle", "degree"),
+        ("solar_azimuth_angle", "degree"),
+        ("satellite_zenith_angle", "degree"),
+        ("satellite_azimuth_angle", "degree"),
+        ("scanner_angle", "degree"),
+    ] {
+        let angle_index = (name != "scanner_angle").then_some(ANGLE_INDEX);
+        copy_geodata_f32(&source, &geodata, name, &geo_shape, units, angle_index)?;
+    }
+    copy_observations_f64(&source, &observations, "delta_time", &geo_shape, "s")?;
 
     let mut radiance = Vec::<f32>::with_capacity(lines * pixels * CHANNEL_COUNT);
     for first in (0..lines).step_by(16) {
@@ -164,7 +297,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     )?;
     file.flush()?;
     println!(
-        "Created {}: {lines} scan lines × {pixels} pixels × {CHANNEL_COUNT} channels",
+        "Created {}: {lines} scan lines × {pixels} pixels × {CHANNEL_COUNT} channels with swath geometry",
         output.display()
     );
     Ok(())

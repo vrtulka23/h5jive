@@ -128,11 +128,14 @@
       "implementation": [
         "crates/data-source/src/dataset_operations.rs",
         "crates/data-source/src/formats.rs",
-        "crates/data-source/src/lib.rs"
+        "crates/data-source/src/lib.rs",
+        "crates/data-source/src/file_operations.rs",
+        "crates/data-source/src/file.rs"
       ],
       "checks": [
         "hdf5-mutations",
-        "independent-hdf5"
+        "independent-hdf5",
+        "hdf5-write-locks"
       ]
     },
     {
@@ -166,7 +169,9 @@
       "checks": [
         "hdf5-group-copy",
         "hdf5-dataset-references",
-        "independent-hdf5"
+        "independent-hdf5",
+        "hdf5-cyclic-group-copy",
+        "hdf5-copy-file-identity"
       ]
     },
     {
@@ -179,7 +184,8 @@
         "crates/data-source/src/file_operations.rs"
       ],
       "checks": [
-        "hdf5-copy-reference-guard"
+        "hdf5-copy-reference-guard",
+        "hdf5-cyclic-reference-guard"
       ]
     },
     {
@@ -484,6 +490,94 @@
       "test_files": [
         "conformance/independent/hdf5/run.py",
         "crates/data-source/examples/hdf5_conformance_fixtures.rs"
+      ]
+    },
+    {
+      "id": "hdf5-cyclic-group-copy",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "hdf5_conformance",
+        "hdf5_group_copy_preserves_cyclic_and_shared_hard_links",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "hdf5_group_copy_preserves_cyclic_and_shared_hard_links"
+      ],
+      "test_files": [
+        "crates/data-source/tests/hdf5_conformance.rs"
+      ]
+    },
+    {
+      "id": "hdf5-cyclic-reference-guard",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "hdf5_conformance",
+        "hdf5_cyclic_copy_checks_reference_attributes_before_destination_changes",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "hdf5_cyclic_copy_checks_reference_attributes_before_destination_changes"
+      ],
+      "test_files": [
+        "crates/data-source/tests/hdf5_conformance.rs"
+      ]
+    },
+    {
+      "id": "hdf5-copy-file-identity",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "hdf5_conformance",
+        "hdf5_copy_rejects_hard_links_to_the_same_physical_file",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "hdf5_copy_rejects_hard_links_to_the_same_physical_file"
+      ],
+      "test_files": [
+        "crates/data-source/tests/hdf5_conformance.rs"
+      ]
+    },
+    {
+      "id": "hdf5-write-locks",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "editing",
+        "cell_edits_respect_an_external_reader_lock",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cell_edits_respect_an_external_reader_lock"
+      ],
+      "test_files": [
+        "crates/data-source/tests/editing.rs"
       ]
     }
   ]

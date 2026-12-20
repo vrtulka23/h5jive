@@ -1,12 +1,34 @@
 # Plugin Lab
 
-Plugin Lab is H5Jive's collection of optional, source-level extensions. The
-path comparison plugin compares paths in the loaded files A and B. It labels a
+Plugin Lab is H5Jive's collection of optional, source-level extensions. Plugins
+use the same File A and File B slots, file trees, and dataset access as the
+inspector, so a plugin result can be opened in the core views or used as the
+next selection.
+
+Open **Plugin Lab** in the top mode bar. Choose a plugin using its icon in the
+vertical tab rail on the left. Use **Help → Help for current section** for the
+active plugin's instructions. The help is grouped into broad task-focused
+sections, and plugin-specific colors and icons are explained there.
+
+## Bundled tools
+
+- [A/B path comparison](#ab-path-comparison): align two files by path, inspect differences, verify values, and copy selected content.
+- [Dataset value comparison](#dataset-value-comparison): compare matching numeric arrays as a difference or ratio heatmap.
+- [Dataset manipulation](#dataset-manipulation): slice an array or combine two compatible arrays into a new dataset.
+- [Spatiotemporal subset](#spatiotemporal-subset): select indexed products, preview coverage, and export a smaller NetCDF-4 file.
+- [DIPL data pattern](#dipl-data-pattern): export a strict structural pattern and compare a file against it.
+
+## A/B path comparison
+
+The path comparison plugin compares paths in the loaded files A and B. It labels a
 path **Same metadata** when object kind, dataset shape and datatype, and
 displayed attribute values match, **Different metadata** when they do not, and
 **Only A/B** when the path is absent from one file. The path status never reads
 dataset payloads. Attribute comparison uses the values exposed by H5Jive's
 metadata reader; large or unsupported attribute values may be summarized.
+The file root `/` is compared as well: it is shown when it has attributes (and
+whenever groups are shown), so file-level global attributes are not skipped
+even when ordinary groups are hidden.
 A metadata-identical dataset path shows a grey tick until its values are checked.
 Click that tick to compare values in bounded chunks. The check reads bounded
 chunks from both files, compares a 128-bit hash per chunk, and stops at the first
@@ -19,7 +41,7 @@ shows the combined state: use it to compare unchecked values or to resolve a
 difference by replacing the whole object. An equal value check adds a compact
 content hash beside Values; hover it for the full hash.
 
-## Try the demo
+### Try the A/B demo
 
 From the repository root:
 
@@ -31,13 +53,6 @@ cargo run -p h5jive -- examples/plugins/path_comparison/plugin_demo_a.hdf5 examp
 When fewer than two files are loaded, the path comparison panel's **Load
 example files A and B** button loads both demo files into the A and B slots.
 
-Open **Plugin Lab** in the top mode bar. Both files are loaded through H5Jive's
-normal file slots, so plugins use the same file trees and dataset access as the
-inspector. Choose a plugin using its icon in the vertical tab rail on the left.
-Use **Help → Help for current section** for the active plugin's instructions.
-The help is grouped into a few broad task-focused sections, and the path
-comparison help includes an icon and color legend for every path kind and
-comparison status.
 The A and B panels share one scrollable row grid, keeping matching paths aligned
 as you scroll. Status icons indicate a match, a metadata difference, a path
 present on only one side, or metadata that could not be read. Hover an icon for
@@ -81,6 +96,9 @@ the broader change is intended.
 Click a path-level **Different** status icon to resolve that path by replacing
 the whole object in either direction. The prompt shows the path and differing
 metadata.
+The file root `/` cannot be copied or replaced as a whole because it has no
+parent object. Expand it and click an individual root attribute status icon to
+copy global file metadata in either direction.
 For datasets, replacement also changes values, even though this plugin does
 not compare values during the metadata scan. Click the path tick when a content
 check is needed. Replacing a group removes destination-only children. The
@@ -90,25 +108,54 @@ rather than merging individual attributes. Use the per-attribute status icons
 for attribute-only resolution. References elsewhere in the destination file to
 the old object may need review.
 
-## Compare dataset values
+## Dataset value comparison
 
 The second plugin compares numerical datasets from either loaded file: A/B,
 A/A, and B/B are all supported. It shows only datasets with the same shape as
-the first selection in the second picker. Choose **Left − Right** or
+the first selection in the second picker. The switch button beside both
+selectors swaps the Left and Right datasets, reversing the operand order for
+either operation. Choose **Left − Right** or
 **Left ÷ Right**, then select two displayed dimensions; every other dimension
 gets a pinned index. The 2D view uses the same bounded sampling and heatmap
 drawing components as the inspector while keeping its own selection and cache.
-Invalid values, fill values, and ratio cells with a zero denominator are
-excluded. For large planes, the preview samples matching positions from both
+Fill, NaN, and infinite inputs retain separate special-value display classes;
+ratios with a zero denominator appear as NaN. Only ordinary finite results
+contribute to the numeric color range. For large planes, the preview samples matching positions from both
 datasets, up to `plugins.value_comparison.preview_max_cells` in DIPL.
 The buttons beside the heatmap filter positive, zero, and negative finite
 results, as well as NaN, fill, and infinite values.
+
+The left (primary) dataset supplies the figure metadata: its axis names,
+coordinate values, and coordinate units label the plot and hover coordinates,
+and its long name and units name the value badge and result. A **Physical** /
+**Stored** selector appears when either dataset declares CF packing; both
+inputs are read with the selected encoding, initially from
+`viewer.data.value_encoding`. Zoom controls and a shared **Linear** / **Log**
+selector sit below the value buttons. The vertical colorbar provides the same
+**Auto**, **Quart**, and **Custom** range modes as the inspector: **Auto** uses
+the finite comparison result (symmetric around zero for **Left − Right**, the
+finite range for **Left ÷ Right**, and positive finite results only in
+Logarithmic mode), **Quart** uses Q1–Q3 from the finite comparison results in
+the preview worker (falling back to **Auto** when unavailable or unusable on
+the selected scale), and **Custom** opens the Vmin/Vmax editor or activates
+when a colorbar handle is dragged. Switching **Linear** / **Log** resets the
+range to **Auto**.
+
+Each hovered comparison cell uses the shared structured value layout. Its
+heading distinguishes native, sampled, and excluded cells. It reports the result
+under `Value:`, the common result unit under `Unit:` for `Left - Right` when
+both inputs share physical units (ratios are dimensionless), the primary
+dataset's row and column coordinate names with source indexes and coordinate
+values as `X` and `Y`, and `Left`, `Right`, and `Operation` detail lines with
+input units when enabled. Coordinate values equal to their source index are
+omitted, as are unity (`1`) units. The shared figure hover delay applies to
+this comparison plot.
 Comparison heatmaps follow the active **Data colors** profile. Difference
 ranges remain centered on zero; choose an RdBu profile for a diverging color
 presentation. See [Visualizations and color](methodologies.md#visualizations-and-color)
 for the shared mapping and special-value validation rules.
 
-The [value comparison demo](../../examples/plugins/value_comparison/README.md)
+The [value comparison demo](https://github.com/vrtulka23/h5jive/blob/main/examples/plugins/value_comparison/README.md)
 contains smooth peaks that shift between files, visible special-value patches,
 a 3D array for pinning, and an incompatible shape. Generate it with:
 
@@ -120,13 +167,18 @@ cargo run -p h5jive -- examples/plugins/value_comparison/value_demo_a.hdf5 examp
 When fewer than two files are loaded, the value comparison panel's **Load
 example files A and B** button loads both demo files into the A and B slots.
 
-## Export a DIPL data pattern
+## DIPL data pattern
 
-The DIPL data pattern plugin exports a strict Level 1 view of an HDF5 or NetCDF
-file: groups, primitive datatypes, exact shapes, attributes, NetCDF dimensions,
-and optional dataset and attribute values. Groups and datasets use their full
-dotted object path at the top level, while their `__attrs`, `__dims`, and
-`__flags` children remain nested. For example:
+The DIPL data pattern plugin exports a strict view of an HDF5, NetCDF-4, or
+classic NetCDF file. HDF5 and NetCDF-4 extraction and comparison use the pinned
+SNT3 data-pattern engine; classic NetCDF keeps H5Jive's native fallback reader.
+Primitive patterns use SNT3 profile 1: groups, primitive datatypes, exact
+shapes, attributes, NetCDF dimensions, and optional dataset and attribute
+values. SNT3 profile 2 descriptors for compound records, fixed-array types, and
+variable-length element metadata are exported and checked, while the
+interactive preview currently parses profile 1 only. Groups and datasets use
+their full dotted object path at the top level, while their `__attrs`, `__dims`,
+and `__flags` children remain nested. For example:
 
 ```dipl
 entry
@@ -140,8 +192,9 @@ entry.temperature float32[2,2] = [[1, 2], [3, 4]]
 Native DIPL source metadata records the title, authors, H5Jive version, creation
 and modification times, and canonical source path through `?url`. A typed
 `__data_pattern` header group stores the data pattern schema version, format,
-and enabled export switches. Comparison ignores provenance and rejects extra
-paths unless the data pattern opts in with matching flags.
+and enabled export switches. Pattern files without that header, including the
+old comment-header format, are rejected. Comparison ignores provenance and
+rejects extra paths unless the data pattern opts in with matching flags.
 
 The plugin uses a two-panel split layout. The left panel is a scrollable,
 path-style content table for the selected file. Groups and datasets appear with
@@ -170,7 +223,7 @@ its value or attributes. Use a `__flags` group for group-scoped controls such
 as allowing extra child groups and datasets. The parser rejects flags on the
 wrong node type and conflicting `optional`/`required` pairs.
 
-The [data pattern demo](../../examples/plugins/dipl_data_pattern/README.md)
+The [data pattern demo](https://github.com/vrtulka23/h5jive/blob/main/examples/plugins/dipl_data_pattern/README.md)
 generates two HDF5 files with changed values and an extra dataset:
 
 ```sh
@@ -178,7 +231,7 @@ cargo run -p h5jive --example generate_dipl_data_pattern_demo
 cargo run -p h5jive -- examples/plugins/dipl_data_pattern/data_pattern_demo_a.hdf5 examples/plugins/dipl_data_pattern/data_pattern_demo_b.hdf5
 ```
 
-## Create a dataset
+## Dataset manipulation
 
 The Dataset manipulation plugin has its own dataset selection and slice controls.
 Choose **Slice** and set a start (inclusive), stop (exclusive), and step for
@@ -192,7 +245,7 @@ involving 64-bit floating point values produce a 64-bit result. Source metadata
 attributes are not copied. The plugin reads HDF5 and NetCDF-4 inputs; classic
 NetCDF inputs need conversion to HDF5 first.
 
-The [dataset manipulation demo](../../examples/plugins/dataset_manipulation/README.md)
+The [dataset manipulation demo](https://github.com/vrtulka23/h5jive/blob/main/examples/plugins/dataset_manipulation/README.md)
 shows reproducible slices and arithmetic operations.
 
 ## Spatiotemporal subset
@@ -211,14 +264,15 @@ to seconds since 1970-01-01; products are ordered by time, and overlaps are
 rejected. When there is no time coordinate, name the leading index dimension
 (for example, `product`). The optional group name places the series under one
 NetCDF group; leaving it blank writes variables at the root. Regular grid
-coordinates, selected variable units, calendars, and packing (`scale_factor` and
-`add_offset`) must match. Differently packed products can be kept separate with
-Native products or combined as physical values in a gridded mosaic. **Gridded mosaic**
+coordinates, selected variable units and quantity metadata, and calendars must
+match. Different packing (`scale_factor` and `add_offset`) is supported: native,
+combined-series, and mosaic exports decode physical values and write doubles,
+with compatible validity metadata and without stale packing attributes. **Gridded mosaic**
 combines valid samples on one regular grid using Mean, Newest, Oldest, Minimum,
-or Maximum. Mean gives every valid
-sample equal weight. Newest and Oldest follow Dataset Browser date/orbit order
+or Maximum. Mean uses overlap-area weights with **Footprint overlap**, or equal
+weights with **Pixel centers**. Newest and Oldest follow Dataset Browser date/orbit order
 and CF time within each product. The companion count records all valid samples,
-and the output includes grid cell bounds. For 4D variables such as radiance,
+and the output includes grid cell bounds. For 4D mosaic variables such as radiance,
 the **Channels** field accepts one 1-based channel (`12`) or an inclusive range
 (`480-543`); leaving it empty exports every channel. Only selected channels are
 read, mosaicked, counted, and written. Where the product format defines a
@@ -261,11 +315,11 @@ shows the gridded mosaic shape, the per-variable final-array shape, and the
 used/available value count. A count at or above its limit is highlighted before
 export.
 
-The first version supports NetCDF products with 2D swath coordinates or 1D
+The plugin supports NetCDF products with 2D swath coordinates or 1D
 regular latitude and longitude axes, numeric 2D fields, and 3D fields with a
 leading CF time coordinate. Latitude and longitude coordinates must remain
 static within each product; time-varying coordinates are rejected before an
-output is published. Native export keeps every channel of 4D
+output is published. Native and combined-series exports keep every channel of 4D
 geolocated fields such as GOME-2 radiance, while mosaic export averages each
 channel separately. Native and mosaic outputs can be reopened in World map and
 Globe view.
@@ -273,7 +327,7 @@ Mosaic cells have new footprints and do not carry source scan direction; the
 scan selector only masks source pixels before they are accumulated. The plugin
 does not reproject curvilinear grids, preserve source numeric
 storage types, or write into existing A/B files. See the
-[subset demo](../../examples/plugins/spatiotemporal_subset/README.md) for a
+[subset demo](https://github.com/vrtulka23/h5jive/blob/main/examples/plugins/spatiotemporal_subset/README.md) for a
 reproducible source and export.
 
 Filesystem paths throughout H5Jive use the same text field with an attached
@@ -281,7 +335,7 @@ folder button. Typing remains available; the button opens the Files picker.
 For output paths, the picker chooses a folder and filename and returns to the
 calling tool before saving.
 
-## Add a plugin
+## Build a plugin
 
 Coding agents should also read the [plugin agent notes](https://github.com/vrtulka23/h5jive/blob/main/crates/h5jive/src/plugins/AGENTS.md)
 before editing the plugin registry or adding a module.
@@ -312,7 +366,7 @@ sample file. For example:
 
 > In H5Jive's Plugin Lab, add a plugin that computes the mean of the selected
 > numeric HDF5 dataset and shows the result beside its path. Use the existing
-> file and bounded region APIs; keep the code in `src/plugins`. Add a separate
+> file and bounded region APIs; keep the code in `crates/h5jive/src/plugins/`. Add a separate
 > DIPL schema and settings file, a central enabled switch, a tiny example in
 > `examples/`, and a test. Explain how to run the demo.
 

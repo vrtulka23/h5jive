@@ -1,0 +1,120 @@
+?descr "One repeatable GUI screenshot scene. Paths resolve from this file's directory."
+file str = ""
+  ?descr "HDF5 or NetCDF input file for inspector and Plugin Lab scenes; opened read-only by the screenshot runner. Dataset Browser scenes need no input file."
+
+file_b str = ""
+  ?descr "Optional second example file for Plugin Lab comparisons."
+
+workspace str = "inspector"
+  !options ["inspector", "plugin_lab", "dataset_browser"]
+
+plugin str = ""
+  !options ["", "path_comparison", "value_comparison", "dataset_manipulation", "spatiotemporal_subset", "dipl_data_pattern"]
+
+dataset_b str = ""
+  ?descr "Right-hand numeric dataset in file B for comparison or manipulation."
+
+operation str = "default"
+  ?descr "Read-only plugin preview or prepared manipulation form; no operation is written."
+  !options ["default", "difference", "ratio", "slice", "add", "subtract", "multiply", "divide"]
+
+source str = ""
+  ?descr "Registered source ID for Dataset Browser or the subset plugin. Indexed in memory without saving user caches."
+
+from_date str = ""
+through_date str = ""
+variables str = ""
+  ?descr "Comma-separated subset variable paths to select."
+
+expanded_paths str = ""
+  ?descr "Comma-separated object paths to expand in Plugin Lab path comparison or DIPL data pattern previews. Empty leaves rows collapsed."
+
+west float = -180.0 deg
+south float = -90.0 deg
+east float = 180.0 deg
+north float = 90.0 deg
+
+dataset str = ""
+  ?descr "Dataset object path, shared by both mirrored panes."
+
+output str = ""
+  ?descr "PNG destination. Existing images are replaced only after a successful capture."
+
+settings_file str = ""
+  ?descr "Optional comma-separated DIPL viewer override files, applied in order over runtime defaults without user preferences."
+
+width int = 2560 px
+  ?descr "Canvas width at 100% GUI scale. PNG width is this value times pixel_ratio."
+  !condition ({.} >= 800 px && {.} <= 4096 px)
+
+height int = 1440 px
+  ?descr "Canvas height at 100% GUI scale. PNG height is this value times pixel_ratio."
+  !condition ({.} >= 600 px && {.} <= 4096 px)
+
+pixel_ratio int = 1
+  ?descr "Output density multiplier. PNG dimensions are width and height times this ratio, independently of gui_scale."
+  !condition ({.} >= 1 && {.} <= 4)
+
+gui_scale float = 1.0
+  ?descr "GUI magnification independent of PNG dimensions: 1.5 renders text and controls at 150%. The logical layout is width and height divided by this scale."
+  !condition ({.} >= 0.5 && {.} <= 3)
+
+layout str = "single"
+  !options ["single", "mirror"]
+
+region str = "gui"
+  ?descr "Whole client GUI, a viewer pane, or one semantic region recorded by the UI."
+  !options ["gui", "view_a", "view_b", "viewer", "figure", "figure_legend", "details", "distribution", "update_banner", "help_popup", "coverage_popup"]
+
+sidebar_width int = 300 px
+  !condition ({.} >= 180 px && {.} <= 800 px)
+
+details_fraction float = 0.0
+  ?descr "Share of the sidebar given to details; 0 keeps the runtime default."
+  !condition ({.} >= 0 && {.} < 1)
+
+split_fraction float = 0.5
+  ?descr "Fraction of available mirrored viewer width used by pane A."
+  !condition ({.} >= 0.2 && {.} <= 0.8)
+
+details_tab str = ""
+  ?descr "Optional sidebar details tab for inspector scenes."
+  !options ["", "file", "attributes", "statistics", "distribution", "coordinates"]
+
+welcome bool = false
+  ?descr "Show the welcome page without loading a dataset."
+
+popup str = ""
+  ?descr "Optional help popup held open for the capture."
+  !options ["", "dip_overrides", "appearances"]
+
+file_drop bool = false
+  ?descr "Show the drag-and-drop file targets."
+
+pointer_fraction float = 0.25
+  ?descr "Horizontal pointer position used with file_drop, as a fraction of the client width."
+  !condition ({.} >= 0 && {.} <= 1)
+
+preview bool = false
+  ?descr "Open the spatiotemporal subset coverage preview automatically."
+
+update_tag str = ""
+  ?descr "Illustrative available release tag for the welcome update notice."
+
+update_version str = ""
+  ?descr "Optional display version; empty derives it from update_tag."
+
+update_url str = ""
+  ?descr "Release notes URL for the illustrative update notice."
+
+settle int = 1000 ms
+  ?descr "Continuous ready time after all required loads, refinements and animations finish."
+  !condition ({.} >= 100 ms && {.} <= 30000 ms)
+
+timeout int = 120 s
+  ?descr "Maximum time for loading, rendering, and writing this scene."
+  !condition ({.} >= 5 s && {.} <= 3600 s)
+
+pane_a : screenshot_pane
+
+pane_b : screenshot_pane

@@ -37,6 +37,13 @@ The Unix command puts a launcher in `~/.local/bin`; add that directory to
 its directory to the user `PATH`; open a new terminal to pick up the change.
 On macOS, the installer also creates `H5Jive.app` beside the bundled settings so
 the Dock and application switcher use the H5Jive icon.
+On Linux, the installer also registers a desktop entry at
+`${XDG_DATA_HOME:-~/.local/share}/applications/h5jive.desktop` and installs the
+H5Jive icon with it. H5Jive then appears in the application menu and can be
+pinned there. GUI launches from a terminal detach and return the shell prompt,
+so closing the terminal does not close the viewer. Explicit CLI modes such as
+`update`, `--inspect`, `--version`, `--help`, `--settings-help`, and
+`--screenshots` stay attached to the terminal.
 No administrator permission is needed for either installer. A specific release
 can be selected on macOS or Linux with:
 
@@ -64,8 +71,9 @@ completes after H5Jive exits.
 The **H5Jive** menu offers **Check for updates...** and installs an available
 release through the same installer. It also contains **About H5Jive**. H5Jive
 checks for updates once at startup by default and shows an available release at
-the top of the welcome page with an **Update now** button. Change the startup
-check or repository in `settings/user/overrides.dip`:
+the top of the welcome page in a wrapped, non-scrolling notice with a GitHub
+release-notes link and an **Update now** button. Change the startup check or
+repository in `settings/user/overrides.dip`:
 
 ```text
 viewer.application.update_check_on_startup = false
@@ -95,19 +103,62 @@ On Windows, download `install.ps1` as above and run:
 powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\h5jive-install.ps1" -Uninstall
 ```
 
-Uninstall removes the program and bundled libraries, removes the Windows user
-`PATH` entry, and retains `settings/user/` for a later reinstall.
+Uninstall removes the program, bundled libraries, launcher, and Linux
+application-menu entry, removes the Windows user `PATH` entry, and retains
+`settings/user/` for a later reinstall.
 
 The runtime DIPL project is composed with the preserved user project every time
 the application starts. Edit `settings/user/overrides.dip` to change existing
 values such as local dataset roots. Add new sources and formats under
 `settings/user/dataset/` and register them under `code[]` in
-`settings/user/DIPfile`. The
-[settings guide](settings-and-formats.md) explains both workflows.
+`settings/user/DIPfile`. See the [settings reference](settings-and-formats.md)
+and [Find data in the browser](dataset-browser.md) for both workflows.
+
+## Open files
+
+Use **Files** to enter a path or open a file picker, or pass one or two paths on
+the command line. Both file trees remain available in the sidebar, and clicking
+the file name under **File A** or **File B** opens the picker for that tab.
+
+You can also drag one local file at a time over the H5Jive window. Two drop
+panels appear: drop on the left for File A or on the right for File B. If File A
+is empty, a file dropped on B waits until A is loaded. Native file drops are
+supported on macOS, Windows, and Linux X11. The current window library does not
+deliver file-drop events on Wayland; use the file picker there. For an H5Jive
+window forwarded over SSH, the dropped path must exist on the remote machine;
+dragging a file that exists only on your local computer does not transfer its
+contents. See [File drops on Linux](#file-drops-on-linux) for display details.
+
+### Try the examples
+
+Installed releases include the general, metadata, satellite, climate, and
+Plugin Lab fixtures. Open them from **Files → Example files**. Single-file
+examples load into A and clear B; comparison examples fill both A and B.
+
+The bundled `examples/arrays/space_demo.hdf5` contains 1D–4D datasets. The
+bundled `examples/satellite/gome2_band3_20130106_gome.nc` contains a sample
+extracted from a real GOME-2 Level 1B product. Select
+`MODE_NADIR/BAND_3/OBSERVATIONS/radiance` and open the world map or globe to
+inspect its geolocated pixels. The sample retains all 625 scan lines, 32 ground
+pixels, four-corner bounds, scan direction, 64 radiance channels, per-pixel
+elapsed time, sub-satellite position, satellite altitude, and scanner and
+sun/satellite viewing angles. In the Globe view, click the compact
+**Satellite swath** bubble in the bottom-left corner of the figure to play the
+swath over time and inspect the real values while the satellite icon follows a
+compressed, presentable orbit. The globe stays interactive for rotation and
+zoom while the animation runs or is paused. See its
+[data attribution and licence](https://github.com/vrtulka23/h5jive/blob/main/examples/satellite/LICENSE.md).
+
+The bundled `examples/climate/tmmn_2025.nc` contains two consecutive full-CONUS
+days of GridMET daily minimum temperature. It preserves the packed `ushort`
+storage, scale factor, offset, fill values, and descending latitude, so it
+exercises both physical/stored value switching and fill handling. See its
+[data licence and citation](https://github.com/vrtulka23/h5jive/blob/main/examples/climate/LICENSE.md).
 
 ## Requirements
 
-Builds need Rust and Cargo, CMake, a C++ compiler, and the HDF5 C library. The
+Builds need Rust/Cargo 1.95 or newer, CMake, a C++ compiler, and the HDF5 and
+NetCDF C libraries. The
 SNT3 0.12.1 Rust binding uses the matching release SDK and rebuilds its HDF5
 adapter against the local HDF5. On macOS, the launch script uses the system
 graphics backend; Linux also needs a working graphics backend to run the app. On
@@ -116,7 +167,7 @@ Ubuntu 22.04, install build dependencies with:
 ```sh
 sudo apt-get update
 sudo apt-get install -y build-essential ca-certificates clang cmake curl git \
-  pkg-config libhdf5-dev libclang-dev libxcb1-dev libxrandr-dev \
+  pkg-config libhdf5-dev libnetcdf-dev libclang-dev libxcb1-dev libxrandr-dev \
   libdbus-1-dev libx11-dev libwayland-dev libegl-dev libxkbcommon-dev \
   libxkbcommon-x11-dev libgl1-mesa-dev libvulkan-dev
 ```
@@ -200,7 +251,7 @@ H5Jive also recognizes forwarded X11 from a loopback `DISPLAY` or an SSH
 session. In that mode it redraws on events instead of continuously, caps
 animation and job updates at 10 Hz by default, and avoids waiting for display
 synchronization when presenting frames. Set
-`viewer.graphics.forwarded_x11_redraw_hz` in `settings/user/overrides.dip` to
+`viewer.graphics.forwarded_x11_redraw_rate` in `settings/user/overrides.dip` to
 tune that cap between 1 and 60 Hz; lower values reduce traffic further on slow
 links. This keeps an idle forwarded window from generating traffic and reduces
 latency during interaction. Raw X11 forwarding is still sensitive to network
@@ -220,7 +271,7 @@ older binaries can report `incompatible_surface_backends: Backends(GL)` even
 with working Mesa llvmpipe. Upgrade or rebuild those binaries before repeating
 the software-rendering test. The display still needs EGL window support.
 
-## Build and launch
+## Build and launch from source
 
 From the repository root:
 
@@ -239,36 +290,5 @@ selected.
 available options. `SNT3_PREFIX` and `SNT3_BUILD_DIR` can select an external
 native SNT3 build. On Windows, source `scripts/stage-snt3-sdk.sh` from an MSYS2
 shell before Cargo to build the HDF5 adapter against the same shared HDF5 used by
-the rest of the application.
-You can also set or replace input file A and B from the **Files** menu while
-the viewer is running. Enter a path or click the folder icon to open the file
-picker. Both file trees remain available in the sidebar, where clicking the
-file name also opens the picker for that tab.
-You can also drag one local file at a time over the H5Jive window. Two drop panels appear:
-drop on the left for File A or on the right for File B. If File A is empty,
-a file dropped on B waits until A is loaded. Native file drops are supported
-on macOS, Windows, and Linux X11. The current window library does not deliver
-file-drop events on Wayland; use the file picker there.
-For an H5Jive window forwarded over SSH, the dropped path must exist on the
-remote machine; dragging a file that exists only on your local computer does
-not transfer its contents.
-
-## Try the examples
-
-Installed releases include the general, metadata, satellite, climate, and
-Plugin Lab fixtures. Open them from **Files → Example files**. Single-file
-examples load into A and clear B; comparison examples fill both A and B.
-
-The bundled `examples/arrays/space_demo.hdf5` contains 1D–4D datasets.
-The bundled `examples/satellite/gome2_band3_20130106_gome.nc` contains a
-sample extracted from a real GOME-2 Level 1B product. Select
-`MODE_NADIR/BAND_3/OBSERVATIONS/radiance` and open the world map or globe to
-inspect its geolocated pixels. The sample retains all 625 scan lines, 32 ground
-pixels, four-corner bounds, scan direction, and 64 radiance channels. See its
-[data attribution and licence](../../examples/satellite/LICENSE.md).
-
-The bundled `examples/climate/tmmn_2025.nc` contains two consecutive full-CONUS
-days of GridMET daily minimum temperature. It preserves the packed `ushort`
-storage, scale factor, offset, fill values, and descending latitude, so it
-exercises both physical/stored value switching and fill handling. See its
-[data licence and citation](../../examples/climate/LICENSE.md).
+the rest of the application. For workspace structure and validation commands,
+see [Architecture and development](development.md).

@@ -9,7 +9,7 @@ failed checks and incomplete coverage.
 
 | Target | Current coverage | Requirements and evidence |
 | --- | --- | --- |
-| CF 1.13 interpretation | Existing H5Jive workflows; 14 implemented requirements and 25 registered checks, with explicit capability limits | [Supported / partial / unsupported coverage and exact tests](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/cf-1.13) |
+| CF 1.13 interpretation | Existing H5Jive workflows; 16 implemented requirements and 68 registered checks, with explicit capability limits | [Supported / partial / unsupported coverage and exact tests](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/cf-1.13) |
 | HDF5 backend 1 | 11 scoped requirements for groups, links, supported datatypes, layouts/filters, typed attributes, guarded mutations, dimension scales, and copy safety | [HDF5 coverage, exact tests, and independent tool check](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/hdf5-backend-1) |
 | NetCDF model 1 | 8 scoped requirements for classic/offset/CDF-5/NetCDF-4 containers, classic and enhanced model reads, user-defined type boundaries, metadata edits, fill/packing, and copy guard | [NetCDF coverage, exact tests, and independent tool check](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/netcdf-model-1) |
 | Scientific numeric contract 1 | Seven implemented requirements for stored-space validity, exact integer masks, default fills, and physical export encoding | [Numeric contract and exact tests](https://github.com/vrtulka23/h5jive/tree/main/conformance/scientific/numeric) |
@@ -19,9 +19,12 @@ failed checks and incomplete coverage.
 CF conformance applies to files. H5Jive's product contract covers interpretation
 for workflows the application provides, rather than every construct CF permits.
 The coverage table explicitly separates tested backend behavior, tested GUI
-and export behavior with explicit capability limits, and features such as mesh decoding or projected-coordinate
-transformation that are not provided. Opening a raw array is not a claim that
-its scientific coordinate system has been interpreted.
+and export behavior with explicit capability limits, and features such as mesh
+decoding or unsupported projection transformations that are not provided. Map
+and globe geolocation converts supported CF Transverse Mercator/UTM projected
+grids to geographic coordinates; subset export does not reproject them.
+Opening a raw array is not a claim that its scientific coordinate system has
+been interpreted.
 
 A separate full-standard reference inventory retains 216 imported
 requirement/recommendation records and the delegated UGRID dependency. It is not

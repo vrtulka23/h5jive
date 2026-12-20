@@ -1,23 +1,31 @@
 # H5Jive Guide
 
-H5Jive is a native desktop application for exploring scientific datasets.
-It combines a navigable file tree, dataset details, and linked views for tables,
-profiles, 2D slices, 3D projections, and geolocated data.
+H5Jive is a native desktop application for exploring HDF5 and NetCDF data.
+This guide is organized around the task you want to complete: install or update
+the app, find products in a data repository, inspect values, visualize arrays,
+export results, or configure the viewer.
 
-Use this guide to install and run the application, inspect datasets, configure
-the viewer, or work on the Rust codebase. For project overview and current
-capabilities, see the [root README](https://github.com/vrtulka23/h5jive#readme).
-For generated Rust API documentation, run `cargo doc --workspace --open`.
-Sampling, aggregation, interpolation policy, visualization methods, and figure
-export are collected in [Methodologies](methodologies.md).
-Requirement inventories, implementation links, and executable verification are
-collected in [Conformance and scientific assurance](conformance.md).
+## Choose a task
 
-## At a glance
+| I want to... | Start here |
+| --- | --- |
+| Install, update, or launch H5Jive | [Getting started](getting-started.md) |
+| Find products in local repositories | [Find data in the browser](dataset-browser.md) |
+| Inspect a dataset, table, statistics, or metadata | [Explore a dataset](exploring-data.md) |
+| Plot a profile, slice, 3D volume, map, or globe | [Views and figures](views.md) |
+| Compare files, create datasets, or export subsets | [Plugin Lab](plugin-lab.md) |
+| Change themes, labels, shortcuts, or view defaults | [Settings reference](settings-and-formats.md) |
+| Diagnose a startup, graphics, or build problem | [Troubleshooting](troubleshooting.md) |
 
-- Open HDF5, NetCDF-4, and classic NetCDF files.
-- Inspect dataset shape, type, statistics, attributes, and coordinate axes.
-- Explore numeric arrays as tables, profiles, 2D slices, and 3D voxel previews.
-- Map datasets with CF style latitude and longitude coordinates, including
-  pixel footprints when coordinate bounds are available.
-- Customize the interface and view defaults through DIPL settings.
+## Reference and project
+
+- [Methodologies](methodologies.md) explains numeric interpretation, coordinates,
+  sampling, aggregation, interpolation policy, color mapping, and figure export.
+- [Conformance and scientific assurance](conformance.md) links versioned
+  requirements, implementation evidence, and named regression tests.
+- [Architecture and development](development.md) describes the Rust workspace,
+  build checks, and internal module boundaries.
+- The [root README](https://github.com/vrtulka23/h5jive#readme) gives the project
+  overview, release download links, and source build commands.
+
+Generated Rust API documentation is available with `cargo doc --workspace --open`.

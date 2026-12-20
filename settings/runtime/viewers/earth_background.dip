@@ -1,0 +1,14 @@
+# Optional local or on-request downloaded high-resolution Earth background.
+enabled bool = true
+
+path str = ""
+
+download_url str = "https://naciscdn.org/naturalearth/10m/raster/NE2_HR_LC_SR_W_DR.zip"
+
+max_width int = 8192
+
+map_zoom float = 8.0
+
+globe_zoom float = 2.0
+
+detail_buffer float = 0.25

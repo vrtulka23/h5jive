@@ -2,9 +2,10 @@
 
 Each `.dip` file defines one `dataset_formats[...]` mission or collection class.
 A format describes observation and coordinate layout, bounds, optional
-`time_coordinate`, and scan direction flags or group names. A class with more
-than one group arrangement can declare `layouts[]` entries, each selected by a
-filename glob. The schema is
+`time_coordinate`, scan direction flags or group names, and an optional
+`satellite` mapping for Globe swath animation. A class with more than one group
+arrangement can declare `layouts[]` entries, each selected by a filename glob.
+The schema is
 [`schemas/dataset_format.dip`](../../schemas/dataset_format.dip).
 
 The parent [dataset metadata](../README.md) links these formats to repository
@@ -29,6 +30,26 @@ record their axes and time names for the Dataset Browser and subset selection.
 The GOME Level-1B rule also describes forward and backward scans by ancestor
 group name; any format may use the same schema fields or a pixel flag in a
 sibling group.
+
+The bundled GOME-2 rule also maps `delta_time` from `OBSERVATIONS` and
+sub-satellite latitude/longitude, altitude, scanner angle, and solar and
+satellite zenith/azimuth angles from `GEODATA`, using angle sample index `1`.
+The Sentinel-5P TROPOMI rule maps `delta_time` from the observation group and
+scanline-level sub-satellite latitude/longitude and altitude from the coordinate
+group, plus full-swath solar and viewing zenith/azimuth angles; the product has
+no scanner-angle variable.
+
+Satellite geometry arrays may match the observation's spatial shape, provide one
+value per scanline, or provide one value per column. Per-scanline and per-column
+values are broadcast to the displayed pixels by the data-source reader. Elapsed
+time uses the leading unit token of the configured variable's `units` attribute
+for conversion to seconds, including CF-style `since` strings and millisecond or
+microsecond units.
+
+The `satellite` block names only product variables and optional root time
+attributes; H5Jive resolves the paths relative to the selected band group and
+keeps the animation's orbit distance illustrative while displaying the real
+stored readouts.
 
 These rules use the product filename when the file does not carry matching root
 identity attributes. They apply to numeric observation arrays whose latitude

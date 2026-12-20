@@ -20,6 +20,13 @@
       "sha256": "1b8af2d85f542654435007e117b069dd8914dd33bc5f7fd09b38257c77d55bd5",
       "retrieved": "2026-12-14",
       "version": "NetCDF-C documentation 4.10.1 (snapshot)"
+    },
+    {
+      "path": "conformance/standards/cf-1.13/reference/tmerc-proj-9.8.1.csv",
+      "url": "https://proj.org/en/9.8/operations/projections/tmerc.html",
+      "sha256": "d0da0d93048abf432f44c4adbdce739f5de13d160e62ea20b2c1f9ec05993ed6",
+      "retrieved": "2026-12-16",
+      "version": "Independent numeric reference generated with pyproj 3.8.0 and PROJ 9.8.1 (+algo=poder_engsager, WGS84)"
     }
   ],
   "requirements": [
@@ -149,6 +156,37 @@
       ]
     },
     {
+      "id": "H5-CF-COORD-003",
+      "level": "required",
+      "statement": "Interpret CF grid_mapping projected CRS metadata for Transverse Mercator and UTM grids, transforming projected x/y coordinates to geographic positions for map and globe views. Preserve spatial dimension identities, prefer declared interval bounds, require opt-in for inferred footprints, retain gaps during display sampling, and validate projection and globe-background geometry against named reference tests.",
+      "status": "implemented",
+      "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#grid-mappings-and-projections",
+      "implementation": [
+        "crates/data-source/src/crs.rs",
+        "crates/data-source/src/geolocation.rs",
+        "crates/h5jive/src/core/geospatial.rs",
+        "crates/h5jive/src/core/model.rs",
+        "crates/h5jive/src/app/inspector/views/globe/mod.rs",
+        "crates/data-source/Cargo.toml",
+        "crates/h5jive/src/core/geographic_projection.rs",
+        "crates/h5jive/src/rendering/earth.rs",
+        "crates/h5jive/src/rendering/textures.rs",
+        "crates/h5jive/src/app/geo_texture.rs"
+      ],
+      "checks": [
+        "projected-grid-mapping",
+        "projected-map-loading",
+        "projected-crs-rejection",
+        "geospatial-dateline-fit",
+        "globe-detail-coverage",
+        "projected-map-geometry",
+        "projection-reference-accuracy",
+        "globe-background-alignment",
+        "geospatial-global-fit",
+        "earth-background-cache-identity"
+      ]
+    },
+    {
       "id": "H5-CF-EDIT-001",
       "level": "required",
       "statement": "Bounds editing checks numeric type, dimension identities, two endpoints for 1D axes, and at least three vertices for multidimensional coordinates.",
@@ -166,7 +204,7 @@
     {
       "id": "H5-CF-VIEW-001",
       "level": "required",
-      "statement": "Preserve exact missingness through every supported GUI consumer, including packed-fill collisions and 64-bit integer markers.",
+      "statement": "Preserve exact missingness through every supported GUI consumer, including packed-fill collisions and 64-bit integer markers. Profile source-window refinement preserves physical decoding and missing masks; profile navigation stays within the full domain and does not apply other views' value filters.",
       "status": "implemented",
       "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#missing-data",
       "implementation": [
@@ -179,15 +217,24 @@
         "crates/h5jive/src/core/volume.rs",
         "crates/h5jive/src/core/geospatial.rs",
         "crates/h5jive/src/core/map_plane_cache.rs",
-        "crates/h5jive/src/app/views/data.rs",
-        "crates/h5jive/src/app/views/data_edit.rs",
-        "crates/h5jive/src/app/views/slice2d/mod.rs"
+        "crates/h5jive/src/app/inspector/views/data.rs",
+        "crates/h5jive/src/app/inspector/views/data_edit.rs",
+        "crates/h5jive/src/app/inspector/views/slice2d/mod.rs",
+        "crates/h5jive/src/app/inspector/views/geospatial.rs",
+        "crates/h5jive/src/core/profile_view.rs",
+        "crates/h5jive/src/app/inspector/jobs.rs",
+        "crates/h5jive/src/app/inspector/views/profiles.rs"
       ],
       "checks": [
         "gui-packing",
         "gui-integers",
         "gui-aggregation",
-        "gui-cache"
+        "gui-cache",
+        "gui-geospatial-colors",
+        "gui-profile-window",
+        "gui-profile-bounds",
+        "gui-profile-mouse",
+        "gui-profile-cache"
       ]
     },
     {
@@ -255,6 +302,114 @@
       ],
       "checks": [
         "placeholder-standard-name"
+      ]
+    },
+    {
+      "id": "H5-CF-VIEW-002",
+      "level": "required",
+      "statement": "Supported inspector figures preserve available dataset long_name and units in value labels, including exported figures, append discovered coordinate units to 2D/profile axis names, expose dataset labels in tree tooltips, and append available units to ordinary numeric hover values without changing displayed number text or special-value labels. Table-cell, 2D-slice, 3D-voxel, map, globe, and Dataset value comparison hover values use a shared structured layout with an optional sample-class heading, Value, optional Unit, coordinate or position lines with cached coordinate values when available, and plugin-specific detail lines; special-value labels omit units. Coordinate values in table labels, plot ticks, 3D axes, and hover lines appear in parentheses only when they differ from the source index; an identity coordinate displays as the index alone, except that a hover coordinate line with a non-unity physical unit keeps the value and unit. Missing, blank, and unity (1) units are treated as absent across value labels, hover Unit lines, coordinate units, colorbar details, and comparison details. Missing long names fall back to Data values. Label preferences, wrapping, pane changes, and reloads do not change samples or claim unit conversion or validation. Figure data-value tooltips in 2D slices, 3D volumes, maps, globes, and the Dataset value comparison plugin wait for viewer.labels.hover_tooltip_delay (default 250 ms, schema range 0-2000; 0 is immediate) after the pointer enters the figure, update visible content without restarting the delay while movement stays within the figure, and reset when the pointer leaves or interaction begins; metadata, control, and status tooltips remain immediate. 3D hover reports the outermost visible voxel using renderer-consistent ray traversal, source sample indexes, and masked source values; clicks, camera interaction, stale rasters, and exports suppress hover details. Interactive dimension controls use coordinate names without long names or units; source coordinate long names and units remain available in control hover tooltips independently of figure label preferences and Tutorial tips. 3D scene axes use short coordinate names with X/Y/Z prefixes, including rendered figure exports; full coordinate metadata remains available in hover details and value badges retain dataset units. 3D tick annotations point inward in screen space on all axes with a camera- and thickness-independent length; tick text stays immediately on the exterior side of its projected axis for centered and cropped volumes, including long-thin perspective projections without sliding to the opposite silhouette edge, and tick labels relax outward so origin and crowded tick labels clear each other and axis names; all scene axes share the camera-facing corner of the visible volume as their origin and flip to the user-facing side as the view rotates, so the shared origin can carry the minimum or maximum bound of an axis depending on rotation, while edge-on planar axes keep the preferred camera-facing bound, and scene axes are composited above the volume raster so they remain visible; axis-name rectangles clear all tick-label rectangles and previously placed axis names. Figure colorbars in the 2D slice, 3D projection, map, and globe views expose three mutually exclusive range modes above the bar - Auto, Quart, and Custom - with standard control padding before the bar and its Vmax/Vmin labels, and the vertical bar and lower numeric limit align to the bottom of the figure in every view, including 3D. Auto uses the data-derived range and retains finite constant ranges as a solid middle-color bar with one exact value label rather than reporting missing data, in both linear and positive logarithmic modes; 2D heatmap scales apply display-only centered padding to constant ranges so the rendered value matches that midpoint without changing the reported range, samples, or statistics. Quart uses whole-dataset Q1-Q3 from the same cached statistics analysis as the Statistics and Distribution tabs without loading statistics separately, falling back temporarily to Auto while quartiles are pending, missing, not strictly increasing (including constant Q1/Q3), or unusable on the selected scale; Custom opens the exact Vmin/Vmax editor and is also selected by dragging a colorbar handle, seeding centered bounds when opened from a constant range. Switching Linear/Log resets the colorbar range mode to Auto; changing, reloading, or clearing the dataset resets every figure colorbar to Auto; range controls and handles are interactive-only and omitted from exports, and range modes and logarithmic spacing change presentation only, not samples or derived statistics. The Dataset value comparison plugin uses the primary (left) dataset's coordinate names, coordinate values, coordinate units, long name, and units; offers Physical/Stored when either input declares CF packing, initialized from viewer.data.value_encoding; provides zoom, Linear/Log, and the same Auto/Quart/Custom colorbar modes; uses a symmetric-around-zero Auto range for Left - Right, the finite result range for Left / Right, and positive finite results on a logarithmic scale; computes Quart Q1-Q3 from finite comparison preview results rather than the Statistics cache; and reports a shared result unit for Left - Right only when both inputs have the same physical unit, with dimensionless ratios. The shared DIPL preference viewer.views.slice_2d.range_mode accepts auto, quart, and fixed.",
+      "status": "implemented",
+      "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#long-name",
+      "implementation": [
+        "crates/h5jive/src/app/inspector/labels.rs",
+        "crates/h5jive/src/app/inspector/data_toolkit.rs",
+        "crates/h5jive/src/app.rs",
+        "crates/h5jive/src/app/settings.rs",
+        "crates/h5jive/src/app/view_state.rs",
+        "crates/h5jive/src/app/lifecycle.rs",
+        "crates/h5jive/src/app/inspector/jobs.rs",
+        "crates/h5jive/src/app/inspector/details/statistics.rs",
+        "crates/h5jive/src/app/inspector/details/distribution.rs",
+        "crates/h5jive/src/app/shell/ui.rs",
+        "crates/h5jive/src/app/shell/ui/controls.rs",
+        "crates/h5jive/src/app/shell/ui_style.rs",
+        "crates/h5jive/src/app/shell/tutorial_tips.rs",
+        "crates/h5jive/src/app/inspector/views/colorbar.rs",
+        "crates/h5jive/src/app/inspector/views/figure_chrome.rs",
+        "crates/h5jive/src/app/inspector/details/coordinates.rs",
+        "crates/h5jive/src/app/inspector/views/profiles.rs",
+        "crates/h5jive/src/app/inspector/views/data_edit.rs",
+        "crates/h5jive/src/app/inspector/views/slice2d/mod.rs",
+        "crates/h5jive/src/app/inspector/views/world_map/mod.rs",
+        "crates/h5jive/src/app/inspector/views/globe/mod.rs",
+        "crates/h5jive/src/app/inspector/views/geo_figure.rs",
+        "crates/h5jive/src/plugins/mod.rs",
+        "crates/h5jive/src/plugins/value_comparison.rs",
+        "crates/h5jive/src/rendering/volume.rs",
+        "crates/h5jive/src/app/volume_raycast.rs",
+        "crates/h5jive/src/app/inspector/views/spatial3d/mod.rs",
+        "crates/h5jive/src/app/inspector/views/data.rs",
+        "crates/h5jive/src/app/inspector/views/spatial3d/controls.rs",
+        "crates/h5jive/src/app/inspector/views/geospatial.rs",
+        "crates/h5jive/src/app/inspector/views/spatial3d/rendering.rs",
+        "crates/h5jive/src/core/data_toolkit.rs",
+        "crates/h5jive/src/app/shell/ui/plot.rs",
+        "crates/h5jive/src/app/value_visibility.rs",
+        "settings/runtime/schemas/viewer.dip",
+        "settings/runtime/schemas/views/slice_2d.dip"
+      ],
+      "checks": [
+        "gui-dataset-labels",
+        "gui-hover-value-layout",
+        "gui-geo-hover-layout",
+        "gui-value-comparison-hover",
+        "gui-value-comparison-metadata",
+        "gui-value-comparison-encoding",
+        "gui-value-comparison-ranges",
+        "gui-value-comparison-visibility-rail",
+        "gui-unity-units",
+        "gui-coordinate-index-labels",
+        "gui-hover-tooltip-delay",
+        "gui-hover-tooltip-delay-settings",
+        "gui-label-panes",
+        "gui-netcdf-labels",
+        "gui-label-wrapping",
+        "gui-tree-labels",
+        "gui-export-labels",
+        "gui-voxel-hover",
+        "gui-voxel-hover-coordinates",
+        "gui-voxel-hover-interaction",
+        "gui-coordinate-controls",
+        "gui-3d-inward-ticks",
+        "gui-3d-tick-label-sides",
+        "gui-3d-shared-origin",
+        "gui-3d-label-relaxation",
+        "gui-3d-axis-name-spacing",
+        "gui-colorbar-range-modes",
+        "gui-colorbar-constant-range",
+        "gui-colorbar-layout",
+        "gui-colorbar-statistics-reuse",
+        "gui-colorbar-range-reset",
+        "gui-colorbar-range-settings"
+      ]
+    },
+    {
+      "id": "H5-CF-VIEW-003",
+      "level": "required",
+      "statement": "Globe satellite swath animation is available when a DIPL mapping resolves the required numeric geometry and time variables. Required and optional geometry arrays may match the observation's spatial shape, store one value per scanline, or store one value per column; scanline and column arrays are broadcast to pixels, and optional angles may carry a trailing sample dimension selected by angle_sample_index. The reader interprets the leading unit token of elapsed-time CF-style units, including milliseconds, microseconds, minutes, hours, and days, and converts elapsed time to seconds for playback and UTC timestamps. It reads bounded tiles, excludes fill, non-finite, out-of-range latitude, and non-positive altitude samples, preserves real scanline, pixel, elapsed-time, position, altitude, and angle values with declared units, orders playback by real elapsed time, uses deterministic uniform reservoir sampling when the valid sample count exceeds the configured budget, and selects the nearest stored sample without interpolation. Playback runs through the swath once and stops at the end by default, with an opt-in Loop checkbox in the bubble that persists viewer.views.globe.satellite_loop; playback duration, sample budget, icon size, and illustrative orbit radius are configurable under viewer.views.globe; the satellite icon uses a compressed illustrative radius rather than true altitude scale while real altitude and angles remain in the readout. Blank and unity units are omitted, far-side icons are dimmed, the orbit trail, scan ray, satellite icon, and pixel target use paired dark/light contrast rendering so they remain visible over any colormap, no second readout follows the moving satellite, dataset changes, reloads, and clears invalidate the track and cancel loading, the collapsed bottom-left Satellite swath badge expands on click into a compact semi-transparent bubble that stays inside the figure and captures pointer input for its controls, the globe remains interactive while playback runs or is paused without dismissing the bubble, and interactive bubble and overlay controls are omitted from figure exports.",
+      "status": "implemented",
+      "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#time-coordinate",
+      "implementation": [
+        "crates/data-source/src/satellite.rs",
+        "crates/data-source/src/geolocation.rs",
+        "crates/h5jive/src/core/satellite.rs",
+        "crates/h5jive/src/app/inspector/views/globe/satellite.rs",
+        "crates/h5jive/src/app/inspector/views/globe/mod.rs",
+        "crates/h5jive/src/app/settings.rs",
+        "crates/h5jive/src/app/view_state.rs",
+        "settings/runtime/schemas/dataset_format.dip",
+        "settings/runtime/dataset/formats/gome2_l1b.dip",
+        "settings/runtime/dataset/formats/s5p_tropomi.dip",
+        "settings/runtime/schemas/views/globe.dip",
+        "settings/runtime/viewers/globe.dip"
+      ],
+      "checks": [
+        "satellite-layouts-and-time-units",
+        "gome2-satellite-geometry",
+        "gui-globe-satellite-overlay",
+        "gui-globe-satellite-playback",
+        "gui-globe-satellite-reset",
+        "gui-globe-satellite-settings"
       ]
     }
   ],
@@ -411,6 +566,51 @@
       ],
       "test_files": [
         "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "projected-grid-mapping",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_projected_",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_projected_grid_mapping_geolocates_transverse_mercator_axes",
+        "cf_projected_geolocation_normalizes_units_and_rejects_unsupported_crs",
+        "cf_projected_axes_follow_dimension_identity_in_both_spatial_orders",
+        "cf_projected_axes_reject_unrelated_equal_length_dimensions",
+        "cf_projected_bounds_require_coordinate_dimension_identity"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "projected-map-loading",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::world_map::data::tests::projected_utm_grid_geolocates_derives_footprints_and_aggregates_on_map",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::world_map::data::tests::projected_utm_grid_geolocates_derives_footprints_and_aggregates_on_map"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/world_map/data.rs"
       ]
     },
     {
@@ -806,6 +1006,1054 @@
         "conformance/independent/ioos/run.py",
         "conformance/independent/ioos/requirements.txt",
         "crates/data-source/examples/cf_export_fixtures.rs"
+      ]
+    },
+    {
+      "id": "gui-geospatial-colors",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::geospatial::tests::geospatial_observation_colors_preserve_explicit_special_classes",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::geospatial::tests::geospatial_observation_colors_preserve_explicit_special_classes"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/geospatial.rs"
+      ]
+    },
+    {
+      "id": "gui-dataset-labels",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::labels::tests::dataset_labels_show_long_name_units_and_axis_units_without_changing_values",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::labels::tests::dataset_labels_show_long_name_units_and_axis_units_without_changing_values"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/labels.rs"
+      ]
+    },
+    {
+      "id": "gui-hover-value-layout",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::labels::tests::hover_value_tooltip_renders_a_consistent_structured_layout",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::labels::tests::hover_value_tooltip_renders_a_consistent_structured_layout"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/labels.rs"
+      ]
+    },
+    {
+      "id": "gui-geo-hover-layout",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::geo_figure::tests::geo_nearest_tooltip_uses_the_shared_hover_layout",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::geo_figure::tests::geo_nearest_tooltip_uses_the_shared_hover_layout"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/geo_figure.rs"
+      ]
+    },
+    {
+      "id": "gui-value-comparison-hover",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::plugins::value_comparison::tests::comparison_hover_tooltip_uses_the_shared_structured_layout",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::plugins::value_comparison::tests::comparison_hover_tooltip_uses_the_shared_structured_layout"
+      ],
+      "test_files": [
+        "crates/h5jive/src/plugins/value_comparison.rs"
+      ]
+    },
+    {
+      "id": "gui-value-comparison-metadata",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::plugins::value_comparison::tests::comparison_uses_primary_coordinate_value_and_unit_metadata",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::plugins::value_comparison::tests::comparison_uses_primary_coordinate_value_and_unit_metadata"
+      ],
+      "test_files": [
+        "crates/h5jive/src/plugins/value_comparison.rs"
+      ]
+    },
+    {
+      "id": "gui-value-comparison-encoding",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::plugins::value_comparison::tests::comparison_physical_and_stored_modes_use_packed_values",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::plugins::value_comparison::tests::comparison_physical_and_stored_modes_use_packed_values"
+      ],
+      "test_files": [
+        "crates/h5jive/src/plugins/value_comparison.rs"
+      ]
+    },
+    {
+      "id": "gui-value-comparison-ranges",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::plugins::value_comparison::tests::comparison_auto_quartile_ranges_and_result_units",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::plugins::value_comparison::tests::comparison_auto_quartile_ranges_and_result_units"
+      ],
+      "test_files": [
+        "crates/h5jive/src/plugins/value_comparison.rs"
+      ]
+    },
+    {
+      "id": "gui-value-comparison-visibility-rail",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::value_visibility::tests::comparison_visibility_controls_stay_anchored_in_the_right_rail",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::value_visibility::tests::comparison_visibility_controls_stay_anchored_in_the_right_rail"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/value_visibility.rs"
+      ]
+    },
+    {
+      "id": "gui-unity-units",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::labels::tests::unity_units_are_treated_as_no_unit_everywhere",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::labels::tests::unity_units_are_treated_as_no_unit_everywhere"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/labels.rs",
+        "crates/h5jive/src/app/inspector/views/colorbar.rs"
+      ]
+    },
+    {
+      "id": "gui-coordinate-index-labels",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::labels::tests::coordinate_labels_omit_values_equal_to_the_index",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::labels::tests::coordinate_labels_omit_values_equal_to_the_index"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/labels.rs",
+        "crates/h5jive/src/app/inspector/data_toolkit.rs"
+      ]
+    },
+    {
+      "id": "gui-hover-tooltip-delay",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::shell::tutorial_tips::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::shell::tutorial_tips::tests::hover_tip_waits_for_the_configured_delay",
+        "app::shell::tutorial_tips::tests::hover_tip_resets_when_the_pointer_leaves_the_figure",
+        "app::shell::tutorial_tips::tests::zero_delay_shows_the_hover_tip_immediately"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/shell/tutorial_tips.rs"
+      ]
+    },
+    {
+      "id": "gui-hover-tooltip-delay-settings",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "hover_tooltip_delay",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::settings::settings_tests::hover_tooltip_delay_defaults_to_250_ms",
+        "app::tests::viewer_schema_bounds_hover_tooltip_delay"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/settings.rs",
+        "crates/h5jive/src/app/tests.rs"
+      ]
+    },
+    {
+      "id": "gui-label-panes",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::labels::tests::label_metadata_stays_with_each_pane_and_refreshes_on_reload",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::labels::tests::label_metadata_stays_with_each_pane_and_refreshes_on_reload"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/labels.rs"
+      ]
+    },
+    {
+      "id": "gui-netcdf-labels",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::labels::tests::real_netcdf_labels_preserve_declared_units_and_missing_metadata_has_a_fallback",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::labels::tests::real_netcdf_labels_preserve_declared_units_and_missing_metadata_has_a_fallback"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/labels.rs"
+      ]
+    },
+    {
+      "id": "gui-label-wrapping",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::labels::tests::wrapped_figure_labels_keep_all_long_name_and_unit_characters",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::labels::tests::wrapped_figure_labels_keep_all_long_name_and_unit_characters"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/labels.rs"
+      ]
+    },
+    {
+      "id": "gui-tree-labels",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::labels::tests::dataset_tree_hover_shows_metadata_without_tutorial_tips",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::labels::tests::dataset_tree_hover_shows_metadata_without_tutorial_tips"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/labels.rs"
+      ]
+    },
+    {
+      "id": "gui-export-labels",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::colorbar::tests::exported_colorbar_uses_long_name_and_units_without_a_log_suffix",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::colorbar::tests::exported_colorbar_uses_long_name_and_units_without_a_log_suffix"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/colorbar.rs"
+      ]
+    },
+    {
+      "id": "gui-voxel-hover",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "rendering::volume::tests::hover_picks_outermost_visible_voxel_and_respects_opacity_and_special_filters",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "rendering::volume::tests::hover_picks_outermost_visible_voxel_and_respects_opacity_and_special_filters"
+      ],
+      "test_files": [
+        "crates/h5jive/src/rendering/volume.rs"
+      ]
+    },
+    {
+      "id": "gui-voxel-hover-coordinates",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "rendering::volume::tests::hover_picking_tracks_camera_remapping_pins_and_sampled_source_positions",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "rendering::volume::tests::hover_picking_tracks_camera_remapping_pins_and_sampled_source_positions"
+      ],
+      "test_files": [
+        "crates/h5jive/src/rendering/volume.rs"
+      ]
+    },
+    {
+      "id": "gui-voxel-hover-interaction",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spatial3d::tests::voxel_tooltip_hides_immediately_on_click_and_during_rotation_or_translation",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spatial3d::tests::voxel_tooltip_hides_immediately_on_click_and_during_rotation_or_translation"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spatial3d/tests.rs"
+      ]
+    },
+    {
+      "id": "projected-crs-rejection",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "crs::tests::rejects_non_wgs84_datums_and_non_metre_degree_wkt",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "crs::tests::rejects_non_wgs84_datums_and_non_metre_degree_wkt"
+      ],
+      "test_files": [
+        "crates/data-source/src/crs.rs"
+      ]
+    },
+    {
+      "id": "geospatial-dateline-fit",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::geospatial::cell_tests::flat_map_fit_keeps_dateline_samples_and_footprints_visible",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::geospatial::cell_tests::flat_map_fit_keeps_dateline_samples_and_footprints_visible"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/geospatial.rs"
+      ]
+    },
+    {
+      "id": "globe-detail-coverage",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::globe::centering_tests::close_zoom_texture_mesh_covers_the_entire_detail_window",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::globe::centering_tests::close_zoom_texture_mesh_covers_the_entire_detail_window"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/globe/mod.rs"
+      ]
+    },
+    {
+      "id": "projected-map-geometry",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::world_map::data::tests::projected_",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::world_map::data::tests::projected_spatial_orders_and_explicit_gapped_bounds_preserve_locations",
+        "app::inspector::views::world_map::data::tests::projected_footprint_deduction_requires_explicit_opt_in",
+        "app::inspector::views::world_map::data::tests::projected_utm_grid_geolocates_derives_footprints_and_aggregates_on_map"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/world_map/data.rs"
+      ]
+    },
+    {
+      "id": "projection-reference-accuracy",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "crs::tests::transverse_mercator_",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "crs::tests::transverse_mercator_matches_independent_proj_9_8_1_references",
+        "crs::tests::transverse_mercator_rejects_out_of_domain_and_invalid_parameters",
+        "crs::tests::transverse_mercator_forward_inverse_round_trip"
+      ],
+      "test_files": [
+        "crates/data-source/src/crs.rs"
+      ]
+    },
+    {
+      "id": "globe-background-alignment",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::globe::centering_tests::globe_texture_interpolation_stays_within_physical_pixel_error",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::globe::centering_tests::globe_texture_interpolation_stays_within_physical_pixel_error"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/globe/mod.rs"
+      ]
+    },
+    {
+      "id": "geospatial-global-fit",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::geospatial::cell_tests::global_and_antipodal_extents_remain_fittable",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::geospatial::cell_tests::global_and_antipodal_extents_remain_fittable"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/geospatial.rs"
+      ]
+    },
+    {
+      "id": "earth-background-cache-identity",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::geo_texture::tests::earth_background_cache_identity_includes_host_directory_and_query",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::geo_texture::tests::earth_background_cache_identity_includes_host_directory_and_query"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/geo_texture.rs"
+      ]
+    },
+    {
+      "id": "gui-coordinate-controls",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::labels::tests::gridmet_controls_use_coordinate_names_and_keep_full_metadata_on_hover",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::labels::tests::gridmet_controls_use_coordinate_names_and_keep_full_metadata_on_hover"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/labels.rs"
+      ]
+    },
+    {
+      "id": "gui-3d-inward-ticks",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spatial3d::tests::ticks_stay_visible_and_inward_on_all_axes_for_thin_and_rotated_volumes",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spatial3d::tests::ticks_stay_visible_and_inward_on_all_axes_for_thin_and_rotated_volumes"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spatial3d/tests.rs"
+      ]
+    },
+    {
+      "id": "gui-3d-axis-name-spacing",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spatial3d::tests::axis_names_clear_all_measured_tick_labels_and_other_axis_names",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spatial3d::tests::axis_names_clear_all_measured_tick_labels_and_other_axis_names"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spatial3d/tests.rs"
+      ]
+    },
+    {
+      "id": "gui-3d-tick-label-sides",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spatial3d::tests::tick_labels_stay_on_the_exterior_side_of_their_axes",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spatial3d::tests::tick_labels_stay_on_the_exterior_side_of_their_axes"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spatial3d/tests.rs"
+      ]
+    },
+    {
+      "id": "gui-3d-shared-origin",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spatial3d::tests::volume_axes_share_the_user_facing_origin_after_rotation",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spatial3d::tests::volume_axes_share_the_user_facing_origin_after_rotation"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spatial3d/tests.rs"
+      ]
+    },
+    {
+      "id": "gui-3d-label-relaxation",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spatial3d::tests::shared_origin_tick_labels_relax_without_overlapping",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spatial3d::tests::shared_origin_tick_labels_relax_without_overlapping"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spatial3d/tests.rs"
+      ]
+    },
+    {
+      "id": "gui-profile-window",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::cf_conformance::tests::profile_zoom_window_recovers_native_samples_and_preserves_cf_masks",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::cf_conformance::tests::profile_zoom_window_recovers_native_samples_and_preserves_cf_masks"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "gui-profile-bounds",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::profile_view::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::profile_view::tests::profile_zoom_keeps_pointer_anchor_and_clamps_to_full_domain",
+        "core::profile_view::tests::profile_pan_and_box_zoom_stay_within_domain",
+        "core::profile_view::tests::profile_source_window_preserves_boundary_samples"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/profile_view.rs"
+      ]
+    },
+    {
+      "id": "gui-profile-mouse",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::tests::profile_mouse_navigation_zooms_pans_selects_and_bounds_the_domain",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::tests::profile_mouse_navigation_zooms_pans_selects_and_bounds_the_domain"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/tests.rs"
+      ]
+    },
+    {
+      "id": "gui-profile-cache",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::shell::layout::dual_view_tests::profile_navigation_preserves_full_cache_and_ignores_shared_value_filters",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::shell::layout::dual_view_tests::profile_navigation_preserves_full_cache_and_ignores_shared_value_filters"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/shell/layout.rs"
+      ]
+    },
+    {
+      "id": "gui-colorbar-range-modes",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::colorbar::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::colorbar::tests::colorbar_range_buttons_select_auto_quartile_and_custom",
+        "app::inspector::views::colorbar::tests::quartile_color_range_uses_q1_q3_and_falls_back_while_pending",
+        "app::inspector::views::colorbar::tests::switching_linear_and_log_resets_fixed_colorbar_limits",
+        "app::inspector::views::colorbar::tests::colorbar_handles_drag_independently_and_scale_the_colormap",
+        "app::inspector::views::colorbar::tests::auto_reset_restores_the_data_range_after_fixed_settings"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/colorbar.rs"
+      ]
+    },
+    {
+      "id": "gui-colorbar-constant-range",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "constant_color",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::colorbar::tests::constant_colorbar_range_stays_visible_in_linear_and_log_modes",
+        "app::shell::ui::plot::tests::constant_color_scale_maps_constant_heatmaps_to_the_midpoint",
+        "core::data_toolkit::tests::constant_color_range_maps_to_midpoint_and_seeds_centered_editor",
+        "rendering::volume::tests::constant_color_volume_scale_keeps_middle_color_and_range"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/colorbar.rs",
+        "crates/h5jive/src/app/shell/ui/plot.rs",
+        "crates/h5jive/src/core/data_toolkit.rs",
+        "crates/h5jive/src/rendering/volume.rs"
+      ]
+    },
+    {
+      "id": "gui-colorbar-layout",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::colorbar::tests::colorbar_controls_keep_padding_and_align_with_the_figure_bottom",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::colorbar::tests::colorbar_controls_keep_padding_and_align_with_the_figure_bottom"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/colorbar.rs"
+      ]
+    },
+    {
+      "id": "gui-colorbar-statistics-reuse",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::shell::layout::dual_view_tests::quartile_",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::shell::layout::dual_view_tests::quartile_range_reuses_the_shared_statistics_cache",
+        "app::shell::layout::dual_view_tests::quartile_cache_isolates_dual_selections_and_invalidates"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/shell/layout.rs"
+      ]
+    },
+    {
+      "id": "gui-colorbar-range-reset",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "colorbar_ranges_to_auto",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::shell::layout::dual_view_tests::changing_dataset_resets_all_colorbar_ranges_to_auto",
+        "app::shell::layout::dual_view_tests::reloading_or_clearing_the_dataset_resets_colorbar_ranges_to_auto"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/shell/layout.rs"
+      ]
+    },
+    {
+      "id": "gui-colorbar-range-settings",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::settings::package_tests::colorbar_range_mode_accepts_quart_via_dipl",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::settings::package_tests::colorbar_range_mode_accepts_quart_via_dipl"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/settings.rs"
+      ]
+    },
+    {
+      "id": "satellite-layouts-and-time-units",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--lib",
+        "satellite::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "satellite::tests::gome2_satellite_track_keeps_real_values_and_filters_invalid_altitudes",
+        "satellite::tests::satellite_layouts_accept_per_pixel_scanline_and_column_shapes",
+        "satellite::tests::satellite_tiles_broadcast_scanline_and_column_values",
+        "satellite::tests::satellite_time_units_parse_cf_style_units",
+        "satellite::tests::satellite_reservoir_sampling_spans_the_whole_track",
+        "satellite::tests::scanline_broadcast_satellite_track_resolves_rule_and_milliseconds"
+      ],
+      "test_files": [
+        "crates/data-source/src/satellite.rs"
+      ]
+    },
+    {
+      "id": "gome2-satellite-geometry",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "reference_validation_conformance",
+        "gome2_satellite_track_matches_real_geolocation_and_metadata",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "gome2_satellite_track_matches_real_geolocation_and_metadata"
+      ],
+      "test_files": [
+        "crates/data-source/tests/reference_validation_conformance.rs"
+      ]
+    },
+    {
+      "id": "gui-globe-satellite-overlay",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::globe::satellite::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::globe::satellite::tests::satellite_readout_uses_real_values_and_declared_units",
+        "app::inspector::views::globe::satellite::tests::satellite_readout_omits_unity_units",
+        "app::inspector::views::globe::satellite::tests::satellite_overlay_uses_contrasting_icon_and_swath_label",
+        "app::inspector::views::globe::satellite::tests::globe_interaction_does_not_close_the_paused_satellite_panel",
+        "app::inspector::views::globe::satellite::tests::satellite_badge_click_expands_compact_panel",
+        "app::inspector::views::globe::satellite::tests::satellite_panel_fits_small_figure",
+        "app::inspector::views::globe::satellite::tests::satellite_pointer_capture_stays_on_badge_and_panel",
+        "app::inspector::views::globe::satellite::tests::satellite_playback_stops_at_the_end_without_looping",
+        "app::inspector::views::globe::satellite::tests::satellite_playback_loops_when_enabled"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/globe/satellite.rs"
+      ]
+    },
+    {
+      "id": "gui-globe-satellite-playback",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::satellite::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::satellite::tests::satellite_progress_selects_nearest_stored_sample_by_time",
+        "core::satellite::tests::satellite_timestamp_formats_reference_plus_delta_time",
+        "core::satellite::tests::satellite_timestamp_falls_back_to_elapsed_source_time",
+        "core::satellite::tests::satellite_visual_orbit_radius_uses_presentable_factor"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/satellite.rs"
+      ]
+    },
+    {
+      "id": "gui-globe-satellite-reset",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::view_state::tests::satellite_animation_reset_invalidates_track_and_playback",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::view_state::tests::satellite_animation_reset_invalidates_track_and_playback"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/view_state.rs"
+      ]
+    },
+    {
+      "id": "gui-globe-satellite-settings",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::tests::satellite_animation_settings_load_with_presentable_defaults",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::tests::satellite_animation_settings_load_with_presentable_defaults"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/tests.rs"
       ]
     }
   ]

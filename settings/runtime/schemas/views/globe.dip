@@ -3,19 +3,50 @@ default_log_scale bool = false
   ?descr "Start the globe color scale in logarithmic mode using positive finite values."
   !setup
 
+default_opacity float = 0.8
+  ?descr "Initial data opacity from 0 (transparent) to 1 (opaque)."
+  !condition ({.} >= 0 && {.} <= 1)
+  !setup
+
+auto_fit bool = true
+  ?descr "Rotate and zoom the globe to fit the selected dataset when it opens or when Center is clicked."
+
 zoom_min float = 0.55
   ?descr "Minimum globe zoom."
   !condition ({.} >= 0.25 && {.} < {.zoom_max})
 
-zoom_max float = 64.0
+zoom_max float = 1024.0
   ?descr "Maximum globe zoom, clipped to the dedicated globe canvas."
-  !condition ({.} > {.zoom_min} && {.} <= 256)
+  !condition ({.} > {.zoom_min} && {.} <= 4096)
 
 zoom_factor float = 1.12
   ?descr "Magnification step per mouse wheel unit."
   !condition ({.} > 1 && {.} <= 2)
 
+texture_error float = 0.5 px
+  ?descr "Maximum geometric interpolation error in physical pixels for globe background triangles. Smaller values improve alignment at higher rendering cost."
+  !condition ({.} >= 0.1 px && {.} <= 4 px)
+
 pinned_default str = "middle"
-  ?descr "Initial index for the fourth dimension of a geolocated 4D dataset."
+  ?descr "Initial index for the extra non-spatial axes of a geolocated 3D/4D dataset when no format default_time overrides it."
   !options ["start", "middle", "end"]
   !setup
+
+satellite_radius_factor float = 1.14
+  ?descr "Illustrative satellite orbit radius as a multiple of the globe radius. The real dataset altitude is shown in the animation readout; visual distance is compressed so high orbits stay visible near the globe."
+  !condition ({.} > 1.01 && {.} <= 2.0)
+
+satellite_playback_duration float = 20 s
+  ?descr "Wall-clock duration for a complete satellite swath playback from start to end."
+  !condition ({.} >= 1 s && {.} <= 600 s)
+
+satellite_loop bool = false
+  ?descr "Restart satellite playback from the beginning after the swath reaches its end. When disabled, playback stops at the end."
+
+satellite_max_samples int = 20000
+  ?descr "Maximum valid satellite samples retained for animation; larger swaths use deterministic uniform reservoir subsampling across the whole track."
+  !condition ({.} >= 500 && {.} <= 100000)
+
+satellite_marker_radius int = 5 px
+  ?descr "Satellite icon reference radius in logical pixels."
+  !condition ({.} >= 2 px && {.} <= 16 px)

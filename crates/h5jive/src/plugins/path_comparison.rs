@@ -353,13 +353,13 @@ pub(super) fn draw_help_details(ui: &Ui, palette: &Palette) {
     help_paragraph(
         ui,
         palette,
-        "The initial scan compares path presence, object kind, dataset shape and datatype, and attributes without reading dataset values. Use the status buttons to filter paths and click a path to expand aligned detail rows. A matching dataset starts with a grey tick: click it to compare values in bounded chunks. The tick turns green or red, and a complete match adds a compact content hash beside Values.",
+        "The initial scan compares path presence, object kind, dataset shape and datatype, and attributes without reading dataset values. The file root / is included when it has attributes (and whenever groups are shown), so file-level metadata is compared too. Use the status buttons to filter paths and click a path to expand aligned detail rows. A matching dataset starts with a grey tick: click it to compare values in bounded chunks. The tick turns green or red, and a complete match adds a compact content hash beside Values.",
     );
     help_heading(ui, palette, "Resolving differences");
     help_paragraph(
         ui,
         palette,
-        "Click a path-level status icon to copy a missing object or replace the whole object in the chosen direction. Click an attribute status to copy only that attribute. The Dataset row's center icon compares unchecked values or opens replacement when values differ.",
+        "Click a path-level status icon to copy a missing object or replace the whole object in the chosen direction. The file root / cannot be copied or replaced as a whole; expand it and copy individual attributes instead. Click an attribute status to copy only that attribute. The Dataset row's center icon compares unchecked values or opens replacement when values differ.",
     );
     help_heading(ui, palette, "Icons and colors");
     help_paragraph(
@@ -541,6 +541,10 @@ fn unverified_check_color(palette: &Palette) -> [f32; 4] {
 
 fn path_values_clickable(row: &Row) -> bool {
     row.status == Status::Same && content_comparable(row)
+}
+
+fn path_level_action_available(row: &Row) -> bool {
+    row.path != "/"
 }
 
 fn path_dataset_note(row: &Row) -> &'static str {
@@ -1030,7 +1034,11 @@ fn detail_tooltip(row: &Row, kind: &DisplayKind, status: Status) -> String {
         }
         _ => {
             lines.push(format!("{}: {}", kind_label(kind), status.label()));
-            if status == Status::Different {
+            if !path_level_action_available(row)
+                && matches!(status, Status::Different | Status::OnlyA | Status::OnlyB)
+            {
+                lines.push("The file root cannot be copied or replaced as a whole; expand it to copy individual attributes.".into());
+            } else if status == Status::Different {
                 lines.push("Click to review the path-level replacement.".into());
             } else if matches!(status, Status::OnlyA | Status::OnlyB) {
                 lines.push("Click to review copying the missing object.".into());
@@ -1254,7 +1262,16 @@ fn collect(
     metadata: &BTreeMap<String, Result<MetadataSnapshot, String>>,
     paths: &mut BTreeMap<String, EntrySummary>,
 ) {
-    if entry.path != "/" && (show_groups || !matches!(entry.kind, Kind::Group)) {
+    let include = if entry.path == "/" {
+        show_groups
+            || metadata.get("/").is_none_or(|snapshot| match snapshot {
+                Ok(snapshot) => !snapshot.attributes.is_empty(),
+                Err(_) => true,
+            })
+    } else {
+        show_groups || !matches!(entry.kind, Kind::Group)
+    };
+    if include {
         let mut summary = EntrySummary {
             kind: PathKind::from_entry(entry),
             datatype: None,
@@ -1293,7 +1310,7 @@ fn collect(
 }
 
 fn collect_tree_paths(entry: &Entry, show_groups: bool, paths: &mut Vec<String>) {
-    if entry.path != "/" && (show_groups || !matches!(entry.kind, Kind::Group)) {
+    if entry.path == "/" || show_groups || !matches!(entry.kind, Kind::Group) {
         paths.push(entry.path.clone());
     }
     for child in &entry.children {
@@ -1392,6 +1409,33 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn expand_snapshot(
+        &mut self,
+        options: &super::SnapshotOptions,
+    ) -> Result<(), String> {
+        let Some(rows) = &self.rows else {
+            return Ok(());
+        };
+        for path in &options.expanded_paths {
+            if !rows.iter().any(|row| row.path == *path) {
+                return Err(format!(
+                    "Screenshot path comparison path was not found: {path}"
+                ));
+            }
+        }
+        self.expanded.extend(options.expanded_paths.iter().cloned());
+        Ok(())
+    }
+
+    pub(super) fn snapshot_ready(&self, options: &super::SnapshotOptions) -> bool {
+        self.rows.is_some()
+            && !self.is_busy()
+            && options
+                .expanded_paths
+                .iter()
+                .all(|path| self.expanded.contains(path))
+    }
+
     pub fn invalidate(&mut self) {
         self.rows = None;
         self.job.reset();
@@ -1817,7 +1861,9 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
                             {
                                 content_request = Some(row.path.clone());
                             }
-                        } else if context.write_allowed.iter().all(|allowed| *allowed) && !same_file
+                        } else if path_level_action_available(row)
+                            && context.write_allowed.iter().all(|allowed| *allowed)
+                            && !same_file
                         {
                             if row.status == Status::Different {
                                 lab.comparison.pending_resolution = Some(row.clone());
@@ -1855,10 +1901,17 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
                     if ui.is_item_hovered() {
                         let dataset_note = path_dataset_note(row);
                         let detail = if row.status == Status::Different {
-                            format!(
-                                "Different metadata: {}. Click to resolve.{dataset_note}",
-                                row.differences.join(", "),
-                            )
+                            if path_level_action_available(row) {
+                                format!(
+                                    "Different metadata: {}. Click to resolve.{dataset_note}",
+                                    row.differences.join(", "),
+                                )
+                            } else {
+                                format!(
+                                    "Different metadata: {}. Expand to copy individual root attributes.{dataset_note}",
+                                    row.differences.join(", "),
+                                )
+                            }
                         } else if row.status == Status::Unavailable {
                             let errors = row
                                 .a
@@ -1871,10 +1924,10 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
                             format!("Metadata unavailable\n{errors}{dataset_note}")
                         } else {
                             match row.status {
-                                Status::OnlyA if !same_file => {
+                                Status::OnlyA if !same_file && path_level_action_available(row) => {
                                     format!("Only A: click to copy this path to B.{dataset_note}")
                                 }
-                                Status::OnlyB if !same_file => {
+                                Status::OnlyB if !same_file && path_level_action_available(row) => {
                                     format!("Only B: click to copy this path to A.{dataset_note}")
                                 }
                                 _ => format!("{}.{dataset_note}", row.status.path_label()),
@@ -1957,11 +2010,15 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
                                 lab.comparison.show_attribute_prompt = true;
                             }
                             DisplayKind::Unavailable | DisplayKind::NoAttributes => {}
-                            _ if status == Status::Different => {
+                            _ if status == Status::Different
+                                && path_level_action_available(row) =>
+                            {
                                 lab.comparison.pending_resolution = Some(row.clone());
                                 lab.comparison.show_resolution_prompt = true;
                             }
-                            _ if matches!(status, Status::OnlyA | Status::OnlyB) => {
+                            _ if matches!(status, Status::OnlyA | Status::OnlyB)
+                                && path_level_action_available(row) =>
+                            {
                                 let transfer = match status {
                                     Status::OnlyA => {
                                         row.a.as_ref().map(|entry| (SyncDirection::AToB, entry))
@@ -2088,17 +2145,24 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
             }
             ui.text(format!("Different: {}", differences.join(", ")));
             ui.separator();
-            ui.text("The chosen side replaces the entire object on the other side.");
-            ui.text("Dataset values are copied too; path filters compare metadata only.");
-            ui.text("References to the old destination object may need review.");
-            if row
-                .a
-                .as_ref()
-                .is_some_and(|entry| matches!(entry.kind, PathKind::Group))
-                || row
-                    .b
+            let may_replace = path_level_action_available(&row);
+            if may_replace {
+                ui.text("The chosen side replaces the entire object on the other side.");
+                ui.text("Dataset values are copied too; path filters compare metadata only.");
+                ui.text("References to the old destination object may need review.");
+            } else {
+                ui.text("The file root cannot be replaced as a whole.");
+                ui.text("Expand it and copy individual root attributes instead.");
+            }
+            if may_replace
+                && (row
+                    .a
                     .as_ref()
                     .is_some_and(|entry| matches!(entry.kind, PathKind::Group))
+                    || row
+                        .b
+                        .as_ref()
+                        .is_some_and(|entry| matches!(entry.kind, PathKind::Group)))
             {
                 ui.text("Replacing a group removes destination-only children.");
             }
@@ -2107,23 +2171,25 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
                 (SyncDirection::AToB, row.a.as_ref(), "Replace B with A"),
                 (SyncDirection::BToA, row.b.as_ref(), "Replace A with B"),
             ] {
-                if let Some(summary) =
-                    summary.filter(|entry| !matches!(entry.kind, PathKind::Other))
-                {
-                    if ui.button(label) {
-                        if let Some(kind) = summary.kind.object_kind() {
-                            start_sync = Some(SyncRequest::Replace(
-                                direction,
-                                CopyItem {
-                                    path: row.path.clone(),
-                                    kind,
-                                },
-                            ));
+                if may_replace {
+                    if let Some(summary) =
+                        summary.filter(|entry| !matches!(entry.kind, PathKind::Other))
+                    {
+                        if ui.button(label) {
+                            if let Some(kind) = summary.kind.object_kind() {
+                                start_sync = Some(SyncRequest::Replace(
+                                    direction,
+                                    CopyItem {
+                                        path: row.path.clone(),
+                                        kind,
+                                    },
+                                ));
+                            }
+                            lab.comparison.pending_resolution = None;
+                            ui.close_current_popup();
                         }
-                        lab.comparison.pending_resolution = None;
-                        ui.close_current_popup();
+                        ui.same_line();
                     }
-                    ui.same_line();
                 }
             }
             if ui.button("Cancel##cancel_path_resolution") {
@@ -2276,6 +2342,8 @@ mod tests {
         let ([a_path, b_path], [a, b]) = demo_files();
         let rows = compare(&a_path, &a, &b_path, &b, true);
         let row = |path: &str| rows.iter().find(|row| row.path == path).unwrap();
+        assert_eq!(row("/").status, Status::Different);
+        assert_eq!(row("/").differences, ["attributes"]);
         assert_eq!(row("/measurements/shared").status, Status::Different);
         assert_eq!(row("/measurements/shared").differences, ["attributes"]);
         assert_eq!(row("/measurements/value_only").status, Status::Same);
@@ -2309,6 +2377,180 @@ mod tests {
         assert_eq!(row("/measurements/only_a").status, Status::OnlyA);
         assert_eq!(row("/measurements/only_b").status, Status::OnlyB);
         assert_eq!(row("/coordinates/latitude").status, Status::Same);
+    }
+
+    #[test]
+    fn compares_root_attributes_and_displays_them_when_expanded() {
+        let ([a_path, b_path], [a, b]) = demo_files();
+        let rows = compare(&a_path, &a, &b_path, &b, true);
+        let root = rows.iter().find(|row| row.path == "/").unwrap();
+        assert_eq!(root.status, Status::Different);
+        assert_eq!(root.differences, ["attributes"]);
+        assert!(!path_level_action_available(root));
+        assert!(!path_values_clickable(root));
+        assert_eq!(
+            root.a.as_ref().unwrap().attributes["title"].value,
+            "H5Jive path comparison demo"
+        );
+        assert_eq!(
+            root.a.as_ref().unwrap().attributes["processing_level"].value,
+            "baseline"
+        );
+        assert_eq!(
+            root.b.as_ref().unwrap().attributes["processing_level"].value,
+            "reprocessed"
+        );
+
+        let mut expanded = BTreeSet::new();
+        expanded.insert("/".into());
+        let items = display_items(&rows, Some(Status::Different), &expanded);
+        let root_items = items
+            .iter()
+            .filter(|(row, _, _)| row.path == "/")
+            .map(|(_, kind, _)| kind.clone())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            root_items,
+            [
+                DisplayKind::Header,
+                DisplayKind::Attribute("processing_level".into()),
+                DisplayKind::Attribute("title".into()),
+            ]
+        );
+        let status = |name: &str| {
+            let (row, kind, _) = items
+                .iter()
+                .find(|(row, kind, _)| {
+                    row.path == "/" && *kind == DisplayKind::Attribute(name.into())
+                })
+                .unwrap();
+            detail_status(row, kind)
+        };
+        assert_eq!(status("processing_level"), Status::Different);
+        assert_eq!(status("title"), Status::Same);
+
+        let equal_rows = compare(&a_path, &a, &a_path, &a, true);
+        let equal_root = equal_rows.iter().find(|row| row.path == "/").unwrap();
+        assert_eq!(equal_root.status, Status::Same);
+        assert_eq!(path_icon_status(equal_root), Status::Same);
+        assert!(path_level_action_available(
+            rows.iter()
+                .find(|row| row.path == "/measurements/changed_shape")
+                .unwrap()
+        ));
+    }
+
+    #[test]
+    fn root_attributes_remain_visible_when_groups_are_hidden() {
+        let ([a_path, b_path], [a, b]) = demo_files();
+        let rows = compare(&a_path, &a, &b_path, &b, false);
+        assert!(rows.iter().any(|row| row.path == "/"));
+        assert!(!rows.iter().any(|row| row.path == "/measurements"));
+        assert!(!rows.iter().any(|row| row.path == "/coordinates"));
+        assert!(rows.iter().any(|row| row.path == "/coordinates/latitude"));
+    }
+
+    #[test]
+    fn hides_root_when_groups_are_hidden_and_root_has_no_attributes() {
+        let suffix = format!(
+            "{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let paths = [
+            std::env::temp_dir().join(format!("h5jive_root_empty_a_{suffix}.hdf5")),
+            std::env::temp_dir().join(format!("h5jive_root_empty_b_{suffix}.hdf5")),
+        ];
+        for path in &paths {
+            let file = hdf5_metno::File::create(path).unwrap();
+            file.new_dataset_builder()
+                .with_data(&[1_i32])
+                .create("value")
+                .unwrap();
+        }
+        let a = File::open(&paths[0]).unwrap();
+        let b = File::open(&paths[1]).unwrap();
+        let rows = compare(&paths[0], &a, &paths[1], &b, false);
+        assert!(rows.iter().all(|row| row.path != "/"));
+        assert!(rows.iter().any(|row| row.path == "/value"));
+        drop((a, b));
+        for path in paths {
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+
+    #[test]
+    fn copies_an_individual_root_attribute() {
+        let (examples, _) = demo_files();
+        let suffix = format!(
+            "{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let paths = [
+            std::env::temp_dir().join(format!("h5jive_root_copy_a_{suffix}.hdf5")),
+            std::env::temp_dir().join(format!("h5jive_root_copy_b_{suffix}.hdf5")),
+        ];
+        for index in 0..2 {
+            std::fs::copy(&examples[index], &paths[index]).unwrap();
+        }
+        let root_snapshot = |path: &Path| {
+            inspect_metadata_batch(path, &["/".to_owned()])
+                .into_iter()
+                .next()
+                .unwrap()
+                .1
+                .unwrap()
+        };
+        let source = root_snapshot(&paths[0]);
+        let destination = root_snapshot(&paths[1]);
+        let source_attribute = source
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == "processing_level")
+            .unwrap();
+        let destination_attribute = destination
+            .attributes
+            .iter()
+            .find(|attribute| attribute.name == "processing_level")
+            .unwrap();
+        copy_metadata_attribute(
+            &paths[0],
+            &paths[1],
+            "/",
+            "processing_level",
+            source_attribute,
+            Some(destination_attribute),
+        )
+        .unwrap();
+        let updated = root_snapshot(&paths[1]);
+        assert_eq!(
+            updated
+                .attributes
+                .iter()
+                .find(|attribute| attribute.name == "processing_level")
+                .unwrap()
+                .value,
+            "baseline"
+        );
+        assert_eq!(
+            updated
+                .attributes
+                .iter()
+                .find(|attribute| attribute.name == "title")
+                .unwrap()
+                .value,
+            "H5Jive path comparison demo"
+        );
+        for path in paths {
+            std::fs::remove_file(path).unwrap();
+        }
     }
 
     #[test]

@@ -23,9 +23,9 @@ H5Jive's file access and visualizations. Try the bundled
 the [Plugin Lab catalog](plugins/README.md).
 
 <p align="center">
-  <a href="assets/readme-dual-view.png"><img src="assets/readme-dual-view.png" width="900" alt="H5Jive dual layout comparing a data table in File A with a globe view in File B, alongside the dataset tree and independent display controls" /></a>
+  <a href="assets/readme-dual-view.png"><img src="assets/readme-dual-view.png" width="900" alt="H5Jive Mirror layout showing the same GOME-2 dataset as a data table and a globe side by side, alongside the dataset tree and independent display controls" /></a>
 </p>
-<p align="center"><small>H5Jive dual layout · <a href="#screenshot-credit">data credit</a></small></p>
+<p align="center"><small>H5Jive Mirror layout · <a href="#screenshot-credit">data credit</a></small></p>
 
 ## Install
 
@@ -46,6 +46,9 @@ This requires `curl` and `tar`. It places the launcher at
 `~/.local/bin/h5jive`; add `~/.local/bin` to your `PATH` if needed.
 On macOS it also creates `H5Jive.app` in the installation directory so the
 Dock and application switcher use the H5Jive icon.
+On Linux it registers `h5jive.desktop` and the H5Jive icon in the user's
+application menu, so H5Jive can be launched and pinned from there. GUI launches
+from a terminal detach from the terminal instead of keeping it attached.
 The installer prints the downloaded version, both SHA-256 values, and the
 temporary archive path; it removes the archive when installation finishes.
 The same Linux archive is intended for Ubuntu and openSUSE. A desktop session
@@ -59,8 +62,9 @@ To uninstall later:
 curl -fsSL https://raw.githubusercontent.com/vrtulka23/h5jive/main/install.sh | sh -s -- --uninstall
 ```
 
-Uninstall removes the executable and bundled libraries while keeping
-`settings/user/`, so your dataset paths remain available if you reinstall.
+Uninstall removes the executable, bundled libraries, launcher, and Linux
+application-menu entry while keeping `settings/user/`, so your dataset paths
+remain available if you reinstall.
 
 ### Windows PowerShell
 
@@ -105,11 +109,12 @@ executable starts a deferred update that finishes after it exits. AppImage
 users should download the latest AppImage, and source checkouts should be
 updated with Git and Cargo rather than the self-updater.
 
-The **H5Jive** menu also provides **Check for updates...**, installs an
-available release through the same installer, and moves **About H5Jive** there
-from the Help menu. Automatic startup checks are enabled by default; an
-available release is shown at the top of the welcome page with an **Update
-now** button. Configure this in `settings/user/overrides.dip`:
+The **H5Jive** menu provides **Check for updates...**, installs an
+available release through the same installer, and contains **About H5Jive**.
+Automatic startup checks are enabled by default; an
+available release is shown at the top of the welcome page in a wrapped,
+non-scrolling notice with a GitHub release-notes link and an **Update now**
+button. Configure this in `settings/user/overrides.dip`:
 
 ```text
 viewer.application.update_check_on_startup = false
@@ -167,8 +172,17 @@ Once H5Jive is running, pin it for one-click launches: right-click the taskbar
 icon and choose **Pin to taskbar** on Windows; right-click the Dock icon and
 choose **Options > Keep in Dock** on macOS; on Linux, use your desktop
 environment's pin action (for example **Add to Favorites** in GNOME/Ubuntu or
-**Pin to Task Manager** in KDE Plasma). AppImage launchers may need desktop
-integration before the pin persists.
+**Pin to Task Manager** in KDE Plasma). Native Linux installations register an
+application-menu entry automatically, while AppImage launchers may need desktop
+integration before the menu entry and pin persist.
+
+On Linux, running `h5jive` or `./h5jive.sh --run` from a terminal starts the GUI
+in its own session and returns the shell prompt; closing the terminal does not
+close the viewer. CLI commands such as `h5jive update`, `h5jive --inspect`,
+`h5jive --version`, `h5jive --help`, and `h5jive --screenshots` remain attached
+so their output stays in the terminal. Windows GUI launches use the GUI
+subsystem without a console, and macOS uses the `H5Jive.app` bundle opened with
+`open -n`.
 
 Append `:/dataset/path` to a file path to select that dataset when the viewer
 opens. With two files, the first specified dataset is selected initially. To
@@ -179,9 +193,11 @@ display a different view; click either pane to make it active.
 
 The top mode bar offers a dataset browser, a data inspector, and Plugin Lab.
 The [Plugin Lab guide](docs/src/plugin-lab.md) covers A/B path comparison,
-dataset value comparison, dataset manipulation, and spatiotemporal subsetting.
-The [exploring data guide](docs/src/exploring-data.md) explains the available
-views and controls.
+dataset value comparison, dataset manipulation, spatiotemporal subsetting,
+and DIPL data pattern export and comparison.
+The [Explore a dataset guide](docs/src/exploring-data.md) covers the tree,
+table, metadata, statistics, and layouts, while [Views and figures](docs/src/views.md)
+explains profiles, slices, 3D projections, maps, globes, and export.
 
 ## Configure data sources
 
@@ -197,8 +213,8 @@ dataset_sources[gome2].root = "/data/GOME2"
 
 Use forward slashes in Windows paths, such as `D:/satellite/GOME`. Dataset
 sources with missing roots remain visible and are marked unavailable. See
-[settings and data formats](docs/src/settings-and-formats.md) for adding
-sources, formats, tags, and product discovery rules.
+[Find data in the browser](docs/src/dataset-browser.md) for adding sources,
+formats, tags, product discovery rules, and supported coordinate layouts.
 
 To hide a bundled source without editing the release-owned defaults, add
 `dataset_sources[<id>].enabled = false` to `settings/user/overrides.dip`.
@@ -212,9 +228,9 @@ upgrades.
 
 ## Build from source
 
-Install Rust/Cargo 1.95 or newer, CMake, a C/C++ toolchain, and the HDF5 C
-library. On Linux, also install the graphics development libraries listed in
-the [getting started guide](docs/src/getting-started.md).
+Install Rust/Cargo 1.95 or newer, CMake, a C/C++ toolchain, and the HDF5 and
+NetCDF C libraries. On Linux, also install the graphics development libraries
+listed in the [getting started guide](docs/src/getting-started.md).
 
 ```sh
 ./h5jive.sh --build
@@ -226,7 +242,8 @@ target/release/h5jive --view-globe examples/satellite/gome2_band3_20130106_gome.
 
 Both the script and executable accept `--view-data`, `--view-1d-profiles`,
 `--view-2d-slice`, `--view-3d`, `--view-world-map`, and `--view-globe` when a
-`FILE:/DATASET` selection is supplied.
+`FILE:/DATASET` selection is supplied. The executable also accepts
+`--view-metadata` for a selected object's attributes.
 
 The repository includes a deterministic [HDF5 demo](examples/arrays/space_demo.hdf5),
 a [GOME-2 Band 3 sample](examples/satellite/gome2_band3_20130106_gome.nc)
@@ -245,11 +262,15 @@ cargo run -p h5jive -- --inspect examples/arrays/space_demo.hdf5
 
 ## Documentation
 
-- [Getting started](docs/src/getting-started.md): build, launch, and examples
-- [Exploring data](docs/src/exploring-data.md): views and controls
+- [Getting started](docs/src/getting-started.md): install, update, launch, and examples
+- [Find data in the browser](docs/src/dataset-browser.md): sources, product search, formats, and coordinate requirements
+- [Explore a dataset](docs/src/exploring-data.md): tree, table, editing, statistics, and layouts
+- [Views and figures](docs/src/views.md): profiles, slices, 3D projections, maps, globes, and export
+- [Methodologies](docs/src/methodologies.md): numeric interpretation, coordinates, sampling, aggregation, color mapping, and figure export
+- [Plugin Lab](docs/src/plugin-lab.md): bundled tools and source extensions
 - [View contracts](contracts/README.md): expected behavior and regression sequences for every view
 - [Conformance and scientific assurance](conformance/README.md): versioned requirements, implementation links, named tests, and verification reports
-- [Settings and data formats](docs/src/settings-and-formats.md): DIPL, dataset sources, and format discovery
+- [Settings reference](docs/src/settings-and-formats.md): DIPL, labels, appearance, and view defaults
 - [Architecture](docs/src/development.md): crates, core logic, UI, and performance checks
 - [Troubleshooting](docs/src/troubleshooting.md): common build and data issues
 

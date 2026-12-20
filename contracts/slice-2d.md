@@ -1,8 +1,9 @@
 # 2D slice contract
 
-- The horizontal axis increases to the right and the vertical axis increases
-  upward; their origin is at the lower left. Native row and column indexes,
-  ticks, tooltips, and colored cells agree.
+- The horizontal axis increases to the right. Row 0 is displayed at the top by
+  default so the image matches the data table; disabling
+  `viewer.views.slice_2d.invert_row_axis` restores a lower-left origin. Native
+  row and column indexes, ticks, tooltips, and colored cells agree.
 - The chosen axes and pinned indexes determine the plane. Changing them must
   not reuse incompatible tiles or an old value range.
 - A large plane shows a sampled overview first. The overview uses source cells

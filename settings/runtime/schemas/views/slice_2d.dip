@@ -16,26 +16,26 @@ invert_row_axis bool = true
   !setup
 
 range_mode str = "auto"
-  ?descr "Choose the data-derived or fixed numeric color range."
-  !options ["auto", "fixed"]
-  !labels ["Automatic data range", "Fixed numeric range"]
+  ?descr "Choose the data-derived, Q1-Q3 quartile, or custom numeric color range."
+  !options ["auto", "quart", "fixed"]
+  !labels ["Automatic data range", "Q1-Q3 quartile range", "Custom numeric range"]
   !setup
 
 colorbar_range_drag bool = true
-  ?descr "Allow dragging the upper and lower colorbar handles to set a fixed display range in figure views."
+  ?descr "Allow dragging the upper and lower colorbar handles to set a custom display range in figure views."
   !setup
 
-cell_size int = 2
+cell_size int = 2 px
   ?descr "Approximate displayed cell size in pixels."
-  !condition ({.} >= 1 && {.} <= 64)
+  !condition ({.} >= 1 px && {.} <= 64 px)
 
 value_min float = -1.0
-  ?descr "Lower color limit when range_mode is fixed."
+  ?descr "Lower custom color limit when range_mode is fixed."
   !condition (all_finite({.}) && {.} < {.value_max})
   !setup
 
 value_max float = 1.0
-  ?descr "Upper color limit when range_mode is fixed."
+  ?descr "Upper custom color limit when range_mode is fixed."
   !condition (all_finite({.}) && {.} > {.value_min})
   !setup
 
@@ -43,9 +43,20 @@ max_cells int = 65536
   ?descr "Sampled cells displayed in the overview, up to the compiled resource limit."
   !condition ({.} >= 256)
 
-legend_width int = 112
+resolution_mode str = "adaptive"
+  ?descr "Resolution policy for 2D slices. Adaptive shows a coarse overview while zoomed out; Fixed requests a percentage of native cells regardless of zoom."
+  !options ["adaptive", "fixed"]
+  !labels ["Adaptive", "Fixed"]
+  !setup
+
+fixed_resolution int = 100 %
+  ?descr "Percentage of native cells used in Fixed mode; choices stop at the highest percentage allowed by the compiled slice ceiling."
+  !condition ({.} >= 1 % && {.} <= 100 %)
+  !setup
+
+legend_width int = 112 px
   ?descr "Legacy compatibility setting; fixed figure panels now use compiled gui_spacing.plot_value_panel_width."
-  !condition ({.} >= 60 && {.} <= 300)
+  !condition ({.} >= 60 px && {.} <= 300 px)
 
 legend_fraction float = 0.24
   ?descr "Legacy compatibility setting; figure panel widths no longer depend on a view fraction."

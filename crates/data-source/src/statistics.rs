@@ -338,7 +338,7 @@ fn for_each_value(
         return Ok(());
     }
     // Read larger slabs so compressed HDF5 chunks are decompressed fewer times.
-    // File::region caps each request at one million values.
+    // Keeping each statistics block at one million values bounds its allocation.
     let mut capacity = 1_000_000_usize;
     let mut block = vec![1; shape.len()];
     for axis in (0..shape.len()).rev() {

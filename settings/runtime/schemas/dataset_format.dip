@@ -33,10 +33,10 @@ time_coordinate str = ""
   ?descr "Optional name of a numeric CF time coordinate for the observation's first dimension. Empty uses automatic coordinate discovery."
 
 deduce_bounds bool = false
-  ?descr "Derive per-cell latitude/longitude bounds from monotonic one-dimensional coordinate axes when the file has no explicit bounds variables."
+  ?descr "Explicitly permit midpoint cell-boundary inference from monotonic 1D geographic or projected coordinates when declared bounds are absent. Declared bounds take precedence."
 
 default_time int = 0
-  ?descr "Initial map time index for datasets with a time dimension; 0 includes all times, 1 starts at the first slice."
+  ?descr "Initial map/globe slice along the leading non-spatial axis (time, wavelength, band, or level). 0 selects one automatic slice from the viewer pinned_default; 1 starts at the first slice."
   !condition ({.} >= 0)
 
 overpass_group_depth int = 0
@@ -74,3 +74,51 @@ scan_direction
   default_filter str = "forward"
     ?descr "Initial map/globe pixel selection: forward, backward, or both."
     !options ["both", "forward", "backward"]
+
+satellite
+  ?descr "Optional satellite geometry and time mapping for globe swath animation. Variables may match the observation's spatial shape or be per-scanline/per-column broadcast arrays."
+  group str = "coordinate"
+    ?descr "Geometry variable group: coordinate, observation, or another sibling group path."
+
+  time_group str = "observation"
+    ?descr "Per-pixel time variable group: coordinate, observation, or another sibling group path."
+
+  delta_time str = ""
+    ?descr "Elapsed-time variable used to order and advance animation samples. CF-style leading units such as seconds, days, or milliseconds are converted to seconds for playback."
+
+  subsatellite_latitude str = ""
+    ?descr "Sub-satellite latitude variable for the animated satellite position."
+
+  subsatellite_longitude str = ""
+    ?descr "Sub-satellite longitude variable for the animated satellite position."
+
+  altitude str = ""
+    ?descr "Satellite altitude variable displayed as a real value in the animation readout."
+
+  scanner_angle str = ""
+    ?descr "Optional scanner angle variable."
+
+  solar_zenith_angle str = ""
+    ?descr "Optional solar zenith angle variable."
+
+  solar_azimuth_angle str = ""
+    ?descr "Optional solar azimuth angle variable."
+
+  satellite_zenith_angle str = ""
+    ?descr "Optional satellite zenith angle variable."
+
+  satellite_azimuth_angle str = ""
+    ?descr "Optional satellite azimuth angle variable."
+
+  angle_sample_index int = 0
+    ?descr "Sample index selected when an angle variable stores several samples per pixel in a trailing dimension."
+    !condition ({.} >= 0)
+
+  time_reference_attribute str = "time_reference"
+    ?descr "Optional root attribute naming the UTC reference time for elapsed-time values; empty disables it."
+
+  coverage_start_attribute str = "time_coverage_start"
+    ?descr "Optional root attribute naming the coverage start time."
+
+  coverage_end_attribute str = "time_coverage_end"
+    ?descr "Optional root attribute naming the coverage end time."

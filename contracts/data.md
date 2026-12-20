@@ -8,7 +8,8 @@
   two and pins time. A one-dimensional remainder appears as one column.
 - Scrolling or paging reads only the cells needed for the visible table region.
   Changing the selection must not leave rows from the previous dataset.
-- The Attributes tab is first and opens by default. Statistics and Distribution
+- The File tab is first and opens by default. Attributes and Coordinates show
+  the selected object's metadata. Statistics and Distribution
   begin loading when their tabs are opened. Counts in Statistics use the total
   number of dataset elements as the percentage denominator.
 - Coordinates, dimension names, units, fill values, and resolved dimension

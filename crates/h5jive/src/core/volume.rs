@@ -152,8 +152,8 @@ fn load_exact_volume_with_cancel(
         .min()
         .ok_or("No visible axis")?;
     let plane = total / count[slow_axis];
-    let chunk_size = (1_000_000 / plane).max(1);
-    if plane > 1_000_000 {
+    let chunk_size = (h5jive_data::REGION_VALUE_LIMIT / plane).max(1);
+    if plane > h5jive_data::REGION_VALUE_LIMIT {
         return Err("One volume plane exceeds the reader limit; crop the axis ranges".into());
     }
     let full_count = count[slow_axis];
@@ -227,23 +227,23 @@ pub(crate) fn load_volume_data(
     slice: &VolumeSlice,
     preview_limit: usize,
 ) -> Result<ExactVolumeData, String> {
-    load_volume_data_with_cancel(
+    load_volume_data_with_resolution_and_cancel(
         file,
         path,
         shape,
         slice,
-        preview_limit,
+        VolumeResolution::adaptive(preview_limit),
         h5jive_data::ValueEncoding::Stored,
         &|| false,
     )
 }
 
-pub(crate) fn load_volume_data_with_cancel(
+pub(crate) fn load_volume_data_with_resolution_and_cancel(
     file: &File,
     path: &str,
     shape: &[usize],
     slice: &VolumeSlice,
-    preview_limit: usize,
+    resolution: VolumeResolution,
     encoding: h5jive_data::ValueEncoding,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<ExactVolumeData, String> {
@@ -264,7 +264,9 @@ pub(crate) fn load_volume_data_with_cancel(
         .try_fold(1usize, |product, &length| product.checked_mul(length))
         .ok_or("Volume dimensions overflow")?;
     let plane = total / lengths[0];
-    if total <= 64_000_000 && plane <= 1_000_000 {
+    let force_sampled = resolution.forces_sampling();
+    let preview_limit = resolution.sample_limit();
+    if !force_sampled && total <= 64_000_000 && plane <= h5jive_data::REGION_VALUE_LIMIT {
         return load_exact_volume_with_cancel(file, path, shape, slice, encoding, cancelled);
     }
     let factor = (preview_limit as f64 / total as f64)
@@ -326,7 +328,8 @@ pub(crate) fn load_volume_data_with_cancel(
         }
         remaining_chunks.push(ranges);
     }
-    let mut values = Vec::with_capacity(target.iter().product());
+    let target_total = target.iter().product::<usize>();
+    let mut values = Vec::with_capacity(target_total);
     let mut specials = Vec::with_capacity(values.capacity());
     let mut minimum = f64::INFINITY;
     let mut maximum = f64::NEG_INFINITY;
@@ -452,6 +455,6 @@ pub(crate) fn load_volume_data_with_cancel(
         bounds: volume_visible_bounds(slice, shape),
         color_range,
         log_color_range,
-        sampled: true,
+        sampled: target_total < total,
     })
 }

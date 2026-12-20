@@ -62,6 +62,10 @@ HDF5 feature they may contain.
   can still be edited without corrupting the NetCDF-4 boundary.
 - **Copying.** Missing groups and datasets can be copied while preserving hard,
   soft, and external links, attributes, and referenced dataset objects.
+  Cyclic and shared hard-linked groups are traversed by object identity during
+  preflight and attribute restoration. Source/destination identity checks reject
+  different hard-link names for the same physical file. Writable opens retain
+  HDF5 file locking and reject conflicting readers rather than bypassing locks.
   Existing paths are untouched. Object-reference data in a copied dataset is
   expanded so the references resolve in the destination.
 
@@ -115,7 +119,7 @@ on Linux.
 python3 conformance/verify.py hdf5-backend-1
 ```
 
-This runs the 12 named Rust checks plus the `hdf5-json` adapter over seven
+This runs the 16 named Rust checks plus the `hdf5-json` adapter over seven
 fixtures: `links_order`, `datatype_matrix`, `layouts_filters`,
 `typed_attributes`, `dimension_scales`, `mutation_result`, and
 `netcdf4_boundary`. Raw tool output and `summary.json` are written under

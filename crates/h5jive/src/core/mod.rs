@@ -1,6 +1,7 @@
 //! Dataset selection, loading, and value logic independent of the GUI.
 use h5jive_data::{
-    AttributeValue, CoordinateAxis, File, Geolocation, OpenOptions, Region, ScanDirectionClass,
+    AttributeValue, CoordinateAxis, File, Geolocation, OpenOptions, ProjectedGeolocation, Region,
+    ScanDirectionClass,
 };
 
 #[cfg(test)]
@@ -18,6 +19,9 @@ mod model;
 #[allow(dead_code)]
 mod overpass;
 mod pinned_default;
+mod profile_view;
+mod resolution;
+mod satellite;
 mod subsetting;
 mod value_visibility;
 mod volume;
@@ -33,6 +37,9 @@ pub(crate) use map_plane_cache::*;
 pub(crate) use model::*;
 pub(crate) use overpass::*;
 pub(crate) use pinned_default::*;
+pub(crate) use profile_view::*;
+pub(crate) use resolution::*;
+pub(crate) use satellite::*;
 pub(crate) use subsetting::*;
 pub(crate) use value_visibility::*;
 pub(crate) use volume::*;

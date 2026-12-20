@@ -9,7 +9,7 @@ import TopNav from '../../components/TopNav.astro';
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#081b2d" />
-    <meta name="description" content="Explore H5Jive's data table, profiles, slices, 3D projections, world map, and globe views." />
+    <meta name="description" content="Explore H5Jive's data table, metadata editor, profiles, slices, 3D projections, world map, and globe views." />
     <link rel="icon" type="image/png" href="../h5jive-icon.png" />
     <link rel="stylesheet" href="../site.css" />
     <link rel="stylesheet" href="../layout.css" />
@@ -26,7 +26,51 @@ import TopNav from '../../components/TopNav.astro';
     <main class="views-page wrap">
       <section class="views-intro" aria-labelledby="views-title">
         <div><p class="eyebrow">H5JIVE / VIEWS</p><h1 id="views-title">One dataset.<br /><em>Many ways to see it.</em></h1></div>
-        <p>Move between source values, profiles, slices, 3D projections, and geographic views. Each view keeps the selected dataset in context while showing a different part of its shape or location.</p>
+        <p>Move between source values, typed metadata, profiles, slices, 3D projections, and geographic views. The Metadata view inspects and edits file, group, and dataset attributes.</p>
+      </section>
+
+      <section class="view-layouts" aria-labelledby="layouts-title">
+        <div class="view-layouts-head">
+          <div>
+            <p class="eyebrow">WORKSPACE LAYOUTS</p>
+            <h2 id="layouts-title">One pane or <em>two</em>.</h2>
+          </div>
+          <p>Choose how you compare data. Every layout supports the full set of views, with independent controls in each pane.</p>
+        </div>
+        <div class="view-layouts-grid">
+          <article class="view-layout-card">
+            <div class="layout-diagram layout-diagram--single" aria-hidden="true">
+              <span class="pane pane--single" data-label="A"></span>
+            </div>
+            <h3>Single</h3>
+            <p>One focused view with the whole workspace to itself.</p>
+            <span class="layout-tag">1 PANE</span>
+          </article>
+          <article class="view-layout-card">
+            <div class="layout-diagram layout-diagram--mirror" aria-hidden="true">
+              <span class="pane" data-label="A"></span>
+              <span class="pane" data-label="A"></span>
+            </div>
+            <h3>Mirror</h3>
+            <p>Two independent panes on the active File A or File B tree—compare different views of the same dataset.</p>
+            <span class="layout-tag">2 PANES · SAME FILE</span>
+          </article>
+          <article class="view-layout-card">
+            <div class="layout-diagram layout-diagram--dual" aria-hidden="true">
+              <span class="pane" data-label="A"></span>
+              <span class="pane pane--b" data-label="B"></span>
+            </div>
+            <h3>Dual</h3>
+            <p>File A on the left and File B on the right—each pane keeps its own dataset, view, and controls.</p>
+            <span class="layout-tag">2 PANES · A / B</span>
+          </article>
+        </div>
+        <figure class="view-layouts-figure">
+          <a href="../readme-dual-view.png" aria-label="Open full-size two-pane layout screenshot">
+            <img src="../readme-dual-view.png" width="2876" height="1674" alt="H5Jive Mirror layout showing the same dataset as a data table and a globe side by side" loading="lazy" decoding="async" />
+          </a>
+          <figcaption><span>H5JIVE <span class="caption-divider">/</span> TWO-PANE WORKSPACE</span><span>Mirror layout: data table and globe sharing the active file</span></figcaption>
+        </figure>
       </section>
 
       <div class="views-sections">
@@ -39,21 +83,28 @@ import TopNav from '../../components/TopNav.astro';
               <figcaption><span>H5JIVE <span class="caption-divider">/</span> {view.title.toUpperCase()}</span><span>{view.caption}</span></figcaption>
             </figure>
             <div class="view-section-copy">
-              <p class="eyebrow">VIEW 0{index + 1} / 06 · {view.kicker.toUpperCase()}</p>
+              <p class="eyebrow">VIEW {String(index + 1).padStart(2, '0')} / {String(viewPages.length).padStart(2, '0')} · {view.kicker.toUpperCase()}</p>
               <h2 id={`view-title-${view.slug}`}>{view.title}<span class="view-title-dot">.</span></h2>
               <p class="view-section-summary">{view.summary}</p>
+              <div class="view-workflow-block">
+                <p class="list-label">TRY IT</p>
+                <ol class="view-workflow">
+                  {view.workflow.map((step) => <li>{step}</li>)}
+                </ol>
+              </div>
               <ul class="view-section-highlights">
                 {view.points.map(([title, body]) => (
                   <li><strong>{title}</strong><span>{body}</span></li>
                 ))}
               </ul>
-              <a class="text-link" href="../guide/exploring-data.html">Explore controls and examples <span aria-hidden="true">↗</span></a>
+              <p class="view-section-note">{view.note}</p>
+              <a class="text-link" href={view.guide}>Open {view.title} in the guide <span aria-hidden="true">↗</span></a>
             </div>
           </section>
         ))}
       </div>
 
-      <div class="views-guide"><p>Want the full list of controls and examples?</p><a class="button primary" href="../guide/exploring-data.html">Read the exploring data guide <span>→</span></a></div>
+      <div class="views-guide"><p>Need exact controls, limits, or export behavior? Read the views guide, and see the <a href="../guide/methodologies.html">methodologies reference</a> for sampling and color rules.</p><a class="button primary" href="../guide/views.html">Read the views guide <span>→</span></a></div>
       <p class="sample-credit">Screenshots show modified EUMETSAT Metop-B GOME-2 Level 1B data (2013). © EUMETSAT 2013. <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Map backgrounds: <a href="https://www.naturalearthdata.com/about/terms-of-use/">Natural Earth</a>.</p>
     </main>
     <footer class="footer wrap"><a class="brand" href="../"><img class="brand-icon" src="../h5jive.png" width="32" height="32" alt="" /> H5Jive</a><span>Dig into your data.</span><span>© H5Jive contributors</span></footer>

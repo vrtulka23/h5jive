@@ -17,8 +17,8 @@ longitude_bounds str = ""
 time_coordinate str = ""
 
 deduce_bounds bool = false
-  ?descr "Derive per-cell bounds from one-dimensional coordinate axes when the layout has no explicit bounds variables."
+  ?descr "Explicitly permit midpoint cell-boundary inference from monotonic 1D geographic or projected coordinates when declared bounds are absent. Declared bounds take precedence."
 
 default_time int = 0
-  ?descr "Initial map time index for this layout; 0 includes all times, 1 starts at the first slice."
+  ?descr "Initial map/globe slice along the leading non-spatial axis for this layout. 0 selects one automatic slice from the viewer pinned_default; 1 starts at the first slice."
   !condition ({.} >= 0)

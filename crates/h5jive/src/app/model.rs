@@ -6,9 +6,9 @@ mod compiled_notice_display {
 }
 
 pub(super) struct NoticeDisplay {
-    pub(super) info_timeout_secs: u64,
-    pub(super) success_timeout_secs: u64,
-    pub(super) warning_timeout_secs: u64,
+    pub(super) info_timeout: u64,
+    pub(super) success_timeout: u64,
+    pub(super) warning_timeout: u64,
     pub(super) padding_x: f32,
     pub(super) padding_y: f32,
     pub(super) icon_width: f32,
@@ -34,9 +34,9 @@ impl NoticeKind {
     fn duration(self) -> Option<Duration> {
         match self {
             Self::Loading | Self::Error => None,
-            Self::Info => Some(Duration::from_secs(NOTICE_DISPLAY.info_timeout_secs)),
-            Self::Success => Some(Duration::from_secs(NOTICE_DISPLAY.success_timeout_secs)),
-            Self::Warning => Some(Duration::from_secs(NOTICE_DISPLAY.warning_timeout_secs)),
+            Self::Info => Some(Duration::from_secs(NOTICE_DISPLAY.info_timeout)),
+            Self::Success => Some(Duration::from_secs(NOTICE_DISPLAY.success_timeout)),
+            Self::Warning => Some(Duration::from_secs(NOTICE_DISPLAY.warning_timeout)),
         }
     }
 }
@@ -218,22 +218,18 @@ pub(crate) struct GeoViewOptions {
     pub(crate) pinned: usize,
     pub(crate) pixel_style: usize,
     pub(crate) scan_filter: ScanFilter,
-    pub(crate) dummy_color: bool,
-    pub(crate) dummy_rgb: [f32; 3],
     pub(crate) opacity: f32,
     pub(crate) show_pics: bool,
 }
 
 impl GeoViewOptions {
-    fn new(show_pics: bool) -> Self {
+    fn new(show_pics: bool, opacity: f32) -> Self {
         Self {
             time: None,
             pinned: 0,
             pixel_style: 2,
             scan_filter: ScanFilter::Both,
-            dummy_color: false,
-            dummy_rgb: [0.647, 0.282, 0.039],
-            opacity: 0.5,
+            opacity,
             show_pics,
         }
     }
@@ -242,26 +238,17 @@ impl GeoViewOptions {
 pub(crate) struct GeoViewControls {
     pub(crate) draft: GeoViewOptions,
     pub(crate) applied: GeoViewOptions,
-    pub(crate) show_dummy_color: bool,
     source: Option<(usize, String)>,
 }
 
 impl GeoViewControls {
-    pub(crate) fn new(show_pics: bool, show_dummy_color: bool) -> Self {
-        let options = GeoViewOptions::new(show_pics);
+    pub(crate) fn new(show_pics: bool, opacity: f32) -> Self {
+        let options = GeoViewOptions::new(show_pics, opacity);
         Self {
             draft: options,
             applied: options,
-            show_dummy_color,
             source: None,
         }
-    }
-
-    pub(crate) fn with_dummy_rgb(mut self, accent: [f32; 4]) -> Self {
-        let rgb = [accent[0], accent[1], accent[2]];
-        self.draft.dummy_rgb = rgb;
-        self.applied.dummy_rgb = rgb;
-        self
     }
 
     pub(crate) fn sync_source(
@@ -278,8 +265,15 @@ impl GeoViewControls {
                 .filter(|(_, shape)| shape.len() == 4)
                 .map_or(0, |(_, shape)| default.index(shape[3]));
             let time = source
-                .filter(|(_, shape)| shape.len() >= 3 && default_time > 0)
-                .map(|(_, shape)| (default_time - 1).min(shape[0] - 1));
+                .filter(|(_, shape)| shape.len() >= 3 && shape[0] > 0)
+                .map(|(_, shape)| {
+                    let index = if default_time > 0 {
+                        default_time - 1
+                    } else {
+                        default.index(shape[0])
+                    };
+                    index.min(shape[0] - 1)
+                });
             self.draft.time = time;
             self.applied.time = time;
             self.draft.pinned = pinned;

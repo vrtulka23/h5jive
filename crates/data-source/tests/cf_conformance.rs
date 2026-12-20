@@ -647,6 +647,207 @@ fn cf_geographic_unit_aliases_do_not_turn_rotated_axes_into_geographic_axes() {
 }
 
 #[test]
+fn cf_projected_grid_mapping_geolocates_transverse_mercator_axes() {
+    let source = Fixture::new();
+    let wkt = "PROJCS[\"WGS 84 / UTM zone 16N\",GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563,AUTHORITY[\"EPSG\",\"7030\"]],AUTHORITY[\"EPSG\",\"6326\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"4326\"]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"latitude_of_origin\",0],PARAMETER[\"central_meridian\",-87],PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH],AUTHORITY[\"EPSG\",\"32616\"]]";
+    assert!(wkt.len() > 256);
+    {
+        let mut file = netcdf::create(&source.0).unwrap();
+        file.add_dimension("northing", 3).unwrap();
+        file.add_dimension("easting", 4).unwrap();
+        let mut easting = file.add_variable::<f64>("easting", &["easting"]).unwrap();
+        easting
+            .put_attribute("standard_name", "projection_x_coordinate")
+            .unwrap();
+        easting.put_attribute("units", "m").unwrap();
+        easting
+            .put_values(&[876_664.71, 876_668.21, 876_671.71, 876_675.21], ..)
+            .unwrap();
+        let mut northing = file.add_variable::<f64>("northing", &["northing"]).unwrap();
+        northing
+            .put_attribute("standard_name", "projection_y_coordinate")
+            .unwrap();
+        northing.put_attribute("units", "m").unwrap();
+        northing
+            .put_values(&[997_312.60, 997_309.10, 997_305.60], ..)
+            .unwrap();
+        let mut crs = file.add_variable::<u8>("crs", &[]).unwrap();
+        crs.put_attribute("grid_mapping_name", "transverse_mercator")
+            .unwrap();
+        crs.put_attribute("crs_wkt", wkt).unwrap();
+        let mut reflectance = file
+            .add_variable::<f32>("reflectance", &["northing", "easting"])
+            .unwrap();
+        reflectance.put_attribute("grid_mapping", "crs").unwrap();
+        reflectance.put_values(&[1.0_f32; 12], ..).unwrap();
+    }
+    let file = File::open(&source.0).unwrap();
+    let attributes = file.attributes("/crs").unwrap();
+    let crs_wkt = attributes
+        .iter()
+        .find(|attribute| attribute.name == "crs_wkt")
+        .unwrap();
+    assert_eq!(crs_wkt.value, wkt);
+    let geolocation = file.geolocation("/reflectance").unwrap().unwrap();
+    assert!(geolocation.is_projected());
+    assert!(geolocation.latitude.is_empty());
+    assert!(geolocation.longitude.is_empty());
+    let projected = geolocation.projected.unwrap();
+    assert_eq!(projected.x, "/easting");
+    assert_eq!(projected.y, "/northing");
+    assert_eq!(projected.crs.epsg, Some(32_616));
+    let (longitude, latitude) = projected
+        .crs
+        .inverse(876_664.710_270_299, 997_312.603_863_199)
+        .unwrap();
+    assert!((longitude - -83.574_990_953_408_39).abs() < 1e-8);
+    assert!((latitude - 9.006_299_716_519_583).abs() < 1e-8);
+
+    let parameter_source = Fixture::new();
+    {
+        let mut file = netcdf::create(&parameter_source.0).unwrap();
+        file.add_dimension("northing", 3).unwrap();
+        file.add_dimension("easting", 4).unwrap();
+        let mut easting = file.add_variable::<f64>("easting", &["easting"]).unwrap();
+        easting
+            .put_attribute("standard_name", "projection_x_coordinate")
+            .unwrap();
+        easting.put_attribute("units", "m").unwrap();
+        easting
+            .put_values(&[876_664.71, 876_668.21, 876_671.71, 876_675.21], ..)
+            .unwrap();
+        let mut northing = file.add_variable::<f64>("northing", &["northing"]).unwrap();
+        northing
+            .put_attribute("standard_name", "projection_y_coordinate")
+            .unwrap();
+        northing.put_attribute("units", "m").unwrap();
+        northing
+            .put_values(&[997_312.60, 997_309.10, 997_305.60], ..)
+            .unwrap();
+        let mut crs = file.add_variable::<u8>("crs", &[]).unwrap();
+        crs.put_attribute("grid_mapping_name", "transverse_mercator")
+            .unwrap();
+        crs.put_attribute("latitude_of_projection_origin", 0.0)
+            .unwrap();
+        crs.put_attribute("longitude_of_central_meridian", -87.0)
+            .unwrap();
+        crs.put_attribute("scale_factor_at_central_meridian", 0.9996)
+            .unwrap();
+        crs.put_attribute("false_easting", 500_000.0).unwrap();
+        crs.put_attribute("false_northing", 0.0).unwrap();
+        let mut reflectance = file
+            .add_variable::<f32>("reflectance", &["northing", "easting"])
+            .unwrap();
+        reflectance.put_attribute("grid_mapping", "crs").unwrap();
+        reflectance.put_values(&[1.0_f32; 12], ..).unwrap();
+    }
+    let file = File::open(&parameter_source.0).unwrap();
+    let projected = file
+        .geolocation("/reflectance")
+        .unwrap()
+        .unwrap()
+        .projected
+        .unwrap();
+    assert_eq!(projected.crs.name, "Transverse Mercator");
+    assert_eq!(projected.crs.epsg, None);
+    let (longitude, latitude) = projected
+        .crs
+        .inverse(876_664.710_270_299, 997_312.603_863_199)
+        .unwrap();
+    assert!((longitude - -83.574_990_953_408_39).abs() < 1e-8);
+    assert!((latitude - 9.006_299_716_519_583).abs() < 1e-8);
+}
+
+#[test]
+fn cf_projected_geolocation_normalizes_units_and_rejects_unsupported_crs() {
+    for (x_units, y_units, scale, accepted) in [
+        ("m", "m", 1.0, true),
+        ("km", "m", 1000.0, true),
+        ("feet", "m", 1.0, false),
+        ("m", "degrees_north", 1.0, false),
+        ("", "m", 1.0, false),
+    ] {
+        let source = Fixture::new();
+        {
+            let mut file = netcdf::create(&source.0).unwrap();
+            for (name, standard_name, units, values) in [
+                (
+                    "x",
+                    "projection_x_coordinate",
+                    x_units,
+                    [876_664.71 / scale, 876_668.21 / scale],
+                ),
+                (
+                    "y",
+                    "projection_y_coordinate",
+                    y_units,
+                    [997_312.60, 997_309.10],
+                ),
+            ] {
+                file.add_dimension(name, 2).unwrap();
+                let mut axis = file.add_variable::<f64>(name, &[name]).unwrap();
+                axis.put_attribute("standard_name", standard_name).unwrap();
+                if !units.is_empty() {
+                    axis.put_attribute("units", units).unwrap();
+                }
+                axis.put_values(&values, ..).unwrap();
+            }
+            let mut crs = file.add_variable::<u8>("crs", &[]).unwrap();
+            crs.put_attribute("grid_mapping_name", "transverse_mercator")
+                .unwrap();
+            crs.put_attribute("longitude_of_central_meridian", -87.0)
+                .unwrap();
+            crs.put_attribute("scale_factor_at_central_meridian", 0.9996)
+                .unwrap();
+            // CF offsets have the units of the corresponding coordinate axis.
+            crs.put_attribute("false_easting", 500_000.0 / scale)
+                .unwrap();
+            let mut data = file.add_variable::<f32>("values", &["y", "x"]).unwrap();
+            data.put_attribute("grid_mapping", "crs").unwrap();
+            data.put_values(&[1.0; 4], ..).unwrap();
+        }
+        {
+            let file = File::open(&source.0).unwrap();
+            let geo = file.geolocation("/values").unwrap();
+            assert_eq!(geo.is_some(), accepted, "x={x_units:?}, y={y_units:?}");
+            if let Some(geo) = geo {
+                let projected = geo.projected.unwrap();
+                let (longitude, latitude) =
+                    projected.inverse(876_664.71 / scale, 997_312.60).unwrap();
+                assert!((longitude + 83.574_990_956_191_93).abs() < 1e-8);
+                assert!((latitude - 9.006_299_681_662_291).abs() < 1e-8);
+            }
+        }
+        if accepted {
+            let mut file = netcdf::append(&source.0).unwrap();
+            file.variable_mut("crs")
+                .unwrap()
+                .put_attribute("horizontal_datum_name", "North American Datum 1927")
+                .unwrap();
+            drop(file);
+            assert!(File::open(&source.0)
+                .unwrap()
+                .geolocation("/values")
+                .unwrap()
+                .is_none());
+            let mut file = netcdf::append(&source.0).unwrap();
+            let mut crs = file.variable_mut("crs").unwrap();
+            crs.put_attribute("horizontal_datum_name", "WGS 84")
+                .unwrap();
+            crs.put_attribute("crs_wkt", "PROJCS[\"NAD27 / UTM zone 16N\",GEOGCS[\"NAD27\",DATUM[\"North_American_Datum_1927\",SPHEROID[\"Clarke 1866\",6378206.4,294.9786982138982]],UNIT[\"degree\",0.0174532925199433]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"central_meridian\",-87],UNIT[\"metre\",1]]").unwrap();
+            drop(file);
+            // Valid CF numeric parameters alongside the WKT must not bypass
+            // rejection of the declared unsupported datum.
+            assert!(File::open(&source.0)
+                .unwrap()
+                .geolocation("/values")
+                .unwrap()
+                .is_none());
+        }
+    }
+}
+
+#[test]
 fn cf_native_and_series_exports_exclude_vector_missing_values_and_keep_model_calendar() {
     use h5jive_data::*;
     let source = Fixture::new();
@@ -1474,6 +1675,132 @@ fn cf_exports_keep_group_references_local() {
         for root_group in file.groups().unwrap() {
             let path = format!("{}/", root_group.name());
             assert_group_references_are_local(&root_group, &path);
+        }
+    }
+}
+
+#[test]
+fn cf_projected_axes_follow_dimension_identity_in_both_spatial_orders() {
+    for (nx, ny) in [(2, 2), (3, 2)] {
+        for transpose in [false, true] {
+            let source = Fixture::new();
+            {
+                let mut file = netcdf::create(&source.0).unwrap();
+                file.add_dimension("x", nx).unwrap();
+                file.add_dimension("y", ny).unwrap();
+                for (name, dimension, standard) in [
+                    ("east", "x", "projection_x_coordinate"),
+                    ("north", "y", "projection_y_coordinate"),
+                ] {
+                    let mut axis = file.add_variable::<f64>(name, &[dimension]).unwrap();
+                    axis.put_attribute("standard_name", standard).unwrap();
+                    axis.put_attribute("units", "m").unwrap();
+                }
+                let mut crs = file.add_variable::<u8>("crs", &[]).unwrap();
+                crs.put_attribute("grid_mapping_name", "transverse_mercator")
+                    .unwrap();
+                crs.put_attribute("longitude_of_central_meridian", 3.0)
+                    .unwrap();
+                let dimensions = if transpose { ["x", "y"] } else { ["y", "x"] };
+                let mut data = file.add_variable::<f64>("data", &dimensions).unwrap();
+                data.put_attribute("grid_mapping", "crs").unwrap();
+                data.put_attribute("coordinates", "east north").unwrap();
+            }
+            let file = File::open(&source.0).unwrap();
+            // Bare paths must be as safe as absolute paths.
+            let geo = file
+                .geolocation("data")
+                .unwrap()
+                .unwrap()
+                .projected
+                .unwrap();
+            assert_eq!(geo.x_axis, usize::from(!transpose));
+            assert_eq!(geo.y_axis, usize::from(transpose));
+        }
+    }
+}
+
+#[test]
+fn cf_projected_axes_reject_unrelated_equal_length_dimensions() {
+    let source = Fixture::new();
+    {
+        let mut file = netcdf::create(&source.0).unwrap();
+        for name in ["x", "y", "unrelated"] {
+            file.add_dimension(name, 2).unwrap();
+        }
+        for (name, dimension, standard) in [
+            ("east", "unrelated", "projection_x_coordinate"),
+            ("north", "y", "projection_y_coordinate"),
+        ] {
+            let mut axis = file.add_variable::<f64>(name, &[dimension]).unwrap();
+            axis.put_attribute("standard_name", standard).unwrap();
+            axis.put_attribute("units", "m").unwrap();
+        }
+        let mut crs = file.add_variable::<u8>("crs", &[]).unwrap();
+        crs.put_attribute("grid_mapping_name", "transverse_mercator")
+            .unwrap();
+        crs.put_attribute("longitude_of_central_meridian", 3.0)
+            .unwrap();
+        let mut data = file.add_variable::<f64>("data", &["y", "x"]).unwrap();
+        data.put_attribute("grid_mapping", "crs").unwrap();
+        data.put_attribute("coordinates", "east north").unwrap();
+    }
+    assert!(File::open(&source.0)
+        .unwrap()
+        .geolocation("/data")
+        .unwrap()
+        .is_none());
+}
+
+#[test]
+fn cf_projected_bounds_require_coordinate_dimension_identity() {
+    for unrelated in [false, true] {
+        let source = Fixture::new();
+        {
+            let mut file = netcdf::create(&source.0).unwrap();
+            for name in ["x", "y", "unrelated", "nv"] {
+                file.add_dimension(name, 2).unwrap();
+            }
+            for (name, standard) in [
+                ("x", "projection_x_coordinate"),
+                ("y", "projection_y_coordinate"),
+            ] {
+                let mut axis = file.add_variable::<f64>(name, &[name]).unwrap();
+                axis.put_attribute("standard_name", standard).unwrap();
+                axis.put_attribute("units", "m").unwrap();
+            }
+            file.variable_mut("x")
+                .unwrap()
+                .put_attribute("bounds", "x_bounds")
+                .unwrap();
+            file.add_variable::<f64>(
+                "x_bounds",
+                &[if unrelated { "unrelated" } else { "x" }, "nv"],
+            )
+            .unwrap();
+            let mut crs = file.add_variable::<u8>("crs", &[]).unwrap();
+            crs.put_attribute("grid_mapping_name", "transverse_mercator")
+                .unwrap();
+            crs.put_attribute("longitude_of_central_meridian", 3.0)
+                .unwrap();
+            let mut data = file.add_variable::<f64>("data", &["y", "x"]).unwrap();
+            data.put_attribute("grid_mapping", "crs").unwrap();
+        }
+        let file = File::open(&source.0).unwrap();
+        let result = file.geolocation("/data");
+        if unrelated {
+            assert!(result.unwrap_err().to_string().contains("dimensions"));
+        } else {
+            assert_eq!(
+                result
+                    .unwrap()
+                    .unwrap()
+                    .projected
+                    .unwrap()
+                    .x_bounds
+                    .as_deref(),
+                Some("/x_bounds")
+            );
         }
     }
 }

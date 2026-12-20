@@ -2,7 +2,7 @@
 use super::*;
 
 /// The contents and numeric interpretation of a loaded file.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct DatasetVersion {
     pub(crate) revision: u64,
     pub(crate) encoding: h5jive_data::ValueEncoding,
@@ -57,6 +57,31 @@ impl Default for MapViewport {
     }
 }
 impl MapViewport {
+    pub(crate) fn fit(
+        mut center: [f32; 2],
+        longitude_span: f32,
+        latitude_span: f32,
+        max_zoom: f32,
+    ) -> Self {
+        const FIT_MARGIN: f32 = 0.8;
+        const MIN_FIT_SPAN: f32 = 1e-4;
+        let mut longitude_span = longitude_span.abs().max(MIN_FIT_SPAN);
+        // The flat map has a fixed seam at +/-180 degrees. A compact wrapped
+        // extent cannot be shown there without clipping one side; fit the full
+        // longitude range instead. The globe keeps the compact wrapped fit.
+        if center[0] - longitude_span * 0.5 < -180.0 || center[0] + longitude_span * 0.5 > 180.0 {
+            center[0] = 0.0;
+            longitude_span = 360.0;
+        }
+        let latitude_span = latitude_span.abs().max(MIN_FIT_SPAN);
+        let zoom = (FIT_MARGIN * 360.0 / longitude_span)
+            .min(FIT_MARGIN * 180.0 / latitude_span)
+            .clamp(1.0, max_zoom.max(1.0));
+        let mut viewport = Self { center, zoom };
+        viewport.clamp();
+        viewport
+    }
+
     pub(crate) fn project(self, origin: [f32; 2], size: [f32; 2], lon: f32, lat: f32) -> [f32; 2] {
         [
             origin[0] + size[0] * (0.5 + (lon - self.center[0]) * self.zoom / 360.0),
@@ -176,6 +201,7 @@ pub(crate) struct ProfileLine {
     pub(crate) bins: Vec<ProfileBin>,
 }
 pub(crate) struct ProfileData {
+    pub(crate) source_range: [usize; 2],
     pub(crate) x_len: usize,
     pub(crate) sample_positions: Option<Vec<usize>>,
     pub(crate) min: f64,
@@ -185,6 +211,7 @@ pub(crate) struct ProfileData {
 }
 
 pub(crate) const PROFILE_OVERVIEW_SAMPLE_BUDGET: usize = 256;
+pub(crate) const PROFILE_MAX_BINS_LIMIT: usize = 65_536;
 
 pub(crate) fn profile_needs_preview(shape: &[usize], slice: &ProfileSlice) -> bool {
     shape[slice.x_axis] > 2048
@@ -271,6 +298,7 @@ pub(crate) fn load_profile_preview_with_cancel(
         lines.push(ProfileLine { index, bins });
     }
     Ok(ProfileData {
+        source_range: [0, x_len],
         x_len,
         sample_positions: Some(sample_positions),
         min: minimum,
@@ -292,12 +320,36 @@ pub(crate) fn load_profile(
     load_profile_with_cancel(file, path, shape, slice, visibility, &|| false)
 }
 
+#[cfg(test)]
 pub(crate) fn load_profile_with_cancel(
     file: &File,
     path: &str,
     shape: &[usize],
     slice: &ProfileSlice,
     visibility: &ValueVisibility,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<ProfileData, String> {
+    load_profile_range_with_cancel(
+        file,
+        path,
+        shape,
+        slice,
+        visibility,
+        [0, shape[slice.x_axis]],
+        4096,
+        cancelled,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn load_profile_range_with_cancel(
+    file: &File,
+    path: &str,
+    shape: &[usize],
+    slice: &ProfileSlice,
+    visibility: &ValueVisibility,
+    source_range: [usize; 2],
+    max_bins: usize,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<ProfileData, String> {
     if cancelled() {
@@ -307,7 +359,12 @@ pub(crate) fn load_profile_with_cancel(
         return Err("Empty dataset".into());
     }
     let x_len = shape[slice.x_axis];
-    let bin_count = x_len.min(4096);
+    let [range_start, range_end] = source_range;
+    if range_start >= range_end || range_end > x_len {
+        return Err("Invalid profile source window".into());
+    }
+    let range_len = range_end - range_start;
+    let bin_count = range_len.min(max_bins.clamp(1, PROFILE_MAX_BINS_LIMIT));
     let indexes = slice.y_axis.map_or_else(
         || Ok(vec![0]),
         |axis| parse_profile_indexes(&slice.y_indexes, shape[axis]),
@@ -318,11 +375,11 @@ pub(crate) fn load_profile_with_cancel(
     let mut log_range = None;
     for index in indexes {
         let mut bins = vec![ProfileBin::default(); bin_count];
-        for first_x in (0..x_len).step_by(256) {
+        for first_x in (range_start..range_end).step_by(256) {
             if cancelled() {
                 return Err("Profile loading cancelled".into());
             }
-            let length = (x_len - first_x).min(256);
+            let length = (range_end - first_x).min(256);
             let mut varying = vec![(slice.x_axis, first_x, length)];
             if let Some(axis) = slice.y_axis {
                 varying.push((axis, index, 1));
@@ -333,7 +390,8 @@ pub(crate) fn load_profile_with_cancel(
                 .map_err(|err| err.to_string())?;
             for (offset, &value) in region.data.iter().enumerate() {
                 let x = first_x + offset;
-                let bin_index = (x as u128 * bin_count as u128 / x_len as u128) as usize;
+                let bin_index =
+                    ((x - range_start) as u128 * bin_count as u128 / range_len as u128) as usize;
                 record_profile_value(
                     &mut bins[bin_index],
                     value,
@@ -348,6 +406,7 @@ pub(crate) fn load_profile_with_cancel(
         lines.push(ProfileLine { index, bins });
     }
     Ok(ProfileData {
+        source_range,
         x_len,
         sample_positions: None,
         min: minimum,
@@ -537,12 +596,44 @@ impl VolumeSlice {
         }
     }
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum VolumeResolution {
+    Adaptive { preview_limit: usize },
+    Fixed { budget: usize, native_total: u128 },
+}
+
+impl VolumeResolution {
+    pub(crate) fn adaptive(preview_limit: usize) -> Self {
+        Self::Adaptive { preview_limit }
+    }
+
+    pub(crate) fn sample_limit(self) -> usize {
+        match self {
+            Self::Adaptive { preview_limit } => preview_limit,
+            Self::Fixed { budget, .. } => budget,
+        }
+    }
+
+    /// Fixed percentages below native resolution always sample, even when the
+    /// requested region would otherwise fit an exact load.
+    pub(crate) fn forces_sampling(self) -> bool {
+        match self {
+            Self::Adaptive { .. } => false,
+            Self::Fixed {
+                budget,
+                native_total,
+            } => (budget as u128) < native_total,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct VolumeKey {
     pub(crate) version: DatasetVersion,
     pub(crate) file: usize,
     pub(crate) path: String,
     pub(crate) slice: VolumeSlice,
+    pub(crate) resolution: VolumeResolution,
 }
 pub(crate) struct ExactVolumeData {
     pub(crate) values: Vec<f32>,

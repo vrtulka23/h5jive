@@ -35,3 +35,28 @@ dataset_formats[gome2_l1b] : dataset_format
     backward_values = "2"
 
     default_filter = "forward"
+
+  satellite
+    group = "coordinate"
+
+    time_group = "observation"
+
+    delta_time = "delta_time"
+
+    subsatellite_latitude = "latitude_subsatellite"
+
+    subsatellite_longitude = "longitude_subsatellite"
+
+    altitude = "satellite_altitude"
+
+    scanner_angle = "scanner_angle"
+
+    solar_zenith_angle = "solar_zenith_angle"
+
+    solar_azimuth_angle = "solar_azimuth_angle"
+
+    satellite_zenith_angle = "satellite_zenith_angle"
+
+    satellite_azimuth_angle = "satellite_azimuth_angle"
+
+    angle_sample_index = 1

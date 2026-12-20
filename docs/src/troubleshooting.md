@@ -3,9 +3,24 @@
 ## Startup errors
 
 If H5Jive cannot load its DIPL settings or start the main window, it shows a
-native error dialog with the full error chain. The same text is written to
-standard error when H5Jive is launched from a terminal. For DIPL errors, check
+native error dialog with the full error chain. Startup diagnostics are also
+written to standard error where available. Windows GUI launches do not attach
+to the launching terminal, and Linux GUI launches start in a new session and
+detach from it. Explicit CLI modes such as `--inspect` and `--version` remain
+attached to their terminal or parent console. For DIPL errors, check
 `settings/runtime/DIPfile` and the machine-local `settings/user/` project.
+
+## Linux application-menu entry or icon is missing
+
+The Linux installer writes
+`${XDG_DATA_HOME:-~/.local/share}/applications/h5jive.desktop` and installs the
+icon to
+`${XDG_DATA_HOME:-~/.local/share}/icons/hicolor/512x512/apps/h5jive.png`,
+referencing it as `Icon=h5jive`. Check that both files exist and that
+`XDG_DATA_HOME` points to the same directory used during installation. Some
+desktop environments cache application menus; log out and back in, or refresh
+the menu, if an older installation had no entry. Ad-hoc AppImage launches may
+need AppImage desktop integration before the menu entry and pin persist.
 
 ## `h5jive update` reports an I/O error
 
@@ -41,9 +56,14 @@ before Cargo if Cargo reports an HDF5 identifier or runtime mismatch.
 ## World map has no pixels
 
 Select a numeric dataset with discoverable latitude and longitude coordinates.
-If you choose **Pixel edges** or **Filled pixels**, the dataset also needs both
-coordinate bounds arrays. The bundled GOME-2 Band 3 sample is at
+If you choose **Pixel edges** or **Filled pixels**, the dataset needs corner
+bounds arrays, declared projected interval bounds, or a format/layout with
+`deduce_bounds = true`. The bundled GOME-2 Band 3 sample is at
 `MODE_NADIR/BAND_3/OBSERVATIONS/radiance`.
+
+See [Coordinate requirements and geography](dataset-browser.md#coordinate-requirements-and-geography)
+for how coordinates and footprints are discovered, and [World map](views.md#world-map)
+for the view controls.
 
 ## Generate API documentation
 

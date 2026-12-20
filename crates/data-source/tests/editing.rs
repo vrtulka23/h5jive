@@ -400,9 +400,10 @@ fn fixed_width_text_cells_use_the_same_edit_path() {
     std::fs::remove_file(path).unwrap();
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
-fn cell_edits_bypass_an_external_reader_lock() {
+fn cell_edits_respect_an_external_reader_lock() {
+    #[cfg(unix)]
     use std::os::fd::AsRawFd;
 
     let path = temporary_file();
@@ -414,7 +415,19 @@ fn cell_edits_bypass_an_external_reader_lock() {
             .write_scalar(&1_i64)
             .unwrap();
     }
+    #[cfg(unix)]
     let reader = std::fs::File::open(&path).unwrap();
+    #[cfg(windows)]
+    let reader = {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_SHARE_READ allows other readers but denies writable opens.
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&path)
+            .unwrap()
+    };
+    #[cfg(unix)]
     assert_eq!(unsafe { libc::flock(reader.as_raw_fd(), libc::LOCK_SH) }, 0);
 
     let outcome = File::apply_cell_edits(
@@ -426,11 +439,34 @@ fn cell_edits_bypass_an_external_reader_lock() {
             replacement: "2".into(),
         }],
     );
-    assert!(outcome.error.is_none(), "{:?}", outcome.error);
-    assert_eq!(outcome.applied, 1);
+    assert!(outcome.error.is_some(), "{outcome:?}");
+    #[cfg(unix)]
+    assert!(
+        outcome
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("locked")),
+        "{outcome:?}"
+    );
+    assert_eq!(outcome.applied, 0);
 
+    #[cfg(unix)]
     assert_eq!(unsafe { libc::flock(reader.as_raw_fd(), libc::LOCK_UN) }, 0);
     drop(reader);
+    let reopened = File::open(&path).unwrap();
+    assert_eq!(reopened.cell_text("/value", &[]).unwrap(), "1");
+    drop(reopened);
+    let retry = File::apply_cell_edits(
+        &path,
+        "/value",
+        &[CellEdit {
+            coordinates: vec![],
+            original: "1".into(),
+            replacement: "2".into(),
+        }],
+    );
+    assert!(retry.error.is_none(), "{retry:?}");
+    assert_eq!(retry.applied, 1);
     let reopened = File::open(&path).unwrap();
     assert_eq!(reopened.cell_text("/value", &[]).unwrap(), "2");
     drop(reopened);

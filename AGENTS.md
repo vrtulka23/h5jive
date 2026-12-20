@@ -45,12 +45,19 @@ directions. Preserve them when adding code.
    default to the user's home directory when the current path is empty,
    relative, invalid, or the filesystem root; never default to the process
    working directory or the system root.
-8. Whenever a new feature is implemented, expose its genuinely useful user
+8. Never commit user-specific or sensitive information. This includes
+   usernames, account names, home-directory paths, personal directory
+   layouts, hostnames, credentials, tokens, and machine-specific identifiers.
+   Documentation, fixtures, examples, screenshots, and generated assets must
+   use neutral or repository-relative paths. Screenshot generation must
+   replace detected home-directory prefixes with a neutral placeholder before
+   writing or committing outputs.
+9. Whenever a new feature is implemented, expose its genuinely useful user
    tuning choices through the runtime DIP settings and schemas. Do not
    hard-code behavior, limits, or presentation choices that users may
    reasonably need to adjust. Keep only internal invariants and deliberate
    compiled safety ceilings out of user settings.
-9. Data colors are a separate appearance category from GUI colors. GUI
+10. Data colors are a separate appearance category from GUI colors. GUI
    appearance profiles own interface chrome and non-data status colors. Data
    color profiles own every data-semantic color: continuous colormaps,
    colorbars, heatmap/volume/geospatial data rendering, data-value table and
@@ -61,7 +68,7 @@ directions. Preserve them when adding code.
    statuses. Special-value colors must be validated in CIELAB space against
    the sampled active colormap and against each other before a data color
    profile is accepted.
-10. H5Jive must launch as a normal desktop executable. Double-clicking the
+11. H5Jive must launch as a normal desktop executable. Double-clicking the
     binary and using Start-menu or desktop shortcuts must open the GUI with no
     attached or visible terminal, and the app must keep running after the
     launching terminal closes. Attach to a parent console only for explicit
@@ -69,12 +76,12 @@ directions. Preserve them when adding code.
     `--inspect`); never make a GUI launch depend on, block on, or stay attached
     to a terminal. This launch behavior is a product requirement and takes
     precedence over convenience in CLI output or diagnostics.
-11. In DIP schemas, `!options` already rejects values outside its list. Do not
+12. In DIP schemas, `!options` already rejects values outside its list. Do not
     duplicate enum membership with an `!condition` made only of `==`
     comparisons against the same options. Reserve `!condition` for ranges,
     cross-field invariants, and other constraints that `!options` cannot
     express.
-12. User-visible scientific and presentation methods are collected in
+13. User-visible scientific and presentation methods are collected in
     `docs/src/methodologies.md`. Any change to coordinate or footprint
     handling, sampling, aggregation, interpolation (or its deliberate absence),
     map/globe/3D previews, color mapping, or figure export must update that
@@ -84,7 +91,7 @@ directions. Preserve them when adding code.
     only in plugin-specific documentation or help text; link those pages to
     the central reference. If a method is not implemented, state that
     explicitly instead of implying that it exists.
-13. All relevant code changes must comply with the applicable pinned standard
+14. All relevant code changes must comply with the applicable pinned standard
     versions and scientific requirements registered in `conformance/registry.json`.
     Read the affected catalogs, their pinned sources, and their implementation
     and test links before changing covered behavior. Update requirement
@@ -105,6 +112,20 @@ directions. Preserve them when adding code.
     `conformance/standards/cf-1.13/README.md`. Before adding a workflow, extend
     its applicable requirements and tests. Do not equate opening a file with
     interpreting all its CF constructs or certifying that the file conforms.
+15. Every DIPL setting with a physical or spatial dimension must declare an
+    explicit DIPL/PUEL unit in its schema declaration. Use `s` or `ms` for
+    time, `Hz` for rates, `deg` or `rad` for angles, `m` or `km` for
+    distances, `%` for percentages, and the project custom unit `px` for
+    logical pixel geometry. Register custom units in each `DIPfile` that uses
+    them and give matching units to numeric literals in `!condition`
+    comparisons. Keep counts, indices, fractions, magnification factors,
+    opacities, and dataset-defined numeric color limits unitless.
+16. Do not encode units in DIPL parameter names. Prefer unitless quantity
+    names such as `timeout`, `delay`, `fixed_resolution`, `box_zoom_min`, or
+    `texture_error`, and declare the unit on the DIPL leaf instead of adding
+    suffixes such as `_ms`, `_secs`, `_px`, `_pixels`, `_hz`, `_percent`,
+    `_km`, `_m`, `_deg`, or `_rad`. Keep existing user overrides working when
+    such a name changes.
 
 Windows/MSYS2 builds have several recurring traps:
 

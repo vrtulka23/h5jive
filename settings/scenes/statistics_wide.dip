@@ -1,0 +1,3 @@
+# Capture the complete Statistics table with long labels on one line and all
+# five details tabs on one row.
+viewer.layout.details_max_width = 540 px

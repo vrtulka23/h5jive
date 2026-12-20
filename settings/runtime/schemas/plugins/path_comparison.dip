@@ -1,3 +1,3 @@
 ?descr "Compare the group and dataset paths in loaded files A and B."
 show_groups bool = true
-  ?descr "Include groups as well as datasets in the comparison."
+  ?descr "Include groups as well as datasets in the comparison. The file root is shown when it has attributes, even when ordinary groups are hidden."

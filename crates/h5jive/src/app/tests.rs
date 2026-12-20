@@ -8,9 +8,9 @@ use super::{
     redraw_interval_for_display, redraw_mode_for_display, resolve_startup_selection,
     scan_heatmap_range, scan_heatmap_ranges, settings_help, uses_parent_console,
     validate_data_color_profile, AppNotice, AttributeValue, ColormapPreset, File, GeoViewControls,
-    MapViewport, NoticeCenter, NoticeKind, PinnedDefault, ProfileBin, ProfileData, ProfileLine,
-    ProfileSlice, ScanFilter, Selection, Settings, SpecialValue, TableSlice, ThemeColors,
-    ValueVisibility, ViewMode, VolumeSlice, WorkspaceMode, NOTICE_DISPLAY,
+    MapLoadRequest, MapViewport, NoticeCenter, NoticeKind, PinnedDefault, ProfileBin, ProfileData,
+    ProfileLine, ProfileSlice, ScanFilter, Selection, Settings, SpecialValue, TableSlice,
+    ThemeColors, ValueVisibility, ViewMode, VolumeSlice, WorkspaceMode, NOTICE_DISPLAY,
 };
 use dear_app::{wgpu, RedrawMode};
 use h5jive_data::ScanDirectionClass;
@@ -41,6 +41,17 @@ fn copy_settings_for_schema_test(from: &Path, to: &Path) {
 fn test_settings() -> &'static Settings {
     static SETTINGS: OnceLock<Settings> = OnceLock::new();
     SETTINGS.get_or_init(|| Settings::load().unwrap())
+}
+
+#[test]
+fn satellite_animation_settings_load_with_presentable_defaults() {
+    let settings = test_settings();
+    assert!(settings.globe_satellite_radius_factor > 1.0);
+    assert!(settings.globe_satellite_radius_factor <= 2.0);
+    assert_eq!(settings.globe_satellite_playback_duration.as_secs(), 20);
+    assert!(!settings.globe_satellite_loop);
+    assert_eq!(settings.globe_satellite_max_samples, 20_000);
+    assert_eq!(settings.globe_satellite_marker_radius, 5.0);
 }
 
 fn lin_log_example_path() -> std::path::PathBuf {
@@ -191,9 +202,9 @@ fn dual_layout_geometry_is_loaded_from_dipl() {
 
 #[test]
 fn notice_display_is_loaded_from_build_dipl() {
-    assert_eq!(NOTICE_DISPLAY.info_timeout_secs, 5);
-    assert_eq!(NOTICE_DISPLAY.success_timeout_secs, 4);
-    assert_eq!(NOTICE_DISPLAY.warning_timeout_secs, 10);
+    assert_eq!(NOTICE_DISPLAY.info_timeout, 5);
+    assert_eq!(NOTICE_DISPLAY.success_timeout, 4);
+    assert_eq!(NOTICE_DISPLAY.warning_timeout, 10);
     assert!((NOTICE_DISPLAY.padding_x - 12.0).abs() < f32::EPSILON);
     assert!((NOTICE_DISPLAY.padding_y - 7.0).abs() < f32::EPSILON);
     assert!((NOTICE_DISPLAY.icon_width - 18.0).abs() < f32::EPSILON);
@@ -321,6 +332,7 @@ fn parent_console_is_used_only_for_cli_invocations() {
     assert!(console(&["--help"]));
     assert!(console(&["--settings-help", "DIPfile"]));
     assert!(console(&["--inspect", "file.h5"]));
+    assert!(console(&["--screenshots", "scenes.dip"]));
     assert!(!console(&[]));
     assert!(!console(&["file.h5"]));
     assert!(!console(&["--", "--inspect"]));
@@ -357,13 +369,21 @@ fn dataset_formats_load_from_dipl() {
             .time_coordinate,
         "valid_time"
     );
+    let s5p_l1b = rules
+        .iter()
+        .find(|rule| rule.file_glob == "S5P_*_L1B_RA_BD?_*.nc")
+        .unwrap();
+    assert_eq!(s5p_l1b.time_coordinate, "time");
+    let s5p_satellite = s5p_l1b.satellite.as_ref().unwrap();
+    assert!(s5p_satellite.is_configured());
+    assert_eq!(s5p_satellite.delta_time, "delta_time");
+    assert_eq!(s5p_satellite.subsatellite_latitude, "satellite_latitude");
+    assert_eq!(s5p_satellite.subsatellite_longitude, "satellite_longitude");
+    assert_eq!(s5p_satellite.altitude, "satellite_altitude");
+    assert_eq!(s5p_satellite.satellite_zenith_angle, "viewing_zenith_angle");
     assert_eq!(
-        rules
-            .iter()
-            .find(|rule| rule.file_glob == "S5P_*_L1B_RA_BD?_*.nc")
-            .unwrap()
-            .time_coordinate,
-        "time"
+        s5p_satellite.satellite_azimuth_angle,
+        "viewing_azimuth_angle"
     );
     let scan = gome2.scan_direction.as_ref().unwrap();
     assert_eq!(scan.variable, "scan_direction");
@@ -619,6 +639,126 @@ fn dataset_format_schema_rejects_invalid_scan_values_and_depth() {
 }
 
 #[test]
+fn viewer_schema_bounds_hover_tooltip_delay() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime");
+    let temporary = std::env::temp_dir().join(format!(
+        "h5jive-viewer-schema-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    copy_settings_for_schema_test(&source, &temporary);
+    let viewer = temporary.join("viewer.dip");
+    let original = std::fs::read_to_string(&viewer).unwrap();
+    assert!(Project::load(temporary.join("DIPfile")).is_ok());
+
+    let with_delay = original.replacen(
+        "viewer : h5jive_settings\n",
+        "viewer : h5jive_settings\n  labels\n    hover_tooltip_delay int = 0\n",
+        1,
+    );
+    assert_ne!(with_delay, original);
+    for (value, valid) in [(0, true), (2000, true), (2001, false)] {
+        let edited = with_delay.replacen(
+            "hover_tooltip_delay int = 0",
+            &format!("hover_tooltip_delay int = {value}"),
+            1,
+        );
+        std::fs::write(&viewer, edited).unwrap();
+        assert_eq!(
+            Project::load(temporary.join("DIPfile")).is_ok(),
+            valid,
+            "viewer.labels.hover_tooltip_delay = {value}"
+        );
+    }
+    std::fs::remove_dir_all(temporary).unwrap();
+}
+
+#[test]
+fn dimensional_settings_declare_dipl_units() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let runtime = Project::load(root.join("settings/runtime/DIPfile")).unwrap();
+    for (path, unit) in [
+        ("viewer.graphics.forwarded_x11_redraw_rate", "Hz"),
+        ("viewer.layout.sidebar_width", "px"),
+        ("viewer.labels.hover_tooltip_delay", "ms"),
+        ("viewer.views.data.table.row_header_width", "px"),
+        ("viewer.views.earth_background.max_width", "px"),
+        ("viewer.views.globe.satellite_marker_radius", "px"),
+        ("viewer.views.globe.satellite_playback_duration", "s"),
+        ("viewer.views.globe.texture_error", "px"),
+        ("viewer.views.profiles_1d.min_width", "px"),
+        ("viewer.views.profiles_1d.refinement_delay", "ms"),
+        ("viewer.views.profiles_1d.fixed_resolution", "%"),
+        ("viewer.views.slice_2d.cell_size", "px"),
+        ("viewer.views.spatial_3d.axis_tick_length", "px"),
+        ("viewer.views.world_map.point_radius", "px"),
+        ("themes[h5jive].rounding", "px"),
+        ("pics[algeria_3].center_latitude", "deg"),
+        ("pics[algeria_3].usable_width", "km"),
+        ("pics[algeria_3].usable_height", "km"),
+        ("pics[algeria_3].altitude", "m"),
+    ] {
+        assert_eq!(
+            runtime.node(path).unwrap().units().unwrap().as_deref(),
+            Some(unit),
+            "{path}"
+        );
+    }
+    for path in [
+        "data_color_profiles[viridis_high_contrast].min_special_chroma",
+        "dataset_formats[gridmet].default_time",
+        "viewer.layout.details_fraction",
+        "viewer.views.slice_2d.value_min",
+        "viewer.views.globe.satellite_max_samples",
+        "viewer.views.globe.satellite_radius_factor",
+        "viewer.views.world_map.max_points",
+    ] {
+        assert_eq!(runtime.node(path).unwrap().units().unwrap(), None, "{path}");
+    }
+
+    let build = Project::load(root.join("settings/build/DIPfile")).unwrap();
+    for (path, unit) in [
+        ("gui_spacing.table_cell_padding_x", "px"),
+        ("notice_display.info_timeout", "s"),
+        ("notice_display.padding_x", "px"),
+        ("plugin_layout.rail_width", "px"),
+    ] {
+        assert_eq!(
+            build.node(path).unwrap().units().unwrap().as_deref(),
+            Some(unit),
+            "{path}"
+        );
+    }
+    assert_eq!(
+        build
+            .node("resource_limits.tree_max_depth")
+            .unwrap()
+            .units()
+            .unwrap(),
+        None
+    );
+
+    let scenes = Project::load(root.join("settings/scenes/DIPfile")).unwrap();
+    for (path, unit) in [
+        ("scenes[view-data].width", "px"),
+        ("scenes[feature-distribution].sidebar_width", "px"),
+        ("scenes[plugin-spatiotemporal-subset].west", "deg"),
+        ("scenes[view-3d-volume].pane_a.volume_yaw", "rad"),
+        ("scenes[view-data].settle", "ms"),
+        ("scenes[view-data].timeout", "s"),
+    ] {
+        assert_eq!(
+            scenes.node(path).unwrap().units().unwrap().as_deref(),
+            Some(unit),
+            "{path}"
+        );
+    }
+}
+
+#[test]
 fn mock_product_formats_discover_geolocation_when_available() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../mock_datasets");
     if !root.exists() {
@@ -716,7 +856,8 @@ fn mock_scan_flags_reach_map_pixels_when_available() {
             .unwrap()
             .unwrap();
         let shape = file.dataset_info(path).unwrap().shape;
-        let map = load_map_data(&file, path, &shape, &geo, Some(0), 0, 30_000).unwrap();
+        let request = MapLoadRequest::new(path, &shape, &geo, 30_000).time(Some(0));
+        let map = load_map_data(&file, &request).unwrap();
         let forward = map
             .points
             .iter()
@@ -747,10 +888,10 @@ fn geospatial_views_start_at_the_middle_of_the_fourth_axis() {
         path: "/radiance".into(),
     };
     let shape = [1, 219, 3, 1024];
-    let mut map = GeoViewControls::new(true, false);
-    let mut globe = GeoViewControls::new(true, true);
+    let mut map = GeoViewControls::new(true, test_settings().view_defaults.map_opacity);
+    let mut globe = GeoViewControls::new(true, test_settings().view_defaults.globe_opacity);
     for controls in [&map, &globe] {
-        assert_eq!(controls.applied.opacity, 0.5);
+        assert_eq!(controls.applied.opacity, 0.8);
         assert_eq!(controls.applied.pixel_style, 2);
     }
     assert_eq!(test_settings().map_pinned_default, PinnedDefault::Middle);
@@ -775,6 +916,83 @@ fn geospatial_views_start_at_the_middle_of_the_fourth_axis() {
     assert_eq!(globe.applied.scan_filter, ScanFilter::Forward);
     map.draft.pinned = 300;
     assert_eq!(map.applied.pinned, 512);
+}
+
+#[test]
+fn geospatial_views_default_to_one_leading_slice() {
+    let selection = Selection {
+        file: 0,
+        path: "/reflectance".into(),
+    };
+    let shape = [284, 1563, 1743];
+    let mut map = GeoViewControls::new(true, 0.8);
+    let mut globe = GeoViewControls::new(true, 0.8);
+    map.sync_source(
+        Some((&selection, &shape)),
+        PinnedDefault::Middle,
+        ScanFilter::Both,
+        0,
+    );
+    globe.sync_source(
+        Some((&selection, &shape)),
+        PinnedDefault::Middle,
+        ScanFilter::Both,
+        0,
+    );
+    assert_eq!(map.applied.time, Some(142));
+    assert_eq!(globe.applied.time, Some(142));
+
+    let mut start = GeoViewControls::new(true, 0.8);
+    start.sync_source(
+        Some((&selection, [284, 1563, 1743].as_slice())),
+        PinnedDefault::Start,
+        ScanFilter::Both,
+        0,
+    );
+    assert_eq!(start.applied.time, Some(0));
+
+    let mut explicit = GeoViewControls::new(true, 0.8);
+    explicit.sync_source(
+        Some((&selection, [284, 1563, 1743].as_slice())),
+        PinnedDefault::Middle,
+        ScanFilter::Both,
+        7,
+    );
+    assert_eq!(explicit.applied.time, Some(6));
+
+    let mut two_dimensional = GeoViewControls::new(true, 0.8);
+    two_dimensional.sync_source(
+        Some((&selection, [1563, 1743].as_slice())),
+        PinnedDefault::Middle,
+        ScanFilter::Both,
+        0,
+    );
+    assert_eq!(two_dimensional.applied.time, None);
+}
+
+#[test]
+fn map_viewport_fit_frames_a_small_swath_and_keeps_the_world_at_zoom_one() {
+    let swath = MapViewport::fit([-83.55, 9.0], 0.06, 0.05, 4096.0);
+    assert!((swath.zoom - 2880.0).abs() < 1.0);
+    let origin = [0.0, 0.0];
+    let size = [720.0, 360.0];
+    for (longitude, latitude) in [(-83.58, 8.975), (-83.52, 9.025)] {
+        let projected = swath.project(origin, size, longitude, latitude);
+        assert!((0.0..=size[0]).contains(&projected[0]));
+        assert!((0.0..=size[1]).contains(&projected[1]));
+    }
+    let world = MapViewport::fit([0.0, 0.0], 360.0, 180.0, 4096.0);
+    assert_eq!(world.zoom, 1.0);
+    assert_eq!(world.center, [0.0, 0.0]);
+}
+
+#[test]
+fn geospatial_auto_fit_settings_load_from_dipl() {
+    let settings = test_settings();
+    assert!(settings.map_auto_fit);
+    assert!(settings.globe_auto_fit);
+    assert_eq!(settings.map_max_zoom, 4096.0);
+    assert_eq!(settings.globe_zoom_max, 1024.0);
 }
 
 #[test]
@@ -913,6 +1131,7 @@ fn theme_colors_pop_in_reverse_scope_order() {
     ]);
     drop(colors);
     let data = ProfileData {
+        source_range: [0, 2],
         x_len: 2,
         sample_positions: None,
         min: -1.0,
@@ -949,24 +1168,205 @@ fn theme_colors_pop_in_reverse_scope_order() {
             draw_profile_plot(
                 &ui,
                 &data,
+                &data,
                 &slice,
                 &["Index".into()],
+                "Temperature (K)",
                 &test_settings().palette,
                 &std::collections::HashMap::from([(0, "0 (12.5)".into()), (1, "1 (13.5)".into())]),
                 &["Value".into()],
                 test_settings().display_decimals,
-                1.0,
+                &mut super::ProfileNavigation::default(),
                 false,
                 true,
                 &mut visibility,
                 &mut log_scale,
-                test_settings().tutorial_tips,
+                test_settings(),
                 false,
+                &mut super::ResolutionState::default(),
                 true,
                 &mut figure_rect,
                 &mut figure_legend_rect,
             )
         });
+}
+
+#[test]
+fn profile_plot_without_finite_values_closes_its_legend_child() {
+    use dear_app::imgui::{Condition, Context};
+    let mut context = Context::create();
+    context.set_ini_filename(None::<String>).unwrap();
+    context.io_mut().set_display_size([640.0, 480.0]);
+    context.io_mut().set_delta_time(1.0 / 60.0);
+    context
+        .font_atlas()
+        .try_claim_legacy_renderer()
+        .unwrap()
+        .build();
+    let ui = context.frame();
+    let data = ProfileData {
+        source_range: [0, 2],
+        x_len: 2,
+        sample_positions: None,
+        min: f64::INFINITY,
+        max: f64::NEG_INFINITY,
+        log_range: None,
+        lines: vec![ProfileLine {
+            index: 0,
+            bins: vec![ProfileBin::default(), ProfileBin::default()],
+        }],
+    };
+    let slice = ProfileSlice::new(&[2], false, PinnedDefault::Start);
+    let settings = test_settings();
+    let mut visibility = ValueVisibility::default();
+    let mut log_scale = false;
+    let mut figure_rect = [0.0; 4];
+    let mut figure_legend_rect = None;
+    ui.window("Empty profile smoke")
+        .size([500.0, 350.0], Condition::Always)
+        .build(|| {
+            draw_profile_plot(
+                &ui,
+                &data,
+                &data,
+                &slice,
+                &["Index".into()],
+                "Temperature (K)",
+                &settings.palette,
+                &std::collections::HashMap::from([(0, "0 (12.5)".into()), (1, "1 (13.5)".into())]),
+                &["Value".into()],
+                settings.display_decimals,
+                &mut super::ProfileNavigation::default(),
+                false,
+                true,
+                &mut visibility,
+                &mut log_scale,
+                settings,
+                false,
+                &mut super::ResolutionState::default(),
+                true,
+                &mut figure_rect,
+                &mut figure_legend_rect,
+            );
+        });
+    assert!(figure_legend_rect.is_none());
+}
+
+#[test]
+fn profile_mouse_navigation_zooms_pans_selects_and_bounds_the_domain() {
+    use dear_app::imgui::{Condition, Context, MouseButton};
+    let mut context = Context::create();
+    context.set_ini_filename(None::<String>).unwrap();
+    context.io_mut().set_display_size([900., 650.]);
+    context.io_mut().set_delta_time(1. / 60.);
+    context
+        .font_atlas()
+        .try_claim_legacy_renderer()
+        .unwrap()
+        .build();
+    let data = ProfileData {
+        source_range: [0, 100],
+        x_len: 100,
+        sample_positions: None,
+        min: -50.,
+        max: 49.,
+        log_range: Some((1., 49.)),
+        lines: vec![ProfileLine {
+            index: 0,
+            bins: (0..100)
+                .map(|i| {
+                    let v = i as f64 - 50.;
+                    ProfileBin {
+                        first: v,
+                        last: v,
+                        min: v,
+                        max: v,
+                        count: 1,
+                    }
+                })
+                .collect(),
+        }],
+    };
+    let slice = ProfileSlice::new(&[100], false, PinnedDefault::Start);
+    let mut navigation = super::ProfileNavigation::default();
+    let render = |context: &mut Context, navigation: &mut super::ProfileNavigation| {
+        let ui = context.frame();
+        let mut visibility = ValueVisibility {
+            positive: false,
+            negative: false,
+            zero: false,
+            ..Default::default()
+        };
+        ui.window("Profile interaction")
+            .position([0., 0.], Condition::Always)
+            .size([850., 600.], Condition::Always)
+            .build(|| {
+                draw_profile_plot(
+                    &ui,
+                    &data,
+                    &data,
+                    &slice,
+                    &["Index".into()],
+                    "Value",
+                    &test_settings().palette,
+                    &Default::default(),
+                    &["Value".into()],
+                    3,
+                    navigation,
+                    false,
+                    false,
+                    &mut visibility,
+                    &mut false,
+                    test_settings(),
+                    false,
+                    &mut super::ResolutionState::default(),
+                    false,
+                    &mut [0.; 4],
+                    &mut None,
+                );
+            });
+        context.end_frame();
+    };
+    render(&mut context, &mut navigation);
+    context.io_mut().add_mouse_pos_event([300., 200.]);
+    render(&mut context, &mut navigation);
+    context.io_mut().add_mouse_wheel_event([0., 2.]);
+    render(&mut context, &mut navigation);
+    let zoomed = navigation.viewport;
+    assert!(zoomed.x[1] - zoomed.x[0] < 1.);
+    assert!(zoomed.y[1] - zoomed.y[0] < 1.);
+    context
+        .io_mut()
+        .add_mouse_button_event(MouseButton::Left, true);
+    render(&mut context, &mut navigation);
+    context.io_mut().add_mouse_pos_event([340., 225.]);
+    render(&mut context, &mut navigation);
+    assert_ne!(navigation.viewport.x[0], zoomed.x[0]);
+    assert!(
+        ((navigation.viewport.x[1] - navigation.viewport.x[0]) - (zoomed.x[1] - zoomed.x[0])).abs()
+            < 1e-12
+    );
+    context
+        .io_mut()
+        .add_mouse_button_event(MouseButton::Left, false);
+    render(&mut context, &mut navigation);
+    let before_box = navigation.viewport;
+    context
+        .io_mut()
+        .add_mouse_button_event(MouseButton::Right, true);
+    render(&mut context, &mut navigation);
+    context.io_mut().add_mouse_pos_event([440., 325.]);
+    render(&mut context, &mut navigation);
+    context
+        .io_mut()
+        .add_mouse_button_event(MouseButton::Right, false);
+    render(&mut context, &mut navigation);
+    assert!(
+        navigation.viewport.x[1] - navigation.viewport.x[0] < before_box.x[1] - before_box.x[0]
+    );
+    context.io_mut().add_mouse_wheel_event([0., -100.]);
+    render(&mut context, &mut navigation);
+    assert_eq!(navigation.viewport, super::ProfileViewport::default());
 }
 
 #[test]
@@ -1278,7 +1678,8 @@ fn lin_log_example_preserves_ranges_in_volumes_and_maps() {
         assert!(geolocation.deduce_bounds, "{path}");
         assert_eq!(geolocation.latitude, "/lat");
         assert_eq!(geolocation.longitude, "/lon");
-        let map = load_map_data(&file, path, &shape, &geolocation, None, 0, 30_000).unwrap();
+        let request = MapLoadRequest::new(path, &shape, &geolocation, 30_000);
+        let map = load_map_data(&file, &request).unwrap();
         assert!(!map.points.is_empty(), "{path}");
         assert!(
             map.points.iter().all(|point| point.special.is_none()),
@@ -1354,7 +1755,7 @@ fn profile_overview_samples_real_positions_for_each_line() {
 #[test]
 fn dipl_theme_collection_provides_distinct_profiles() {
     let settings = test_settings();
-    assert_eq!(settings.volume_default_opacity, 1.0);
+    assert_eq!(settings.view_defaults.volume_opacity, 1.0);
     assert_eq!(settings.volume_max_zoom, 32.0);
     assert_eq!(settings.volume_back_brightness, 0.45);
     assert_eq!(

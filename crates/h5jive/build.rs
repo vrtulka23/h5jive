@@ -179,19 +179,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Config::new("../../settings/build/DIPfile")
         .rust_struct("crate::app::model::NoticeDisplay")
         .const_name("NOTICE_DISPLAY")
+        .field("info_timeout", "notice_display.info_timeout", RustType::U64)
         .field(
-            "info_timeout_secs",
-            "notice_display.info_timeout_secs",
+            "success_timeout",
+            "notice_display.success_timeout",
             RustType::U64,
         )
         .field(
-            "success_timeout_secs",
-            "notice_display.success_timeout_secs",
-            RustType::U64,
-        )
-        .field(
-            "warning_timeout_secs",
-            "notice_display.warning_timeout_secs",
+            "warning_timeout",
+            "notice_display.warning_timeout",
             RustType::U64,
         )
         .field("padding_x", "notice_display.padding_x", RustType::F32)
@@ -204,7 +200,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .field("min_width", "notice_display.min_width", RustType::F32)
         .generate("compiled_notice_display.rs")?;
     let mut gui_spacing = Config::new("../../settings/build/DIPfile")
-        .rust_struct("crate::app::ui_style::GuiSpacing")
+        .rust_struct("crate::app::shell::ui_style::GuiSpacing")
         .const_name("GUI_SPACING");
     for field in [
         "table_cell_padding_x",

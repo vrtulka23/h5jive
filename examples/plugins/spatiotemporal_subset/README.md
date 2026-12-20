@@ -51,14 +51,14 @@ The mosaic method selector also offers Newest, Oldest, Minimum, and Maximum.
 Newest and Oldest use the indexed product order and CF time within a product;
 `_count` always reports all valid samples considered for each cell.
 For four-dimensional radiance fields, enter a 1-based channel or inclusive
-channel range in **Channels** to export only that part of the spectral axis.
+channel range in **Channels** to mosaic only that part of the spectral axis.
 Leave it empty to keep every channel.
 The output is a new NetCDF-4 `.nc` file. Existing files are protected.
 
-This first version supports numeric 2D swaths and regular latitude/longitude
+The plugin supports numeric 2D swaths and regular latitude/longitude
 grids with an optional leading CF numeric time dimension. Mosaic export combines
 selected products and time samples using the chosen method; native export keeps
-the time axis. Native export also keeps all channels in 4D geolocated fields such
+the time axis. Native and combined-series exports keep all channels in 4D geolocated fields such
 as GOME-2 radiance. Mosaic export combines each channel separately.
 Other coordinate geometries need a later extension.
 
@@ -71,11 +71,15 @@ It contains 192 hourly samples from 1–8 April 2026 on a 0.25° grid spanning
 sample near southern China; the North Sea data above are synthetic. See the
 [ERA5 data licence and attribution](era5/LICENSE.md) before redistributing it.
 
-The source checkout registers the ERA5 sample automatically. Index **ERA5
-example** in Dataset Browser. Installed packages do not bundle this example;
-set `dataset_sources[era5_example].root` in `settings/user/overrides.dip` to a local
-ERA5 directory when using an installed copy. Adjust its `product_regex` if
-your filenames use a different convention.
+Source checkouts and installed releases bundle and register the ERA5 sample.
+Index **ERA5** in Dataset Browser. To use your own ERA5 directory, set
+`dataset_sources[era5_example].root` in `settings/user/overrides.dip` and adjust
+its `product_regex` if your filenames use a different convention.
+
+All three export modes write decoded physical doubles rather than preserving
+packed source storage types. See the shared
+[methodologies](../../../docs/src/methodologies.md) for numeric encoding,
+footprint mapping, and aggregation limits.
 
 In Spatiotemporal subset, choose dates
 `2026-04-02` through `2026-04-08`, select `u10` and `v10`, and set bounds west

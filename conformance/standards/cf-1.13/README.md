@@ -19,8 +19,11 @@ or a requirement to add unsupported scientific workflows.
 | NetCDF default fills and implicit validity | Tested for backend interpretation | Type-specific NUG rules, floating-point spacing, signed-byte exception; plain HDF5 remains unaffected |
 | Exact 64-bit missing markers / validity | Tested in CF region API and statistics | Masking occurs before f64 conversion; returned numeric values remain f64 and may be rounded |
 | Wide integer subset exports | Restricted and tested | Masks are compared as integers. Valid 64-bit values not exactly representable as doubles are rejected before publication |
-| GUI missing-value classification | Tested | Tables/scalars, profiles, heatmaps, volumes, and shared world/globe data use explicit validity. Sampling, aggregation, and map caches preserve it |
-| Regular 1D geographic axes and static geolocated swaths | Supported, with focused tests | Generic NetCDF/CF dimension coordinates, geographic aliases and explicit / ancestor references take precedence; DIPL fills nonstandard metadata. No projected-coordinate transformation or dimension-aware lateral lookup |
+| Scientific figure labels | Tested for existing inspector and comparison workflows | Available long names, dataset units, and discovered axis units are displayed and retained in figures; unity (`1`) and blank units are treated as absent; coordinate values equal to their source index are omitted from table, plot, 3D-axis, and hover labels; the shared structured data-value hover layout, delayed figure hover dwell/reset behavior, tree metadata tooltips, wrapping, pane isolation, and reloads are covered. The Dataset value comparison plugin uses the primary dataset's coordinate metadata, long name, and units, offers Physical/Stored encoding for packed inputs, and provides zoom, Linear/Log, and shared Auto/Quart/Custom colorbar ranges; comparison Quart uses preview Q1-Q3 with fallback, and operation-specific auto ranges and result units are covered. Figure colorbars use shared Auto/Quart/Custom range modes; finite constant ranges remain visible as a solid labeled bar and map to the middle colormap color; inspector Quart reuses the Statistics/Distribution cache, and the control spacing and bottom alignment apply to all figure views, including 3D. No unit conversion or validation |
+| GUI missing-value classification | Tested | Tables/scalars, profiles, heatmaps, volumes, and shared world/globe data use explicit validity. Sampling, profile zoom-window reads, aggregation, and map caches preserve it |
+| Regular 1D geographic axes and static geolocated swaths | Supported, with focused tests | Generic NetCDF/CF dimension coordinates, geographic aliases and explicit / ancestor references take precedence; DIPL fills nonstandard metadata. No dimension-aware lateral lookup |
+| Globe satellite swath animation | Supported when a DIPL mapping resolves geometry and time variables | Accepts per-pixel, per-scanline, and per-column geometry variables, broadcasts scanline and column arrays to pixels, interprets CF-style elapsed-time unit prefixes including milliseconds, microseconds, minutes, hours, and days into seconds, reads bounded tiles, filters fill/non-finite/out-of-range positions and non-positive altitude, preserves real elapsed time, altitude, positions, and angles with declared units, uses deterministic uniform reservoir sampling when the sample budget is exceeded, selects the nearest stored sample without interpolation, expands a compact figure-clamped bottom-left Satellite swath bubble on click, draws the orbit trail, scan ray, satellite icon, and pixel target with paired dark/light contrast rendering, keeps all readout values in that expandable bubble with no second moving readout, keeps the globe interactive during playback and pause without dismissing the bubble, and uses an illustrative compressed orbit radius while real values remain in the readout. Interactive-only; no orbit propagation or altitude/angle unit conversion |
+| Projected Transverse Mercator / UTM grids | Supported for map and globe geolocation | Reads CF `grid_mapping` WKT or CF Transverse Mercator parameters and 1D projected x/y axes, then converts cell centers and corners to longitude/latitude. Both spatial orders use dimension identity. Declared bounds take precedence; midpoint deduction requires `deduce_bounds = true`, and gaps are not aggregated into rectangles. Axis units must be metres or kilometres; CF offsets follow each axis's units. WKT uses metres/degrees, WGS 84 and Greenwich. Other datums, units, ellipsoids and projections are rejected rather than transformed |
 | Footprints and bounds | Partial | Rendering uses explicit quadrilaterals or configured regular-grid deduction. Bounds editing validates dimension identities and interval/polygon vertex counts; arbitrary polygons are not rendered |
 | Time filtering and combined-series time conversion | Supported for six calendar families | Standard/Gregorian, proleptic Gregorian, Julian, 365-day, 366-day, 360-day; series retain the calendar and require strictly increasing per-product time |
 | Native / series / mosaic numeric export encoding | Tested | Physical doubles; packing applied once, validity limits transformed, stale actual_range omitted; products can have different packing |
@@ -30,11 +33,11 @@ or a requirement to add unsupported scientific workflows.
 | Legacy `_Unsigned` reinterpretation | Not implemented | Native unsigned NetCDF types are supported; reinterpreting a signed variable through the legacy attribute is not |
 | General unit conversion and controlled-vocabulary validation | Not provided | Unit labels and geographic aliases are supported; there is no complete UDUNITS converter or standard-name-table validator |
 | UTC / TAI / leap-second / custom calendars / calendar=none | Not interpreted | Time interpretation reports unsupported calendars; unknown calendars never silently fall back to Gregorian |
-| Projected and rotated grids, parametric vertical coordinates | Not interpreted as those coordinate systems | Raw arrays remain inspectable where the storage type is supported. Geographic views require usable latitude/longitude coordinates |
+| Rotated grids, other projections, and parametric vertical coordinates | Not interpreted as those coordinate systems | Raw arrays remain inspectable where the storage type is supported. Map and globe views require geographic coordinates or a supported projected Transverse Mercator/UTM grid. Subset discovery and export still require geographic latitude/longitude coordinates |
 | Meshes / UGRID, ragged discrete sampling, general geometries, CF aggregation and gathering | No semantic decoder | Opening underlying NetCDF objects does not establish interpretation of their scientific topology or compression conventions |
 | SGRID, ACDD and other conventions | Outside this CF interpretation contract | Add separately versioned catalogs when corresponding functionality is provided |
 
-**The supported-workflow contract has executable evidence for all 14 registered requirements.**
+**The supported-workflow contract has executable evidence for all 17 registered requirements.**
 Run the verifier to establish PASS/FAIL for a checkout. This does not certify
 arbitrary files or imply support for the excluded features below.
 
@@ -46,7 +49,7 @@ python3 conformance/verify.py cf-1.13
 
 The independent checker environment is pinned in
 [requirements.txt](../../independent/ioos/requirements.txt). Create it once with
-Python 3.9 or newer:
+Python 3.11 or newer (CI uses 3.12):
 
 ```sh
 python3 -m venv conformance/independent/ioos/.venv
@@ -54,10 +57,9 @@ conformance/independent/ioos/.venv/bin/python -m pip install \
   -r conformance/independent/ioos/requirements.txt
 ```
 
-The verifier then executes 24 named Rust checks (20 in
-[cf_conformance.rs](../../../crates/data-source/tests/cf_conformance.rs) and
-four GUI/cache tests) plus the independent `ioos-json` adapter over 14 generated
-exports: 25 checks in total. The JSON catalog contains every exact command and
+The verifier executes 77 Rust checks covering 128 distinct named tests, plus
+the independent `ioos-json` adapter over 14 generated exports: 78 checks in
+total. The JSON catalog contains every exact command and
 implementation link. Tests create deterministic local fixtures and include
 classic NetCDF, NetCDF-4 and CDF-5 where relevant. A passing test is evidence
 for its assertions, not proof of every clause in the referenced CF chapter.
@@ -70,10 +72,23 @@ for its assertions, not proof of every clause in the referenced CF chapter.
 | Default fills | [numeric.rs](../../../crates/data-source/src/numeric.rs) | `cf_netcdf_default_fill_and_implicit_limits_respect_storage_precision` |
 | Implicit limits | [numeric.rs](../../../crates/data-source/src/numeric.rs) | `cf_explicit_integer_fill_defines_implicit_range_unless_limits_are_declared` |
 | Exact integer masks | [integer.rs](../../../crates/data-source/src/numeric/integer.rs) | `scientific_integer_masks_keep_adjacent_64_bit_values_distinct` |
+| Geospatial special-value colors | [geospatial.rs](../../../crates/h5jive/src/app/inspector/views/geospatial.rs) | `app::inspector::views::geospatial::tests::geospatial_observation_colors_preserve_explicit_special_classes` |
 | Calendar arithmetic | [cf/time.rs](../../../crates/data-source/src/cf/time.rs) | `cf_calendar_dates_keep_their_calendar_and_reform_rules` |
 | Calendar policy | [cf/time.rs](../../../crates/data-source/src/cf/time.rs) | `cf_calendar_date_filters_support_model_dates_and_reject_unknown_calendars` |
 | Group scope | [cf/mod.rs](../../../crates/data-source/src/cf/mod.rs) | `cf_references_obey_group_scope_and_explicit_paths` |
 | Geographic units | [geolocation.rs](../../../crates/data-source/src/geolocation.rs) | `cf_geographic_unit_aliases_do_not_turn_rotated_axes_into_geographic_axes` |
+| Projected grid mapping | [crs.rs](../../../crates/data-source/src/crs.rs), [geolocation.rs](../../../crates/data-source/src/geolocation.rs) | `cf_projected_grid_mapping_geolocates_transverse_mercator_axes` |
+| Projected map loading | [geospatial.rs](../../../crates/h5jive/src/core/geospatial.rs) | `app::inspector::views::world_map::data::tests::projected_utm_grid_geolocates_derives_footprints_and_aggregates_on_map` |
+| Projected axis units and CF datum rejection | [geolocation.rs](../../../crates/data-source/src/geolocation.rs) | `cf_projected_geolocation_normalizes_units_and_rejects_unsupported_crs` |
+| WKT datum and unit rejection | [crs.rs](../../../crates/data-source/src/crs.rs) | `crs::tests::rejects_non_wgs84_datums_and_non_metre_degree_wkt` |
+| Date-line flat-map fit | [geospatial.rs](../../../crates/h5jive/src/core/geospatial.rs) | `core::geospatial::cell_tests::flat_map_fit_keeps_dateline_samples_and_footprints_visible` |
+| Close-up globe detail coverage | [globe/mod.rs](../../../crates/h5jive/src/app/inspector/views/globe/mod.rs) | `app::inspector::views::globe::centering_tests::close_zoom_texture_mesh_covers_the_entire_detail_window` |
+| GOME-2 satellite geometry | [satellite.rs](../../../crates/data-source/src/satellite.rs), [geolocation.rs](../../../crates/data-source/src/geolocation.rs) | `gome2_satellite_track_matches_real_geolocation_and_metadata` |
+| Satellite broadcast layouts and time units | [satellite.rs](../../../crates/data-source/src/satellite.rs) | `scanline_broadcast_satellite_track_resolves_rule_and_milliseconds` |
+| Globe satellite overlay | [globe/satellite.rs](../../../crates/h5jive/src/app/inspector/views/globe/satellite.rs) | `app::inspector::views::globe::satellite::tests::satellite_readout_uses_real_values_and_declared_units` |
+| Globe satellite playback | [core/satellite.rs](../../../crates/h5jive/src/core/satellite.rs) | `core::satellite::tests::satellite_progress_selects_nearest_stored_sample_by_time` |
+| Globe satellite reset | [view_state.rs](../../../crates/h5jive/src/app/view_state.rs) | `app::view_state::tests::satellite_animation_reset_invalidates_track_and_playback` |
+| Globe satellite settings | [app/tests.rs](../../../crates/h5jive/src/app/tests.rs) | `app::tests::satellite_animation_settings_load_with_presentable_defaults` |
 | Model-calendar export | [subset/](../../../crates/data-source/src/subset/) | `cf_native_and_series_exports_exclude_vector_missing_values_and_keep_model_calendar` |
 | Physical export representation | [subset/](../../../crates/data-source/src/subset/) | `cf_all_subset_exports_write_physical_values_and_compatible_metadata` |
 | CF-1.13 declaration and generated metadata | [subset/](../../../crates/data-source/src/subset/) | `cf_exports_declare_cf_1_13_and_required_coordinate_metadata` |
@@ -126,8 +141,10 @@ layouts produce explicit errors before publication. Uncopied regular-axis bounds
 references are omitted. These are export capability limits, not silently dangling
 references. Mosaics replace source ancillary links with their generated count
 field and omit source CRS/cell-measure/formula/bounds relationships that no longer
-describe the new grid. This does not add a CRS transformation or quality-flag
-aggregation method.
+describe the new grid. This does not add a CRS transformation to subset export or
+quality-flag aggregation; map and globe geolocation converts supported projected
+grids to geographic coordinates for display, while subset discovery and export
+still require geographic latitude/longitude coordinates.
 
 New exact tests supplement the table above:
 
@@ -137,6 +154,8 @@ New exact tests supplement the table above:
 - `cf_exports_keep_group_references_local`
 - `cf_exports_drop_placeholder_standard_names`
 - `cf_generic_dimension_coordinates_take_precedence_over_dipl_fallback`
+- `cf_projected_grid_mapping_geolocates_transverse_mercator_axes`
+- `app::inspector::views::world_map::data::tests::projected_utm_grid_geolocates_derives_footprints_and_aggregates_on_map`
 - `core::cf_conformance::tests::cf_gui_consumers_preserve_valid_decoded_fill_collisions`
 - `core::cf_conformance::tests::cf_gui_consumers_preserve_adjacent_64_bit_integer_masks`
 - `core::cf_conformance::tests::cf_geographic_aggregation_keeps_averages_equal_to_stored_fill`
@@ -168,3 +187,71 @@ the conformance report.
 
 Useful future GUI changes require separate discussion. This evidence work adds
 no GUI controls or appearance changes.
+
+Projection accuracy uses pinned `proj4rs = 0.3.1` with Poder/Engsager, without native PROJ or datum shifts. The hashed [PROJ 9.8.1 reference coordinates](reference/tmerc-proj-9.8.1.csv) test both directions independently, including high latitudes, nonzero origins/offsets and wide meridian offsets. Bounds, dimension-identity, global-fit and background-alignment regressions are registered in the same catalog. These reference samples establish the asserted tolerances at those samples, not universal CRS certification.
+
+`gridmet_controls_use_coordinate_names_and_keep_full_metadata_on_hover` checks
+that compact selectors and 3D scene axes use coordinate names, including
+GridMET's day/lat/lon,
+while hover metadata and figure units remain available. Pane/reload regressions
+also check these compact labels. This changes presentation only.
+
+`hover_value_tooltip_renders_a_consistent_structured_layout`,
+`geo_nearest_tooltip_uses_the_shared_hover_layout`, and
+`comparison_hover_tooltip_uses_the_shared_structured_layout` check the shared
+heading, `Value:`, `Unit:`, coordinate, and plugin-detail organization for
+data-value hover tooltips. They verify that special values omit units while
+numeric text and source indexes remain unchanged.
+`unity_units_are_treated_as_no_unit_everywhere` checks that unity (`1`) and
+blank units are absent from labels, hover `Unit:` and coordinate lines,
+colorbars, and comparison details.
+`coordinate_labels_omit_values_equal_to_the_index` checks that identity
+coordinates display as the source index alone across coordinate labels and
+hover lines, while distinct values and physical units remain visible.
+`hover_tip_waits_for_the_configured_delay`,
+`hover_tip_resets_when_the_pointer_leaves_the_figure`, and
+`zero_delay_shows_the_hover_tip_immediately` check the shared dwell timer;
+`hover_tooltip_delay_defaults_to_250_ms` and
+`viewer_schema_bounds_hover_tooltip_delay` check the DIPL default and 0–2000
+range.
+Dataset value comparison evidence includes
+`comparison_uses_primary_coordinate_value_and_unit_metadata`,
+`comparison_physical_and_stored_modes_use_packed_values`, and
+`comparison_auto_quartile_ranges_and_result_units`, which check primary axis and
+unit labels, packed-input encoding, operation-specific auto ranges, preview
+Q1-Q3 fallback, and result-unit rules. `comparison_visibility_controls_stay_anchored_in_the_right_rail`
+keeps the comparison value-class controls in the side panel rather than
+overlaying the plot. Comparison Quart calculates Q1-Q3 from finite preview
+results rather than reusing the Statistics tab cache.
+
+Colorbar range-mode evidence includes
+`colorbar_range_buttons_select_auto_quartile_and_custom`,
+`quartile_color_range_uses_q1_q3_and_falls_back_while_pending`,
+`switching_linear_and_log_resets_fixed_colorbar_limits`, and
+`colorbar_handles_drag_independently_and_scale_the_colormap`.
+`quartile_range_reuses_the_shared_statistics_cache` and
+`quartile_cache_isolates_dual_selections_and_invalidates` check that Quart
+reuses the Statistics tab analysis, isolates dual-pane selections, and
+invalidates with the dataset version and value encoding.
+`changing_dataset_resets_all_colorbar_ranges_to_auto` and
+`reloading_or_clearing_the_dataset_resets_colorbar_ranges_to_auto` check reset
+behavior. `colorbar_controls_keep_padding_and_align_with_the_figure_bottom`
+checks the shared control padding and bottom alignment used by the 3D view,
+and `colorbar_range_mode_accepts_quart_via_dipl` checks the `quart` schema
+value. `constant_colorbar_range_stays_visible_in_linear_and_log_modes`,
+`constant_color_range_maps_to_midpoint_and_seeds_centered_editor`,
+`constant_color_scale_maps_constant_heatmaps_to_the_midpoint`, and
+`constant_color_volume_scale_keeps_middle_color_and_range` check that finite
+zero-span ranges render a solid middle-color bar and matching view colors
+instead of reporting missing data, while preserving samples and statistics.
+The bundled scaling fixture includes `constant_2d` for manual inspection. These
+controls change presentation only.
+
+Profile navigation evidence includes
+`profile_zoom_window_recovers_native_samples_and_preserves_cf_masks`, the three
+named `core::profile_view::tests` regressions,
+`profile_mouse_navigation_zooms_pans_selects_and_bounds_the_domain`, and
+`profile_navigation_preserves_full_cache_and_ignores_shared_value_filters`.
+These check source-window detail and missingness, bounded navigation, actual
+mouse input, cache retention after cancellation, and independence from other
+views' sign filters. Zoom changes display only, not dataset statistics.

@@ -1,5 +1,10 @@
 ?descr "Assembles the runtime viewer from named view and plugin settings; defaults and validation live in the schemas."
 viewer : h5jive_settings
+  data
+    table_text_value_limit int = 100000
+
+    coordinate_cache_entries int = 8192
+
   views
     data
       {viewer_data?}
@@ -18,6 +23,9 @@ viewer : h5jive_settings
 
     globe
       {viewer_globe?}
+
+    earth_background
+      {viewer_earth_background?}
 
   plugins
     {viewer_plugins?}

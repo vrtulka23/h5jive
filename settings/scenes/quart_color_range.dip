@@ -1,0 +1,2 @@
+# Reuse the shared statistics pass for Q1-Q3 colorbar bounds.
+viewer.views.slice_2d.range_mode = "quart"

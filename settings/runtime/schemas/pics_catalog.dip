@@ -9,13 +9,13 @@ center_latitude float deg
 center_longitude float deg
   !condition ({.} >= -180 deg && {.} <= 180 deg)
 
-usable_km_1 int km
+usable_width int km
   !condition ({.} > 0 km)
 
-usable_km_2 int km
+usable_height int km
   !condition ({.} > 0 km)
 
-altitude_m int m
+altitude int m
 
 landsat_wrs_2 str
 

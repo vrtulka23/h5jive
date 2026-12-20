@@ -8,9 +8,21 @@ default_log_scale bool = false
   ?descr "Start the 3D color scale in logarithmic mode using positive finite values."
   !setup
 
+hover_tooltip bool = true
+  ?descr "Show the outermost visible voxel's source indexes and value on hover; always hide during mouse-button presses, camera motion, stale renders, and figure export."
+  !setup
+
 max_zoom float = 32.0
   ?descr "Maximum magnification of the 3D preview."
   !condition ({.} >= 1 && {.} <= 128)
+
+axis_label_gap float = 6.0 px
+  ?descr "Minimum spacing in logical pixels between 3D tick labels and axis names."
+  !condition ({.} >= 0 px && {.} <= 64 px)
+
+axis_tick_length float = 7.0 px
+  ?descr "Inward tick-stroke length in logical pixels, independent of volume thickness and camera angle."
+  !condition ({.} >= 2 px && {.} <= 32 px)
 
 back_brightness float = 0.45
   ?descr "Brightness of voxels and geometry at the back of the 3D preview."
@@ -19,3 +31,14 @@ back_brightness float = 0.45
 preview_max_voxels int = 500000
   ?descr "Sampled voxels for large volumes, up to the compiled resource limit."
   !condition ({.} >= 10000)
+
+resolution_mode str = "adaptive"
+  ?descr "Resolution policy for 3D volumes. Adaptive uses exact voxels when they fit or a bounded preview; Fixed requests a percentage of the full selected volume regardless of zoom."
+  !options ["adaptive", "fixed"]
+  !labels ["Adaptive", "Fixed"]
+  !setup
+
+fixed_resolution int = 100 %
+  ?descr "Percentage of the full selected volume used in Fixed mode; choices stop at the highest percentage allowed by the compiled volume ceiling."
+  !condition ({.} >= 1 % && {.} <= 100 %)
+  !setup
