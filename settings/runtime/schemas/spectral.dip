@@ -30,5 +30,8 @@ gamma float = 1.0
   ?descr "RGB display exponent uses 1/gamma after independent percentile stretches."
   !condition (all_finite({.}) && {.} >= 0.1 && {.} <= 5.0)
 
+show_missing bool = false
+  ?descr "Initially show missing or nonfinite RGB pixels in image views. 2D uses the data fill color; map and globe use special-value colors. Map and globe visibility controls change this per pane; 2D uses this setting directly."
+
 rgb_presets map : rgb_preset
   ?descr "Named RGB wavelength combinations added automatically when all three bands match. Add more entries in settings/user/overrides.dip."

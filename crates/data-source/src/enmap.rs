@@ -1,17 +1,15 @@
-use super::envi::{braced_value, datatype_for, read_scalar};
+use super::envi::{parse_header_with_default_units, EnviHeader};
+use super::numeric::NumericMetadata;
 use super::raster::{
     attribute, coordinate_attributes, coordinate_bounds_attributes, coordinate_bounds_dataset_info,
     coordinate_dataset_info, coordinate_entries, derived_group, derived_path, fwhm_attributes,
-    fwhm_entry, projected_axis_attributes, projected_axis_entries,
+    fwhm_entry, numeric_metadata_for_fill, projected_axis_attributes, projected_axis_entries,
     read_coordinate_bounds_region as read_raster_bounds_region,
     read_coordinate_region as read_raster_coordinate_region, read_vector_region,
     vector_dataset_info, vector_values, wavelength_attributes, wavelength_entry, CoordinateRole,
     ProjectedAxisRole, ProjectedAxisValues, RasterGeoreference,
 };
-use super::{
-    temp::TempWorkspace, AttributeValue, DataError, DatasetInfo, Entry, Kind, Region,
-    REGION_VALUE_LIMIT,
-};
+use super::{temp::TempWorkspace, AttributeValue, DataError, DatasetInfo, Entry, Kind, Region};
 use std::{
     fs,
     io::{self, Cursor, Read},
@@ -21,23 +19,9 @@ use std::{
 pub(crate) struct EnmapCube {
     pub(crate) path: String,
     pub(crate) name: String,
-    pub(crate) samples: usize,
-    pub(crate) lines: usize,
-    pub(crate) bands: usize,
-    pub(crate) data_type: u8,
-    pub(crate) element_size: usize,
-    pub(crate) datatype: &'static str,
-    pub(crate) interleave: String,
-    pub(crate) byte_order: u8,
-    pub(crate) header_offset: usize,
-    pub(crate) map_info: Option<String>,
-    pub(crate) coordinate_system: Option<String>,
-    pub(crate) band_names: Vec<String>,
+    header: EnviHeader,
     georef: Option<RasterGeoreference>,
     bounding_polygon: Option<BoundingPolygon>,
-    pub(crate) wavelengths: Vec<f64>,
-    pub(crate) fwhm: Vec<f64>,
-    pub(crate) wavelength_units: Option<String>,
     pub(crate) data_format: Option<String>,
     pub(crate) data_unit: Option<String>,
     projected_axes: Option<ProjectedAxisValues>,
@@ -126,7 +110,7 @@ impl EnmapLayer {
 
 impl EnmapCube {
     pub(crate) fn shape(&self) -> [usize; 3] {
-        [self.bands, self.lines, self.samples]
+        [self.header.bands, self.header.lines, self.header.samples]
     }
 
     pub(crate) fn data_path(&self) -> String {
@@ -140,13 +124,13 @@ impl EnmapCube {
             .try_fold(1_u128, |total, &length| total.checked_mul(length as u128))
             .ok_or_else(|| DataError("EnMAP dataset element count overflow".into()))?;
         let byte_size = elements
-            .checked_mul(self.element_size as u128)
+            .checked_mul(self.header.element_size as u128)
             .ok_or_else(|| DataError("EnMAP dataset byte size overflow".into()))?;
         Ok(DatasetInfo {
             shape,
             elements,
             byte_size,
-            datatype: self.datatype.to_owned(),
+            datatype: self.header.datatype.to_owned(),
             numeric: true,
             storage_layout: "Contiguous".into(),
             chunk_shape: None,
@@ -157,13 +141,17 @@ impl EnmapCube {
 
     pub(crate) fn attributes(&self) -> Vec<AttributeValue> {
         let mut attributes = vec![
-            attribute("samples", self.samples.to_string()),
-            attribute("lines", self.lines.to_string()),
-            attribute("bands", self.bands.to_string()),
-            attribute("data type", self.data_type.to_string()),
-            attribute("interleave", self.interleave.clone()),
-            attribute("byte order", self.byte_order.to_string()),
+            attribute("samples", self.header.samples.to_string()),
+            attribute("lines", self.header.lines.to_string()),
+            attribute("bands", self.header.bands.to_string()),
+            attribute("data type", self.header.data_type.to_string()),
+            attribute("interleave", self.header.interleave.as_str().into()),
+            attribute("byte order", self.header.byte_order.to_string()),
         ];
+        if let Some(fill) = &self.header.data_ignore_value {
+            attributes.push(attribute("data ignore value", fill.text.clone()));
+            attributes.push(attribute("_FillValue", fill.text.clone()));
+        }
         if let Some(format) = &self.data_format {
             attributes.push(attribute("data format", format.clone()));
         }
@@ -178,39 +166,60 @@ impl EnmapCube {
         }
         if let Some(georef) = &self.georef {
             attributes.push(attribute("crs", georef.crs_label()));
+        } else if self.bounding_polygon.is_some() {
+            attributes.push(attribute(
+                "geolocation_method",
+                "Approximate product bounding polygon; detector grids are not co-registered".into(),
+            ));
         }
-        if let Some(map_info) = &self.map_info {
+        if let Some(map_info) = &self.header.map_info {
             attributes.push(attribute("map info", map_info.clone()));
         }
-        if let Some(coordinate_system) = &self.coordinate_system {
+        if let Some(coordinate_system) = &self.header.coordinate_system {
             attributes.push(attribute(
                 "coordinate system string",
                 coordinate_system.clone(),
             ));
         }
-        if !self.band_names.is_empty() {
-            attributes.push(attribute("band names", self.band_names.join(", ")));
+        if !self.header.band_names.is_empty() {
+            attributes.push(attribute("band names", self.header.band_names.join(", ")));
         }
-        if !self.wavelengths.is_empty() {
+        if !self.header.wavelengths.is_empty() {
             let minimum = self
+                .header
                 .wavelengths
                 .iter()
                 .copied()
                 .fold(f64::INFINITY, f64::min);
             let maximum = self
+                .header
                 .wavelengths
                 .iter()
                 .copied()
                 .fold(f64::NEG_INFINITY, f64::max);
             attributes.push(attribute(
                 "wavelength units",
-                self.wavelength_units.as_deref().unwrap_or("nm").to_owned(),
+                self.header
+                    .wavelength_units
+                    .as_deref()
+                    .unwrap_or("nm")
+                    .to_owned(),
             ));
             attributes.push(attribute("wavelength min", minimum.to_string()));
             attributes.push(attribute("wavelength max", maximum.to_string()));
-            if !self.fwhm.is_empty() {
-                let minimum = self.fwhm.iter().copied().fold(f64::INFINITY, f64::min);
-                let maximum = self.fwhm.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            if !self.header.fwhm.is_empty() {
+                let minimum = self
+                    .header
+                    .fwhm
+                    .iter()
+                    .copied()
+                    .fold(f64::INFINITY, f64::min);
+                let maximum = self
+                    .header
+                    .fwhm
+                    .iter()
+                    .copied()
+                    .fold(f64::NEG_INFINITY, f64::max);
                 attributes.push(attribute("fwhm min", minimum.to_string()));
                 attributes.push(attribute("fwhm max", maximum.to_string()));
             }
@@ -220,7 +229,7 @@ impl EnmapCube {
 
     pub(crate) fn axis_names(&self) -> Vec<String> {
         vec![
-            if self.wavelengths.len() == self.bands {
+            if self.header.wavelengths.len() == self.header.bands {
                 "wavelength".into()
             } else {
                 "band".into()
@@ -240,7 +249,7 @@ impl EnmapCube {
 
     fn axis_coordinates(&self) -> Vec<Option<String>> {
         vec![
-            (self.wavelengths.len() == self.bands).then(|| self.wavelength_path()),
+            (self.header.wavelengths.len() == self.header.bands).then(|| self.wavelength_path()),
             self.projected_axes.as_ref().map(|_| self.northing_path()),
             self.projected_axes.as_ref().map(|_| self.easting_path()),
         ]
@@ -251,57 +260,11 @@ impl EnmapCube {
         start: &[usize],
         count: &[usize],
     ) -> Result<Region, DataError> {
-        if start.len() != 3 || count.len() != 3 {
-            return Err(DataError("EnMAP region must have three dimensions".into()));
-        }
-        let shape = self.shape();
-        if start
-            .iter()
-            .zip(count)
-            .zip(&shape)
-            .any(|((&first, &length), &total)| first >= total || length > total - first)
-        {
-            return Err(DataError("EnMAP region exceeds dataset bounds".into()));
-        }
-        let total = count
-            .iter()
-            .try_fold(1_usize, |value, &length| value.checked_mul(length))
-            .ok_or_else(|| DataError("EnMAP region size overflow".into()))?;
-        if total > REGION_VALUE_LIMIT {
-            return Err(DataError(format!(
-                "EnMAP region exceeds {REGION_VALUE_LIMIT} values"
-            )));
-        }
         let mmap = self
             .mmap
             .as_ref()
             .ok_or_else(|| DataError("EnMAP cube data is not available".into()))?;
-        let [band_start, line_start, sample_start] = [start[0], start[1], start[2]];
-        let [band_count, line_count, sample_count] = [count[0], count[1], count[2]];
-        let mut data = Vec::with_capacity(total);
-        for band in band_start..band_start + band_count {
-            for line in line_start..line_start + line_count {
-                for sample in sample_start..sample_start + sample_count {
-                    let index = band * self.lines * self.samples + line * self.samples + sample;
-                    let offset = self.header_offset + index * self.element_size;
-                    let end = offset + self.element_size;
-                    let bytes = mmap
-                        .get(offset..end)
-                        .ok_or_else(|| DataError("EnMAP cube data is truncated".into()))?;
-                    data.push(
-                        read_scalar(bytes, self.data_type, self.byte_order).ok_or_else(|| {
-                            DataError(format!("Unsupported EnMAP data type {}", self.data_type))
-                        })?,
-                    );
-                }
-            }
-        }
-        Ok(Region {
-            data,
-            shape: count.to_vec(),
-            fill_value: None,
-            missing: None,
-        })
+        self.header.read_cube_region(mmap, start, count)
     }
 
     pub(crate) fn values(&self, limit: usize) -> Result<Region, DataError> {
@@ -355,11 +318,11 @@ impl EnmapCube {
     }
 
     fn vector(&self, path: &str) -> Option<(&[f64], EnmapVectorKind)> {
-        if path == self.wavelength_path() && self.wavelengths.len() == self.bands {
-            return Some((&self.wavelengths, EnmapVectorKind::Wavelength));
+        if path == self.wavelength_path() && self.header.wavelengths.len() == self.header.bands {
+            return Some((&self.header.wavelengths, EnmapVectorKind::Wavelength));
         }
-        if path == self.fwhm_path() && self.fwhm.len() == self.bands {
-            return Some((&self.fwhm, EnmapVectorKind::Fwhm));
+        if path == self.fwhm_path() && self.header.fwhm.len() == self.header.bands {
+            return Some((&self.header.fwhm, EnmapVectorKind::Fwhm));
         }
         let projected = self.projected_axes.as_ref()?;
         if path == self.northing_path() {
@@ -386,6 +349,12 @@ impl Drop for EnmapArchive {
 }
 
 impl EnmapArchive {
+    pub(crate) fn spatial_grid_allows_collocation(&self, path: &str) -> bool {
+        // L1B detector images are independent sensor grids. Giving both the
+        // product polygon as an approximate preview does not align their pixels.
+        self.cube(path).is_ok_and(|cube| cube.georef.is_some())
+    }
+
     pub(crate) fn open(path: &Path) -> Result<Self, DataError> {
         let workspace = TempWorkspace::new("enmap")?;
         Self::open_with_workspace(path, workspace)
@@ -450,11 +419,15 @@ impl EnmapArchive {
                 })
                 .cloned();
             if let Some(bsq_name) = bsq_name {
+                let expected = cube.header.expected_byte_len()?;
                 let cache_path = dir.join(format!("cube-{}.bsq", cubes.len()));
                 {
                     let mut entry = archive.by_name(&bsq_name).map_err(|error| {
                         DataError(format!("Could not read {bsq_name}: {error}"))
                     })?;
+                    if u128::from(entry.size()) < expected as u128 {
+                        return Err(DataError(format!("EnMAP cube {bsq_name} is truncated: expected at least {expected} bytes")));
+                    }
                     let mut output = fs::File::create(&cache_path).map_err(|error| {
                         DataError(format!("Could not create EnMAP cache: {error}"))
                     })?;
@@ -505,15 +478,17 @@ impl EnmapArchive {
             }
         }
         for cube in &mut cubes {
-            if cube.wavelengths.len() != cube.bands && wavelengths.len() == cube.bands {
-                cube.wavelengths = wavelengths.clone();
-                cube.fwhm = fwhm.clone();
-                cube.wavelength_units = Some("nm".into());
+            if cube.header.wavelengths.len() != cube.header.bands
+                && wavelengths.len() == cube.header.bands
+            {
+                cube.header.wavelengths = wavelengths.clone();
+                cube.header.fwhm = fwhm.clone();
+                cube.header.wavelength_units = Some("nm".into());
             }
-            if cube.wavelengths.len() != cube.bands {
-                cube.wavelengths.clear();
-                cube.fwhm.clear();
-                cube.wavelength_units = None;
+            if cube.header.wavelengths.len() != cube.header.bands {
+                cube.header.wavelengths.clear();
+                cube.header.fwhm.clear();
+                cube.header.wavelength_units = None;
             }
             if cube.georef.is_none() {
                 cube.bounding_polygon = bounding_polygon;
@@ -592,14 +567,20 @@ impl EnmapArchive {
             }];
             let derived = derived_path(&cube.path);
             let mut derived_children = Vec::new();
-            if let Some(entry) = wavelength_entry(&derived, cube.bands, &cube.wavelengths) {
+            if let Some(entry) =
+                wavelength_entry(&derived, cube.header.bands, &cube.header.wavelengths)
+            {
                 derived_children.push(entry);
             }
-            if let Some(entry) = fwhm_entry(&derived, cube.bands, &cube.fwhm) {
+            if let Some(entry) = fwhm_entry(&derived, cube.header.bands, &cube.header.fwhm) {
                 derived_children.push(entry);
             }
             if cube.georef.is_some() || cube.bounding_polygon.is_some() {
-                derived_children.extend(coordinate_entries(&derived, cube.lines, cube.samples));
+                derived_children.extend(coordinate_entries(
+                    &derived,
+                    cube.header.lines,
+                    cube.header.samples,
+                ));
             }
             derived_children.extend(projected_axis_entries(
                 &derived,
@@ -622,15 +603,31 @@ impl EnmapArchive {
         children
     }
 
+    pub(crate) fn numeric_metadata(&self, path: &str) -> Result<NumericMetadata, DataError> {
+        let fill = self
+            .cubes
+            .iter()
+            .find(|cube| cube.data_path() == path)
+            .and_then(|cube| cube.header.data_ignore_value.as_ref())
+            .map(|fill| fill.value);
+        numeric_metadata_for_fill(fill)
+    }
+
     pub(crate) fn dataset_info(&self, path: &str) -> Result<DatasetInfo, DataError> {
         if let Some((_, values, _)) = self.cube_vector(path) {
             return Ok(vector_dataset_info(values.len()));
         }
         if let Some((cube, _)) = self.coordinate_bounds(path) {
-            return Ok(coordinate_bounds_dataset_info(cube.lines, cube.samples));
+            return Ok(coordinate_bounds_dataset_info(
+                cube.header.lines,
+                cube.header.samples,
+            ));
         }
         if let Some((cube, _)) = self.coordinate(path) {
-            return Ok(coordinate_dataset_info(cube.lines, cube.samples));
+            return Ok(coordinate_dataset_info(
+                cube.header.lines,
+                cube.header.samples,
+            ));
         }
         if let Some(layer) = self.layer(path) {
             return Ok(layer.dataset_info());
@@ -642,9 +639,9 @@ impl EnmapArchive {
         if let Some((cube, _, kind)) = self.cube_vector(path) {
             return Ok(match kind {
                 EnmapVectorKind::Wavelength => {
-                    wavelength_attributes(cube.wavelength_units.as_deref())
+                    wavelength_attributes(cube.header.wavelength_units.as_deref())
                 }
-                EnmapVectorKind::Fwhm => fwhm_attributes(cube.wavelength_units.as_deref()),
+                EnmapVectorKind::Fwhm => fwhm_attributes(cube.header.wavelength_units.as_deref()),
                 EnmapVectorKind::Easting => projected_axis_attributes(ProjectedAxisRole::Easting),
                 EnmapVectorKind::Northing => projected_axis_attributes(ProjectedAxisRole::Northing),
             });
@@ -722,7 +719,7 @@ impl EnmapArchive {
             return vector_values(values, limit);
         }
         if let Some((cube, role)) = self.coordinate_bounds(path) {
-            let total = cube.lines * cube.samples * 4;
+            let total = cube.header.lines * cube.header.samples * 4;
             if total > limit {
                 return Err(DataError(format!(
                     "dataset has {total} values; limit is {limit}"
@@ -732,17 +729,22 @@ impl EnmapArchive {
                 cube,
                 role,
                 &[0, 0, 0],
-                &[cube.lines, cube.samples, 4],
+                &[cube.header.lines, cube.header.samples, 4],
             );
         }
         if let Some((cube, role)) = self.coordinate(path) {
-            let total = cube.lines * cube.samples;
+            let total = cube.header.lines * cube.header.samples;
             if total > limit {
                 return Err(DataError(format!(
                     "dataset has {total} values; limit is {limit}"
                 )));
             }
-            return read_coordinate_region(cube, role, &[0, 0], &[cube.lines, cube.samples]);
+            return read_coordinate_region(
+                cube,
+                role,
+                &[0, 0],
+                &[cube.header.lines, cube.header.samples],
+            );
         }
         if let Some(layer) = self.layer(path) {
             return layer.values(limit);
@@ -876,24 +878,31 @@ fn read_coordinate_region(
     count: &[usize],
 ) -> Result<Region, DataError> {
     if let Some(georef) = &cube.georef {
-        return read_raster_coordinate_region(georef, cube.lines, cube.samples, role, start, count);
+        return read_raster_coordinate_region(
+            georef,
+            cube.header.lines,
+            cube.header.samples,
+            role,
+            start,
+            count,
+        );
     }
     if start.len() != 2 || count.len() != 2 {
         return Err(DataError(
             "EnMAP coordinate region must have two dimensions".into(),
         ));
     }
-    if start[0] >= cube.lines || count[0] > cube.lines - start[0] {
+    if start[0] >= cube.header.lines || count[0] > cube.header.lines - start[0] {
         return Err(DataError("EnMAP coordinate region exceeds bounds".into()));
     }
-    if start[1] >= cube.samples || count[1] > cube.samples - start[1] {
+    if start[1] >= cube.header.samples || count[1] > cube.header.samples - start[1] {
         return Err(DataError("EnMAP coordinate region exceeds bounds".into()));
     }
     let mut data = Vec::with_capacity(count[0] * count[1]);
     for line in start[0]..start[0] + count[0] {
         for sample in start[1]..start[1] + count[1] {
             let (latitude, longitude) = if let Some(polygon) = cube.bounding_polygon {
-                polygon.pixel_center(cube.lines, cube.samples, line, sample)
+                polygon.pixel_center(cube.header.lines, cube.header.samples, line, sample)
             } else {
                 return Err(DataError(
                     "EnMAP geolocation is not available for this cube".into(),
@@ -920,17 +929,24 @@ fn read_coordinate_bounds_region(
     count: &[usize],
 ) -> Result<Region, DataError> {
     if let Some(georef) = &cube.georef {
-        return read_raster_bounds_region(georef, cube.lines, cube.samples, role, start, count);
+        return read_raster_bounds_region(
+            georef,
+            cube.header.lines,
+            cube.header.samples,
+            role,
+            start,
+            count,
+        );
     }
     if start.len() != 3 || count.len() != 3 {
         return Err(DataError(
             "EnMAP coordinate bounds region must have three dimensions".into(),
         ));
     }
-    if start[0] >= cube.lines || count[0] > cube.lines - start[0] {
+    if start[0] >= cube.header.lines || count[0] > cube.header.lines - start[0] {
         return Err(DataError("EnMAP bounds region exceeds line bounds".into()));
     }
-    if start[1] >= cube.samples || count[1] > cube.samples - start[1] {
+    if start[1] >= cube.header.samples || count[1] > cube.header.samples - start[1] {
         return Err(DataError(
             "EnMAP bounds region exceeds sample bounds".into(),
         ));
@@ -945,7 +961,13 @@ fn read_coordinate_bounds_region(
         for sample in start[1]..start[1] + count[1] {
             for corner in start[2]..start[2] + count[2] {
                 let (latitude, longitude) = if let Some(polygon) = cube.bounding_polygon {
-                    polygon.pixel_corner(cube.lines, cube.samples, line, sample, corner)
+                    polygon.pixel_corner(
+                        cube.header.lines,
+                        cube.header.samples,
+                        line,
+                        sample,
+                        corner,
+                    )
                 } else {
                     return Err(DataError(
                         "EnMAP geolocation is not available for this cube".into(),
@@ -1109,108 +1131,23 @@ fn parse_hdr(name: &str, text: &str) -> Result<EnmapCube, DataError> {
         .unwrap_or("SPECTRAL_IMAGE")
         .to_owned();
     let path = format!("/{cube_name}");
-    let mut samples = 0_usize;
-    let mut lines = 0_usize;
-    let mut bands = 0_usize;
-    let mut data_type = 0_u8;
-    let mut byte_order = 0_u8;
-    let mut header_offset = 0_usize;
-    let mut interleave = String::new();
-    let mut wavelength_units = None;
-    for line in text.lines() {
-        let line = line.trim();
-        if let Some((key, value)) = line.split_once('=') {
-            let key = key.trim().to_ascii_lowercase();
-            let value = value.trim().trim_matches('"').to_owned();
-            match key.as_str() {
-                "samples" => samples = parse_usize(&value, key.as_str())?,
-                "lines" => lines = parse_usize(&value, key.as_str())?,
-                "bands" => bands = parse_usize(&value, key.as_str())?,
-                "data type" => data_type = parse_u8(&value, key.as_str())?,
-                "byte order" => byte_order = parse_u8(&value, key.as_str())?,
-                "header offset" => header_offset = parse_usize(&value, key.as_str())?,
-                "interleave" => interleave = value.to_ascii_lowercase(),
-                "wavelength units" => wavelength_units = Some(value.to_ascii_lowercase()),
-                _ => {}
-            }
-        }
-    }
-    if samples == 0 || lines == 0 || bands == 0 {
-        return Err(DataError(format!("Invalid EnMAP .HDR file: {name}")));
-    }
-    let (datatype, element_size) = datatype_for(data_type)
-        .ok_or_else(|| DataError(format!("Unsupported EnMAP data type {data_type}")))?;
-    let map_info = braced_value(text, "map info");
-    let coordinate_system = braced_value(text, "coordinate system string");
-    let band_names = braced_value(text, "band names")
-        .map(|value| {
-            value
-                .split(',')
-                .map(|part| part.trim().trim_matches('"').to_owned())
-                .collect()
-        })
-        .unwrap_or_default();
-    let georef = map_info.as_deref().and_then(|map_info| {
-        RasterGeoreference::from_envi_map_info(map_info, coordinate_system.as_deref())
-    });
-    let mut wavelengths = braced_value(text, "wavelength")
-        .map(|value| parse_number_list(&value))
-        .unwrap_or_default();
-    let mut fwhm = braced_value(text, "fwhm")
-        .map(|value| parse_number_list(&value))
-        .unwrap_or_default();
-    if wavelengths.len() != bands {
-        wavelengths.clear();
-        fwhm.clear();
-    }
-    if fwhm.len() != bands {
-        fwhm.clear();
-    }
-    let wavelength_units = (!wavelengths.is_empty())
-        .then(|| normalize_wavelength_units(wavelength_units.as_deref().unwrap_or("nm")));
+    // EnMAP header wavelengths default to nm; standalone ENVI defaults to um.
+    let header = parse_header_with_default_units(text, name, "nm")?;
+    let georef = header.georeference();
     let projected_axes = georef
         .as_ref()
-        .and_then(|georef| georef.projected_axes(lines, samples));
+        .and_then(|georef| georef.projected_axes(header.lines, header.samples));
     Ok(EnmapCube {
         path,
         name: cube_name,
-        samples,
-        lines,
-        bands,
-        data_type,
-        element_size,
-        datatype,
-        interleave,
-        byte_order,
-        header_offset,
-        map_info,
-        coordinate_system,
-        band_names,
+        header,
         georef,
         bounding_polygon: None,
-        wavelengths,
-        fwhm,
-        wavelength_units,
         data_format: None,
         data_unit: None,
         projected_axes,
         mmap: None,
     })
-}
-
-fn parse_number_list(value: &str) -> Vec<f64> {
-    value
-        .split(|character: char| character == ',' || character.is_whitespace())
-        .filter_map(|part| part.trim().parse::<f64>().ok())
-        .collect()
-}
-
-fn normalize_wavelength_units(value: &str) -> String {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "micrometers" | "micrometer" | "um" | "µm" => "um".into(),
-        "nanometers" | "nanometer" | "nm" => "nm".into(),
-        other => other.to_owned(),
-    }
 }
 
 fn parse_product_formats(text: &str) -> Vec<(String, String)> {
@@ -1250,18 +1187,6 @@ fn parse_data_unit(format: &str) -> Option<String> {
         return (!unit.is_empty()).then(|| unit.to_owned());
     }
     (!after.is_empty() && !after.chars().any(char::is_whitespace)).then(|| after.to_owned())
-}
-
-fn parse_usize(value: &str, key: &str) -> Result<usize, DataError> {
-    value
-        .parse()
-        .map_err(|_| DataError(format!("Invalid EnMAP {key} value")))
-}
-
-fn parse_u8(value: &str, key: &str) -> Result<u8, DataError> {
-    value
-        .parse()
-        .map_err(|_| DataError(format!("Invalid EnMAP {key} value")))
 }
 
 #[cfg(test)]

@@ -15,6 +15,8 @@ upper_percentile float = 98
 
 gamma float = 1.0
 
+show_missing bool = false
+
 rgb_presets[true_color]
   label str = "True Color"
 

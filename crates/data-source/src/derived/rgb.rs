@@ -293,7 +293,7 @@ fn validate_rgb_sources(
             "RGB product recipes must be anchored at a participating source cube",
         ));
     }
-    let mut signatures: Vec<(&str, SpatialSignature)> = Vec::new();
+    let mut sources: Vec<(&str, Vec<usize>)> = Vec::new();
     for (source, band) in channels {
         let info = context.file.dataset_info(source)?;
         if !info.numeric || info.shape.len() != 3 || info.shape.contains(&0) {
@@ -309,17 +309,19 @@ fn validate_rgb_sources(
                 "Derived product operations require matching spatial dimensions",
             ));
         }
-        if !signatures.iter().any(|(seen, _)| *seen == source.as_str()) {
+        if !sources.iter().any(|(seen, _)| *seen == source.as_str()) {
             context.require_shared_spatial_coordinates(source)?;
-            signatures.push((
-                source.as_str(),
-                context.file.spatial_signature(source, &info.shape),
-            ));
+            sources.push((source.as_str(), info.shape));
         }
     }
-    for left in 0..signatures.len() {
-        for right in left + 1..signatures.len() {
-            if !signatures[left].1.compatible(&signatures[right].1) {
+    for left in 0..sources.len() {
+        for right in left + 1..sources.len() {
+            if !context.file.spatially_compatible(
+                sources[left].0,
+                &sources[left].1,
+                sources[right].0,
+                &sources[right].1,
+            ) {
                 return Err(error(
                     "Derived product operations require compatible spatial coordinates",
                 ));
@@ -361,20 +363,28 @@ fn read_rgb_region_sources(
         .ok_or_else(|| error("Derived region size overflow"))?;
     let mut data = Vec::with_capacity(count[0] * total);
     let mut missing = Vec::with_capacity(count[0] * total);
-    for (source, band) in channels[start[0]..start[0] + count[0]].iter() {
-        let region = context.read_band_from(source, *band, spatial_start, spatial_count)?;
-        for (&value, &absent) in region.values.iter().zip(&region.missing) {
-            let absent = absent || !value.is_finite();
-            data.push(if absent { f64::NAN } else { value });
-            missing.push(absent);
+    // Validity belongs to the RGB pixel, including when a caller requests only
+    // one channel. Tables/statistics and component projections must agree.
+    let regions = [
+        context.read_band_from(&channels[0].0, channels[0].1, spatial_start, spatial_count)?,
+        context.read_band_from(&channels[1].0, channels[1].1, spatial_start, spatial_count)?,
+        context.read_band_from(&channels[2].0, channels[2].1, spatial_start, spatial_count)?,
+    ];
+    let invalid_value = |index| {
+        source_fill_value(&regions, index).or_else(|| {
+            regions.iter().find_map(|region| {
+                (!region.values[index].is_finite()).then_some(region.values[index])
+            })
+        })
+    };
+    for region in &regions[start[0]..start[0] + count[0]] {
+        for (index, &value) in region.values.iter().enumerate() {
+            let invalid = invalid_value(index);
+            data.push(invalid.unwrap_or(value));
+            missing.push(invalid.is_some());
         }
     }
-    Ok(Region {
-        data,
-        shape: count.to_vec(),
-        fill_value: Some(f64::NAN),
-        missing: Some(missing),
-    })
+    Ok(masked_derived_region(data, count.to_vec(), missing))
 }
 
 fn read_rgb_channel(
@@ -396,35 +406,14 @@ fn read_rgb_channel_sources(
     start: &[usize],
     count: &[usize],
 ) -> Result<Region> {
-    let spatial_start = [start[0], start[1]];
-    let spatial_count = [count[0], count[1]];
-    let total = spatial_count[0]
-        .checked_mul(spatial_count[1])
-        .ok_or_else(|| error("Derived region size overflow"))?;
-    let regions = [
-        context.read_band_from(&channels[0].0, channels[0].1, spatial_start, spatial_count)?,
-        context.read_band_from(&channels[1].0, channels[1].1, spatial_start, spatial_count)?,
-        context.read_band_from(&channels[2].0, channels[2].1, spatial_start, spatial_count)?,
-    ];
-    let mut data = Vec::with_capacity(total);
-    let mut missing = Vec::with_capacity(total);
-    for index in 0..total {
-        let absent = regions
-            .iter()
-            .any(|region| region.missing[index] || !region.values[index].is_finite());
-        data.push(if absent {
-            f64::NAN
-        } else {
-            regions[channel].values[index]
-        });
-        missing.push(absent);
-    }
-    Ok(Region {
-        data,
-        shape: count.to_vec(),
-        fill_value: Some(f64::NAN),
-        missing: Some(missing),
-    })
+    let mut region = read_rgb_region_sources(
+        context,
+        channels,
+        &[channel, start[0], start[1]],
+        &[1, count[0], count[1]],
+    )?;
+    region.shape = count.to_vec();
+    Ok(region)
 }
 
 fn rgb_attributes(

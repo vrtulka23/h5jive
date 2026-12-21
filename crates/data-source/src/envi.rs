@@ -23,7 +23,7 @@ pub(crate) enum Interleave {
 }
 
 impl Interleave {
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Bsq => "bsq",
             Self::Bil => "bil",
@@ -69,6 +69,78 @@ impl EnviHeader {
             Interleave::Bil => (line * self.bands + band) * self.samples + sample,
             Interleave::Bip => (line * self.samples + sample) * self.bands + band,
         }
+    }
+
+    pub(crate) fn expected_byte_len(&self) -> Result<usize, DataError> {
+        self.samples
+            .checked_mul(self.lines)
+            .and_then(|n| n.checked_mul(self.bands))
+            .and_then(|n| n.checked_mul(self.element_size))
+            .and_then(|n| n.checked_add(self.header_offset))
+            .ok_or_else(|| DataError("ENVI dataset byte size overflow".into()))
+    }
+    /// Decode a bounded three-axis cube region without losing exact nodata masks.
+    /// Both standalone ENVI rasters and EnMAP archive members use this path.
+    pub(crate) fn read_cube_region(
+        &self,
+        bytes: &[u8],
+        start: &[usize],
+        count: &[usize],
+    ) -> Result<Region, DataError> {
+        let shape = [self.bands, self.lines, self.samples];
+        if start.len() != 3
+            || count.len() != 3
+            || count.contains(&0)
+            || start
+                .iter()
+                .zip(count)
+                .zip(shape)
+                .any(|((&first, &length), total)| first >= total || length > total - first)
+        {
+            return Err(DataError("Invalid ENVI cube region bounds".into()));
+        }
+        let total = count
+            .iter()
+            .try_fold(1_usize, |n, &length| n.checked_mul(length))
+            .ok_or_else(|| DataError("ENVI region size overflow".into()))?;
+        if total > REGION_VALUE_LIMIT {
+            return Err(DataError(format!(
+                "ENVI region exceeds {REGION_VALUE_LIMIT} values"
+            )));
+        }
+        let [band_start, line_start, sample_start] = [start[0], start[1], start[2]];
+        let [band_count, line_count, sample_count] = [count[0], count[1], count[2]];
+        let mut data = Vec::with_capacity(total);
+        let mut missing = (matches!(self.data_type, 14 | 15) && self.data_ignore_value.is_some())
+            .then(|| Vec::with_capacity(total));
+        for band in band_start..band_start + band_count {
+            for line in line_start..line_start + line_count {
+                for sample in sample_start..sample_start + sample_count {
+                    let index = self.data_index(band, line, sample);
+                    let offset = self.header_offset + index * self.element_size;
+                    let end = offset + self.element_size;
+                    let bytes = bytes
+                        .get(offset..end)
+                        .ok_or_else(|| DataError("ENVI data file is truncated".into()))?;
+                    if let Some(mask) = &mut missing {
+                        let marker = self.data_ignore_value.as_ref().unwrap().integer;
+                        let value = read_wide_integer(bytes, self.data_type, self.byte_order);
+                        mask.push(marker.is_some() && marker == value);
+                    }
+                    data.push(
+                        read_scalar(bytes, self.data_type, self.byte_order).ok_or_else(|| {
+                            DataError(format!("Unsupported ENVI data type {}", self.data_type))
+                        })?,
+                    );
+                }
+            }
+        }
+        Ok(Region {
+            data,
+            shape: count.to_vec(),
+            fill_value: self.data_ignore_value.as_ref().map(|fill| fill.value),
+            missing,
+        })
     }
 }
 
@@ -146,19 +218,7 @@ impl EnviRaster {
             .metadata()
             .map_err(|error| DataError(format!("Could not inspect ENVI data file: {error}")))?
             .len();
-        let total_values = header
-            .samples
-            .checked_mul(header.lines)
-            .and_then(|value| value.checked_mul(header.bands))
-            .ok_or_else(|| DataError("ENVI dataset size overflow".into()))?;
-        let expected_end = header
-            .header_offset
-            .checked_add(
-                total_values
-                    .checked_mul(header.element_size)
-                    .ok_or_else(|| DataError("ENVI dataset byte size overflow".into()))?,
-            )
-            .ok_or_else(|| DataError("ENVI dataset byte size overflow".into()))?;
+        let expected_end = header.expected_byte_len()?;
         if expected_end as u128 > data_len as u128 {
             return Err(DataError(format!(
                 "ENVI data file {} is truncated: expected at least {expected_end} bytes, found {data_len}",
@@ -610,71 +670,19 @@ impl EnviRaster {
                 shape.len()
             )));
         }
-        if start
-            .iter()
-            .zip(count)
-            .zip(&shape)
-            .any(|((&first, &length), &total)| first >= total || length > total - first)
-        {
-            return Err(DataError("ENVI region exceeds dataset bounds".into()));
-        }
-        let total = count
-            .iter()
-            .try_fold(1_usize, |value, &length| value.checked_mul(length))
-            .ok_or_else(|| DataError("ENVI region size overflow".into()))?;
-        if total > REGION_VALUE_LIMIT {
-            return Err(DataError(format!(
-                "ENVI region exceeds {REGION_VALUE_LIMIT} values"
-            )));
-        }
         let (band_start, line_start, sample_start, band_count, line_count, sample_count) =
             if shape.len() == 2 {
                 (0, start[0], start[1], 1, count[0], count[1])
             } else {
                 (start[0], start[1], start[2], count[0], count[1], count[2])
             };
-        let mut data = Vec::with_capacity(total);
-        let mut missing = (matches!(self.header.data_type, 14 | 15)
-            && self.header.data_ignore_value.is_some())
-        .then(|| Vec::with_capacity(total));
-        for band in band_start..band_start + band_count {
-            for line in line_start..line_start + line_count {
-                for sample in sample_start..sample_start + sample_count {
-                    let index = self.header.data_index(band, line, sample);
-                    let offset = self.header.header_offset + index * self.header.element_size;
-                    let end = offset + self.header.element_size;
-                    let bytes = self
-                        .mmap
-                        .get(offset..end)
-                        .ok_or_else(|| DataError("ENVI data file is truncated".into()))?;
-                    if let Some(mask) = &mut missing {
-                        let marker = self.header.data_ignore_value.as_ref().unwrap().integer;
-                        let value =
-                            read_wide_integer(bytes, self.header.data_type, self.header.byte_order);
-                        mask.push(marker.is_some() && marker == value);
-                    }
-                    data.push(
-                        read_scalar(bytes, self.header.data_type, self.header.byte_order)
-                            .ok_or_else(|| {
-                                DataError(format!(
-                                    "Unsupported ENVI data type {}",
-                                    self.header.data_type
-                                ))
-                            })?,
-                    );
-                }
-            }
-        }
-        Ok(Region {
-            data,
-            shape: count.to_vec(),
-            fill_value: self
-                .header
-                .data_ignore_value
-                .as_ref()
-                .map(|fill| fill.value),
-            missing,
-        })
+        let mut region = self.header.read_cube_region(
+            &self.mmap,
+            &[band_start, line_start, sample_start],
+            &[band_count, line_count, sample_count],
+        )?;
+        region.shape = count.to_vec();
+        Ok(region)
     }
 
     pub(crate) fn values(&self, path: &str, limit: usize) -> Result<Region, DataError> {
@@ -807,6 +815,14 @@ fn find_envi_data_file(header_path: &Path, header: &EnviHeader) -> Result<PathBu
 }
 
 pub(crate) fn parse_header(text: &str, source: &str) -> Result<EnviHeader, DataError> {
+    parse_header_with_default_units(text, source, "um")
+}
+
+pub(crate) fn parse_header_with_default_units(
+    text: &str,
+    source: &str,
+    default_units: &str,
+) -> Result<EnviHeader, DataError> {
     let mut samples = 0_usize;
     let mut lines = 0_usize;
     let mut bands = 1_usize;
@@ -911,7 +927,7 @@ pub(crate) fn parse_header(text: &str, source: &str) -> Result<EnviHeader, DataE
     } else {
         match wavelength_units {
             Some(value) => normalize_wavelength_units(&value),
-            None => Some("um".into()),
+            None => Some(default_units.into()),
         }
     };
     Ok(EnviHeader {

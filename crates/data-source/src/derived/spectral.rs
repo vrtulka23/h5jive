@@ -45,13 +45,13 @@ struct SpectralCube {
     source: String,
     shape: [usize; 3],
     wavelengths: Vec<f64>,
-    signature: Option<SpatialSignature>,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct SpatialSignature {
     rows: usize,
     cols: usize,
+    cross_source_registration: bool,
     geolocation: Option<GeolocationSignature>,
     coordinates: Option<CoordinatesSignature>,
     parent: String,
@@ -59,18 +59,22 @@ pub(crate) struct SpatialSignature {
 }
 
 impl SpatialSignature {
-    pub(crate) fn compatible(&self, other: &Self) -> bool {
-        if self.rows != other.rows || self.cols != other.cols {
+    fn compatible(&self, file: &File, other: &Self) -> bool {
+        if self.rows != other.rows
+            || self.cols != other.cols
+            || !self.cross_source_registration
+            || !other.cross_source_registration
+        {
             return false;
         }
         match (&self.geolocation, &other.geolocation) {
-            (Some(left), Some(right)) => left.compatible(right),
-            (None, None) => self.coordinates_compatible(other),
+            (Some(left), Some(right)) => left.compatible(file, right),
+            (None, None) => self.coordinates_compatible(file, other),
             _ => false,
         }
     }
 
-    fn coordinates_compatible(&self, other: &Self) -> bool {
+    fn coordinates_compatible(&self, file: &File, other: &Self) -> bool {
         let (Some(left), Some(right)) = (&self.coordinates, &other.coordinates) else {
             return false;
         };
@@ -78,7 +82,7 @@ impl SpatialSignature {
             .axes
             .iter()
             .zip(&right.axes)
-            .all(|(left, right)| axis_compatible(left, right))
+            .all(|(left, right)| axis_compatible(file, left, right))
         {
             return false;
         }
@@ -102,7 +106,6 @@ enum GeolocationSignature {
     Geographic {
         latitude: String,
         longitude: String,
-        samples: Option<Vec<(f64, f64)>>,
     },
     Projected {
         crs: ProjectedCrs,
@@ -110,29 +113,25 @@ enum GeolocationSignature {
         y_metres: f64,
         x: String,
         y: String,
-        x_samples: Option<Vec<f64>>,
-        y_samples: Option<Vec<f64>>,
     },
 }
 
 impl GeolocationSignature {
-    fn compatible(&self, other: &Self) -> bool {
+    fn compatible(&self, file: &File, other: &Self) -> bool {
         match (self, other) {
             (
                 Self::Geographic {
                     latitude: left_latitude,
                     longitude: left_longitude,
-                    samples: left_samples,
                 },
                 Self::Geographic {
                     latitude: right_latitude,
                     longitude: right_longitude,
-                    samples: right_samples,
                 },
-            ) => match (left_samples, right_samples) {
-                (Some(left), Some(right)) => same_pairs(left, right),
-                _ => left_latitude == right_latitude && left_longitude == right_longitude,
-            },
+            ) => {
+                same_coordinate_array(file, left_latitude, right_latitude)
+                    && same_coordinate_array(file, left_longitude, right_longitude)
+            }
             (
                 Self::Projected {
                     crs: left_crs,
@@ -140,8 +139,6 @@ impl GeolocationSignature {
                     y_metres: left_y_metres,
                     x: left_x,
                     y: left_y,
-                    x_samples: left_x_samples,
-                    y_samples: left_y_samples,
                 },
                 Self::Projected {
                     crs: right_crs,
@@ -149,25 +146,15 @@ impl GeolocationSignature {
                     y_metres: right_y_metres,
                     x: right_x,
                     y: right_y,
-                    x_samples: right_x_samples,
-                    y_samples: right_y_samples,
                 },
             ) => {
                 left_crs == right_crs
                     && close(*left_x_metres, *right_x_metres)
                     && close(*left_y_metres, *right_y_metres)
-                    && match (
-                        left_x_samples,
-                        right_x_samples,
-                        left_y_samples,
-                        right_y_samples,
-                    ) {
-                        (Some(left_x), Some(right_x), Some(left_y), Some(right_y)) => {
-                            same_floats(left_x, right_x) && same_floats(left_y, right_y)
-                        }
-                        _ => left_x == right_x && left_y == right_y,
-                    }
+                    && same_coordinate_array(file, left_x, right_x)
+                    && same_coordinate_array(file, left_y, right_y)
             }
+
             _ => false,
         }
     }
@@ -185,19 +172,15 @@ struct AxisSignature {
     variable: Option<String>,
     first: Option<f64>,
     last: Option<f64>,
-    samples: Option<Vec<f64>>,
 }
 
-fn axis_compatible(left: &AxisSignature, right: &AxisSignature) -> bool {
+fn axis_compatible(file: &File, left: &AxisSignature, right: &AxisSignature) -> bool {
     if left.length != right.length {
         return false;
     }
     match (&left.variable, &right.variable) {
         (Some(left), Some(right)) if left == right => true,
-        (Some(_), Some(_)) => match (&left.samples, &right.samples) {
-            (Some(left), Some(right)) => same_floats(left, right),
-            _ => false,
-        },
+        (Some(left), Some(right)) => same_coordinate_array(file, left, right),
         (None, None) => {
             let names_match = left.name.eq_ignore_ascii_case(&right.name)
                 || (left.name.starts_with("Dimension ") && right.name.starts_with("Dimension "));
@@ -226,6 +209,30 @@ impl File {
             .borrow_mut()
             .insert(source.to_owned(), signature.clone());
         signature
+    }
+
+    pub(crate) fn spatially_compatible(
+        &self,
+        left: &str,
+        left_shape: &[usize],
+        right: &str,
+        right_shape: &[usize],
+    ) -> bool {
+        let key = if left <= right {
+            (left.to_owned(), right.to_owned())
+        } else {
+            (right.to_owned(), left.to_owned())
+        };
+        if let Some(&compatible) = self.spatial_compatibility.borrow().get(&key) {
+            return compatible;
+        }
+        let compatible = self
+            .spatial_signature(left, left_shape)
+            .compatible(self, &self.spatial_signature(right, right_shape));
+        self.spatial_compatibility
+            .borrow_mut()
+            .insert(key, compatible);
+        compatible
     }
 
     pub fn add_spectral_views(&mut self, defaults: SpectralDefaults) -> Result<()> {
@@ -279,26 +286,20 @@ impl File {
                         source,
                         shape,
                         wavelengths,
-                        signature: None,
                     });
                 }
             }
         }
-        if spectral_cubes.len() > 1 {
-            for cube in &mut spectral_cubes {
-                cube.signature = Some(self.spatial_signature(&cube.source, &cube.shape));
-            }
-        }
         let mut groups: Vec<Vec<SpectralCube>> = Vec::new();
         for cube in spectral_cubes {
-            let target = cube.signature.as_ref().and_then(|signature| {
-                groups.iter().position(|group| {
-                    group.iter().all(|existing| {
-                        existing
-                            .signature
-                            .as_ref()
-                            .is_some_and(|other| other.compatible(signature))
-                    })
+            let target = groups.iter().position(|group| {
+                group.iter().all(|existing| {
+                    self.spatially_compatible(
+                        &existing.source,
+                        &existing.shape,
+                        &cube.source,
+                        &cube.shape,
+                    )
                 })
             });
             if let Some(index) = target {
@@ -505,14 +506,11 @@ fn compute_spatial_signature(file: &File, source: &str, shape: &[usize]) -> Spat
                 crs: projected.crs,
                 x_metres: projected.x_metres_per_unit,
                 y_metres: projected.y_metres_per_unit,
-                x_samples: sample_vector(file, &projected.x),
-                y_samples: sample_vector(file, &projected.y),
                 x: projected.x,
                 y: projected.y,
             })
         } else {
             Some(GeolocationSignature::Geographic {
-                samples: sample_geographic_pairs(file, &geo.latitude, &geo.longitude, rows, cols),
                 latitude: geo.latitude,
                 longitude: geo.longitude,
             })
@@ -520,15 +518,13 @@ fn compute_spatial_signature(file: &File, source: &str, shape: &[usize]) -> Spat
     });
     let coordinates = file.coordinate_axes(source).ok().and_then(|axes| {
         (axes.len() >= 3).then(|| CoordinatesSignature {
-            axes: [
-                axis_signature(file, &axes[1]),
-                axis_signature(file, &axes[2]),
-            ],
+            axes: [axis_signature(&axes[1]), axis_signature(&axes[2])],
         })
     });
     SpatialSignature {
         rows,
         cols,
+        cross_source_registration: file.spatial_grid_allows_collocation(source),
         geolocation,
         coordinates,
         parent,
@@ -543,101 +539,89 @@ fn parent_path(path: &str) -> &str {
     }
 }
 
-fn axis_signature(file: &File, axis: &CoordinateAxis) -> AxisSignature {
+fn axis_signature(axis: &CoordinateAxis) -> AxisSignature {
     AxisSignature {
         name: axis.name.clone(),
         length: axis.length,
         variable: axis.variable.clone(),
         first: axis.first,
         last: axis.last,
-        samples: axis
-            .variable
-            .as_deref()
-            .and_then(|path| sample_axis(file, path, axis.length)),
     }
 }
 
-fn sample_vector(file: &File, path: &str) -> Option<Vec<f64>> {
-    let info = file.dataset_info(path).ok()?;
-    let length = match info.shape.as_slice() {
-        [length] | [1, length] => *length,
-        _ => return None,
-    };
-    sample_axis(file, path, length)
-}
-
-fn sample_axis(file: &File, path: &str, length: usize) -> Option<Vec<f64>> {
-    if length == 0 {
-        return None;
+/// Shared coordinate identity is sufficient. Distinct arrays must agree over
+/// their full domain, including validity, rather than at a few sample points.
+fn same_coordinate_array(file: &File, left: &str, right: &str) -> bool {
+    if left == right {
+        return true;
     }
-    let shape = file.dataset_info(path).ok()?.shape;
-    let rank = match shape.as_slice() {
-        [size] if *size == length => 1,
-        [1, size] if *size == length => 2,
-        _ => return None,
+    let Ok(left_info) = file.dataset_info(left) else {
+        return false;
     };
-    let mut values = Vec::with_capacity(3);
-    for index in [0, length / 2, length - 1] {
-        let (start, count) = if rank == 2 {
-            (vec![0, index], vec![1, 1])
+    let Ok(right_info) = file.dataset_info(right) else {
+        return false;
+    };
+    let normalized = |shape: &[usize]| match shape {
+        [1, length] => vec![*length],
+        _ => shape.to_vec(),
+    };
+    let shape = normalized(&left_info.shape);
+    if shape != normalized(&right_info.shape)
+        || shape.is_empty()
+        || shape.len() > 2
+        || shape.contains(&0)
+    {
+        return false;
+    }
+    let Some(total) = shape
+        .iter()
+        .try_fold(1_usize, |n, &length| n.checked_mul(length))
+    else {
+        return false;
+    };
+    // Internal bounded-I/O invariant, below the backend region ceiling.
+    const TILE_VALUES: usize = 65_536;
+    let mut offset = 0;
+    while offset < total {
+        let (start, count) = if shape.len() == 1 {
+            (vec![offset], vec![(total - offset).min(TILE_VALUES)])
         } else {
-            (vec![index], vec![1])
+            let columns = shape[1];
+            let row = offset / columns;
+            let column = offset % columns;
+            if column == 0 && columns <= TILE_VALUES {
+                (
+                    vec![row, 0],
+                    vec![(shape[0] - row).min(TILE_VALUES / columns), columns],
+                )
+            } else {
+                (
+                    vec![row, column],
+                    vec![1, (columns - column).min(TILE_VALUES)],
+                )
+            }
         };
-        let region = file
-            .region_with_encoding(path, &start, &count, ValueEncoding::Physical)
-            .ok()?;
-        let value = *region.data.first()?;
-        if !value.is_finite() {
-            return None;
+        let read = |path: &str, native_shape: &[usize]| {
+            let (mut start, mut count) = (start.clone(), count.clone());
+            if native_shape.len() == 2 && shape.len() == 1 {
+                start.insert(0, 0);
+                count.insert(0, 1);
+            }
+            file.masked_region_with_encoding(path, &start, &count, ValueEncoding::Physical)
+        };
+        let (Ok(a), Ok(b)) = (read(left, &left_info.shape), read(right, &right_info.shape)) else {
+            return false;
+        };
+        for (index, (&a_value, &b_value)) in a.data.iter().zip(&b.data).enumerate() {
+            let a_valid = !a.is_missing(index) && a_value.is_finite();
+            let b_valid = !b.is_missing(index) && b_value.is_finite();
+            if a_valid != b_valid || (a_valid && !close(a_value, b_value)) {
+                return false;
+            }
         }
-        values.push(value);
+        offset += count.iter().product::<usize>();
     }
-    Some(values)
-}
-
-fn sample_geographic_pairs(
-    file: &File,
-    latitude: &str,
-    longitude: &str,
-    rows: usize,
-    cols: usize,
-) -> Option<Vec<(f64, f64)>> {
-    if rows == 0 || cols == 0 {
-        return None;
-    }
-    let latitude_shape = file.dataset_info(latitude).ok()?.shape;
-    let longitude_shape = file.dataset_info(longitude).ok()?.shape;
-    if latitude_shape.as_slice() == [rows] && longitude_shape.as_slice() == [cols] {
-        let latitudes = sample_axis(file, latitude, rows)?;
-        let longitudes = sample_axis(file, longitude, cols)?;
-        return Some(latitudes.into_iter().zip(longitudes).collect());
-    }
-    if latitude_shape.as_slice() == [rows, cols] && longitude_shape.as_slice() == [rows, cols] {
-        let positions = [
-            (0, 0),
-            (0, cols - 1),
-            (rows / 2, cols / 2),
-            (rows - 1, 0),
-            (rows - 1, cols - 1),
-        ];
-        let mut pairs = Vec::with_capacity(positions.len());
-        for (row, column) in positions {
-            pairs.push((
-                read_cell(file, latitude, row, column)?,
-                read_cell(file, longitude, row, column)?,
-            ));
-        }
-        return Some(pairs);
-    }
-    None
-}
-
-fn read_cell(file: &File, path: &str, row: usize, column: usize) -> Option<f64> {
-    let region = file
-        .region_with_encoding(path, &[row, column], &[1, 1], ValueEncoding::Physical)
-        .ok()?;
-    let value = *region.data.first()?;
-    value.is_finite().then_some(value)
+    true
 }
 
 fn close(left: f64, right: f64) -> bool {
@@ -646,16 +630,4 @@ fn close(left: f64, right: f64) -> bool {
     }
     let scale = left.abs().max(right.abs()).max(1.0);
     (left - right).abs() <= 1e-6 * scale
-}
-
-fn same_floats(left: &[f64], right: &[f64]) -> bool {
-    left.len() == right.len() && left.iter().zip(right).all(|(&a, &b)| close(a, b))
-}
-
-fn same_pairs(left: &[(f64, f64)], right: &[(f64, f64)]) -> bool {
-    left.len() == right.len()
-        && left
-            .iter()
-            .zip(right)
-            .all(|(&(a, b), &(c, d))| close(a, c) && close(b, d))
 }

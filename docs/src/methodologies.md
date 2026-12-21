@@ -235,9 +235,26 @@ in geographic and supported projected WKT. Other datums, non-metre/degree
 units, and conflicting WKT remain unsupported; no datum conversion is added.
 
 EnMAP ZIP archives use the same ENVI cube interpretation for their `.hdr` and
-BSQ members. `metadata.xml` supplies wavelength/FWHM vectors and product units;
+BSQ members, including nodata masks, storage-precision marker matching, and
+exact 64-bit integer marker classification before conversion to f64. Archives
+retain the leading band dimension even for single-band cubes. Wavelengths with
+no declared unit keep the format-specific defaults: nm for EnMAP headers and
+micrometres for standalone ENVI headers. `metadata.xml` supplies wavelength/FWHM
+vectors and product units;
 a four-point product bounding polygon is used as a geographic fallback when a
-cube has no supported `map info`.
+cube has no supported `map info`. This is an approximate, bilinearly reconstructed
+preview footprint, not per-detector geolocation or orthorectification. Its
+provenance is exposed in the cube's `geolocation_method` attribute. A shared
+product polygon cannot establish VNIR/SWIR pixel registration: independent
+sensor-grid cubes such as EnMAP L1B remain separate for spectral discovery and
+cross-cube RGB/normalized-difference recipes are rejected without supported map
+georeferencing. Single-detector composites remain available. Registered
+L1C/L2A cubes can supply the cross-spectral Moisture False Color preset; H5Jive
+does not apply RPC orthorectification, detector shifts, or a guessed pixel
+offset to L1B images. The
+[EnMAP L1C ATBD, issue 1.7, section 4.5](https://www.enmap.org/data/doc/EN-PCV-TN-5006_Level_1C_Processor_Geometric_Correction.pdf)
+describes the independent orthorectification and subsequent co-registration
+performed by that processor. H5Jive does not reproduce those processing steps.
 
 GeoTIFF georeferencing uses `ModelPixelScaleTag` together with
 `ModelTiepointTag`, or `ModelTransformationTag` for rotated or sheared
@@ -574,8 +591,10 @@ loader. Larger selections use a bounded sampled preview, labeled as such in the
 view; crop the axis ranges to inspect native voxels. The preview limit is
 `viewer.views.spatial_3d.preview_max_voxels`, subject to the compiled resource
 ceiling in `settings/build/resource_limits.dip`. A single backend region read
-is capped at 4,000,000 values; the exact loader and sampled preview therefore
-reject selected planes above that size. The sampled preview reads only the
+is capped at 4,000,000 values. The exact loader requires each selected plane to
+fit that limit; oversized planes use the sampled fallback, which splits the
+remaining axes into reads of at most 1,000,000 values and preserves source
+sample order across those chunks. The sampled preview reads only the
 selected source planes and keeps only the bounded sample grid, so it does not
 change statistics or export data.
 
@@ -660,11 +679,26 @@ in one root-level virtual `Derived` group at `/@h5jive/views`; the tree entry
 keeps the recipe's canonical source-anchored path, while the group is shared by
 all participating cubes.
 
+Virtual groups never replace native file objects. An explicit request to add a
+product view fails if its root `/@h5jive/views` path is already native; automatic
+discovery skips that conflicting entry. Native attributes and children stay
+accessible even when their names resemble virtual groups. A native group named
+`Derived` is kept separate from session-derived entries.
+
 Built-in operations require numeric `[band, row, column]` cubes and shared
 spatial coordinates; band-varying latitude/longitude arrays are rejected.
 Multi-source recipes additionally require every participating source cube to
 have the same row and column shape and compatible spatial coordinates before
-any pixels are read.
+any source band values are read. Shared coordinate-variable identity is
+sufficient. Distinct coordinate arrays are compared over their entire domain
+in bounded reads, including matching validity masks; invalid coordinates must
+occur at the same positions. Finite coordinates keep the existing comparison
+tolerance `abs(a-b) <= 1e-6 * max(abs(a), abs(b), 1)`. Sampled endpoints or corners
+alone cannot establish compatibility. Projected sources must also agree on CRS
+and coordinate-unit factors. Compatibility results are cached for the open file
+and cleared when its backend is released for a mutation. These are validation
+rules with no separate DIP controls; they perform no resampling or coordinate
+conversion.
 Source values are read with physical encoding and existing missing markers, and
 derived results are computed without interpolation, smoothing, or resampling.
 No derived file is written; an explicit figure export creates an output image.
@@ -680,7 +714,16 @@ expose a `source_datasets` attribute listing the distinct participating cubes,
 and validate every source before reading. Named products keep their configured
 names in the Derived tree (for example `True Color [2, 1, 0]`). A pixel is valid
 only when all three channels are present and finite; otherwise the pixel is
-missing in every channel.
+missing in every channel. Full-region reads, requests for a subset of channels,
+component projections, and statistics all use that same joint mask. Thus the
+Data and Statistics views cannot retain samples from an invalid RGB pixel.
+A finite source fill marker propagates as masked finite Fill in every channel.
+When multiple channels are invalid, finite fill takes precedence; otherwise the
+first nonfinite channel preserves its NaN or signed-infinity class. Channel order
+resolves multiple fill markers at one pixel. Explicit masks distinguish valid
+physical values equal to a fill marker, so those values stay valid. These are
+fixed missing-data rules with no tuning setting; valid samples and statistics
+are unchanged, while invalid-value counts now retain the correct classes.
 
 RGB rendering is display-only and available in the 2D slice, World map, and
 Globe. The 1D profile and 3D projection entries are disabled for RGB selections;
@@ -722,9 +765,17 @@ percentiles (linear-interpolated quantiles over samples valid in all three
 channels; defaults 2% and 98%). A constant channel maps to the midpoint, and
 finite extreme values are scaled to avoid overflow. Values are clamped, then
 the display exponent `1/gamma` is applied (`gamma` defaults to 1.0). Missing
-pixels use the active data fill color. The source arrays and statistics are
-never modified, and the stretch may change as zoom or the sampled region
-changes.
+pixels in 2D RGB images are transparent by default.
+`viewer.spectral.show_missing` (default `false`) can show them in the active
+data fill color; there is no missing-pixel checkbox in the 2D figure. This also
+applies to 2D figure exports. Missing-pixel visibility participates in raster cache identity
+and does not change channel stretches or validity masks. Map and globe RGB views
+also start with NaN, infinity, and fill visibility off; their existing special-value
+buttons can enable each class independently. Scalar and RGB geographic filters
+retain independent choices. RGB hover labels retain Fill, NaN, or signed infinity according to the
+propagated invalid-value class.
+The source arrays and statistics are never modified, and the stretch may change
+as zoom or the sampled region changes.
 
 ### Normalized difference
 
@@ -736,8 +787,12 @@ reading and lists the distinct sources in its `source_datasets` attribute. If
 the direct sum or difference overflows, the implementation falls back to
 scaling both operands by `max(|A|, |B|)` before subtracting and adding. If
 either operand is missing or nonfinite, if the result is nonfinite, or if the
-denominator is zero, the output sample is missing. The result declares units
-`1` and records the formula in its `formula` attribute.
+denominator is zero, the output sample is missing. Finite source fill operands
+propagate a masked finite Fill value before arithmetic; actual NaNs, nonfinite
+operands, and undefined arithmetic remain NaN. The first operand resolves
+multiple finite fill markers. These fixed rules preserve valid results and
+valid-sample statistics; invalid-value counts distinguish Fill from NaN. The
+result declares units `1` and records the formula in its `formula` attribute.
 With NIR as `A` and red as `B`, this is NDVI only for reflectance inputs; it is
 not a general vegetation-index calculator.
 
@@ -805,7 +860,9 @@ viewer.spectral.rgb_presets[agriculture].enabled = false
 The remaining `viewer.spectral` settings control discovery and RGB display:
 `enabled` (default `true`), `normalized_difference` (default `true`),
 `red_wavelength` (658 nm), `nir_wavelength` (847 nm), `wavelength_tolerance`
-(30 nm), `lower_percentile` (2%), `upper_percentile` (98%), and `gamma` (1.0).
+(30 nm), `lower_percentile` (2%), `upper_percentile` (98%), `gamma` (1.0), and
+`show_missing` (default `false`,
+initial missing-pixel visibility for RGB image, map, and globe views).
 Wavelengths and tolerance use nm; `gamma` is limited to 0.1-5.0. Automatic
 entries are not created when `enabled` is false.
 
@@ -1058,9 +1115,10 @@ masks, and derived statistics are unchanged. Implementation:
   `app/inspector/jobs.rs`, and `app/inspector/views/profiles.rs`.
 - **Slices (2D):** row 0 at the top by default to match table order, native zoom
   tiles after the overview, and optional bottom-left origin via
-  `viewer.views.slice_2d.invert_row_axis`. Fill values start hidden while NaN
-  and infinities start visible; the value buttons change each class
-  independently as a presentation filter. The top-right badge expands on hover
+  `viewer.views.slice_2d.invert_row_axis`. Scalar fill values start hidden while
+  NaN and infinities start visible; RGB images hide all missing pixels by default
+  through `viewer.spectral.show_missing`. For scalar slices, the value buttons
+  change each class independently as a presentation filter. The top-right badge expands on hover
   to choose **Adaptive** (default) or **Fixed** resolution. Adaptive keeps the
   overview and zoom-tile behavior under `max_cells`.
   Fixed requests `viewer.views.slice_2d.fixed_resolution` (1–100 %, default
@@ -1090,8 +1148,10 @@ masks, and derived statistics are unchanged. Implementation:
   `viewer.views.world_map.default_opacity` or
   `viewer.views.globe.default_opacity` to change the startup default (0–1).
   The Data opacity slider changes it during use;
-  the globe also dims colors with depth. Fill values start hidden in both map
-  and globe views while NaN and infinities start visible; the value buttons
+  the globe also dims colors with depth. Scalar fill values start hidden in both
+  map and globe views while NaN and infinities start visible. RGB maps and globes
+  hide all special-value classes by default through
+  `viewer.spectral.show_missing`; the value buttons
   change each class independently. There is no single-color override.
   This presentation change does not affect samples or derived statistics.
   Color mapping is shared in `app/inspector/views/geospatial.rs`.

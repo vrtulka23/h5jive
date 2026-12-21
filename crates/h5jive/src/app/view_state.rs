@@ -409,6 +409,9 @@ pub(super) struct GeoState {
     pub(super) map_plane: Option<(MapPlaneKey, Arc<Region>)>,
     pub(super) map_load_generation: Arc<AtomicU64>,
     pub(super) visibility: ValueVisibility,
+    // Keep scalar and RGB filter choices independent while visibility holds the active set.
+    other_visibility: ValueVisibility,
+    visibility_is_rgb: bool,
     pub(super) map_controls: GeoViewControls,
     pub(super) globe_controls: GeoViewControls,
     pub(super) selected_pics: usize,
@@ -536,6 +539,13 @@ impl SatelliteAnimationState {
 }
 
 impl GeoState {
+    pub(super) fn select_rgb_visibility(&mut self, rgb: bool) {
+        if self.visibility_is_rgb != rgb {
+            std::mem::swap(&mut self.visibility, &mut self.other_visibility);
+            self.visibility_is_rgb = rgb;
+        }
+    }
+
     pub(super) fn new(settings: &Settings) -> Self {
         Self {
             map_cache: None,
@@ -547,6 +557,15 @@ impl GeoState {
                 fill: false,
                 ..ValueVisibility::default()
             },
+            other_visibility: ValueVisibility {
+                encoding: settings.value_encoding,
+                nan: settings.spectral.show_missing,
+                positive_inf: settings.spectral.show_missing,
+                negative_inf: settings.spectral.show_missing,
+                fill: settings.spectral.show_missing,
+                ..ValueVisibility::default()
+            },
+            visibility_is_rgb: false,
             map_controls: GeoViewControls::new(
                 settings.map_show_pics,
                 settings.view_defaults.map_opacity,
@@ -789,6 +808,42 @@ mod tests {
         assert!(geo.visibility.positive_inf);
         assert!(geo.visibility.negative_inf);
         assert_eq!(geo.visibility.encoding, settings.value_encoding);
+    }
+
+    #[test]
+    fn rgb_geospatial_visibility_hides_missing_and_preserves_independent_filter_choices() {
+        let settings = Settings::for_screenshot("").unwrap();
+        let mut geo = GeoState::new(&settings);
+        let scalar_visibility = geo.visibility;
+        geo.select_rgb_visibility(true);
+        assert!(!geo.visibility.nan);
+        assert!(!geo.visibility.fill);
+        assert!(!geo.visibility.positive_inf);
+        assert!(!geo.visibility.negative_inf);
+        assert!(geo.visibility.positive && geo.visibility.zero && geo.visibility.negative);
+        assert!(!geo
+            .visibility
+            .allows_class(f64::NAN, Some(SpecialValue::Nan)));
+        assert!(!geo.visibility.allows_class(0.0, Some(SpecialValue::Fill)));
+        geo.visibility.nan = true;
+        geo.select_rgb_visibility(true);
+        assert!(
+            geo.visibility.nan,
+            "Repeated frames must retain the user's NaN switch"
+        );
+        geo.select_rgb_visibility(false);
+        assert_eq!(geo.visibility, scalar_visibility);
+        geo.visibility.positive = false;
+        geo.select_rgb_visibility(true);
+        assert!(geo.visibility.nan && geo.visibility.positive);
+        assert!(!geo.visibility.fill);
+        geo.select_rgb_visibility(false);
+        assert!(!geo.visibility.positive);
+
+        let settings = Settings::for_screenshot("viewer.spectral.show_missing = true\n").unwrap();
+        let mut geo = GeoState::new(&settings);
+        geo.select_rgb_visibility(true);
+        assert!(geo.visibility.all_enabled());
     }
 
     #[test]

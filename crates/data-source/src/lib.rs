@@ -246,10 +246,12 @@ fn file_format_from_netcdf(format: NcFormat) -> FileFormat {
 
 pub struct File {
     derived: Vec<DerivedRecipe>,
+    derived_groups: std::collections::HashSet<String>,
     inner: Backend,
     source_path: PathBuf,
     region_datasets: RefCell<Vec<(String, H5Dataset)>>,
     spatial_signatures: RefCell<HashMap<String, derived::SpatialSignature>>,
+    spatial_compatibility: RefCell<HashMap<(String, String), bool>>,
     netcdf_metadata: Option<NcFile>,
     pub format: FileFormat,
     pub name: String,

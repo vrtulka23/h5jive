@@ -181,8 +181,11 @@ pub(super) fn geo_figure_layout(
 
 impl App {
     pub(super) fn prepare_geo_figure(&mut self, kind: GeoFigureKind) -> GeoFigureData {
-        self.pane.geo.visibility.encoding = self.pane.value_visibility.encoding;
         let source = self.selected_geo_source();
+        self.pane
+            .geo
+            .select_rgb_visibility(source.as_ref().is_some_and(|source| source.rgb));
+        self.pane.geo.visibility.encoding = self.pane.value_visibility.encoding;
         let source_id = source
             .as_ref()
             .map(|source| (source.selection.file, source.selection.path.clone()));

@@ -386,21 +386,35 @@ impl App {
                                     let i = row.min(samples.grid[0] - 1) * samples.grid[1]
                                         + col.min(samples.grid[1] - 1);
                                     let values = samples.values[i];
-                                    let text = if samples.missing[i] {
-                                        "Fill".into()
-                                    } else {
-                                        format!(
-                                            "R {}, G {}, B {}",
-                                            format_value(values[0], self.settings.display_decimals),
-                                            format_value(values[1], self.settings.display_decimals),
-                                            format_value(values[2], self.settings.display_decimals)
-                                        )
-                                    };
+                                    let special = samples.missing[i].then(|| {
+                                        SpecialValue::from_value(values[0], None)
+                                            .unwrap_or(SpecialValue::Fill)
+                                    });
+                                    let text = special.map_or_else(
+                                        || {
+                                            format!(
+                                                "R {}, G {}, B {}",
+                                                format_value(
+                                                    values[0],
+                                                    self.settings.display_decimals
+                                                ),
+                                                format_value(
+                                                    values[1],
+                                                    self.settings.display_decimals
+                                                ),
+                                                format_value(
+                                                    values[2],
+                                                    self.settings.display_decimals
+                                                )
+                                            )
+                                        },
+                                        |special| special.label().to_owned(),
+                                    );
                                     hover = Some(
                                         HoverValueTooltip::new(
                                             "Sampled RGB pixel",
                                             &text,
-                                            samples.missing[i].then_some(SpecialValue::Fill),
+                                            special,
                                             self.value_units().as_deref(),
                                         )
                                         .position(
@@ -503,7 +517,11 @@ impl App {
             max_cells,
         )
         .map(|d| d.min(self.pane.spectral.dimension_limit));
-        let fill = self.settings.data_colors().fill;
+        let fill = if self.settings.spectral.show_missing {
+            self.settings.data_colors().fill
+        } else {
+            [0.0; 4]
+        };
         let key = RgbKey {
             selection: selection.clone(),
             version: self.dataset_version(selection.file),
@@ -595,12 +613,19 @@ mod tests {
     use h5jive_data::DerivedSemantics;
 
     #[test]
-    fn virtual_rgb_tree_selection_loads_bounded_pixels_without_extra_controls() {
+    fn virtual_rgb_tree_selection_loads_bounded_pixels_and_hides_missing_by_default() {
         let dir = std::env::temp_dir().join(format!("h5jive-rgb-ui-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("scene.bsq");
-        std::fs::write(dir.join("scene.hdr"),"ENVI\nsamples = 2\nlines = 2\nbands = 5\ndata type = 1\nwavelength = {479, 569, 658, 700, 847}\nwavelength units = nm\n").unwrap();
-        std::fs::write(&path, (0_u8..20).collect::<Vec<_>>()).unwrap();
+        std::fs::write(dir.join("scene.hdr"),"ENVI\nsamples = 2\nlines = 2\nbands = 5\ndata type = 4\ndata ignore value = 3\nwavelength = {479, 569, 658, 700, 847}\nwavelength units = nm\n").unwrap();
+        std::fs::write(
+            &path,
+            (0..20)
+                .map(|value| if value == 0 { f32::NAN } else { value as f32 })
+                .flat_map(f32::to_le_bytes)
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
         let mut settings = Settings::for_screenshot("").unwrap();
         assert_eq!(settings.spectral.red_wavelength, 658.0);
         assert_eq!(settings.spectral.nir_wavelength, 847.0);
@@ -701,6 +726,66 @@ mod tests {
         let image = result.as_ref().unwrap();
         assert!(image.samples.values.len() <= 2);
         assert_eq!(image.rgba.len(), image.samples.values.len() * 4);
+        assert!(!app.settings.spectral.show_missing);
+        app.settings.heatmap_max_cells = 4;
+        app.pane.spectral.invalidate();
+        let mut hidden_pixels = None;
+        let mut previous_key = None;
+        for show_missing in [false, true, false] {
+            app.settings.spectral.show_missing = show_missing;
+            let fill = if show_missing {
+                app.settings.data_colors().fill
+            } else {
+                [0.0; 4]
+            };
+            let fill_bytes = fill.map(|v| (v * 255.0).round() as u8);
+            let mut completed = false;
+            for _ in 0..200 {
+                draw_rgb_test_frame(&mut app, &mut context, &plot_context);
+                if let Some((key, result)) =
+                    app.pane.spectral.job.poll("RGB fill test worker stopped")
+                {
+                    app.pane.spectral.cache = Some((key, result));
+                }
+                if app.pane.spectral.cache.as_ref().is_some_and(|(key, _)| {
+                    key.grid == [2, 2] && key.fill == fill.map(f32::to_bits)
+                }) {
+                    completed = true;
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            assert!(
+                completed,
+                "RGB missing-pixel visibility update completed: cached {:?}, running {:?}",
+                app.pane.spectral.cache.as_ref().map(|(key, _)| key),
+                app.pane.spectral.job.key(),
+            );
+            let (key, result) = app.pane.spectral.cache.as_ref().unwrap();
+            if let Some(previous_key) = previous_key.replace(key.clone()) {
+                assert_ne!(
+                    previous_key, *key,
+                    "Fill changes must invalidate the raster cache"
+                );
+            }
+            let image = result.as_ref().unwrap();
+            assert_eq!(image.samples.missing, [true, false, false, true]);
+            assert_eq!(
+                &image.rgba[..4],
+                &fill_bytes,
+                "NaN pixels follow visibility"
+            );
+            assert_eq!(&image.rgba[12..16], &fill_bytes);
+            if let Some(hidden) = &hidden_pixels {
+                assert_eq!(
+                    &image.rgba[4..12],
+                    hidden,
+                    "Fill visibility must preserve valid RGB pixels"
+                );
+            } else {
+                hidden_pixels = Some(image.rgba[4..12].to_vec());
+            }
+        }
         let key = app.pane.spectral.cache.as_ref().unwrap().0.clone();
         app.pane
             .spectral

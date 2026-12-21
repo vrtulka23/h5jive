@@ -117,7 +117,18 @@ mod tests {
         std::fs::write(
             &path,
             [
-                1.0_f64, 2.0, 3.0, -999.0, 10.0, 20.0, 30.0, 40.0, 100.0, 200.0, 300.0, 400.0,
+                1.0_f64,
+                2.0,
+                3.0,
+                -999.0,
+                10.0,
+                f64::NAN,
+                30.0,
+                40.0,
+                100.0,
+                200.0,
+                300.0,
+                400.0,
             ]
             .into_iter()
             .flat_map(f64::to_le_bytes)
@@ -136,10 +147,13 @@ mod tests {
         let request = MapLoadRequest::new(&rgb, &shape[1..], &geo, 4);
         let mapped = load_map_data_with_cancel(&file, &request, &|| false).unwrap();
         assert_eq!(mapped.points.len(), 4);
+        assert_eq!(mapped.points[1].special, Some(SpecialValue::Nan));
+        assert_eq!(mapped.points[3].special, Some(SpecialValue::Fill));
         let samples = mapped.rgb_samples.unwrap();
         assert_eq!(samples.values[0], [1.0, 10.0, 100.0]);
         assert_eq!(samples.values[2], [3.0, 30.0, 300.0]);
-        assert_eq!(samples.missing, [false, false, false, true]);
+        assert_eq!(samples.missing, [false, true, false, true]);
+        assert_eq!(samples.values[3], [-999.0; 3]);
         assert!(load_map_data_with_cancel(&file, &request, &|| true).is_err());
         drop(file);
         std::fs::remove_dir_all(dir).unwrap();
@@ -177,6 +191,7 @@ mod tests {
         assert_eq!(samples.values.len(), 2);
         assert_eq!(samples.values[0], [4.0, 14.0, 24.0]);
         assert_eq!(samples.missing, [false, true]);
+        assert_eq!(samples.values[1], [-999.0; 3]);
         assert!(
             load_rgb_samples(&file, &recipe.path(), [0, 2, 0, 3], [2, 3], 2, &|| false).is_err()
         );

@@ -210,7 +210,7 @@
     {
       "id": "H5-CF-VIEW-001",
       "level": "required",
-      "statement": "Preserve exact missingness through every supported GUI consumer, including packed-fill collisions and 64-bit integer markers. Profile source-window refinement preserves physical decoding and missing masks; profile navigation stays within the full domain and does not apply other views' value filters.",
+      "statement": "Preserve exact missingness through every supported GUI consumer, including packed-fill collisions and 64-bit integer markers. Profile source-window refinement preserves physical decoding and missing masks; profile navigation stays within the full domain and does not apply other views' value filters. Sampled volume loading chunks selected planes above the backend region limit and preserves sampled source values and ordering across chunk boundaries.",
       "status": "implemented",
       "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#missing-data",
       "implementation": [
@@ -240,7 +240,8 @@
         "gui-profile-window",
         "gui-profile-bounds",
         "gui-profile-mouse",
-        "gui-profile-cache"
+        "gui-profile-cache",
+        "gui-oversized-volume-order"
       ]
     },
     {
@@ -2145,6 +2146,26 @@
       ],
       "test_files": [
         "crates/data-source/tests/geolocation.rs"
+      ]
+    },
+    {
+      "id": "gui-oversized-volume-order",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spatial3d::tests::sampled_volume_chunks_planes_larger_than_reader_limit",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spatial3d::tests::sampled_volume_chunks_planes_larger_than_reader_limit"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spatial3d/tests.rs"
       ]
     }
   ]

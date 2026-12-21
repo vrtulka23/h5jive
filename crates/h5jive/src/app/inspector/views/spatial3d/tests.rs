@@ -1037,7 +1037,7 @@ fn sampled_volume_chunks_planes_larger_than_reader_limit() {
     let file = hdf5_metno::File::create(&path).unwrap();
     let shape = [1, 2100, 2000];
     let values = (0..shape.iter().product::<usize>())
-        .map(|index| (index % 17) as f64)
+        .map(|index| index as f64)
         .collect::<Vec<_>>();
     file.new_dataset::<f64>()
         .shape(shape)
@@ -1055,6 +1055,20 @@ fn sampled_volume_chunks_planes_larger_than_reader_limit() {
     assert!(volume.values.len() <= 50_000);
     assert_eq!(volume.values.len(), volume.specials.len());
     assert!(volume.color_range.is_some_and(|(low, high)| low < high));
+    // Check every sampled voxel against its unique source index, across all
+    // chunk boundaries, rather than only testing that allocation succeeded.
+    let rows = axis_ticks(shape[1], volume.dimensions[1]);
+    let columns = axis_ticks(shape[2], volume.dimensions[2]);
+    let expected = rows
+        .iter()
+        .flat_map(|&row| {
+            columns
+                .iter()
+                .map(move |&column| (row * shape[2] + column) as f32)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(volume.values, expected);
+    assert!(volume.specials.iter().all(|&special| special == 0));
 }
 
 #[test]

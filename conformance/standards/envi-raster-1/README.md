@@ -49,6 +49,12 @@ below; it does not certify every ENVI header, projection, or file variant.
   Floating markers are rounded to storage precision for exact comparison;
   adjacent representable values remain valid. Wide integer markers are
   compared before f64 conversion. Attributes retain the original marker text.
+  EnMAP ZIP cubes share the same header/sample decoder and nodata rules while
+  retaining their leading band axis. `enmap-nodata-parity` verifies direct/ZIP
+  masks, statistics, RGB, normalized difference, adjacent float32 markers, and
+  exact signed/unsigned 64-bit markers. Format-specific wavelength defaults and
+  other scientific methods are recorded in the
+  [central methodology reference](../../../docs/src/methodologies.md#enmap-envi-and-geotiff-rasters).
 - **Map info georeferencing.** Geographic Lat/Lon and WGS 84 UTM `map info`
   entries generate latitude/longitude and four-corner bounds datasets and
   expose a CRS label. The one-based reference pixel offsets the raster origin

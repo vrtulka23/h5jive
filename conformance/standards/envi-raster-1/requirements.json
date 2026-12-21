@@ -99,20 +99,22 @@
     {
       "id": "ENVI-005",
       "level": "required",
-      "statement": "Expose data ignore value as _FillValue, preserve stored samples on unmasked reads, and exclude matching values from masked reads and statistics. Compare floating markers at stored sample precision and classify 64-bit integer markers before conversion to f64; retain the original marker text in attributes.",
+      "statement": "Expose data ignore value as _FillValue, preserve stored samples on unmasked reads, and exclude matching values from masked reads and statistics. Compare floating markers at stored sample precision and classify 64-bit integer markers before conversion to f64; retain the original marker text in attributes. EnMAP ZIP cube members use the same header and sample decoder and preserve the same marker masks and statistics, with a retained leading band axis.",
       "status": "implemented",
       "source": "https://www.nv5geospatialsoftware.com/docs/enviheaderfiles.html#data_ignore_value",
       "implementation": [
         "crates/data-source/src/envi.rs",
         "crates/data-source/src/file.rs",
         "crates/data-source/src/raster.rs",
-        "crates/data-source/src/statistics.rs"
+        "crates/data-source/src/statistics.rs",
+        "crates/data-source/src/enmap.rs"
       ],
       "checks": [
         "envi-ignore-value",
         "independent-gdal",
         "envi-float-fill",
-        "envi-wide-integer-fill"
+        "envi-wide-integer-fill",
+        "enmap-nodata-parity"
       ]
     },
     {
@@ -512,6 +514,28 @@
       ],
       "test_files": [
         "crates/data-source/tests/envi.rs"
+      ]
+    },
+    {
+      "id": "enmap-nodata-parity",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "enmap_geolocation",
+        "enmap_zip_preserves_envi_nodata_masks_and_statistics",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "enmap_zip_preserves_envi_nodata_masks_and_statistics"
+      ],
+      "test_files": [
+        "crates/data-source/tests/enmap_geolocation.rs"
       ]
     }
   ]

@@ -3,6 +3,140 @@ use std::io::Write as _;
 use zip::write::{FileOptions, ZipWriter};
 
 #[test]
+fn enmap_zip_preserves_envi_nodata_masks_and_statistics() {
+    use h5jive_data::{DerivedRecipe, ValueEncoding};
+
+    let workspace = TempWorkspace::new("enmap-nodata-parity").unwrap();
+    let cases = [
+        (
+            "uint16",
+            12,
+            "0",
+            [4_u16, 0, 8, 6, 12, 10]
+                .into_iter()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<_>>(),
+        ),
+        (
+            "int16",
+            2,
+            "-999",
+            [4_i16, -999, 8, 6, 12, 10]
+                .into_iter()
+                .flat_map(i16::to_le_bytes)
+                .collect::<Vec<_>>(),
+        ),
+        (
+            "float32",
+            4,
+            "0.1",
+            [
+                f32::from_bits(0.1_f32.to_bits() + 1),
+                0.1,
+                8.0,
+                6.0,
+                12.0,
+                10.0,
+            ]
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect(),
+        ),
+        (
+            "int64",
+            14,
+            "9223372036854775806",
+            [i64::MAX - 2, i64::MAX - 1, 8, 6, 12, 10]
+                .into_iter()
+                .flat_map(i64::to_le_bytes)
+                .collect(),
+        ),
+        (
+            "uint64",
+            15,
+            "18446744073709551615",
+            [u64::MAX - 1, u64::MAX, 8, 6, 12, 10]
+                .into_iter()
+                .flat_map(u64::to_le_bytes)
+                .collect(),
+        ),
+    ];
+    for (name, data_type, marker, bytes) in cases {
+        let directory = workspace.path().join(name);
+        std::fs::create_dir(&directory).unwrap();
+        let header = format!("ENVI\nsamples = 2\nlines = 1\nbands = 3\ndata type = {data_type}\ninterleave = bsq\nbyte order = 0\ndata ignore value = {marker}\n");
+        std::fs::write(directory.join("scene.hdr"), &header).unwrap();
+        std::fs::write(directory.join("scene.bsq"), &bytes).unwrap();
+        let zip_path = directory.join("scene.zip");
+        let mut writer = ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+        writer
+            .start_file("scene.hdr", FileOptions::<()>::default())
+            .unwrap();
+        writer.write_all(header.as_bytes()).unwrap();
+        writer
+            .start_file("scene.bsq", FileOptions::<()>::default())
+            .unwrap();
+        writer.write_all(&bytes).unwrap();
+        writer.finish().unwrap();
+
+        let direct = File::open(&directory.join("scene.bsq")).unwrap();
+        let archive = File::open(&zip_path).unwrap();
+        for encoding in [ValueEncoding::Stored, ValueEncoding::Physical] {
+            let a = direct
+                .masked_region_with_encoding("/scene/data", &[0, 0, 0], &[3, 1, 2], encoding)
+                .unwrap();
+            let b = archive
+                .masked_region_with_encoding("/scene/data", &[0, 0, 0], &[3, 1, 2], encoding)
+                .unwrap();
+            assert_eq!(a.data, b.data, "{name}");
+            assert_eq!(a.data[1], b.data[1]); // Stored nodata samples are retained.
+            for i in 0..6 {
+                assert_eq!(a.is_missing(i), i == 1, "{name}, index {i}");
+                assert_eq!(b.is_missing(i), a.is_missing(i), "{name}, index {i}");
+            }
+        }
+        let a = direct.statistics("/scene/data", 6).unwrap();
+        let b = archive.statistics("/scene/data", 6).unwrap();
+        assert_eq!((b.valid, b.fill, b.mean), (a.valid, a.fill, a.mean));
+        assert_eq!((b.valid, b.fill), (5, 1));
+        let attributes = archive.attributes("/scene/data").unwrap();
+        assert!(attributes
+            .iter()
+            .any(|a| a.name == "_FillValue" && a.value == marker));
+
+        let rgb = DerivedRecipe::rgb("/scene/data", [0, 1, 2]);
+        let source_fill = archive
+            .region("/scene/data", &[0, 0, 1], &[1, 1, 1])
+            .unwrap()
+            .data[0];
+        for channel in 0..3 {
+            let region = archive
+                .derived_component_region(&rgb.path(), channel, &[0, 0], &[1, 2])
+                .unwrap();
+            assert!(!region.is_missing(0), "{name}");
+            assert!(region.is_missing(1), "{name}");
+            assert_eq!(region.data[1], source_fill, "{name}: retain source fill");
+            assert!(
+                region.data[1].is_finite(),
+                "{name}: Fill must not become NaN"
+            );
+        }
+        let stats = archive.statistics(&rgb.path(), 6).unwrap();
+        assert_eq!((stats.valid, stats.fill, stats.nan), (3, 3, 0), "{name}");
+        let normalized = DerivedRecipe::normalized_difference("/scene/data", 1, 0);
+        let region = archive
+            .masked_region(&normalized.path(), &[0, 0], &[1, 2])
+            .unwrap();
+        assert!(!region.is_missing(0), "{name}");
+        assert!(region.is_missing(1), "{name}");
+        assert_eq!(
+            region.data[1], source_fill,
+            "{name}: normalized difference fill"
+        );
+    }
+}
+
+#[test]
 fn enmap_cube_exposes_swath_geolocation() {
     let workspace = TempWorkspace::new("enmap-geo-test").unwrap();
     let zip_path = workspace.path().join("cube.zip");

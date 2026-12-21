@@ -1266,6 +1266,7 @@ pub(super) struct SpectralSettings {
     pub(super) lower: f64,
     pub(super) upper: f64,
     pub(super) gamma: f64,
+    pub(super) show_missing: bool,
 }
 
 impl SpectralSettings {
@@ -1323,6 +1324,7 @@ fn read_spectral_settings(
         lower: values.decimal("spectral.lower_percentile")?,
         upper: values.decimal("spectral.upper_percentile")?,
         gamma: values.decimal("spectral.gamma")?,
+        show_missing: values.boolean("spectral.show_missing")?,
     })
 }
 
@@ -2559,6 +2561,10 @@ mod settings_tests {
     #[test]
     fn spectral_rgb_presets_are_loaded_from_the_dipl_collection() {
         let defaults = Settings::for_screenshot("").unwrap();
+        assert!(!defaults.spectral.show_missing);
+        let visible_fill =
+            Settings::for_screenshot("viewer.spectral.show_missing = true\n").unwrap();
+        assert!(visible_fill.spectral.show_missing);
         let presets = &defaults.spectral.rgb_presets;
         assert_eq!(
             presets

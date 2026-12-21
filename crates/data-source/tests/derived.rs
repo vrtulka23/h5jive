@@ -6,6 +6,495 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use zip::write::{FileOptions, ZipWriter};
 
+#[test]
+fn rgb_joint_masks_match_regions_components_and_statistics() {
+    let workspace = TempWorkspace::new("rgb-joint-masks").unwrap();
+    let path = workspace.path().join("scene.bsq");
+    std::fs::write(
+        workspace.path().join("scene.hdr"),
+        "ENVI\nsamples = 4\nlines = 1\nbands = 3\ndata type = 5\ndata ignore value = -999\n",
+    )
+    .unwrap();
+    std::fs::write(
+        &path,
+        [
+            1.0_f64,
+            -999.0,
+            3.0,
+            4.0,
+            11.0,
+            12.0,
+            f64::NAN,
+            14.0,
+            21.0,
+            22.0,
+            23.0,
+            f64::INFINITY,
+        ]
+        .into_iter()
+        .flat_map(f64::to_le_bytes)
+        .collect::<Vec<_>>(),
+    )
+    .unwrap();
+    let file = File::open(&path).unwrap();
+    let recipes = [
+        DerivedRecipe::rgb("/scene/data", [0, 1, 2]),
+        DerivedRecipe::rgb_named("/scene/data", "Named", [0, 1, 2]).unwrap(),
+        DerivedRecipe::rgb_product(
+            "Product",
+            [("/scene/data", 0), ("/scene/data", 1), ("/scene/data", 2)],
+        )
+        .unwrap(),
+    ];
+    for recipe in recipes {
+        let whole = file
+            .masked_region(&recipe.path(), &[0, 0, 0], &[3, 1, 4])
+            .unwrap();
+        for channel in 0..3 {
+            let partial = file
+                .masked_region(&recipe.path(), &[channel, 0, 0], &[1, 1, 4])
+                .unwrap();
+            let component = file
+                .derived_component_region(&recipe.path(), channel, &[0, 0], &[1, 4])
+                .unwrap();
+            for pixel in 0..4 {
+                for (region, i) in [
+                    (&whole, channel * 4 + pixel),
+                    (&partial, pixel),
+                    (&component, pixel),
+                ] {
+                    assert_eq!(region.is_missing(i), pixel != 0);
+                    if pixel == 0 {
+                        assert_eq!(region.data[i], [1.0, 11.0, 21.0][channel]);
+                    } else if pixel == 1 {
+                        assert_eq!(region.data[i], -999.0);
+                    } else if pixel == 2 {
+                        assert!(region.data[i].is_nan());
+                    } else {
+                        assert_eq!(region.data[i], f64::INFINITY);
+                    }
+                }
+            }
+        }
+        let statistics = file.statistics(&recipe.path(), 12).unwrap();
+        assert_eq!(statistics.valid, 3);
+        assert_eq!(statistics.mean, Some(11.0));
+        assert_eq!(statistics.fill, 3);
+        assert_eq!(statistics.nan, 3);
+        assert_eq!(statistics.positive_infinity, 3);
+    }
+}
+
+#[test]
+fn normalized_difference_preserves_fill_and_keeps_undefined_results_nan() {
+    let workspace = TempWorkspace::new("derived-fill-classes").unwrap();
+    let path = workspace.path().join("scene.bsq");
+    std::fs::write(
+        workspace.path().join("scene.hdr"),
+        "ENVI\nsamples = 7\nlines = 1\nbands = 2\ndata type = 5\ndata ignore value = -999\n",
+    )
+    .unwrap();
+    std::fs::write(
+        &path,
+        [
+            3.0_f64,
+            -999.0,
+            3.0,
+            f64::NAN,
+            1.0,
+            1.0,
+            -999.0,
+            1.0,
+            2.0,
+            -999.0,
+            2.0,
+            -1.0,
+            1.0,
+            f64::NAN,
+        ]
+        .into_iter()
+        .flat_map(f64::to_le_bytes)
+        .collect::<Vec<_>>(),
+    )
+    .unwrap();
+    let file = File::open(&path).unwrap();
+    for recipe in [
+        DerivedRecipe::normalized_difference("/scene/data", 0, 1),
+        DerivedRecipe::normalized_difference_product("/scene/data", 0, "/scene/data", 1).unwrap(),
+    ] {
+        for region in [
+            file.region(&recipe.path(), &[0, 0], &[1, 7]).unwrap(),
+            file.masked_region(&recipe.path(), &[0, 0], &[1, 7])
+                .unwrap(),
+        ] {
+            assert_eq!(region.fill_value, Some(-999.0));
+            assert_eq!(
+                region.missing.as_deref(),
+                Some(&[false, true, true, true, true, false, true][..])
+            );
+            assert_eq!(region.data[0], 0.5);
+            assert_eq!(region.data[5], 0.0);
+            for index in [1, 2, 6] {
+                assert_eq!(region.data[index], -999.0);
+            }
+            assert!(region.data[3].is_nan(), "Source NaN remains NaN");
+            assert!(region.data[4].is_nan(), "Zero denominator remains NaN");
+        }
+        let statistics = file.statistics(&recipe.path(), 7).unwrap();
+        assert_eq!(
+            (statistics.valid, statistics.fill, statistics.nan),
+            (2, 3, 2)
+        );
+        assert_eq!(statistics.mean, Some(0.25));
+    }
+}
+
+#[test]
+fn rgb_fill_propagation_preserves_valid_physical_values_equal_to_the_marker() {
+    let workspace = TempWorkspace::new("rgb-fill-collision").unwrap();
+    let path = workspace.path().join("scene.h5");
+    {
+        let file = hdf5_metno::File::create(&path).unwrap();
+        let dataset = file
+            .new_dataset::<f64>()
+            .shape([3, 1, 3])
+            .create("cube")
+            .unwrap();
+        dataset
+            .write_raw(&[1.0, 0.0, 3.0, 1.0, 2.0, 4.0, 1.0, 3.0, 5.0])
+            .unwrap();
+        dataset
+            .new_attr::<f64>()
+            .create("_FillValue")
+            .unwrap()
+            .write_scalar(&0.0)
+            .unwrap();
+        dataset
+            .new_attr::<f64>()
+            .create("add_offset")
+            .unwrap()
+            .write_scalar(&-1.0)
+            .unwrap();
+    }
+    let file = File::open(&path).unwrap();
+    let recipe = DerivedRecipe::rgb("/cube", [0, 1, 2]);
+    for channel in 0..3 {
+        for region in [
+            file.masked_region(&recipe.path(), &[channel, 0, 0], &[1, 1, 3])
+                .unwrap(),
+            file.derived_component_region(&recipe.path(), channel, &[0, 0], &[1, 3])
+                .unwrap(),
+        ] {
+            assert_eq!(region.data[..2], [0.0, 0.0]);
+            assert!(!region.is_missing(0), "Physical zero remains valid");
+            assert!(
+                region.is_missing(1),
+                "Source fill masks the whole RGB pixel"
+            );
+            assert!(!region.is_missing(2));
+            assert_eq!(region.fill_value, Some(0.0));
+        }
+    }
+    let statistics = file.statistics(&recipe.path(), 9).unwrap();
+    assert_eq!(
+        (statistics.valid, statistics.fill, statistics.nan),
+        (6, 3, 0)
+    );
+    assert_eq!(statistics.mean, Some(1.5));
+}
+
+#[test]
+fn virtual_root_groups_preserve_native_attributes_and_reject_collisions() {
+    let workspace = TempWorkspace::new("derived-native-groups").unwrap();
+    let path = workspace.path().join("native.h5");
+    {
+        let file = hdf5_metno::File::create(&path).unwrap();
+        let group = file.create_group("/@h5jive/views").unwrap();
+        group
+            .new_attr::<i32>()
+            .create("native_attribute")
+            .unwrap()
+            .write_scalar(&42)
+            .unwrap();
+        group
+            .new_dataset::<f64>()
+            .shape([1])
+            .create("native_child")
+            .unwrap()
+            .write_raw(&[7.0])
+            .unwrap();
+        file.create_group("/Derived")
+            .unwrap()
+            .new_attr::<i32>()
+            .create("ordinary_group")
+            .unwrap()
+            .write_scalar(&9)
+            .unwrap();
+        file.new_dataset::<f64>()
+            .shape([3, 1, 1])
+            .create("cube")
+            .unwrap()
+            .write_raw(&[3.0, 1.0, 2.0])
+            .unwrap();
+    }
+    let mut file = File::open(&path).unwrap();
+    let attributes = file.attributes("/@h5jive/views").unwrap();
+    assert!(attributes
+        .iter()
+        .any(|a| a.name == "native_attribute" && a.value == "42"));
+    let before = format!("{:?}", file.tree);
+    let product =
+        DerivedRecipe::rgb_product("Product", [("/cube", 0), ("/cube", 1), ("/cube", 2)]).unwrap();
+    assert!(file
+        .add_derived_view(product)
+        .unwrap_err()
+        .to_string()
+        .contains("native file object"));
+    assert_eq!(format!("{:?}", file.tree), before);
+    assert!(file.derived_views().is_empty());
+    assert_eq!(
+        file.values("/@h5jive/views/native_child", 1).unwrap().data,
+        [7.0]
+    );
+    let single = file
+        .add_derived_view(DerivedRecipe::normalized_difference("/cube", 0, 1))
+        .unwrap();
+    let native = file
+        .tree
+        .children
+        .iter()
+        .find(|entry| entry.path == "/Derived")
+        .unwrap();
+    assert!(native.children.is_empty());
+    assert!(file
+        .attributes("/Derived")
+        .unwrap()
+        .iter()
+        .any(|a| a.name == "ordinary_group"));
+    assert!(file
+        .tree
+        .children
+        .iter()
+        .any(|entry| entry.path == "/cube/@h5jive/views"
+            && entry.children.iter().any(|entry| entry.path == single)));
+    assert_eq!(file.attributes("/cube/@h5jive/views").unwrap().len(), 2);
+}
+
+#[test]
+fn derived_products_validate_entire_coordinate_arrays_and_validity() {
+    let workspace = TempWorkspace::new("derived-complete-grid-validation").unwrap();
+    for (name, grid, rows, columns, changed, delta, missing) in [
+        ("axis-value", false, 1, 7, 1, 0.5, 0),
+        ("axis-next-tile", false, 1, 65_540, 65_537, 0.5, 0),
+        ("grid-value", true, 3, 7, 1, 0.5, 0),
+        ("axis-validity", false, 1, 7, 1, 0.0, 1),
+        ("grid-validity", true, 3, 7, 1, 0.0, 1),
+        ("equal-axes", false, 1, 7, 1, 0.0, 0),
+        ("equal-grids", true, 3, 7, 1, 0.0, 0),
+        ("equal-validity", true, 3, 7, 1, 0.0, 2),
+    ] {
+        let path = workspace.path().join(format!("{name}.nc"));
+        {
+            let mut file = netcdf::create_with(&path, netcdf::Options::empty()).unwrap();
+            file.add_dimension("band", 3).unwrap();
+            file.add_dimension("row", rows).unwrap();
+            file.add_dimension("column", columns).unwrap();
+            file.add_variable::<f64>("band", &["band"])
+                .unwrap()
+                .put_attribute("units", "nm")
+                .unwrap();
+            for suffix in ["a", "b"] {
+                for (role, dimension, units) in [
+                    ("latitude", "row", "degrees_north"),
+                    ("longitude", "column", "degrees_east"),
+                ] {
+                    let dimensions: &[&str] = if grid {
+                        &["row", "column"]
+                    } else {
+                        std::slice::from_ref(&dimension)
+                    };
+                    let mut coordinate = file
+                        .add_variable::<f64>(&format!("{role}_{suffix}"), dimensions)
+                        .unwrap();
+                    coordinate.put_attribute("units", units).unwrap();
+                    coordinate.put_attribute("_FillValue", -9999.0_f64).unwrap();
+                }
+                file.add_variable::<f64>(suffix, &["band", "row", "column"])
+                    .unwrap()
+                    .put_attribute(
+                        "coordinates",
+                        format!("latitude_{suffix} longitude_{suffix}").as_str(),
+                    )
+                    .unwrap();
+            }
+            file.enddef().unwrap();
+            file.variable_mut("band")
+                .unwrap()
+                .put_values(&[490.0, 560.0, 665.0], ..)
+                .unwrap();
+            for suffix in ["a", "b"] {
+                let latitude = vec![50.0; if grid { rows * columns } else { rows }];
+                let mut longitude = (0..if grid { rows * columns } else { columns })
+                    .map(|i| 10.0 + (i % columns) as f64 * 0.001)
+                    .collect::<Vec<_>>();
+                if suffix == "b" {
+                    longitude[changed] += delta;
+                }
+                if missing == 2 || (missing == 1 && suffix == "b") {
+                    longitude[changed] = -9999.0;
+                }
+                file.variable_mut(&format!("latitude_{suffix}"))
+                    .unwrap()
+                    .put_values(&latitude, ..)
+                    .unwrap();
+                file.variable_mut(&format!("longitude_{suffix}"))
+                    .unwrap()
+                    .put_values(&longitude, ..)
+                    .unwrap();
+                file.variable_mut(suffix)
+                    .unwrap()
+                    .put_values(
+                        &vec![if suffix == "a" { 3.0 } else { 1.0 }; 3 * rows * columns],
+                        ..,
+                    )
+                    .unwrap();
+            }
+        }
+        let mut file = File::open_with_options(
+            &path,
+            OpenOptions {
+                spectral: Some(spectral_defaults()),
+                ..OpenOptions::default()
+            },
+        )
+        .unwrap();
+        let compatible = delta == 0.0 && missing != 1;
+        assert_eq!(
+            file.derived_views()
+                .iter()
+                .any(|recipe| recipe.operation_id() == "rgb_product"),
+            compatible,
+            "automatic discovery: {name}"
+        );
+        let rgb = DerivedRecipe::rgb_product("Mixed", [("/a", 0), ("/b", 1), ("/a", 2)]).unwrap();
+        let normalized = DerivedRecipe::normalized_difference_product("/a", 0, "/b", 1).unwrap();
+        for recipe in [rgb, normalized] {
+            let result = file.add_derived_view(recipe);
+            assert_eq!(result.is_ok(), compatible, "{name}: {result:?}");
+            if let Err(error) = result {
+                assert!(error.to_string().contains("compatible spatial coordinates"));
+            }
+        }
+    }
+}
+
+#[test]
+fn enmap_sensor_grids_do_not_form_cross_detector_products() {
+    let workspace = TempWorkspace::new("enmap-sensor-registration").unwrap();
+    for polygon in [false, true] {
+        let path = workspace.path().join(if polygon {
+            "approximate.zip"
+        } else {
+            "sensor-only.zip"
+        });
+        let mut writer = ZipWriter::new(std::fs::File::create(&path).unwrap());
+        for (stem, wavelengths) in [
+            ("VNIR", &[490, 560, 665, 842][..]),
+            ("SWIR", &[1200, 1600, 1650, 2200][..]),
+        ] {
+            writer
+                .start_file(format!("{stem}.hdr"), FileOptions::<()>::default())
+                .unwrap();
+            let header = format!("ENVI\nsamples = 3\nlines = 2\nbands = 4\ndata type = 4\ninterleave = bsq\nmap info = {{Arbitrary, 1, 1, 0, 0, 1, 1, 0, North}}\nwavelength units = nm\nwavelength = {{{}}}\n", wavelengths.iter().map(i32::to_string).collect::<Vec<_>>().join(", "));
+            writer.write_all(header.as_bytes()).unwrap();
+            writer
+                .start_file(format!("{stem}.bsq"), FileOptions::<()>::default())
+                .unwrap();
+            writer
+                .write_all(
+                    &(1..=24)
+                        .flat_map(|i| (i as f32).to_le_bytes())
+                        .collect::<Vec<_>>(),
+                )
+                .unwrap();
+        }
+        if polygon {
+            writer
+                .start_file("metadata.xml", FileOptions::<()>::default())
+                .unwrap();
+            writer
+                .write_all(
+                    b"<metadata><processingLevel>L1B</processingLevel><boundingPolygon>\
+<point><frame>upper_left</frame><latitude>50</latitude><longitude>10</longitude></point>\
+<point><frame>upper_right</frame><latitude>50</latitude><longitude>11</longitude></point>\
+<point><frame>lower_left</frame><latitude>49</latitude><longitude>10</longitude></point>\
+<point><frame>lower_right</frame><latitude>49</latitude><longitude>11</longitude></point>\
+</boundingPolygon></metadata>",
+                )
+                .unwrap();
+        }
+        writer.finish().unwrap();
+        let mut file = File::open_with_options(
+            &path,
+            OpenOptions {
+                spectral: Some(spectral_defaults()),
+                ..OpenOptions::default()
+            },
+        )
+        .unwrap();
+        let views = file.derived_views();
+        assert!(views
+            .iter()
+            .any(|recipe| recipe.label().starts_with("True Color")));
+        assert!(views
+            .iter()
+            .any(|recipe| recipe.label().starts_with("SWIR Geology")));
+        assert!(!views
+            .iter()
+            .any(|recipe| recipe.label().starts_with("Moisture False Color")));
+        assert!(views
+            .iter()
+            .all(|recipe| !recipe.operation_id().ends_with("_product")));
+        assert_eq!(file.geolocation("/VNIR/data").unwrap().is_some(), polygon);
+        if polygon {
+            assert!(file
+                .attributes("/VNIR/data")
+                .unwrap()
+                .iter()
+                .any(|a| a.name == "geolocation_method" && a.value.contains("Approximate")));
+            // These reconstructed coordinates are identical, yet the source
+            // detector pixels are not known to be registered.
+            let a = file.values("/VNIR/derived/latitude", 6).unwrap();
+            let b = file.values("/SWIR/derived/latitude", 6).unwrap();
+            assert_eq!(a.data, b.data);
+        }
+        let moisture = DerivedRecipe::rgb_product(
+            "Moisture False Color",
+            [("/SWIR/data", 1), ("/VNIR/data", 3), ("/VNIR/data", 2)],
+        )
+        .unwrap();
+        let normalized =
+            DerivedRecipe::normalized_difference_product("/SWIR/data", 1, "/VNIR/data", 2).unwrap();
+        for recipe in [moisture, normalized] {
+            assert!(file
+                .add_derived_view(recipe)
+                .unwrap_err()
+                .to_string()
+                .contains("compatible spatial coordinates"));
+        }
+        let same_detector = DerivedRecipe::rgb_product(
+            "Same detector",
+            [("/VNIR/data", 2), ("/VNIR/data", 1), ("/VNIR/data", 0)],
+        )
+        .unwrap();
+        let path = file.add_derived_view(same_detector).unwrap();
+        assert_eq!(
+            file.region(&path, &[0, 0, 0], &[3, 1, 1]).unwrap().data,
+            [13.0, 7.0, 1.0]
+        );
+    }
+}
+
 fn fixture() -> (PathBuf, PathBuf) {
     let dir = std::env::temp_dir().join(format!(
         "h5jive-derived-{}-{}",

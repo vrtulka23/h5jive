@@ -12,6 +12,32 @@ pub(crate) use spectral::SpatialSignature;
 pub use spectral::SpectralDefaults;
 
 pub(crate) const MARKER: &str = "/@h5jive/";
+
+/// Keep finite masked source values available for Fill propagation.
+/// Source order resolves multiple fill markers at the same output position.
+fn source_fill_value<'a>(
+    regions: impl IntoIterator<Item = &'a cf::CfRegion>,
+    index: usize,
+) -> Option<f64> {
+    regions.into_iter().find_map(|region| {
+        (region.missing[index] && region.values[index].is_finite()).then_some(region.values[index])
+    })
+}
+
+fn masked_derived_region(data: Vec<f64>, shape: Vec<usize>, missing: Vec<bool>) -> Region {
+    let fill_value = data
+        .iter()
+        .zip(&missing)
+        .find_map(|(&value, &missing)| (missing && value.is_finite()).then_some(value))
+        .unwrap_or(f64::NAN);
+    Region {
+        data,
+        shape,
+        fill_value: Some(fill_value),
+        missing: Some(missing),
+    }
+}
+
 const RGB_OPERATION: &str = rgb::ID;
 const RGB_PRODUCT_OPERATION: &str = rgb::PRODUCT_ID;
 const NORMALIZED_DIFFERENCE_OPERATION: &str = normalized_difference::ID;
@@ -828,24 +854,38 @@ impl File {
                 }
             })
         };
-        let parent = entry_mut(&mut self.tree, parent_path)
-            .ok_or_else(|| error("The source parent is outside the visible tree"))?;
         let group_path = if root_level {
             format!("{MARKER}views")
         } else {
             format!("{}{}views", recipe.source(), MARKER)
         };
+        if !self.derived_groups.contains(&group_path) && self.native_path_exists(&group_path) {
+            return Err(error(format!(
+                "Cannot add derived views: {group_path} is a native file object"
+            )));
+        }
+        // Raster metadata groups are backend-owned virtual groups. A native
+        // HDF5 group merely named 'Derived' must keep its original children.
+        let raster_group = matches!(
+            self.format,
+            FileFormat::Enmap | FileFormat::Envi | FileFormat::GeoTiff
+        )
+        .then(|| format!("{parent_path}/derived"));
+        let parent = entry_mut(&mut self.tree, parent_path)
+            .ok_or_else(|| error("The source parent is outside the visible tree"))?;
         let existing = parent.children.iter().position(|entry| {
             matches!(entry.kind, Kind::Group)
                 && if root_level {
                     entry.path == group_path
                 } else {
-                    entry.name == "Derived"
+                    self.derived_groups.contains(&entry.path)
+                        || raster_group.as_deref() == Some(entry.path.as_str())
                 }
         });
         let group_index = if let Some(index) = existing {
             index
         } else {
+            self.derived_groups.insert(group_path.clone());
             parent.children.push(Entry {
                 name: "Derived".into(),
                 path: group_path,

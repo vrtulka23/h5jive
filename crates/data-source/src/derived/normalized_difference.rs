@@ -55,12 +55,7 @@ impl DerivedOperationHandler for NormalizedDifferenceOperation {
         let a = context.read_band(positive, spatial_start, spatial_count)?;
         let b = context.read_band(negative, spatial_start, spatial_count)?;
         let (data, missing) = normalized_difference_values(&a, &b, spatial_count)?;
-        Ok(Region {
-            data,
-            shape: count.to_vec(),
-            fill_value: Some(f64::NAN),
-            missing: Some(missing),
-        })
+        Ok(masked_derived_region(data, count.to_vec(), missing))
     }
 
     fn attributes(
@@ -131,9 +126,12 @@ impl DerivedOperationHandler for NormalizedDifferenceProductOperation {
             return Err(error("Normalized difference requires two different bands"));
         }
         if positive.0 != negative.0 {
-            let left = context.file.spatial_signature(&positive.0, &positive_shape);
-            let right = context.file.spatial_signature(&negative.0, &negative_shape);
-            if !left.compatible(&right) {
+            if !context.file.spatially_compatible(
+                &positive.0,
+                &positive_shape,
+                &negative.0,
+                &negative_shape,
+            ) {
                 return Err(error(
                     "Derived product operations require compatible spatial coordinates",
                 ));
@@ -160,12 +158,7 @@ impl DerivedOperationHandler for NormalizedDifferenceProductOperation {
         let a = context.read_band_from(&positive.0, positive.1, spatial_start, spatial_count)?;
         let b = context.read_band_from(&negative.0, negative.1, spatial_start, spatial_count)?;
         let (data, missing) = normalized_difference_values(&a, &b, spatial_count)?;
-        Ok(Region {
-            data,
-            shape: count.to_vec(),
-            fill_value: Some(f64::NAN),
-            missing: Some(missing),
-        })
+        Ok(masked_derived_region(data, count.to_vec(), missing))
     }
 
     fn attributes(
@@ -240,6 +233,11 @@ fn normalized_difference_values(
     let mut data = Vec::with_capacity(total);
     let mut missing = Vec::with_capacity(total);
     for index in 0..total {
+        if let Some(fill) = source_fill_value([a, b], index) {
+            data.push(fill);
+            missing.push(true);
+            continue;
+        }
         let a_value = a.values[index];
         let b_value = b.values[index];
         let scale = a_value.abs().max(b_value.abs());

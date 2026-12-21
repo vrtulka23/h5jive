@@ -9,6 +9,22 @@ enum BackendRef<'a> {
 }
 
 impl File {
+    /// Product-wide approximate bounds cannot establish pixel registration
+    /// between independently sampled source cubes.
+    pub(crate) fn spatial_grid_allows_collocation(&self, path: &str) -> bool {
+        match &self.inner {
+            Backend::Enmap(archive) => archive.spatial_grid_allows_collocation(path),
+            _ => true,
+        }
+    }
+
+    pub(crate) fn native_path_exists(&self, path: &str) -> bool {
+        match &self.inner {
+            Backend::Hdf5(file) => file.link_exists(path),
+            _ => find_entry(&self.tree, path).is_some() && !self.derived_groups.contains(path),
+        }
+    }
+
     fn backend(&self) -> Result<BackendRef<'_>> {
         match &self.inner {
             Backend::Hdf5(file) => Ok(BackendRef::Hdf5(file)),
@@ -64,6 +80,7 @@ impl File {
         }
         self.region_datasets.borrow_mut().clear();
         self.spatial_signatures.borrow_mut().clear();
+        self.spatial_compatibility.borrow_mut().clear();
         self.netcdf_metadata = None;
         drop(std::mem::replace(&mut self.inner, Backend::Unavailable));
         Ok(())
@@ -270,7 +287,7 @@ impl File {
                         error("Numeric interpretation requires a primitive numeric type")
                     })?
             }
-            BackendRef::Enmap(_) => NumericMetadata::read(|_| Vec::new()).map_err(error)?,
+            BackendRef::Enmap(archive) => archive.numeric_metadata(path)?,
             BackendRef::Envi(raster) => raster.numeric_metadata(path)?,
             BackendRef::GeoTiff(raster) => raster.numeric_metadata(path)?,
         })
@@ -347,14 +364,14 @@ impl File {
     }
 
     pub fn attributes(&self, path: &str) -> Result<Vec<AttributeValue>> {
-        if path == format!("{}views", derived::MARKER) {
+        if self.derived_groups.contains(path) && path == format!("{}views", derived::MARKER) {
             return Ok(vec![raster::attribute(
                 "long_name",
                 "Virtual derived views".into(),
             )]);
         }
-        if let Some(source) = path.strip_suffix("/@h5jive/views") {
-            if self.dataset_info(source).is_ok() {
+        if self.derived_groups.contains(path) {
+            if let Some(source) = path.strip_suffix("/@h5jive/views") {
                 return Ok(vec![
                     raster::attribute("long_name", "Virtual derived views".into()),
                     raster::attribute("source_dataset", source.to_owned()),
@@ -1039,10 +1056,12 @@ impl File {
         };
         let mut file = Self {
             derived: Vec::new(),
+            derived_groups: Default::default(),
             inner,
             source_path: canonical_path(path),
             region_datasets: RefCell::new(Vec::new()),
             spatial_signatures: RefCell::new(HashMap::new()),
+            spatial_compatibility: RefCell::new(HashMap::new()),
             netcdf_metadata,
             format,
             name,
