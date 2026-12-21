@@ -1837,6 +1837,9 @@ impl App {
                     self.workspace.workspace_mode = WorkspaceMode::DataInspector;
                     self.switch_view(ViewMode::Data);
                 }
+                if let Some(preference) = self.workspace.plugins.take_color_range_preference() {
+                    self.apply_colorbar_preference(preference);
+                }
                 if let Some((a, b)) = self.workspace.plugins.take_file_pair() {
                     self.load_file_pair(a, b);
                 }
@@ -3204,9 +3207,16 @@ mod dual_view_tests {
             .poll_statistics_quartiles(&selection)
             .expect("statistics tab result should provide quartiles");
         assert!(quartiles.1 > quartiles.0);
+        let quantiles = app.poll_statistics_quantile_ranges(&selection);
+        assert_eq!(quantiles.quartiles, Some(quartiles));
+        let percentiles = quantiles
+            .percentiles
+            .expect("statistics tab result should provide 2%-98% percentiles");
+        assert!(percentiles.1 > percentiles.0);
         assert_eq!(app.dataset.statistics_cache.len(), cached_before);
         assert!(!app.dataset.statistics_job.is_busy());
         assert_eq!(app.poll_statistics_quartiles(&selection), Some(quartiles));
+        assert_eq!(app.poll_statistics_quantile_ranges(&selection), quantiles);
         assert_eq!(app.dataset.statistics_cache.len(), cached_before);
     }
 
@@ -3247,6 +3257,20 @@ mod dual_view_tests {
             .unwrap();
         assert_eq!(stats_b.statistics.first_quartile, Some(quartiles_b.0));
         assert_eq!(stats_b.statistics.third_quartile, Some(quartiles_b.1));
+        let percentiles_a = (
+            stats_a.statistics.lower_2_percentile.unwrap(),
+            stats_a.statistics.upper_98_percentile.unwrap(),
+        );
+        let percentiles_b = (
+            stats_b.statistics.lower_2_percentile.unwrap(),
+            stats_b.statistics.upper_98_percentile.unwrap(),
+        );
+        let quantiles_a = app.poll_statistics_quantile_ranges(&selection_a);
+        let quantiles_b = app.poll_statistics_quantile_ranges(&selection_b);
+        assert_eq!(quantiles_a.quartiles, Some(quartiles_a));
+        assert_eq!(quantiles_b.quartiles, Some(quartiles_b));
+        assert_eq!(quantiles_a.percentiles, Some(percentiles_a));
+        assert_eq!(quantiles_b.percentiles, Some(percentiles_b));
         assert_eq!(
             app.poll_statistics_quartiles(&selection_a),
             Some(quartiles_a)

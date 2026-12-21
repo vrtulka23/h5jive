@@ -587,7 +587,7 @@ fn draw_inspector_help_details(view: ViewMode, ui: &Ui, palette: &Palette) {
             help_paragraph(
                 ui,
                 palette,
-                "Choose Auto, Quart, or Custom above the colorbar. Auto uses the data-derived range; Quart uses whole-dataset Q1-Q3 statistics and reuses the Statistics tab calculation; Custom opens the exact Vmin/Vmax editor. Dragging the upper or lower handle also sets a custom range: the colormap stretches between the handles so features inside the range gain contrast, and values outside clamp to the endpoint colors. Switching Linear/Log resets to Auto. Set viewer.views.slice_2d.colorbar_range_drag to false to disable dragging.",
+                "The first color-range button shows the preferred Full, 2%-98%, or Q1-Q3 range and applies it when clicked. Hover over it to choose another preferred range from a popup; choosing an option applies it immediately and saves the preference. Full uses the data-derived range; 2%-98% and Q1-Q3 reuse the whole-dataset statistics calculation from the Statistics and Distribution tabs; Custom opens the exact Vmin/Vmax editor. Dragging the upper or lower handle also sets a custom range: the colormap stretches between the handles so features inside the range gain contrast, and values outside clamp to the endpoint colors. Switching Linear/Log resets the active range to Full while keeping the saved preference. Set viewer.views.slice_2d.colorbar_range_drag to false to disable dragging.",
             );
         }
         ViewMode::Profiles1d => {
@@ -611,7 +611,7 @@ fn draw_inspector_help_details(view: ViewMode, ui: &Ui, palette: &Palette) {
             help_paragraph(
                 ui,
                 palette,
-                "Choose Auto, Quart, or Custom above the colorbar. Auto uses the data-derived range; Quart uses whole-dataset Q1-Q3 statistics and reuses the Statistics tab calculation; Custom opens the exact Vmin/Vmax editor. Dragging the upper or lower handle also sets a custom range: the colormap stretches between the handles so features inside the range gain contrast, and values outside clamp to the endpoint colors. Switching Linear/Log resets to Auto.",
+                "The first color-range button shows the preferred Full, 2%-98%, or Q1-Q3 range and applies it when clicked. Hover over it to choose another preferred range from a popup; choosing an option applies it immediately and saves the preference. Full uses the data-derived range; 2%-98% and Q1-Q3 reuse the whole-dataset statistics calculation from the Statistics and Distribution tabs; Custom opens the exact Vmin/Vmax editor. Dragging the upper or lower handle also sets a custom range: the colormap stretches between the handles so features inside the range gain contrast, and values outside clamp to the endpoint colors. Switching Linear/Log resets the active range to Full while keeping the saved preference.",
             );
             help_heading(ui, palette, "RGB composites");
             help_paragraph(
@@ -635,7 +635,7 @@ fn draw_inspector_help_details(view: ViewMode, ui: &Ui, palette: &Palette) {
             help_paragraph(
                 ui,
                 palette,
-                "Choose Auto, Quart, or Custom above the colorbar. Auto uses the data-derived range; Quart uses whole-dataset Q1-Q3 statistics and reuses the Statistics tab calculation; Custom opens the exact Vmin/Vmax editor. Dragging the upper or lower handle also sets a custom range: the colormap stretches between the handles so features inside the range gain contrast, and values outside clamp to the endpoint colors. Switching Linear/Log resets to Auto.",
+                "The first color-range button shows the preferred Full, 2%-98%, or Q1-Q3 range and applies it when clicked. Hover over it to choose another preferred range from a popup; choosing an option applies it immediately and saves the preference. Full uses the data-derived range; 2%-98% and Q1-Q3 reuse the whole-dataset statistics calculation from the Statistics and Distribution tabs; Custom opens the exact Vmin/Vmax editor. Dragging the upper or lower handle also sets a custom range: the colormap stretches between the handles so features inside the range gain contrast, and values outside clamp to the endpoint colors. Switching Linear/Log resets the active range to Full while keeping the saved preference.",
             );
         }
         ViewMode::Metadata => {

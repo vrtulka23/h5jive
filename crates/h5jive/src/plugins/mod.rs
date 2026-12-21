@@ -209,6 +209,7 @@ const PLUGINS: &[PluginDefinition] = &[
 pub(super) struct PluginLab {
     selected: usize,
     pending_file_pair: Option<(PathBuf, PathBuf)>,
+    pending_color_range_preference: Option<PreferredColorRange>,
     comparison: path_comparison::State,
     value_comparison: value_comparison::State,
     dataset_manipulation: dataset_manipulation::State,
@@ -292,6 +293,10 @@ impl PluginLab {
 
     pub(super) fn take_file_pair(&mut self) -> Option<(PathBuf, PathBuf)> {
         self.pending_file_pair.take()
+    }
+
+    pub(super) fn take_color_range_preference(&mut self) -> Option<PreferredColorRange> {
+        self.pending_color_range_preference.take()
     }
 
     pub fn set_picker_path(&mut self, target: FilePickerTarget, path: String) {

@@ -34,6 +34,26 @@ pub(super) fn write_profile_override(path: &std::path::Path, name: &str) -> std:
     write_dipl_override(path, "viewer.appearance.profile", &format!("\"{name}\""))
 }
 
+pub(super) fn write_color_range_preference_override(
+    path: &std::path::Path,
+    range_mode: &str,
+    quartile_range: Option<&str>,
+) -> std::io::Result<()> {
+    let range_mode = format!("\"{range_mode}\"");
+    if let Some(quartile_range) = quartile_range {
+        let quartile_range = format!("\"{quartile_range}\"");
+        write_dipl_overrides(
+            path,
+            &[
+                ("viewer.views.slice_2d.range_mode", &range_mode),
+                ("viewer.views.slice_2d.quartile_range", &quartile_range),
+            ],
+        )
+    } else {
+        write_dipl_override(path, "viewer.views.slice_2d.range_mode", &range_mode)
+    }
+}
+
 pub(super) fn write_data_color_profile_override(
     path: &std::path::Path,
     name: &str,

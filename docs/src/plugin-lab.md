@@ -132,14 +132,18 @@ and its long name and units name the value badge and result. A **Physical** /
 inputs are read with the selected encoding, initially from
 `viewer.data.value_encoding`. Zoom controls and a shared **Linear** / **Log**
 selector sit below the value buttons. The vertical colorbar provides the same
-**Auto**, **Quart**, and **Custom** range modes as the inspector: **Auto** uses
-the finite comparison result (symmetric around zero for **Left − Right**, the
+preferred **Full** / **2%-98%** / **Q1-Q3** button and **Custom** control as the
+inspector. The first button applies the saved preferred range when clicked, and
+hovering opens a popup for choosing the preference; selecting an option
+immediately applies it and saves the shared preference. **Full** uses the
+finite comparison result (symmetric around zero for **Left − Right**, the
 finite range for **Left ÷ Right**, and positive finite results only in
-Logarithmic mode), **Quart** uses Q1–Q3 from the finite comparison results in
-the preview worker (falling back to **Auto** when unavailable or unusable on
-the selected scale), and **Custom** opens the Vmin/Vmax editor or activates
-when a colorbar handle is dragged. Switching **Linear** / **Log** resets the
-range to **Auto**.
+Logarithmic mode). **2%-98%** uses the 2nd and 98th percentiles from the finite
+comparison preview results, and **Q1-Q3** uses the preview Q1 and Q3 values;
+both fall back to the automatic range when unavailable or unusable on the
+selected scale. **Custom** opens the Vmin/Vmax editor or activates when a
+colorbar handle is dragged. Switching **Linear** / **Log** resets the active
+range to the automatic **Full** range while keeping the saved preference.
 
 Each hovered comparison cell uses the shared structured value layout. Its
 heading distinguishes native, sampled, and excluded cells. It reports the result

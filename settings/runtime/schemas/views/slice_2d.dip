@@ -16,9 +16,15 @@ invert_row_axis bool = true
   !setup
 
 range_mode str = "auto"
-  ?descr "Choose the data-derived, Q1-Q3 quartile, or custom numeric color range."
+  ?descr "Choose the data-derived, configured quantile, or custom numeric color range."
   !options ["auto", "quart", "fixed"]
-  !labels ["Automatic data range", "Q1-Q3 quartile range", "Custom numeric range"]
+  !labels ["Automatic data range", "Quartile or percentile range", "Custom numeric range"]
+  !setup
+
+quartile_range str = "q1_q3"
+  ?descr "Choose the percentile span used when range_mode is quart: whole-dataset Q1-Q3 quartiles or the 2%-98% interval."
+  !options ["q1_q3", "p2_p98"]
+  !labels ["Q1-Q3 quartiles", "2%-98% percentiles"]
   !setup
 
 colorbar_range_drag bool = true

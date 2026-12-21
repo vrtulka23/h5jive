@@ -339,12 +339,13 @@ impl App {
             key,
         } = self.prepare_geo_figure(GeoFigureKind::Map);
         let quartile_selection = source.as_ref().map(|source| source.selection.clone());
-        let quartile_range = if self.pane.geo.map_colorbar.wants_quartiles(&self.settings) {
+        let quantile_ranges = if self.pane.geo.map_colorbar.wants_quartiles(&self.settings) {
             quartile_selection
                 .as_ref()
-                .and_then(|selection| self.poll_statistics_quartiles(selection))
+                .map(|selection| self.poll_statistics_quantile_ranges(selection))
+                .unwrap_or_default()
         } else {
-            None
+            QuantileRanges::default()
         };
         self.try_fit_map_dataset(key.as_ref(), options.scan_filter);
         let Some(layout) = geo_figure_layout(
@@ -521,7 +522,7 @@ impl App {
         let mut resolved = self.pane.geo.map_colorbar.resolve(
             &self.settings,
             map_auto_range,
-            quartile_range,
+            quantile_ranges,
             log_scale,
         );
         let range = resolved.range;
@@ -716,7 +717,7 @@ impl App {
             } else {
                 Some(legend.export_rect)
             };
-            draw_geo_figure_legend(
+            let interaction = draw_geo_figure_legend(
                 ui,
                 "world",
                 legend,
@@ -728,6 +729,7 @@ impl App {
                 exporting,
                 &self.settings,
             );
+            self.handle_colorbar_interaction(interaction);
             show_geo_nearest_tooltip(
                 &mut self.pane.hover_tip,
                 ui,

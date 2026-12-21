@@ -595,22 +595,45 @@ impl App {
         }
     }
 
+    #[cfg(test)]
     pub(in crate::app) fn poll_statistics_quartiles(
         &mut self,
         selection: &Selection,
     ) -> Option<(f64, f64)> {
+        self.poll_statistics_quantiles(selection, QuartileRangePreference::Quartiles)
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn poll_statistics_quantiles(
+        &mut self,
+        selection: &Selection,
+        preference: QuartileRangePreference,
+    ) -> Option<(f64, f64)> {
+        self.poll_statistics_quantile_ranges(selection)
+            .for_quartile_preference(preference)
+    }
+
+    pub(in crate::app) fn poll_statistics_quantile_ranges(
+        &mut self,
+        selection: &Selection,
+    ) -> QuantileRanges {
         self.poll_statistics(selection);
         let requested = (selection.clone(), self.dataset_version(selection.file));
-        let analysis = self
+        let Some(analysis) = self
             .dataset
             .statistics_cache
-            .get(&requested)?
-            .as_ref()
-            .ok()?;
-        Some((
-            analysis.statistics.first_quartile?,
-            analysis.statistics.third_quartile?,
-        ))
+            .get(&requested)
+            .and_then(|result| result.as_ref().ok())
+        else {
+            return QuantileRanges::default();
+        };
+        let statistics = &analysis.statistics;
+        QuantileRanges {
+            quartiles: statistics.first_quartile.zip(statistics.third_quartile),
+            percentiles: statistics
+                .lower_2_percentile
+                .zip(statistics.upper_98_percentile),
+        }
     }
 
     pub(in crate::app) fn refresh_selection(&mut self) {

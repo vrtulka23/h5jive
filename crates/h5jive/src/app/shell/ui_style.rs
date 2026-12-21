@@ -234,11 +234,15 @@ pub(in crate::app) fn segmented_toggle_segment_widths<const N: usize>(
 
 /// The same fixed width in every figure view, with room for every segmented label.
 pub(in crate::app) fn plot_value_panel_width(ui: &Ui) -> f32 {
+    let color_range_width = PreferredColorRange::ALL
+        .into_iter()
+        .map(|preference| segmented_toggle_min_width(ui, [preference.label(), "Custom"]))
+        .fold(0.0, f32::max);
     GUI_SPACING
         .plot_value_panel_width
         .max(segmented_toggle_min_width(ui, VALUE_ENCODING_LABELS))
         .max(segmented_toggle_min_width(ui, COLOR_SCALE_LABELS))
-        .max(segmented_toggle_min_width(ui, COLOR_RANGE_LABELS))
+        .max(color_range_width)
 }
 
 /// Native segmented buttons show every option and highlight the selected one.

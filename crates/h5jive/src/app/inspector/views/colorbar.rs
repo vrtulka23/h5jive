@@ -1,8 +1,10 @@
 use super::super::*;
-use dear_app::imgui::MouseButton;
+use dear_app::imgui::{MouseButton, PopupOpenFlags};
 
 const LIMITS_POPUP: &str = "colorbar_limits_popup";
 const LIMITS_POPUP_WIDTH: f32 = 196.0;
+const RANGE_POPUP: &str = "colorbar_range_popup";
+const RANGE_POPUP_WIDTH: f32 = 140.0;
 const COLORBAR_CONTROL_GAP: f32 = PLOT_CONTROL_GAP * 2.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -10,16 +12,6 @@ pub(super) enum ColorRangeMode {
     Auto,
     Quartile,
     Custom { min: f64, max: f64 },
-}
-
-impl ColorRangeMode {
-    fn button_index(self) -> usize {
-        match self {
-            Self::Auto => 0,
-            Self::Quartile => 1,
-            Self::Custom { .. } => 2,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,13 +34,46 @@ struct ColorbarDrag {
     moved: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct QuantileRanges {
+    pub(in crate::app) quartiles: Option<(f64, f64)>,
+    pub(in crate::app) percentiles: Option<(f64, f64)>,
+}
+
+impl QuantileRanges {
+    pub(crate) fn for_quartile_preference(
+        self,
+        preference: QuartileRangePreference,
+    ) -> Option<(f64, f64)> {
+        match preference {
+            QuartileRangePreference::Quartiles => self.quartiles,
+            QuartileRangePreference::Percentiles2To98 => self.percentiles,
+        }
+    }
+
+    pub(crate) fn for_preferred_range(self, preference: PreferredColorRange) -> Option<(f64, f64)> {
+        match preference {
+            PreferredColorRange::Full => None,
+            PreferredColorRange::Percentiles2To98 => self.percentiles,
+            PreferredColorRange::Quartiles => self.quartiles,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ResolvedColorRange {
     pub(in crate::app) range: Option<(f64, f64)>,
     pub(super) fixed: bool,
     pub(super) auto_range: Option<(f64, f64)>,
-    quartile_range: Option<(f64, f64)>,
+    quantile_ranges: QuantileRanges,
     mode: ColorRangeMode,
+    pub(super) preferred_range: PreferredColorRange,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ColorbarInteraction {
+    pub(crate) range_changed: bool,
+    pub(crate) preferred_range: Option<PreferredColorRange>,
 }
 
 #[derive(Clone, Debug)]
@@ -103,11 +128,14 @@ impl ColorbarState {
         &self,
         settings: &Settings,
         auto_range: Option<(f64, f64)>,
-        quartile_range: Option<(f64, f64)>,
+        quantile_ranges: QuantileRanges,
         logarithmic: bool,
     ) -> ResolvedColorRange {
         let auto_range = sanitize_color_range(auto_range, logarithmic);
-        let quartile_range = usable_color_range(quartile_range, logarithmic);
+        let quartile_range = usable_color_range(
+            quantile_ranges.for_quartile_preference(settings.heatmap_quartile_preference),
+            logarithmic,
+        );
         let mode = self.selected_mode(settings);
         let (range, fixed) = match mode {
             ColorRangeMode::Auto => (auto_range, false),
@@ -123,8 +151,9 @@ impl ColorbarState {
             range,
             fixed,
             auto_range,
-            quartile_range,
+            quantile_ranges,
             mode,
+            preferred_range: settings.colorbar_preferred_range(),
         }
     }
 
@@ -140,9 +169,11 @@ impl ColorbarState {
     pub(crate) fn needs_auto_range(
         &self,
         settings: &Settings,
-        quartile_range: Option<(f64, f64)>,
+        quantile_ranges: QuantileRanges,
         logarithmic: bool,
     ) -> bool {
+        let quartile_range =
+            quantile_ranges.for_quartile_preference(settings.heatmap_quartile_preference);
         match self.selected_mode(settings) {
             ColorRangeMode::Auto => true,
             ColorRangeMode::Quartile => usable_color_range(quartile_range, logarithmic).is_none(),
@@ -174,6 +205,66 @@ impl ColorbarState {
 
 fn usable_color_range(range: Option<(f64, f64)>, logarithmic: bool) -> Option<(f64, f64)> {
     sanitize_color_range(range, logarithmic).filter(|(min, max)| max > min)
+}
+
+fn activate_preferred_range(
+    state: &mut ColorbarState,
+    preferred: PreferredColorRange,
+    auto_range: Option<(f64, f64)>,
+    quantile_ranges: QuantileRanges,
+    logarithmic: bool,
+) -> (ColorRangeMode, Option<(f64, f64)>, bool) {
+    if preferred == PreferredColorRange::Full {
+        state.reset_to_auto();
+        return (ColorRangeMode::Auto, auto_range, false);
+    }
+    let mode = ColorRangeMode::Quartile;
+    state.mode_override = Some(mode);
+    state.drag = None;
+    state.limits_editor = None;
+    match usable_color_range(quantile_ranges.for_preferred_range(preferred), logarithmic) {
+        Some(range) => (mode, Some(range), true),
+        None => (mode, auto_range, false),
+    }
+}
+
+fn pointer_in_rect(mouse: [f32; 2], min: [f32; 2], max: [f32; 2]) -> bool {
+    mouse[0] >= min[0] && mouse[0] <= max[0] && mouse[1] >= min[1] && mouse[1] <= max[1]
+}
+
+fn pointer_in_range_popup_area(
+    mouse: [f32; 2],
+    button_min: [f32; 2],
+    button_max: [f32; 2],
+    popup_min: [f32; 2],
+    popup_max: [f32; 2],
+) -> bool {
+    let min = [
+        button_min[0].min(popup_min[0]),
+        button_min[1].min(popup_min[1]),
+    ];
+    let max = [
+        button_max[0].max(popup_max[0]),
+        button_max[1].max(popup_max[1]),
+    ];
+    pointer_in_rect(mouse, min, max)
+}
+
+fn range_preference_tip(preference: PreferredColorRange) -> (&'static str, &'static str) {
+    match preference {
+        PreferredColorRange::Full => (
+            "Use the full data-derived range. Saves viewer.views.slice_2d.range_mode = auto.",
+            "Full uses the complete data range. Choosing it stores viewer.views.slice_2d.range_mode = auto in settings/user/overrides.dip.",
+        ),
+        PreferredColorRange::Percentiles2To98 => (
+            "Use the whole-dataset 2nd to 98th percentile range. Stored in settings/user/overrides.dip.",
+            "2%-98% uses the same cached whole-dataset statistics sample as the Statistics and Distribution tabs and stores range_mode = quart plus quartile_range = p2_p98.",
+        ),
+        PreferredColorRange::Quartiles => (
+            "Use whole-dataset Q1 to Q3 quartiles from the shared statistics calculation. Stored in settings/user/overrides.dip.",
+            "Q1-Q3 reuses the Statistics and Distribution tabs' cached analysis and stores range_mode = quart plus quartile_range = q1_q3. Large datasets may use approximate percentiles.",
+        ),
+    }
 }
 
 fn color_range_editor_seed(range: Option<(f64, f64)>, logarithmic: bool) -> (f64, f64) {
@@ -379,7 +470,7 @@ pub(crate) struct ColorbarDrawContext<'a> {
     pub(crate) presentation: ColorbarPresentation<'a>,
 }
 
-pub(crate) fn draw_colorbar(ui: &Ui, context: ColorbarDrawContext<'_>) -> bool {
+pub(crate) fn draw_colorbar(ui: &Ui, context: ColorbarDrawContext<'_>) -> ColorbarInteraction {
     let ColorbarDrawContext {
         id,
         origin,
@@ -412,99 +503,169 @@ pub(crate) fn draw_colorbar(ui: &Ui, context: ColorbarDrawContext<'_>) -> bool {
         false
     };
     let _id = ui.push_id(id);
+    let range_popup_id = format!("{RANGE_POPUP}_{id}");
     let logarithmic = *logarithmic;
-    let mut range_changed = false;
+    let mut interaction = ColorbarInteraction::default();
     let mut local_range = resolved.range;
     let mut local_fixed = resolved.fixed;
     let local_auto = resolved.auto_range;
-    let quartile_range = resolved.quartile_range;
+    let quantile_ranges = resolved.quantile_ranges;
     let mut local_mode = resolved.mode;
+    let mut local_preferred = resolved.preferred_range;
     if scale_changed {
         state.reset_to_auto();
         local_range = sanitize_color_range(local_auto, logarithmic);
         local_fixed = false;
         local_mode = ColorRangeMode::Auto;
-        range_changed = true;
+        interaction.range_changed = true;
     }
     let pending = pending || scale_changed;
     let geometry = colorbar_vertical_geometry(origin, size, show_toggle, drag_enabled);
     let top_y = geometry.top_y;
-    let range_clicked = if show_toggle {
-        draw_color_range_toggle(
+    let mut range_widths = [0.0_f32; 2];
+    let mut range_rect = None;
+    let mut custom_rect = None;
+    let mut range_clicked = false;
+    let mut custom_clicked = false;
+    if show_toggle {
+        let _padding = ui.push_style_var(StyleVar::FramePadding(CONTROL_FRAME_PADDING));
+        ui.set_cursor_screen_pos([origin[0], top_y]);
+        let labels = [local_preferred.label(), "Custom"];
+        range_widths = segmented_toggle_segment_widths(ui, size[0], labels);
+        range_clicked = draw_choice_button(
             ui,
-            &format!("{id}_color_range"),
-            [origin[0], top_y],
-            size[0],
-            local_mode.button_index(),
+            labels[0],
+            [range_widths[0], PLOT_BUTTON_HEIGHT],
+            !matches!(local_mode, ColorRangeMode::Custom { .. }),
+        );
+        range_rect = Some((ui.item_rect_min(), ui.item_rect_max()));
+        let (normal, tutorial) = range_preference_tip(local_preferred);
+        item_tip(ui, tutorial_tips, normal, tutorial);
+        ui.same_line_with_spacing(0.0, SEGMENTED_TOGGLE_GAP);
+        custom_clicked = draw_choice_button(
+            ui,
+            labels[1],
+            [range_widths[1], PLOT_BUTTON_HEIGHT],
+            matches!(local_mode, ColorRangeMode::Custom { .. }),
+        );
+        custom_rect = Some((ui.item_rect_min(), ui.item_rect_max()));
+        item_tip(
+            ui,
             tutorial_tips,
-        )
-    } else {
-        None
-    };
-    if let Some(index) = range_clicked {
-        match index {
-            0 => {
-                state.reset_to_auto();
-                local_mode = ColorRangeMode::Auto;
-                local_range = local_auto;
-                local_fixed = false;
-                range_changed = true;
-            }
-            1 => {
-                let mode = ColorRangeMode::Quartile;
-                state.mode_override = Some(mode);
-                state.drag = None;
-                state.limits_editor = None;
-                local_mode = mode;
-                if let Some(range) = quartile_range {
-                    local_range = Some(range);
-                    local_fixed = true;
-                } else {
-                    local_range = local_auto;
-                    local_fixed = false;
-                }
-                range_changed = true;
-            }
-            2 => {
-                let base_range = local_range
-                    .filter(|(min, max)| max > min)
-                    .or(local_auto.filter(|(min, max)| max > min))
-                    .unwrap_or_else(|| {
-                        color_range_editor_seed(local_range.or(local_auto), logarithmic)
-                    });
-                let mode = ColorRangeMode::Custom {
-                    min: base_range.0,
-                    max: base_range.1,
-                };
-                state.mode_override = Some(mode);
-                state.drag = None;
-                local_mode = mode;
-                local_range = Some(base_range);
-                local_fixed = true;
-                let (anchor_min, anchor_max) = {
-                    let _padding = ui.push_style_var(StyleVar::FramePadding(CONTROL_FRAME_PADDING));
-                    let widths = segmented_toggle_segment_widths(ui, size[0], COLOR_RANGE_LABELS);
-                    let custom_x = origin[0]
-                        + widths[0]
-                        + SEGMENTED_TOGGLE_GAP
-                        + widths[1]
-                        + SEGMENTED_TOGGLE_GAP;
-                    (
-                        [custom_x, top_y],
-                        [custom_x + widths[2], top_y + PLOT_BUTTON_HEIGHT],
-                    )
-                };
-                state.limits_editor = Some(ColorbarLimitsEditor::new(
-                    base_range,
-                    anchor_min,
-                    anchor_max,
-                    ColorbarLimitField::Min,
-                ));
-                ui.open_popup(LIMITS_POPUP);
-                range_changed = true;
-            }
-            _ => {}
+            "Open the exact Vmin/Vmax editor for a custom range.",
+            "Click to type exact Vmin and Vmax limits and switch the colorbar to Custom.",
+        );
+    }
+
+    let mouse = ui.mouse_pos();
+    let range_popup_was_open = show_toggle && ui.is_popup_open(&range_popup_id);
+    let range_hovered = range_rect.is_some_and(|(min, max)| pointer_in_rect(mouse, min, max));
+    let custom_hovered = custom_rect.is_some_and(|(min, max)| pointer_in_rect(mouse, min, max));
+    if range_popup_was_open && ui.is_mouse_clicked(MouseButton::Left) {
+        range_clicked |= range_hovered;
+        custom_clicked |= custom_hovered;
+    }
+    if range_clicked {
+        let (mode, range, fixed) = activate_preferred_range(
+            state,
+            local_preferred,
+            local_auto,
+            quantile_ranges,
+            logarithmic,
+        );
+        local_mode = mode;
+        local_range = range;
+        local_fixed = fixed;
+        interaction.range_changed = true;
+    }
+
+    if show_toggle {
+        if range_hovered && !range_popup_was_open {
+            ui.open_popup_with_flags(
+                &range_popup_id,
+                PopupOpenFlags::NO_REOPEN | PopupOpenFlags::NO_OPEN_OVER_EXISTING_POPUP,
+            );
         }
+        let _popup_padding = ui.push_style_var(StyleVar::WindowPadding(PANEL_PADDING));
+        let mut picked_preferred = None;
+        if let Some(_popup) = ui.begin_popup_with_flags(
+            &range_popup_id,
+            WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
+        ) {
+            let popup_width = RANGE_POPUP_WIDTH.min((ui.io().display_size()[0] - 24.0).max(120.0));
+            let style = ui.clone_style();
+            let spacing = COMPACT_ITEM_SPACING[1];
+            let option_count = PreferredColorRange::ALL.len() as f32;
+            let estimated_height = style.window_padding()[1] * 2.0
+                + option_count * PLOT_BUTTON_HEIGHT
+                + (option_count - 1.0).max(0.0) * spacing;
+            if let Some((trigger_min, trigger_max)) = range_rect {
+                place_choice_popup(ui, trigger_min, trigger_max, popup_width, estimated_height);
+            }
+            let _spacing = compact_controls(ui);
+            for option in PreferredColorRange::ALL {
+                if draw_choice_button(
+                    ui,
+                    option.label(),
+                    [popup_width, PLOT_BUTTON_HEIGHT],
+                    option == local_preferred,
+                ) {
+                    picked_preferred = Some(option);
+                }
+                let (normal, tutorial) = range_preference_tip(option);
+                item_tip(ui, tutorial_tips, normal, tutorial);
+            }
+            let popup_pos = ui.window_pos();
+            let popup_size = ui.window_size();
+            let popup_max = [popup_pos[0] + popup_size[0], popup_pos[1] + popup_size[1]];
+            let (trigger_min, trigger_max) = range_rect.unwrap_or((popup_pos, popup_max));
+            let inside_popup_area =
+                pointer_in_range_popup_area(mouse, trigger_min, trigger_max, popup_pos, popup_max);
+            if let Some(preferred) = picked_preferred {
+                local_preferred = preferred;
+                let (mode, range, fixed) = activate_preferred_range(
+                    state,
+                    preferred,
+                    local_auto,
+                    quantile_ranges,
+                    logarithmic,
+                );
+                local_mode = mode;
+                local_range = range;
+                local_fixed = fixed;
+                interaction.range_changed = true;
+                interaction.preferred_range = Some(preferred);
+                resolved.preferred_range = preferred;
+                ui.close_current_popup();
+            } else if custom_clicked || !inside_popup_area {
+                ui.close_current_popup();
+            }
+        }
+    }
+
+    if custom_clicked {
+        let base_range = local_range
+            .filter(|(min, max)| max > min)
+            .or(local_auto.filter(|(min, max)| max > min))
+            .unwrap_or_else(|| color_range_editor_seed(local_range.or(local_auto), logarithmic));
+        let mode = ColorRangeMode::Custom {
+            min: base_range.0,
+            max: base_range.1,
+        };
+        state.mode_override = Some(mode);
+        state.drag = None;
+        local_mode = mode;
+        local_range = Some(base_range);
+        local_fixed = true;
+        let custom_x = origin[0] + range_widths[0] + SEGMENTED_TOGGLE_GAP;
+        state.limits_editor = Some(ColorbarLimitsEditor::new(
+            base_range,
+            [custom_x, top_y],
+            [custom_x + range_widths[1], top_y + PLOT_BUTTON_HEIGHT],
+            ColorbarLimitField::Min,
+        ));
+        ui.open_popup(LIMITS_POPUP);
+        interaction.range_changed = true;
     }
     let bar_top = geometry.bar_top;
     let bar_height = geometry.bar_height;
@@ -593,7 +754,7 @@ pub(crate) fn draw_colorbar(ui: &Ui, context: ColorbarDrawContext<'_>) -> bool {
                                     max: new_range.1,
                                 };
                                 state.mode_override = Some(local_mode);
-                                range_changed = true;
+                                interaction.range_changed = true;
                             }
                         }
                     }
@@ -615,6 +776,7 @@ pub(crate) fn draw_colorbar(ui: &Ui, context: ColorbarDrawContext<'_>) -> bool {
     resolved.range = local_range;
     resolved.fixed = local_fixed;
     resolved.mode = local_mode;
+    resolved.preferred_range = local_preferred;
 
     let Some((min, max)) = local_range else {
         if !pending {
@@ -627,7 +789,7 @@ pub(crate) fn draw_colorbar(ui: &Ui, context: ColorbarDrawContext<'_>) -> bool {
             };
             draw.add_text([origin[0], bar_top], palette.text, message);
         }
-        return range_changed;
+        return interaction;
     };
     let constant = max == min;
 
@@ -916,7 +1078,8 @@ pub(crate) fn draw_colorbar(ui: &Ui, context: ColorbarDrawContext<'_>) -> bool {
                 resolved.range = local_range;
                 resolved.fixed = local_fixed;
                 resolved.mode = local_mode;
-                range_changed = true;
+                resolved.preferred_range = local_preferred;
+                interaction.range_changed = true;
                 ui.close_current_popup();
             }
         }
@@ -925,7 +1088,7 @@ pub(crate) fn draw_colorbar(ui: &Ui, context: ColorbarDrawContext<'_>) -> bool {
         }
     }
 
-    range_changed
+    interaction
 }
 
 #[cfg(test)]
@@ -973,7 +1136,30 @@ mod tests {
         auto_range: Option<(f64, f64)>,
         quartile_range: Option<(f64, f64)>,
     ) -> ResolvedColorRange {
-        let mut resolved = state.resolve(settings, auto_range, quartile_range, *logarithmic);
+        draw_test_colorbar_with_quantile_ranges(
+            context,
+            settings,
+            state,
+            logarithmic,
+            auto_range,
+            QuantileRanges {
+                quartiles: quartile_range,
+                percentiles: None,
+            },
+        )
+        .0
+    }
+
+    fn draw_test_colorbar_with_quantile_ranges(
+        context: &mut Context,
+        settings: &Settings,
+        state: &mut ColorbarState,
+        logarithmic: &mut bool,
+        auto_range: Option<(f64, f64)>,
+        quantile_ranges: QuantileRanges,
+    ) -> (ResolvedColorRange, ColorbarInteraction) {
+        let mut resolved = state.resolve(settings, auto_range, quantile_ranges, *logarithmic);
+        let mut interaction = ColorbarInteraction::default();
         {
             let ui = context.frame();
             let _style = apply_gui_style(&ui, settings);
@@ -983,7 +1169,7 @@ mod tests {
                 .size([300.0, 600.0], Condition::Always)
                 .build(|| {
                     ui.set_cursor_screen_pos([20.0, 20.0]);
-                    draw_colorbar(
+                    interaction = draw_colorbar(
                         ui,
                         ColorbarDrawContext {
                             id: "test",
@@ -1007,18 +1193,22 @@ mod tests {
                 });
         }
         context.end_frame();
-        resolved
+        (resolved, interaction)
     }
 
-    fn color_range_button_centers(context: &mut Context, settings: &Settings) -> [f32; 3] {
+    fn color_range_button_centers(
+        context: &mut Context,
+        settings: &Settings,
+        preferred: PreferredColorRange,
+    ) -> [f32; 2] {
         let widths = {
             let ui = context.frame();
             let _style = apply_gui_style(&ui, settings);
             let _padding = ui.push_style_var(StyleVar::FramePadding(CONTROL_FRAME_PADDING));
-            segmented_toggle_segment_widths(&ui, 126.0, COLOR_RANGE_LABELS)
+            segmented_toggle_segment_widths(&ui, 126.0, [preferred.label(), "Custom"])
         };
         context.end_frame();
-        let mut centers = [0.0; 3];
+        let mut centers = [0.0; 2];
         let mut x = 20.0;
         for (index, width) in widths.into_iter().enumerate() {
             centers[index] = x + width * 0.5;
@@ -1027,45 +1217,45 @@ mod tests {
         centers
     }
 
-    fn click_test_colorbar_position(
+    fn click_test_colorbar_position_with_quantiles(
         context: &mut Context,
         settings: &Settings,
         state: &mut ColorbarState,
         logarithmic: &mut bool,
         auto_range: Option<(f64, f64)>,
-        quartile_range: Option<(f64, f64)>,
+        quantile_ranges: QuantileRanges,
         position: [f32; 2],
-    ) -> ResolvedColorRange {
+    ) -> (ResolvedColorRange, ColorbarInteraction) {
         context.io_mut().add_mouse_pos_event(position);
-        draw_test_colorbar_with_ranges(
+        draw_test_colorbar_with_quantile_ranges(
             context,
             settings,
             state,
             logarithmic,
             auto_range,
-            quartile_range,
+            quantile_ranges,
         );
         context
             .io_mut()
             .add_mouse_button_event(MouseButton::Left, true);
-        draw_test_colorbar_with_ranges(
+        draw_test_colorbar_with_quantile_ranges(
             context,
             settings,
             state,
             logarithmic,
             auto_range,
-            quartile_range,
+            quantile_ranges,
         );
         context
             .io_mut()
             .add_mouse_button_event(MouseButton::Left, false);
-        draw_test_colorbar_with_ranges(
+        draw_test_colorbar_with_quantile_ranges(
             context,
             settings,
             state,
             logarithmic,
             auto_range,
-            quartile_range,
+            quantile_ranges,
         )
     }
 
@@ -1076,7 +1266,12 @@ mod tests {
         logarithmic: &mut bool,
         auto_range: Option<(f64, f64)>,
     ) -> (ResolvedColorRange, usize) {
-        let mut resolved = state.resolve(settings, auto_range, None, *logarithmic);
+        let mut resolved = state.resolve(
+            settings,
+            auto_range,
+            QuantileRanges::default(),
+            *logarithmic,
+        );
         let mut expected_color = 0;
         let frame = context.begin_frame();
         {
@@ -1182,7 +1377,12 @@ mod tests {
         for logarithmic in [false, true] {
             let mut logarithmic = logarithmic;
             let mut state = ColorbarState::default();
-            let mut resolved = state.resolve(&settings, Some((1.0, 100.0)), None, logarithmic);
+            let mut resolved = state.resolve(
+                &settings,
+                Some((1.0, 100.0)),
+                QuantileRanges::default(),
+                logarithmic,
+            );
             let ui = context.frame();
             let _style = apply_gui_style(ui, &settings);
             ui.window("Exported colorbar")
@@ -1444,7 +1644,12 @@ mod tests {
             min: 40.0,
             max: 60.0,
         });
-        let resolved = state.resolve(&settings, Some((0.0, 100.0)), None, false);
+        let resolved = state.resolve(
+            &settings,
+            Some((0.0, 100.0)),
+            QuantileRanges::default(),
+            false,
+        );
         assert_eq!(resolved.range, Some((40.0, 60.0)));
         assert_eq!(
             colorbar_domain(resolved.range, resolved.auto_range),
@@ -1502,7 +1707,12 @@ mod tests {
         settings.heatmap_value_min = -5.0;
         settings.heatmap_value_max = 5.0;
         let mut state = ColorbarState::default();
-        let fixed = state.resolve(&settings, Some((0.0, 100.0)), None, false);
+        let fixed = state.resolve(
+            &settings,
+            Some((0.0, 100.0)),
+            QuantileRanges::default(),
+            false,
+        );
         assert!(fixed.fixed);
         assert_eq!(fixed.range, Some((-5.0, 5.0)));
         state.drag = Some(ColorbarDrag {
@@ -1520,50 +1730,301 @@ mod tests {
         state.reset_to_auto();
         assert!(state.drag.is_none());
         assert!(state.limits_editor.is_none());
-        let auto = state.resolve(&settings, Some((0.0, 100.0)), None, false);
+        let auto = state.resolve(
+            &settings,
+            Some((0.0, 100.0)),
+            QuantileRanges::default(),
+            false,
+        );
         assert!(!auto.fixed);
         assert_eq!(auto.range, Some((0.0, 100.0)));
     }
 
     #[test]
-    fn quartile_color_range_uses_q1_q3_and_falls_back_while_pending() {
+    fn quartile_color_range_uses_configured_quantiles_and_falls_back_while_pending() {
         let mut settings = Settings::load().unwrap();
         settings.heatmap_range_preference = ColorRangePreference::Quartile;
+        settings.heatmap_quartile_preference = QuartileRangePreference::Quartiles;
         let state = ColorbarState::default();
+        let quantiles = QuantileRanges {
+            quartiles: Some((25.0, 75.0)),
+            percentiles: Some((5.0, 95.0)),
+        };
         assert_eq!(state.selected_mode(&settings), ColorRangeMode::Quartile);
         assert!(state.wants_quartiles(&settings));
-        assert!(state.needs_auto_range(&settings, None, false));
-        assert!(!state.needs_auto_range(&settings, Some((25.0, 75.0)), false));
+        assert!(state.needs_auto_range(&settings, QuantileRanges::default(), false));
+        assert!(!state.needs_auto_range(&settings, quantiles, false));
 
-        let resolved = state.resolve(&settings, Some((0.0, 100.0)), Some((25.0, 75.0)), false);
+        let resolved = state.resolve(&settings, Some((0.0, 100.0)), quantiles, false);
         assert!(resolved.fixed);
         assert_eq!(resolved.range, Some((25.0, 75.0)));
         assert_eq!(resolved.auto_range, Some((0.0, 100.0)));
         assert_eq!(resolved.mode, ColorRangeMode::Quartile);
 
-        let pending = state.resolve(&settings, Some((0.0, 100.0)), None, false);
+        let pending = state.resolve(
+            &settings,
+            Some((0.0, 100.0)),
+            QuantileRanges::default(),
+            false,
+        );
         assert!(!pending.fixed);
         assert_eq!(pending.range, Some((0.0, 100.0)));
         assert_eq!(pending.mode, ColorRangeMode::Quartile);
 
-        let log_fallback = state.resolve(&settings, Some((1.0, 100.0)), Some((0.0, 50.0)), true);
+        settings.heatmap_quartile_preference = QuartileRangePreference::Percentiles2To98;
+        let percentiles = state.resolve(&settings, Some((0.0, 100.0)), quantiles, false);
+        assert!(percentiles.fixed);
+        assert_eq!(percentiles.range, Some((5.0, 95.0)));
+
+        let log_fallback = state.resolve(
+            &settings,
+            Some((1.0, 100.0)),
+            QuantileRanges {
+                quartiles: Some((0.0, 50.0)),
+                percentiles: Some((0.0, 80.0)),
+            },
+            true,
+        );
         assert!(!log_fallback.fixed);
         assert_eq!(log_fallback.range, Some((1.0, 100.0)));
 
         settings.heatmap_range_preference = ColorRangePreference::Fixed;
         assert!(!state.wants_quartiles(&settings));
-        assert!(!state.needs_auto_range(&settings, Some((25.0, 75.0)), false));
+        assert!(!state.needs_auto_range(&settings, quantiles, false));
     }
 
     #[test]
-    fn colorbar_range_buttons_select_auto_quartile_and_custom() {
-        assert_eq!(COLOR_RANGE_LABELS, ["Auto", "Quart", "Custom"]);
-        assert_eq!(ColorRangeMode::Auto.button_index(), 0);
-        assert_eq!(ColorRangeMode::Quartile.button_index(), 1);
-        assert_eq!(
-            ColorRangeMode::Custom { min: 0.0, max: 1.0 }.button_index(),
-            2
+    fn colorbar_preferred_button_activates_preferred_range_without_cycling() {
+        let mut settings = Settings::load().unwrap();
+        settings.colorbar_range_drag = true;
+        let mut context = context();
+        let mut state = ColorbarState::default();
+        let mut logarithmic = false;
+        let auto_range = Some((0.0, 100.0));
+        let quantiles = QuantileRanges {
+            quartiles: Some((25.0, 75.0)),
+            percentiles: Some((5.0, 95.0)),
+        };
+        let button_y =
+            20.0 + COLOR_SCALE_TOGGLE_HEIGHT + COLOR_SCALE_TOGGLE_GAP + PLOT_BUTTON_HEIGHT * 0.5;
+
+        settings.heatmap_range_preference = ColorRangePreference::Auto;
+        settings.heatmap_quartile_preference = QuartileRangePreference::Quartiles;
+        let preferred = settings.colorbar_preferred_range();
+        assert_eq!(preferred, PreferredColorRange::Full);
+        let centers = color_range_button_centers(&mut context, &settings, preferred);
+        let (resolved, interaction) = click_test_colorbar_position_with_quantiles(
+            &mut context,
+            &settings,
+            &mut state,
+            &mut logarithmic,
+            auto_range,
+            quantiles,
+            [centers[0], button_y],
         );
+        assert_eq!(resolved.mode, ColorRangeMode::Auto);
+        assert!(!resolved.fixed);
+        assert_eq!(resolved.range, auto_range);
+        assert_eq!(interaction.preferred_range, None);
+
+        settings.heatmap_range_preference = ColorRangePreference::Quartile;
+        settings.heatmap_quartile_preference = QuartileRangePreference::Quartiles;
+        state.reset_to_preference();
+        let preferred = settings.colorbar_preferred_range();
+        assert_eq!(preferred, PreferredColorRange::Quartiles);
+        assert_eq!(preferred.label(), "Q1-Q3");
+        let centers = color_range_button_centers(&mut context, &settings, preferred);
+        let (resolved, interaction) = click_test_colorbar_position_with_quantiles(
+            &mut context,
+            &settings,
+            &mut state,
+            &mut logarithmic,
+            auto_range,
+            quantiles,
+            [centers[0], button_y],
+        );
+        assert_eq!(resolved.mode, ColorRangeMode::Quartile);
+        assert!(resolved.fixed);
+        assert_eq!(resolved.range, Some((25.0, 75.0)));
+        assert_eq!(interaction.preferred_range, None);
+        let repeated = click_test_colorbar_position_with_quantiles(
+            &mut context,
+            &settings,
+            &mut state,
+            &mut logarithmic,
+            auto_range,
+            quantiles,
+            [centers[0], button_y],
+        )
+        .0;
+        assert_eq!(repeated.mode, ColorRangeMode::Quartile);
+        assert_eq!(repeated.range, Some((25.0, 75.0)));
+
+        settings.heatmap_quartile_preference = QuartileRangePreference::Percentiles2To98;
+        state.reset_to_preference();
+        let preferred = settings.colorbar_preferred_range();
+        assert_eq!(preferred, PreferredColorRange::Percentiles2To98);
+        assert_eq!(preferred.label(), "2%-98%");
+        let centers = color_range_button_centers(&mut context, &settings, preferred);
+        let (resolved, _) = click_test_colorbar_position_with_quantiles(
+            &mut context,
+            &settings,
+            &mut state,
+            &mut logarithmic,
+            auto_range,
+            quantiles,
+            [centers[0], button_y],
+        );
+        assert_eq!(resolved.mode, ColorRangeMode::Quartile);
+        assert_eq!(resolved.range, Some((5.0, 95.0)));
+
+        state.mode_override = Some(ColorRangeMode::Custom { min: 1.0, max: 2.0 });
+        let resolved = click_test_colorbar_position_with_quantiles(
+            &mut context,
+            &settings,
+            &mut state,
+            &mut logarithmic,
+            auto_range,
+            quantiles,
+            [centers[0], button_y],
+        )
+        .0;
+        assert_eq!(resolved.mode, ColorRangeMode::Quartile);
+        assert_eq!(resolved.range, Some((5.0, 95.0)));
+    }
+
+    #[test]
+    fn colorbar_range_hover_popup_switches_preferred_range() {
+        let mut settings = Settings::load().unwrap();
+        settings.heatmap_range_preference = ColorRangePreference::Auto;
+        settings.heatmap_quartile_preference = QuartileRangePreference::Quartiles;
+        settings.colorbar_range_drag = true;
+        let mut context = context();
+        let mut state = ColorbarState::default();
+        let mut logarithmic = false;
+        let auto_range = Some((0.0, 100.0));
+        let quantiles = QuantileRanges {
+            quartiles: Some((25.0, 75.0)),
+            percentiles: Some((5.0, 95.0)),
+        };
+        let button_y =
+            20.0 + COLOR_SCALE_TOGGLE_HEIGHT + COLOR_SCALE_TOGGLE_GAP + PLOT_BUTTON_HEIGHT * 0.5;
+        let popup_row_height = PLOT_BUTTON_HEIGHT + COMPACT_ITEM_SPACING[1];
+        let popup_y = 20.0
+            + COLOR_SCALE_TOGGLE_HEIGHT
+            + COLOR_SCALE_TOGGLE_GAP
+            + PLOT_BUTTON_HEIGHT
+            + ITEM_SPACING[1];
+        let popup_x = 20.0 + PANEL_PADDING[0] + RANGE_POPUP_WIDTH * 0.5;
+        let option = |index: usize| {
+            [
+                popup_x,
+                popup_y
+                    + PANEL_PADDING[1]
+                    + popup_row_height * index as f32
+                    + PLOT_BUTTON_HEIGHT * 0.5,
+            ]
+        };
+
+        let trigger = color_range_button_centers(
+            &mut context,
+            &settings,
+            settings.colorbar_preferred_range(),
+        )[0];
+        context.io_mut().add_mouse_pos_event([trigger, button_y]);
+        draw_test_colorbar_with_quantile_ranges(
+            &mut context,
+            &settings,
+            &mut state,
+            &mut logarithmic,
+            auto_range,
+            quantiles,
+        );
+        let (resolved, interaction) = click_test_colorbar_position_with_quantiles(
+            &mut context,
+            &settings,
+            &mut state,
+            &mut logarithmic,
+            auto_range,
+            quantiles,
+            option(1),
+        );
+        assert_eq!(
+            interaction.preferred_range,
+            Some(PreferredColorRange::Percentiles2To98)
+        );
+        assert_eq!(
+            resolved.preferred_range,
+            PreferredColorRange::Percentiles2To98
+        );
+        assert_eq!(resolved.mode, ColorRangeMode::Quartile);
+        assert!(resolved.fixed);
+        assert_eq!(resolved.range, Some((5.0, 95.0)));
+
+        settings.heatmap_range_preference = ColorRangePreference::Quartile;
+        settings.heatmap_quartile_preference = QuartileRangePreference::Percentiles2To98;
+        let trigger = color_range_button_centers(
+            &mut context,
+            &settings,
+            settings.colorbar_preferred_range(),
+        )[0];
+        context.io_mut().add_mouse_pos_event([trigger, button_y]);
+        draw_test_colorbar_with_quantile_ranges(
+            &mut context,
+            &settings,
+            &mut state,
+            &mut logarithmic,
+            auto_range,
+            quantiles,
+        );
+        let (resolved, interaction) = click_test_colorbar_position_with_quantiles(
+            &mut context,
+            &settings,
+            &mut state,
+            &mut logarithmic,
+            auto_range,
+            quantiles,
+            option(2),
+        );
+        assert_eq!(
+            interaction.preferred_range,
+            Some(PreferredColorRange::Quartiles)
+        );
+        assert_eq!(resolved.mode, ColorRangeMode::Quartile);
+        assert_eq!(resolved.range, Some((25.0, 75.0)));
+
+        settings.heatmap_quartile_preference = QuartileRangePreference::Quartiles;
+        let trigger = color_range_button_centers(
+            &mut context,
+            &settings,
+            settings.colorbar_preferred_range(),
+        )[0];
+        context.io_mut().add_mouse_pos_event([trigger, button_y]);
+        draw_test_colorbar_with_quantile_ranges(
+            &mut context,
+            &settings,
+            &mut state,
+            &mut logarithmic,
+            auto_range,
+            quantiles,
+        );
+        let (resolved, interaction) = click_test_colorbar_position_with_quantiles(
+            &mut context,
+            &settings,
+            &mut state,
+            &mut logarithmic,
+            auto_range,
+            quantiles,
+            option(0),
+        );
+        assert_eq!(interaction.preferred_range, Some(PreferredColorRange::Full));
+        assert_eq!(resolved.mode, ColorRangeMode::Auto);
+        assert!(!resolved.fixed);
+        assert_eq!(resolved.range, auto_range);
+    }
+
+    #[test]
+    fn colorbar_custom_button_opens_and_commits_exact_limit_editor() {
         let mut settings = Settings::load().unwrap();
         settings.heatmap_range_preference = ColorRangePreference::Auto;
         settings.colorbar_range_drag = true;
@@ -1571,52 +2032,30 @@ mod tests {
         let mut state = ColorbarState::default();
         let mut logarithmic = false;
         let auto_range = Some((0.0, 100.0));
-        let quartile_range = Some((25.0, 75.0));
-        let centers = color_range_button_centers(&mut context, &settings);
+        let quantiles = QuantileRanges {
+            quartiles: Some((25.0, 75.0)),
+            percentiles: Some((5.0, 95.0)),
+        };
         let button_y =
             20.0 + COLOR_SCALE_TOGGLE_HEIGHT + COLOR_SCALE_TOGGLE_GAP + PLOT_BUTTON_HEIGHT * 0.5;
-
-        let resolved = click_test_colorbar_position(
+        let centers = color_range_button_centers(
+            &mut context,
+            &settings,
+            settings.colorbar_preferred_range(),
+        );
+        let (resolved, interaction) = click_test_colorbar_position_with_quantiles(
             &mut context,
             &settings,
             &mut state,
             &mut logarithmic,
             auto_range,
-            quartile_range,
+            quantiles,
             [centers[1], button_y],
         );
-        assert_eq!(resolved.mode, ColorRangeMode::Quartile);
-        assert_eq!(resolved.mode.button_index(), 1);
-        assert!(resolved.fixed);
-        assert_eq!(resolved.range, quartile_range);
-
-        let resolved = click_test_colorbar_position(
-            &mut context,
-            &settings,
-            &mut state,
-            &mut logarithmic,
-            auto_range,
-            quartile_range,
-            [centers[0], button_y],
-        );
-        assert_eq!(resolved.mode, ColorRangeMode::Auto);
-        assert_eq!(resolved.mode.button_index(), 0);
-        assert!(!resolved.fixed);
-        assert_eq!(resolved.range, auto_range);
-
-        let resolved = click_test_colorbar_position(
-            &mut context,
-            &settings,
-            &mut state,
-            &mut logarithmic,
-            auto_range,
-            quartile_range,
-            [centers[2], button_y],
-        );
         assert!(matches!(resolved.mode, ColorRangeMode::Custom { .. }));
-        assert_eq!(resolved.mode.button_index(), 2);
         assert!(resolved.fixed);
         assert_eq!(resolved.range, auto_range);
+        assert_eq!(interaction.preferred_range, None);
         let editor = state
             .limits_editor
             .as_mut()
@@ -1633,7 +2072,7 @@ mod tests {
             &mut state,
             &mut logarithmic,
             auto_range,
-            quartile_range,
+            quantiles.quartiles,
         );
         draw_test_colorbar_with_ranges(
             &mut context,
@@ -1641,7 +2080,7 @@ mod tests {
             &mut state,
             &mut logarithmic,
             auto_range,
-            quartile_range,
+            quantiles.quartiles,
         );
         context.io_mut().add_key_event(Key::Enter, true);
         let resolved = draw_test_colorbar_with_ranges(
@@ -1650,7 +2089,7 @@ mod tests {
             &mut state,
             &mut logarithmic,
             auto_range,
-            quartile_range,
+            quantiles.quartiles,
         );
         context.io_mut().add_key_event(Key::Enter, false);
         draw_test_colorbar_with_ranges(
@@ -1659,7 +2098,7 @@ mod tests {
             &mut state,
             &mut logarithmic,
             auto_range,
-            quartile_range,
+            quantiles.quartiles,
         );
         assert!(state.limits_editor.is_none());
         assert_eq!(

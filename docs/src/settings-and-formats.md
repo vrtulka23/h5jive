@@ -182,6 +182,8 @@ settings change their initial state or advanced behavior.
 | `viewer.statistics.sample_values` | schema default | Number of valid values used for exact quartiles; above it quartiles are approximate, while the outlier count still scans every valid value |
 | `viewer.views.profiles_1d.invert_value_axis` | `false` | Draw profile values from top to bottom instead of bottom-left origin |
 | `viewer.views.slice_2d.invert_row_axis` | `true` | Row 0 at the top; set `false` for a bottom-left origin |
+| `viewer.views.slice_2d.range_mode` | `auto` | Preferred color-range preset: `auto` for Full, `quart` for 2%-98% or Q1-Q3, or `fixed` for saved custom bounds |
+| `viewer.views.slice_2d.quartile_range` | `q1_q3` | Preferred span when `range_mode` is `quart`: `q1_q3` or `p2_p98` |
 | `viewer.views.slice_2d.colorbar_range_drag` | `true` | Show draggable colorbar range handles; set `false` to hide them |
 | `viewer.spectral.enabled` | `true` | Automatically add virtual derived RGB and normalized-difference entries for supported spectral cubes with a leading wavelength coordinate, grouping compatible cubes into cross-cube products |
 | `viewer.spectral.normalized_difference` | `true` | Add a virtual normalized-difference entry when the configured NIR and red bands match, including across compatible cubes |
@@ -239,17 +241,24 @@ normal display point budgets. See
 [Virtual derived datasets](methodologies.md#virtual-derived-datasets) for the
 matching rules, limitations, and on-demand evaluation policy.
 
-The colorbar range selector shared by the 2D slice, 3D projection, flat map, and
-globe for scalar datasets uses `viewer.views.slice_2d.range_mode` (`auto`, `quart`,
-or `fixed`) and the stored custom bounds in `value_min` and `value_max`. `quart`
-reuses the same whole-dataset statistics as the Statistics tab and may be
-approximate for large datasets; `fixed` uses the configured custom numeric
-bounds. Mode choices are local to each view and reset to **Auto** when the
-selected dataset changes, is reloaded, or is cleared. Dragging colorbar handles
-is controlled by `viewer.views.slice_2d.colorbar_range_drag`. Virtual RGB
-composites omit the scalar colorbar and use the per-channel percentile stretch;
-their 2D slice shares the Adaptive/Fixed resolution bubble with scalar slices.
-See [Methodologies](methodologies.md).
+The colorbar control shared by the 2D slice, 3D projection, flat map, and globe
+for scalar datasets has a preferred-range button plus **Custom**. The first
+button shows the preferred **Full**, **2%-98%**, or **Q1-Q3** preset and applies
+it when clicked; hovering opens a popup where the preference can be changed.
+Selecting a popup option applies it immediately and stores the preference in
+`viewer.views.slice_2d.range_mode` (`auto` for Full or `quart` for the quantile
+presets) and `viewer.views.slice_2d.quartile_range` (`p2_p98` or `q1_q3`).
+`2%-98%` and `Q1-Q3` reuse the same whole-dataset statistics sample as the
+Statistics and Distribution tabs and may be approximate for large datasets.
+The legacy `fixed` mode and the stored custom bounds in `value_min` and
+`value_max` remain accepted for configured Custom ranges. Active ranges are
+local to each view and reset to the automatic **Full** range when the selected
+dataset changes, is reloaded, or is cleared; the saved preferred preset remains
+available from the first button. Dragging colorbar handles is controlled by
+`viewer.views.slice_2d.colorbar_range_drag`. Virtual RGB composites omit the
+scalar colorbar and use the per-channel percentile stretch; their 2D slice
+shares the Adaptive/Fixed resolution bubble with scalar slices. See
+[Methodologies](methodologies.md).
 
 3D ticks use a constant inward screen-space length, controlled by
 `viewer.views.spatial_3d.axis_tick_length`. Tick labels stay immediately on the

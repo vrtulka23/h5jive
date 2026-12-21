@@ -45,24 +45,40 @@ applies it to both datasets.
 
 The **Linear** / **Log** selector above the legend or colorbar changes the value
 scale. Logarithmic mode uses positive finite values. Changing the scale resets
-the color range to **Auto** for the newly selected scale.
+the active color range to the automatic **Full** range for the newly selected
+scale.
 
 ### Color ranges
 
 In the 2D slice, 3D projection, flat map, globe, and Dataset value comparison
-plugin, choose **Auto**, **Quart**, or **Custom** above the colorbar:
+plugin, two controls sit above the colorbar. The first button shows the
+preferred range and applies it immediately when clicked; hovering opens a
+popup that lets you choose another preferred range. The second button,
+**Custom**, opens a compact editor for exact **Vmin** and **Vmax** values.
 
-- **Auto** uses the data-derived range.
-- **Quart** uses whole-dataset Q1-Q3 quartiles from the shared statistics
-  calculation. Large datasets may use approximate quartiles.
-- **Custom** opens a compact editor for exact **Vmin** and **Vmax** values.
+- **Full** uses the data-derived range.
+- **2%-98%** uses the whole-dataset 2nd and 98th percentiles from the shared
+  statistics sample.
+- **Q1-Q3** uses whole-dataset first and third quartiles from the same shared
+  calculation. Large datasets may use approximate percentiles.
+- **Custom** uses exact numeric limits and is also activated by dragging a
+  colorbar handle.
+
+Choosing **Full**, **2%-98%**, or **Q1-Q3** from the hover popup applies it
+immediately and saves it as the shared preferred range. The saved preference
+is written to `settings/user/overrides.dip` as
+`viewer.views.slice_2d.range_mode` (`auto` or `quart`) plus
+`viewer.views.slice_2d.quartile_range` (`q1_q3` or `p2_p98`). A normal click on
+the first button always applies the saved preference; it does not cycle through
+the options.
 
 Clicking the upper or lower numeric limit beside the colorbar opens the same
-editor; **Apply** or Enter commits, **Auto** returns to the automatic range,
-and Esc or clicking outside closes without applying changes. This works even
-when the colorbar drag handles are hidden. Dragging a handle also sets a custom
-range and stretches the colormap between the handles, so values outside clamp
-to the endpoint colors and features inside gain contrast.
+editor; **Apply** or Enter commits, **Auto** returns the active range to the
+automatic **Full** range, and Esc or clicking outside closes without applying
+changes. This works even when the colorbar drag handles are hidden. Dragging a
+handle also sets a custom range and stretches the colormap between the handles,
+so values outside clamp to the endpoint colors and features inside gain
+contrast.
 
 A finite dataset whose values are all equal keeps its colorbar: in Linear and
 (for positive values) Log it is drawn as a solid middle-color swatch with one
@@ -70,7 +86,8 @@ exact value label. Missing-value messages appear only when there are no finite
 values, or no positive finite values in Log. Opening Custom on a constant range
 seeds centered `Vmin`/`Vmax` bounds around that value. Changing the selected
 dataset, reloading it, or clearing the selection resets every graphical colorbar
-to **Auto**.
+to the automatic **Full** range while keeping the saved preferred range for the
+first button.
 
 ### Resolution
 
@@ -221,8 +238,8 @@ Large arrays first show a sampled overview; visible zoom tiles load in the
 background. Automatic colors use the overview range for these arrays, avoiding
 a second full-plane read.
 
-The **Linear** / **Log** selector and **Auto** / **Quart** / **Custom** controls
-follow [Shared figure controls](#shared-figure-controls). Set
+The **Linear** / **Log** selector and shared color-range controls follow
+[Shared figure controls](#shared-figure-controls). Set
 `viewer.views.slice_2d.colorbar_range_drag` to `false` to hide the colorbar
 handles.
 
@@ -313,7 +330,7 @@ direction for statistics and aggregated quantities; mixing forward and backward
 pixels can bias means and counts.
 
 **Data opacity** lets the Earth image show through the observations. The
-**Linear** / **Log** and **Auto** / **Quart** / **Custom** controls follow
+**Linear** / **Log** and shared color-range controls follow
 [Shared figure controls](#shared-figure-controls). Press **Update** to apply
 color, opacity, PICS visibility, and the selected leading-axis slice (and, for
 4D data, the pinned fourth-axis channel).
@@ -343,9 +360,9 @@ viewport border. This keeps labels on the visible curvature for both top/bottom
 and left/right clipping. Grid lines outside the visible viewport are not labeled. Pixel-style buttons
 apply immediately; color, opacity, PICS, and data controls apply when **Update**
 is clicked. Observation colors follow the active **Appearance > Data colors**
-profile. The **Linear** / **Log** and **Auto** / **Quart** / **Custom** controls
-follow [Shared figure controls](#shared-figure-controls). Scan-direction buttons
-work as on the [world map](#world-map).
+profile. The **Linear** / **Log** and shared color-range controls follow
+[Shared figure controls](#shared-figure-controls). Scan-direction buttons work
+as on the [world map](#world-map).
 
 When the dataset has a satellite mapping in DIPL—as the bundled GOME-2 example
 and Sentinel-5P TROPOMI products do—a compact **Satellite swath** bubble appears

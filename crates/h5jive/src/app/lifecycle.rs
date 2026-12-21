@@ -37,6 +37,21 @@ impl App {
         self.pane.geo.globe_colorbar.reset_to_auto();
     }
 
+    pub(super) fn handle_colorbar_interaction(&mut self, interaction: ColorbarInteraction) {
+        if let Some(preference) = interaction.preferred_range {
+            self.apply_colorbar_preference(preference);
+        }
+    }
+
+    pub(super) fn apply_colorbar_preference(&mut self, preference: PreferredColorRange) {
+        if let Err(error) = self.settings.set_colorbar_preferred_range(preference) {
+            self.show_notice(
+                NoticeKind::Error,
+                format!("Could not save preferred color range: {error}"),
+            );
+        }
+    }
+
     /// Clear metadata derived from the currently selected file entry.
     pub(super) fn clear_selection_details(&mut self) {
         self.dataset.details_default_pending = true;

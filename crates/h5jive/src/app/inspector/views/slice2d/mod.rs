@@ -302,16 +302,16 @@ impl App {
         let large_plane = native_cells > max_cells;
         let log_scale = self.pane.heatmap.log_scale;
         let wants_quartiles = self.pane.heatmap.colorbar.wants_quartiles(&self.settings);
-        let quartile_range = if wants_quartiles {
-            self.poll_statistics_quartiles(selection)
+        let quantile_ranges = if wants_quartiles {
+            self.poll_statistics_quantile_ranges(selection)
         } else {
-            None
+            QuantileRanges::default()
         };
         let automatic =
             self.pane
                 .heatmap
                 .colorbar
-                .needs_auto_range(&self.settings, quartile_range, log_scale);
+                .needs_auto_range(&self.settings, quantile_ranges, log_scale);
         if large_plane {
             self.pane.heatmap.range_job.cancel();
         } else {
@@ -353,7 +353,7 @@ impl App {
         let mut resolved = self.pane.heatmap.colorbar.resolve(
             &self.settings,
             auto_range,
-            quartile_range,
+            quantile_ranges,
             log_scale,
         );
         let mut display_range = resolved.range;
@@ -999,7 +999,7 @@ impl App {
             exporting,
         );
         self.pane.figure_legend_rect = Some(legend.export_rect);
-        draw_colorbar(
+        let interaction = draw_colorbar(
             ui,
             ColorbarDrawContext {
                 id: "heatmap",
@@ -1013,6 +1013,7 @@ impl App {
                 presentation: ColorbarPresentation::from_settings(&self.settings, !exporting),
             },
         );
+        self.handle_colorbar_interaction(interaction);
         ui.dummy([legend_width, available[1] - 2.0]);
         let x_span = (limits.X.Max - limits.X.Min).max(1.0);
         let y_span = (limits.Y.Max - limits.Y.Min).max(1.0);

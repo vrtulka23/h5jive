@@ -121,6 +121,64 @@ impl ColorRangePreference {
         }
     }
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum QuartileRangePreference {
+    Quartiles,
+    Percentiles2To98,
+}
+
+impl QuartileRangePreference {
+    pub(super) fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "q1_q3" => Some(Self::Quartiles),
+            "p2_p98" => Some(Self::Percentiles2To98),
+            _ => None,
+        }
+    }
+
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            Self::Quartiles => "q1_q3",
+            Self::Percentiles2To98 => "p2_p98",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PreferredColorRange {
+    Full,
+    Percentiles2To98,
+    Quartiles,
+}
+
+impl PreferredColorRange {
+    pub(super) const ALL: [Self; 3] = [Self::Full, Self::Percentiles2To98, Self::Quartiles];
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Full => "Full",
+            Self::Percentiles2To98 => "2%-98%",
+            Self::Quartiles => "Q1-Q3",
+        }
+    }
+
+    pub(super) fn range_mode_key(self) -> &'static str {
+        match self {
+            Self::Full => "auto",
+            Self::Percentiles2To98 | Self::Quartiles => "quart",
+        }
+    }
+
+    pub(super) fn quartile_range(self) -> Option<QuartileRangePreference> {
+        match self {
+            Self::Full => None,
+            Self::Percentiles2To98 => Some(QuartileRangePreference::Percentiles2To98),
+            Self::Quartiles => Some(QuartileRangePreference::Quartiles),
+        }
+    }
+}
+
 impl ViewMode {
     pub(super) const ALL: [Self; 7] = [
         Self::Spatial3d,
@@ -1409,6 +1467,7 @@ pub(super) struct Settings {
     pub(super) heatmap_cell_size: f32,
     pub(super) heatmap_invert_row_axis: bool,
     pub(super) heatmap_range_preference: ColorRangePreference,
+    pub(super) heatmap_quartile_preference: QuartileRangePreference,
     pub(super) heatmap_value_min: f64,
     pub(super) heatmap_value_max: f64,
     pub(super) colorbar_range_drag: bool,
@@ -1880,6 +1939,9 @@ impl Settings {
         let heatmap_range_preference =
             ColorRangePreference::from_key(&values.string("views.slice_2d.range_mode")?)
                 .expect("DIPL validates viewer.views.slice_2d.range_mode");
+        let heatmap_quartile_preference =
+            QuartileRangePreference::from_key(&values.string("views.slice_2d.quartile_range")?)
+                .expect("DIPL validates viewer.views.slice_2d.quartile_range");
         let colorbar_range_drag = values.boolean("views.slice_2d.colorbar_range_drag")?;
         let sidebar_min_width = values.pixels("layout.sidebar_min_width")?;
         let sidebar_max_width = values.pixels("layout.sidebar_max_width")?;
@@ -2040,6 +2102,7 @@ impl Settings {
             heatmap_cell_size: values.pixels("views.slice_2d.cell_size")?,
             spectral: read_spectral_settings(&dip, &values)?,
             heatmap_range_preference,
+            heatmap_quartile_preference,
             heatmap_value_min,
             heatmap_value_max,
             colorbar_range_drag,
@@ -2179,6 +2242,38 @@ impl Settings {
     pub(super) fn set_globe_satellite_loop(&mut self, enabled: bool) -> std::io::Result<()> {
         write_globe_satellite_loop_override(&self.user_override_path, enabled)?;
         self.globe_satellite_loop = enabled;
+        Ok(())
+    }
+
+    pub(super) fn colorbar_preferred_range(&self) -> PreferredColorRange {
+        match self.heatmap_range_preference {
+            ColorRangePreference::Auto | ColorRangePreference::Fixed => PreferredColorRange::Full,
+            ColorRangePreference::Quartile => match self.heatmap_quartile_preference {
+                QuartileRangePreference::Quartiles => PreferredColorRange::Quartiles,
+                QuartileRangePreference::Percentiles2To98 => PreferredColorRange::Percentiles2To98,
+            },
+        }
+    }
+
+    pub(super) fn set_colorbar_preferred_range(
+        &mut self,
+        preference: PreferredColorRange,
+    ) -> std::io::Result<()> {
+        let quartile_range = preference.quartile_range();
+        write_color_range_preference_override(
+            &self.user_override_path,
+            preference.range_mode_key(),
+            quartile_range.map(QuartileRangePreference::key),
+        )?;
+        self.heatmap_range_preference = match preference {
+            PreferredColorRange::Full => ColorRangePreference::Auto,
+            PreferredColorRange::Percentiles2To98 | PreferredColorRange::Quartiles => {
+                ColorRangePreference::Quartile
+            }
+        };
+        if let Some(quartile_range) = quartile_range {
+            self.heatmap_quartile_preference = quartile_range;
+        }
         Ok(())
     }
 
@@ -3107,6 +3202,89 @@ mod package_tests {
     }
 
     #[test]
+    fn color_range_choice_persists_preferred_mode_and_quartile_span() {
+        let path = std::env::temp_dir().join(format!(
+            "h5jive-color-range-overrides-{}-{}.dip",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::write(
+            &path,
+            "# keep this\nviewer.appearance.profile = \"dark\"\nviewer.views.slice_2d.range_mode = \"auto\"\n",
+        )
+        .unwrap();
+        let mut settings = super::Settings::load().unwrap();
+        settings.user_override_path = path.clone();
+
+        settings
+            .set_colorbar_preferred_range(super::PreferredColorRange::Percentiles2To98)
+            .unwrap();
+        assert_eq!(
+            settings.heatmap_range_preference,
+            super::ColorRangePreference::Quartile
+        );
+        assert_eq!(
+            settings.heatmap_quartile_preference,
+            super::QuartileRangePreference::Percentiles2To98
+        );
+        assert_eq!(
+            settings.colorbar_preferred_range(),
+            super::PreferredColorRange::Percentiles2To98
+        );
+        let result = std::fs::read_to_string(&path).unwrap();
+        assert!(result.contains("# keep this"));
+        assert!(result.contains("viewer.appearance.profile = \"dark\""));
+        assert_eq!(
+            result
+                .matches("viewer.views.slice_2d.range_mode = \"quart\"")
+                .count(),
+            1
+        );
+        assert_eq!(
+            result
+                .matches("viewer.views.slice_2d.quartile_range = \"p2_p98\"")
+                .count(),
+            1
+        );
+
+        settings
+            .set_colorbar_preferred_range(super::PreferredColorRange::Quartiles)
+            .unwrap();
+        let result = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            result
+                .matches("viewer.views.slice_2d.quartile_range = \"q1_q3\"")
+                .count(),
+            1
+        );
+        assert!(!result.contains("viewer.views.slice_2d.quartile_range = \"p2_p98\""));
+
+        settings
+            .set_colorbar_preferred_range(super::PreferredColorRange::Full)
+            .unwrap();
+        assert_eq!(
+            settings.heatmap_range_preference,
+            super::ColorRangePreference::Auto
+        );
+        assert_eq!(
+            settings.colorbar_preferred_range(),
+            super::PreferredColorRange::Full
+        );
+        let result = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            result
+                .matches("viewer.views.slice_2d.range_mode = \"auto\"")
+                .count(),
+            1
+        );
+        assert!(result.contains("viewer.views.slice_2d.quartile_range = \"q1_q3\""));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn earth_background_selection_override_preserves_other_dipl_overrides() {
         let path = std::env::temp_dir().join(format!(
             "h5jive-earth-background-overrides-{}-{}.dip",
@@ -3237,7 +3415,7 @@ mod package_tests {
 
     #[test]
     fn colorbar_range_mode_accepts_quart_via_dipl() {
-        use super::{ColorRangePreference, ViewerValues};
+        use super::{ColorRangePreference, QuartileRangePreference, ViewerValues};
         use scinumtools3::Project;
 
         let runtime =
@@ -3245,13 +3423,21 @@ mod package_tests {
         let mut project = Project::new().unwrap();
         project.add_project(&runtime).unwrap();
         project
-            .add_override("viewer.views.slice_2d.range_mode = \"quart\"\n")
+            .add_override(
+                "viewer.views.slice_2d.range_mode = \"quart\"\nviewer.views.slice_2d.quartile_range = \"p2_p98\"\n",
+            )
             .unwrap();
         project.parse().unwrap();
         let values = ViewerValues(&project);
         assert_eq!(
             ColorRangePreference::from_key(&values.string("views.slice_2d.range_mode").unwrap()),
             Some(ColorRangePreference::Quartile)
+        );
+        assert_eq!(
+            QuartileRangePreference::from_key(
+                &values.string("views.slice_2d.quartile_range").unwrap()
+            ),
+            Some(QuartileRangePreference::Percentiles2To98)
         );
     }
 

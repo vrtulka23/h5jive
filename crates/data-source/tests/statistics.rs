@@ -137,6 +137,8 @@ fn exact_quartiles_outlier_and_group_attribute() {
     assert_eq!(statistics.median, Some(2.0));
     assert_eq!(statistics.first_quartile, Some(2.0));
     assert_eq!(statistics.third_quartile, Some(3.0));
+    assert!((statistics.lower_2_percentile.unwrap() - 1.08).abs() < 1e-10);
+    assert!((statistics.upper_98_percentile.unwrap() - 92.24).abs() < 1e-10);
     assert_eq!(statistics.mean, Some(21.6));
     assert!((statistics.variance.unwrap() - 1537.04).abs() < 1e-10);
     assert!((statistics.standard_deviation.unwrap() - 1537.04_f64.sqrt()).abs() < 1e-10);

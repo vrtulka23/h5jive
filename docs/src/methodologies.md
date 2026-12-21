@@ -1225,69 +1225,80 @@ matches that midpoint; this padding does not change the reported range, labels,
 samples, or statistics. Missing data still show `No finite values`, and
 nonpositive data in Log still show `No positive finite values`.
 
-The Dataset value comparison plugin uses the same vertical colorbar and range
-modes. Its **Auto** range is symmetric around zero for **Left − Right**, the
-finite comparison range for **Left ÷ Right**, and the positive finite range on
-a Logarithmic scale; only ordinary finite comparison results contribute.
-**Quart** uses Q1 and Q3 calculated from finite comparison results in the
-preview worker rather than the Statistics tab cache, with the same fallback
-when the interval is unavailable or unusable. The colorbar and value badge use
-the left dataset's units for **Left − Right** only when both inputs share
-them; **Left ÷ Right** is dimensionless. The switch button beside the dataset
-selectors exchanges the Left and Right inputs, so the displayed operation
-direction and primary metadata change with them.
+The Dataset value comparison plugin uses the same vertical colorbar, preferred
+range button, hover preference popup, and Custom editor. Its **Full** range is
+symmetric around zero for **Left − Right**, the finite comparison range for
+**Left ÷ Right**, and the positive finite range on a Logarithmic scale; only
+ordinary finite comparison results contribute. **2%-98%** uses the 2nd and
+98th percentiles and **Q1-Q3** uses the first and third quartiles, all
+calculated from finite comparison results in the preview worker rather than
+the Statistics tab cache. Both quantile presets fall back temporarily to the
+automatic Full range when the interval is unavailable, not strictly
+increasing, or unusable on the selected scale. Selecting a popup option applies
+it immediately and saves the shared preference for the inspector and plugin.
+The colorbar and value badge use the left dataset's units for **Left − Right**
+only when both inputs share them; **Left ÷ Right** is dimensionless. The switch
+button beside the dataset selectors exchanges the Left and Right inputs, so
+the displayed operation direction and primary metadata change with them.
 
 In the inspector 2D slice, 3D projection, world-map, and globe views for scalar
-datasets, the vertical colorbar sets the display range through three mutually
-exclusive modes above it: **Auto**,
-**Quart**, and **Custom**. **Auto** uses the data-derived range, including the
-2D overview scan when needed; finite constant ranges remain valid as described
-above. **Quart** uses the whole-dataset first and third
-quartiles (Q1 and Q3) from the same one-pass statistics analysis used by the
-Statistics and Distribution tabs, reusing that cached analysis instead of
-reloading it separately. Quartiles describe the entire selected dataset rather
-than the current 2D slice, visible map window, or 3D crop; for large datasets
-they can be estimated from the bounded statistics sample in the same way as
-the Statistics tab. If Q1/Q3 are pending, missing, not strictly increasing
-(including a constant Q1/Q3 interval), or nonpositive on a logarithmic scale,
-**Quart** falls back temporarily to the automatic range; on a truly constant
-dataset that fallback is the same constant automatic range. **Custom** opens
-the exact `Vmin`/`Vmax` popover and is also
-selected as soon as either colorbar handle is dragged. In custom mode the
-active colormap stretches between the handles so values inside that interval
-use the full color scale; values outside it clamp to the endpoint colors.
-Linear handles move in equal value increments and logarithmic handles move in
-geometric increments over positive finite values. Handles cannot cross and keep
-a small visual separation. The mode selector uses the same control spacing as
-the other plot controls, leaving padding above the bar and its Vmax label, and
-the bar and Vmin label align to the bottom of the figure in every view,
-including 3D. Switching **Linear** / **Log** resets the mode to
-**Auto** for the selected scale. The mode selector and handles are
-interactive-only and are omitted from exported figures, which retain the
-active range. Dragging defaults to enabled through
+datasets, the vertical colorbar uses a preferred-range button plus **Custom**.
+The first button displays the saved preference among **Full**, **2%-98%**, and
+**Q1-Q3** and applies that preference when clicked without cycling. Hovering
+opens a popup that lists the three options; choosing one applies it immediately
+and persists the shared preference. **Full** uses the data-derived range,
+including the 2D overview scan when needed; finite constant ranges remain valid
+as described above. **2%-98%** uses the whole-dataset 2nd and 98th percentiles
+and **Q1-Q3** uses the whole-dataset first and third quartiles (Q1 and Q3) from
+the same one-pass statistics analysis used by the Statistics and Distribution
+tabs, reusing that cached bounded sample instead of reloading it separately.
+Both quantile presets describe the entire selected dataset rather than the
+current 2D slice, visible map window, or 3D crop; for large datasets they can
+be estimated from the bounded statistics sample in the same way as the
+Statistics tab. If the selected interval is pending, missing, not strictly
+increasing (including a constant Q1/Q3 or 2%-98% interval), or nonpositive on a
+logarithmic scale, it falls back temporarily to the automatic Full range; on a
+truly constant dataset that fallback is the same constant automatic range.
+**Custom** opens the exact `Vmin`/`Vmax` popover and is also selected as soon as
+either colorbar handle is dragged. In custom mode the active colormap stretches
+between the handles so values inside that interval use the full color scale;
+values outside it clamp to the endpoint colors. Linear handles move in equal
+value increments and logarithmic handles move in geometric increments over
+positive finite values. Handles cannot cross and keep a small visual
+separation. The range controls use the same control spacing as the other plot
+controls, leaving padding above the bar and its Vmax label, and the bar and Vmin
+label align to the bottom of the figure in every view, including 3D. Switching
+**Linear** / **Log** resets the active range to automatic **Full** for the
+selected scale while keeping the saved preference. The range controls and
+handles are interactive-only and are omitted from exported figures, which
+retain the active range. Dragging defaults to enabled through
 `viewer.views.slice_2d.colorbar_range_drag` and can be disabled to hide the
-handles. The DIPL preference `viewer.views.slice_2d.range_mode` accepts `auto`,
-`quart`, or `fixed` (stored custom limits from `value_min` and `value_max`) for
-the shared colorbar preference. Clicking the upper or lower numeric limit
-beside the colorbar opens a transient popover with exact `Vmin` and `Vmax`
-text fields; **Apply** or Enter commits a custom range, **Auto** restores the
-automatic range, and Esc or clicking outside dismisses it without applying
-changes. Entered limits must be finite with `Vmin` below `Vmax` (and positive
-on logarithmic scales); invalid text is reported inline without changing the
+handles. The shared preference is stored in
+`viewer.views.slice_2d.range_mode` (`auto` for Full or `quart` for 2%-98% and
+Q1-Q3; legacy `fixed` remains accepted with stored custom limits from
+`value_min` and `value_max`) and `viewer.views.slice_2d.quartile_range` (`q1_q3`
+by default or `p2_p98`). Clicking the upper or lower numeric limit beside the
+colorbar opens a transient popover with exact `Vmin` and `Vmax` text fields;
+**Apply** or Enter commits a custom range, **Auto** restores the automatic Full
+range, and Esc or clicking outside dismisses it without applying changes.
+Entered limits must be finite with `Vmin` below `Vmax` (and positive on
+logarithmic scales); invalid text is reported inline without changing the
 range. Opening Custom or its limit editor from a constant range seeds centered
 linear or geometric bounds around the constant value, since `Vmin` and `Vmax`
-must still differ. The popover occupies no permanent panel space and stays available when
-the drag handles are hidden. Changing the selected dataset, reloading it, or
-clearing the selection returns every graphical colorbar to **Auto** and
-discards custom `Vmin`/`Vmax` values. Colorbar range modes, clamp colors, and
+must still differ. The popover occupies no permanent panel space and stays
+available when the drag handles are hidden. Changing the selected dataset,
+reloading it, or clearing the selection returns every active graphical
+colorbar to automatic **Full** and clears active custom bounds while preserving
+the saved preferred preset. Colorbar range presets, clamp colors, and
 logarithmic spacing affect presentation only; they do not change source
 samples, masks, or derived statistics. Statistics collection and caching are
-shared in `app/inspector/jobs.rs` and `app/view_state.rs`; colorbar rendering is
-in `app/inspector/views/colorbar.rs`. Constant range normalization and midpoint
-color mapping are shared in `core/data_toolkit.rs`, with heatmap scale
-normalization in `app/shell/ui/plot.rs` and volume scaling in
-`rendering/volume.rs`. Comparison-specific auto ranges, preview quartiles, and
-result units are in `plugins/value_comparison.rs`.
+shared in `app/inspector/jobs.rs` and `app/view_state.rs`; whole-dataset
+percentiles and quartiles are computed in `crates/data-source/src/statistics.rs`;
+colorbar rendering is in `app/inspector/views/colorbar.rs`. Constant range
+normalization and midpoint color mapping are shared in `core/data_toolkit.rs`,
+with heatmap scale normalization in `app/shell/ui/plot.rs` and volume scaling
+in `rendering/volume.rs`. Comparison-specific auto ranges, preview quantile
+ranges, and result units are in `plugins/value_comparison.rs`.
 
 ## Figure export
 

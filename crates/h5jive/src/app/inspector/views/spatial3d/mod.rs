@@ -564,17 +564,17 @@ impl App {
             |text| ui.calc_text_size(text),
         );
         let log_scale = !is_rgb && self.pane.volume.log_scale;
-        let quartile_range = if !is_rgb && self.pane.volume.colorbar.wants_quartiles(&self.settings)
-        {
-            self.poll_statistics_quartiles(selection)
-        } else {
-            None
-        };
+        let quantile_ranges =
+            if !is_rgb && self.pane.volume.colorbar.wants_quartiles(&self.settings) {
+                self.poll_statistics_quantile_ranges(selection)
+            } else {
+                QuantileRanges::default()
+            };
         let mut resolved =
             self.pane
                 .volume
                 .colorbar
-                .resolve(&self.settings, None, quartile_range, log_scale);
+                .resolve(&self.settings, None, quantile_ranges, log_scale);
         let mut render_status = None;
         let mut hover_hit = None;
         let mut layers = self
@@ -626,7 +626,7 @@ impl App {
                     resolved = self.pane.volume.colorbar.resolve(
                         &self.settings,
                         auto_range,
-                        quartile_range,
+                        quantile_ranges,
                         log_scale,
                     );
                     resolved.range
@@ -824,7 +824,7 @@ impl App {
             self.pane.figure_legend_rect = None;
         } else {
             self.pane.figure_legend_rect = Some(legend.export_rect);
-            let range_changed = draw_colorbar(
+            let interaction = draw_colorbar(
                 ui,
                 ColorbarDrawContext {
                     id: "volume",
@@ -838,7 +838,8 @@ impl App {
                     presentation: ColorbarPresentation::from_settings(&self.settings, !exporting),
                 },
             );
-            if range_changed || self.pane.volume.colorbar.is_dragging() {
+            self.handle_colorbar_interaction(interaction);
+            if interaction.range_changed || self.pane.volume.colorbar.is_dragging() {
                 self.pane.volume.navigation_at = Some(Instant::now());
             }
         }

@@ -712,9 +712,9 @@ pub(super) fn draw_geo_figure_legend(
     logarithmic: &mut bool,
     exporting: bool,
     settings: &Settings,
-) -> bool {
+) -> ColorbarInteraction {
     if rgb {
-        return false;
+        return ColorbarInteraction::default();
     }
     draw_colorbar(
         ui,

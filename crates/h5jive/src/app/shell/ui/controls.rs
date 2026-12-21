@@ -229,7 +229,6 @@ pub(crate) fn draw_visibility_navigation(
 }
 
 pub(crate) const COLOR_SCALE_LABELS: [&str; 2] = ["Linear", "Log"];
-pub(crate) const COLOR_RANGE_LABELS: [&str; 3] = ["Auto", "Quart", "Custom"];
 pub(crate) const COLOR_SCALE_TOGGLE_GAP: f32 = PLOT_CONTROL_GAP;
 pub(crate) const COLOR_SCALE_TOGGLE_HEIGHT: f32 = PLOT_BUTTON_HEIGHT;
 
@@ -262,30 +261,6 @@ pub(crate) fn draw_color_scale_toggle(
     } else {
         false
     }
-}
-
-pub(crate) fn draw_color_range_toggle(
-    ui: &Ui,
-    id: &str,
-    origin: [f32; 2],
-    width: f32,
-    selected: usize,
-    tutorial_tips: bool,
-) -> Option<usize> {
-    draw_segmented_toggle(
-        ui,
-        id,
-        origin,
-        width,
-        selected,
-        COLOR_RANGE_LABELS,
-        [
-            "Use the automatic data range.",
-            "Use the dataset's Q1-Q3 quartiles.",
-            "Open the exact Vmin/Vmax editor for a custom range.",
-        ],
-        tutorial_tips,
-    )
 }
 
 pub(crate) fn draw_update_button(ui: &Ui, settings: &Settings, pending: bool) -> bool {

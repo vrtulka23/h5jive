@@ -37,7 +37,7 @@ struct Preview {
     finite_counts: [usize; 3],
     special_counts: [usize; 4],
     ranges: ColorRanges,
-    quartile_range: Option<(f64, f64)>,
+    quantiles: QuantileRanges,
     invalid: usize,
     left_label: DatasetLabelMetadata,
     right_label: DatasetLabelMetadata,
@@ -379,23 +379,26 @@ fn coordinate_percentile(sorted: &[f64], fraction: f64) -> f64 {
     }
 }
 
-fn comparison_quartile_range(
-    values: &[f64],
-    specials: &[Option<SpecialValue>],
-) -> Option<(f64, f64)> {
+fn comparison_quantile_ranges(values: &[f64], specials: &[Option<SpecialValue>]) -> QuantileRanges {
     let mut finite = values
         .iter()
         .zip(specials)
         .filter_map(|(&value, &special)| (special.is_none() && value.is_finite()).then_some(value))
         .collect::<Vec<_>>();
     if finite.is_empty() {
-        return None;
+        return QuantileRanges::default();
     }
     finite.sort_by(f64::total_cmp);
-    Some((
-        coordinate_percentile(&finite, 0.25),
-        coordinate_percentile(&finite, 0.75),
-    ))
+    QuantileRanges {
+        quartiles: Some((
+            coordinate_percentile(&finite, 0.25),
+            coordinate_percentile(&finite, 0.75),
+        )),
+        percentiles: Some((
+            coordinate_percentile(&finite, 0.02),
+            coordinate_percentile(&finite, 0.98),
+        )),
+    }
 }
 
 fn comparison_auto_range(
@@ -578,7 +581,7 @@ fn load_preview(
             ranges.add_finite(value);
         }
     }
-    let quartile_range = comparison_quartile_range(&values, &specials);
+    let quantiles = comparison_quantile_ranges(&values, &specials);
     let replacement = ranges.select(false).map_or(0.0, |(min, _)| min);
     let mut plotted = Vec::with_capacity(values.len());
     for row in (0..key.grid[0]).rev() {
@@ -609,7 +612,7 @@ fn load_preview(
         finite_counts,
         special_counts,
         ranges,
-        quartile_range,
+        quantiles,
         invalid,
         left_label,
         right_label,
@@ -646,7 +649,7 @@ pub(super) fn draw_help_details(ui: &Ui, palette: &Palette) {
     help_paragraph(
         ui,
         palette,
-        "Select two dimensions for the 2D view and pin an index for every remaining dimension. The plot uses the primary dataset's coordinate axes, coordinate values, long name, and units. The buttons beside the heatmap show or hide positive, zero, and negative results and special classes; their counts describe cells in the sampled preview. Zoom controls adjust the visible region. Linear or Log sets the value spacing, and Auto, Quart, or Custom sets the color range: Auto uses the finite comparison result, Quart uses the preview Q1-Q3 values, and Custom opens the Vmin/Vmax editor. Physical or Stored appears when either selected dataset uses CF packing.",
+        "Select two dimensions for the 2D view and pin an index for every remaining dimension. The plot uses the primary dataset's coordinate axes, coordinate values, long name, and units. The buttons beside the heatmap show or hide positive, zero, and negative results and special classes; their counts describe cells in the sampled preview. Zoom controls adjust the visible region. Linear or Log sets the value spacing. The first color-range button shows the preferred Full, 2%-98%, or Q1-Q3 range and applies it when clicked; hover over it to choose another preferred range from a popup, which applies it immediately and saves the shared preference. Full uses the finite comparison result, 2%-98% and Q1-Q3 use the preview percentiles, and Custom opens the Vmin/Vmax editor. Physical or Stored appears when either selected dataset uses CF packing.",
     );
 }
 
@@ -795,7 +798,7 @@ fn draw_preview(
     tick_view: &mut Option<(PreviewKey, [f64; 4])>,
     nav_override: &mut Option<(PreviewKey, [f64; 4])>,
     tutorial_tips: bool,
-) {
+) -> ColorbarInteraction {
     let palette = &settings.palette;
     let rows = key.slice.rows(&key.left.shape);
     let columns = key.slice.columns(&key.left.shape);
@@ -810,7 +813,7 @@ fn draw_preview(
             palette,
             "Enlarge the plugin panel to show the comparison heatmap.",
         );
-        return;
+        return ColorbarInteraction::default();
     }
     let panel_origin = ui.cursor_screen_pos();
     let full_limits = [0.0, columns as f64, 0.0, rows as f64];
@@ -873,7 +876,7 @@ fn draw_preview(
         .filter(|(cached, _)| cached == key)
         .map(|(_, limits)| *limits);
     let auto_range = comparison_auto_range(preview, key.operation, *log_scale);
-    let mut resolved = colorbar.resolve(settings, auto_range, preview.quartile_range, *log_scale);
+    let mut resolved = colorbar.resolve(settings, auto_range, preview.quantiles, *log_scale);
     let plot_range = resolved.range.unwrap_or((0.0, 1.0));
     let plot_log_scale = *log_scale;
     let value_name = preview.left_label.value_name(settings).to_owned();
@@ -1088,7 +1091,7 @@ fn draw_preview(
     }
     let bar_origin = [legend_origin[0], controls_bottom + PLOT_CONTROL_GAP];
     let bar_height = (plot_height - (bar_origin[1] - legend_origin[1])).max(1.0);
-    draw_colorbar(
+    let interaction = draw_colorbar(
         ui,
         ColorbarDrawContext {
             id: "value_comparison",
@@ -1111,6 +1114,7 @@ fn draw_preview(
     if let Some(next) = next {
         *nav_override = Some((key.clone(), next));
     }
+    interaction
 }
 
 pub(super) fn draw(
@@ -1379,7 +1383,7 @@ pub(super) fn draw(
                 preview.values.len() - preview.invalid,
                 preview.invalid
             ));
-            draw_preview(
+            let interaction = draw_preview(
                 ui,
                 plot_ui,
                 plot_context,
@@ -1397,6 +1401,9 @@ pub(super) fn draw(
                 &mut state.nav_override,
                 context.settings.tutorial_tips,
             );
+            if let Some(preference) = interaction.preferred_range {
+                lab.pending_color_range_preference = Some(preference);
+            }
         }
         Some((_, Err(error))) => inline_error(
             ui,
@@ -1754,17 +1761,21 @@ mod tests {
     }
 
     #[test]
-    fn comparison_auto_quartile_ranges_and_result_units() {
-        assert_eq!(
-            comparison_quartile_range(&[0.0, 1.0, 2.0, 3.0, 4.0, 5.0, -10.0], &[None; 7]),
-            Some((0.5, 3.5))
+    fn comparison_auto_quantile_ranges_and_result_units() {
+        let first = comparison_quantile_ranges(&[0.0, 1.0, 2.0, 3.0, 4.0, 5.0, -10.0], &[None; 7]);
+        assert_eq!(first.quartiles, Some((0.5, 3.5)));
+        assert!((first.percentiles.unwrap().0 - -8.8).abs() < 1e-10);
+        assert!((first.percentiles.unwrap().1 - 4.88).abs() < 1e-10);
+        let second = comparison_quantile_ranges(
+            &[f64::NAN, 1.0, 2.0, 3.0, 4.0],
+            &[Some(SpecialValue::Nan), None, None, None, None],
         );
+        assert_eq!(second.quartiles, Some((1.75, 3.25)));
+        assert!((second.percentiles.unwrap().0 - 1.06).abs() < 1e-10);
+        assert!((second.percentiles.unwrap().1 - 3.94).abs() < 1e-10);
         assert_eq!(
-            comparison_quartile_range(
-                &[f64::NAN, 1.0, 2.0, 3.0, 4.0],
-                &[Some(SpecialValue::Nan), None, None, None, None]
-            ),
-            Some((1.75, 3.25))
+            comparison_quantile_ranges(&[f64::NAN], &[Some(SpecialValue::Nan)]),
+            QuantileRanges::default()
         );
 
         let mut preview = Preview {
@@ -1779,7 +1790,10 @@ mod tests {
                 linear: Some((-2.0, 5.0)),
                 logarithmic: Some((1.0, 4.0)),
             },
-            quartile_range: Some((0.0, 2.0)),
+            quantiles: QuantileRanges {
+                quartiles: Some((0.0, 2.0)),
+                percentiles: Some((1.0, 4.0)),
+            },
             invalid: 0,
             left_label: DatasetLabelMetadata {
                 long_name: None,
@@ -1981,7 +1995,10 @@ mod tests {
                 linear: Some((0.0, 6.5)),
                 logarithmic: Some((6.5, 6.5)),
             },
-            quartile_range: Some((2.0, 5.5)),
+            quantiles: QuantileRanges {
+                quartiles: Some((2.0, 5.5)),
+                percentiles: Some((2.5, 5.0)),
+            },
             invalid: 0,
             left_label: DatasetLabelMetadata {
                 long_name: Some("Temperature".into()),
@@ -2047,7 +2064,10 @@ mod tests {
                 linear: Some((0.0, 6.5)),
                 logarithmic: Some((6.5, 6.5)),
             },
-            quartile_range: Some((2.0, 5.5)),
+            quantiles: QuantileRanges {
+                quartiles: Some((2.0, 5.5)),
+                percentiles: Some((2.5, 5.0)),
+            },
             invalid: 0,
             left_label: DatasetLabelMetadata {
                 long_name: None,

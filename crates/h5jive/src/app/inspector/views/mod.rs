@@ -20,7 +20,8 @@ use dear_app::imgui::Ui;
 
 pub(in crate::app) use color::{continuous_color, registered_data_colormap};
 pub(in crate::app) use colorbar::{
-    draw_colorbar, ColorbarDrawContext, ColorbarPresentation, ColorbarState, ResolvedColorRange,
+    draw_colorbar, ColorbarDrawContext, ColorbarInteraction, ColorbarPresentation, ColorbarState,
+    QuantileRanges, ResolvedColorRange,
 };
 pub(in crate::app) use figure_chrome::{
     draw_figure_badge_surface, draw_value_badge, figure_badge_rect, FigureBadgeCorner,

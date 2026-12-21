@@ -19,6 +19,8 @@ pub struct DatasetStatistics {
     pub median: Option<f64>,
     pub first_quartile: Option<f64>,
     pub third_quartile: Option<f64>,
+    pub lower_2_percentile: Option<f64>,
+    pub upper_98_percentile: Option<f64>,
     pub outliers: u128,
     pub approximate_quartiles: bool,
     pub approximate_outliers: bool,
@@ -148,6 +150,8 @@ fn calculate_with_sample(
         median: None,
         first_quartile: None,
         third_quartile: None,
+        lower_2_percentile: None,
+        upper_98_percentile: None,
         outliers: 0,
         approximate_quartiles: false,
         approximate_outliers: false,
@@ -216,9 +220,13 @@ fn calculate_with_sample(
     let q1 = percentile(&sample, 0.25);
     let q2 = percentile(&sample, 0.5);
     let q3 = percentile(&sample, 0.75);
+    let p2 = percentile(&sample, 0.02);
+    let p98 = percentile(&sample, 0.98);
     result.first_quartile = Some(q1);
     result.median = Some(q2);
     result.third_quartile = Some(q3);
+    result.lower_2_percentile = Some(p2);
+    result.upper_98_percentile = Some(p98);
     if result.valid >= 4 {
         let range = q3 - q1;
         let lower = q1 - 1.5 * range;
