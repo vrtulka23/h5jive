@@ -95,9 +95,6 @@ impl EnmapArchive {
                     io::copy(&mut entry, &mut output).map_err(|error| {
                         DataError(format!("Could not extract {bsq_name}: {error}"))
                     })?;
-                    output.sync_all().map_err(|error| {
-                        DataError(format!("Could not flush EnMAP cache: {error}"))
-                    })?;
                 }
                 let mapped_file = fs::File::open(&cache_path)
                     .map_err(|error| DataError(format!("Could not open EnMAP cache: {error}")))?;

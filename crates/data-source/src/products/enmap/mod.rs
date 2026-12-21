@@ -534,7 +534,10 @@ mod tests {
         fs,
         io::Write as _,
         path::PathBuf,
-        sync::atomic::{AtomicU64, Ordering},
+        sync::{
+            atomic::{AtomicU64, Ordering},
+            Arc,
+        },
     };
     use zip::write::{FileOptions, ZipWriter};
 
@@ -621,6 +624,57 @@ mod tests {
             .iter()
             .all(|value| (4.0..8.0).contains(value)));
         drop(archive);
+        assert!(!workspace_path.exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn file_opens_share_prepared_archive_and_release_workspace() {
+        let dir = temp_test_dir("shared-file");
+        fs::create_dir_all(&dir).unwrap();
+        let zip_path = dir.join("cube.zip");
+        let mut writer = ZipWriter::new(fs::File::create(&zip_path).unwrap());
+        writer
+            .start_file(
+                "cube.hdr",
+                FileOptions::<()>::default().compression_method(zip::CompressionMethod::Deflated),
+            )
+            .unwrap();
+        writer
+            .write_all(
+                b"ENVI\nsamples = 2\nlines = 1\nbands = 1\ndata type = 1\ninterleave = bsq\nbyte order = 0\n",
+            )
+            .unwrap();
+        writer
+            .start_file(
+                "cube.bsq",
+                FileOptions::<()>::default().compression_method(zip::CompressionMethod::Deflated),
+            )
+            .unwrap();
+        writer.write_all(&[4_u8, 5]).unwrap();
+        writer.finish().unwrap();
+
+        let first = crate::File::open(&zip_path).unwrap();
+        let second = crate::File::open_with_options(
+            &zip_path,
+            crate::OpenOptions {
+                spectral: None,
+                max_depth: 1,
+                max_objects: 1,
+            },
+        )
+        .unwrap();
+        let (first_archive, second_archive) = match (&first.inner, &second.inner) {
+            (crate::Backend::Enmap(first), crate::Backend::Enmap(second)) => (first, second),
+            _ => panic!("expected EnMAP backends"),
+        };
+        assert!(Arc::ptr_eq(first_archive, second_archive));
+        let workspace_path = first_archive._workspace.path().to_path_buf();
+        assert!(workspace_path.exists());
+
+        drop(first);
+        assert!(workspace_path.exists());
+        drop(second);
         assert!(!workspace_path.exists());
         fs::remove_dir_all(&dir).unwrap();
     }

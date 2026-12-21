@@ -247,6 +247,16 @@ while the child runs and removes it afterward. The same sweep also reclaims
 legacy top-level `h5jive-<purpose>-<pid>-<id>` directories from older
 releases, including EnMAP extraction caches.
 
+`h5jive-data` shares prepared immutable read backends process-wide. EnMAP
+archives, ENVI rasters, and GeoTIFF rasters are prepared once and reused by
+background workers while at least one live `File` owns them. Cache keys
+combine the backend type, canonical source paths, and file metadata (size,
+modification and creation times, plus Unix device/inode), so a changed source
+is prepared again instead of reusing stale state. Entries are weak references:
+dropping the last `File` releases the prepared backend and any `TempWorkspace`
+it owns. HDF5 and NetCDF files are not shared because they keep mutable
+per-file handles and metadata state.
+
 Numeric cache keys include `DatasetVersion` (the file slot's revision and
 Stored/Physical encoding). File opens and completed mutations advance the
 revision, including writes that report a partial failure. Encoding changes

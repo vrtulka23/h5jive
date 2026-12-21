@@ -9,6 +9,7 @@ use crate::backends::netcdf::{
 };
 use crate::backends::{envi, geotiff};
 use crate::formats::find_entry;
+use crate::prepared::shared_prepared_source;
 
 enum BackendRef<'a> {
     Hdf5(&'a H5File),
@@ -39,9 +40,9 @@ impl File {
         match &self.inner {
             Backend::Hdf5(file) => Ok(BackendRef::Hdf5(file)),
             Backend::ClassicNetcdf(file) => Ok(BackendRef::ClassicNetcdf(file)),
-            Backend::Enmap(archive) => Ok(BackendRef::Enmap(archive)),
-            Backend::Envi(raster) => Ok(BackendRef::Envi(raster)),
-            Backend::GeoTiff(raster) => Ok(BackendRef::GeoTiff(raster)),
+            Backend::Enmap(archive) => Ok(BackendRef::Enmap(archive.as_ref())),
+            Backend::Envi(raster) => Ok(BackendRef::Envi(raster.as_ref())),
+            Backend::GeoTiff(raster) => Ok(BackendRef::GeoTiff(raster.as_ref())),
             Backend::Unavailable => Err(error("file is being updated")),
         }
     }
@@ -992,6 +993,7 @@ impl File {
         if options.max_depth == 0 || options.max_objects == 0 {
             return Err(error("tree limits must be positive"));
         }
+        let source_path = canonical_path(path);
         let name = path
             .file_name()
             .unwrap_or(path.as_os_str())
@@ -1005,15 +1007,20 @@ impl File {
             .and_then(|extension| extension.to_str())
             .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
         {
-            let archive = EnmapArchive::open(path)?;
+            let archive = shared_prepared_source(std::slice::from_ref(&source_path), || {
+                EnmapArchive::open(path)
+            })?;
             let children = archive.tree_children();
             (Backend::Enmap(archive), None, FileFormat::Enmap, children)
         } else if envi::is_envi_path(path) {
-            let raster = EnviRaster::open(path)?;
+            let source_paths = envi::source_paths(path)?;
+            let raster = shared_prepared_source(&source_paths, || EnviRaster::open(path))?;
             let children = raster.tree_children();
             (Backend::Envi(raster), None, FileFormat::Envi, children)
         } else if geotiff::looks_like_geotiff(path) {
-            let raster = GeoTiffRaster::open(path)?;
+            let raster = shared_prepared_source(std::slice::from_ref(&source_path), || {
+                GeoTiffRaster::open(path)
+            })?;
             let children = raster.tree_children();
             (
                 Backend::GeoTiff(raster),
@@ -1070,7 +1077,7 @@ impl File {
             derived: Vec::new(),
             derived_groups: Default::default(),
             inner,
-            source_path: canonical_path(path),
+            source_path,
             region_datasets: RefCell::new(Vec::new()),
             spatial_signatures: RefCell::new(HashMap::new()),
             spatial_compatibility: RefCell::new(HashMap::new()),
@@ -1213,5 +1220,133 @@ impl File {
                 Err(error("Raster datasets do not contain text values"))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod prepared_source_tests {
+    use super::*;
+    use crate::TempWorkspace;
+    use std::sync::Arc;
+    use tiff::encoder::{colortype::Gray8, TiffEncoder};
+
+    fn write_gray_tiff(path: &Path, width: u32, height: u32, pixels: &[u8]) {
+        let mut encoder = TiffEncoder::new(std::fs::File::create(path).unwrap()).unwrap();
+        let image = encoder.new_image::<Gray8>(width, height).unwrap();
+        image.write_data(pixels).unwrap();
+    }
+
+    #[test]
+    fn worker_opens_share_prepared_envi_and_geotiff_backends() {
+        let workspace = TempWorkspace::new("prepared-file-backends").unwrap();
+        let envi_header = workspace.path().join("scene.hdr");
+        let envi_data = workspace.path().join("scene.bsq");
+        std::fs::write(
+            &envi_header,
+            "ENVI\nsamples = 2\nlines = 1\nbands = 1\ndata type = 1\ninterleave = bsq\nbyte order = 0\n",
+        )
+        .unwrap();
+        std::fs::write(&envi_data, [1_u8, 2]).unwrap();
+        let geotiff = workspace.path().join("scene.tif");
+        write_gray_tiff(&geotiff, 2, 1, &[3, 4]);
+        let options = OpenOptions {
+            spectral: None,
+            max_depth: 1,
+            max_objects: 1,
+        };
+
+        let first_envi = File::open(&envi_data).unwrap();
+        let second_envi = File::open_with_options(&envi_data, options.clone()).unwrap();
+        let (first_arc, second_arc) = match (&first_envi.inner, &second_envi.inner) {
+            (Backend::Envi(first), Backend::Envi(second)) => (first, second),
+            _ => panic!("expected ENVI backends"),
+        };
+        assert!(Arc::ptr_eq(first_arc, second_arc));
+        assert_eq!(
+            second_envi.values("/scene/data", 2).unwrap().data,
+            [1.0, 2.0]
+        );
+
+        let first_geotiff = File::open(&geotiff).unwrap();
+        let second_geotiff = File::open_with_options(&geotiff, options).unwrap();
+        let (first_arc, second_arc) = match (&first_geotiff.inner, &second_geotiff.inner) {
+            (Backend::GeoTiff(first), Backend::GeoTiff(second)) => (first, second),
+            _ => panic!("expected GeoTIFF backends"),
+        };
+        assert!(Arc::ptr_eq(first_arc, second_arc));
+        assert_eq!(
+            second_geotiff.values("/scene/data", 2).unwrap().data,
+            [3.0, 4.0]
+        );
+    }
+
+    #[test]
+    fn source_change_invalidates_prepared_geotiff_backend() {
+        let workspace = TempWorkspace::new("prepared-file-invalidation").unwrap();
+        let path = workspace.path().join("scene.tif");
+        write_gray_tiff(&path, 1, 1, &[5]);
+
+        let first = File::open(&path).unwrap();
+        write_gray_tiff(&path, 2, 1, &[6, 7]);
+        let second = File::open(&path).unwrap();
+        let (first_arc, second_arc) = match (&first.inner, &second.inner) {
+            (Backend::GeoTiff(first), Backend::GeoTiff(second)) => (first, second),
+            _ => panic!("expected GeoTIFF backends"),
+        };
+        assert!(!Arc::ptr_eq(first_arc, second_arc));
+        assert_eq!(first.values("/scene/data", 1).unwrap().data, [5.0]);
+        assert_eq!(second.values("/scene/data", 2).unwrap().data, [6.0, 7.0]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_sources_share_backends_with_canonical_names() {
+        let workspace = TempWorkspace::new("prepared-file-aliases").unwrap();
+
+        let real_tiff = workspace.path().join("real.tif");
+        let alias_tiff = workspace.path().join("alias.tif");
+        write_gray_tiff(&real_tiff, 2, 1, &[7, 8]);
+        std::os::unix::fs::symlink(&real_tiff, &alias_tiff).unwrap();
+
+        let first_tiff = File::open(&alias_tiff).unwrap();
+        let second_tiff = File::open(&real_tiff).unwrap();
+        let (first_arc, second_arc) = match (&first_tiff.inner, &second_tiff.inner) {
+            (Backend::GeoTiff(first), Backend::GeoTiff(second)) => (first, second),
+            _ => panic!("expected GeoTIFF backends"),
+        };
+        assert!(Arc::ptr_eq(first_arc, second_arc));
+        assert_eq!(first_tiff.tree.children[0].path, "/real");
+        assert_eq!(second_tiff.tree.children[0].path, "/real");
+        assert_eq!(
+            second_tiff.values("/real/data", 2).unwrap().data,
+            [7.0, 8.0]
+        );
+
+        let real_header = workspace.path().join("real.hdr");
+        let real_data = workspace.path().join("real.bsq");
+        let alias_header = workspace.path().join("alias.hdr");
+        let alias_data = workspace.path().join("alias.bsq");
+        std::fs::write(
+            &real_header,
+            "ENVI\nsamples = 2\nlines = 1\nbands = 1\ndata type = 1\ninterleave = bsq\nbyte order = 0\n",
+        )
+        .unwrap();
+        std::fs::write(&real_data, [9_u8, 10]).unwrap();
+        std::os::unix::fs::symlink(&real_header, &alias_header).unwrap();
+        std::os::unix::fs::symlink(&real_data, &alias_data).unwrap();
+
+        let first_envi = File::open(&alias_data).unwrap();
+        let second_envi = File::open(&real_data).unwrap();
+        let (first_arc, second_arc) = match (&first_envi.inner, &second_envi.inner) {
+            (Backend::Envi(first), Backend::Envi(second)) => (first, second),
+            _ => panic!("expected ENVI backends"),
+        };
+        assert!(Arc::ptr_eq(first_arc, second_arc));
+        assert_eq!(first_envi.tree.children[0].path, "/real");
+        assert_eq!(second_envi.tree.children[0].path, "/real");
+        assert_eq!(
+            second_envi.values("/real/data", 2).unwrap().data,
+            [9.0, 10.0]
+        );
     }
 }

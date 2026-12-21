@@ -16,7 +16,7 @@ use std::{
     error::Error,
     fmt,
     path::{Component, Path, PathBuf},
-    sync::{OnceLock, RwLock},
+    sync::{Arc, OnceLock, RwLock},
 };
 mod backends;
 pub mod cf;
@@ -33,6 +33,7 @@ mod geolocation;
 mod metadata;
 mod model;
 mod numeric;
+mod prepared;
 mod products;
 mod raster;
 use numeric::NumericMetadata;
@@ -223,9 +224,9 @@ fn lexical_path(path: &Path) -> PathBuf {
 enum Backend {
     Hdf5(H5File),
     ClassicNetcdf(NcFile),
-    Enmap(EnmapArchive),
-    Envi(EnviRaster),
-    GeoTiff(GeoTiffRaster),
+    Enmap(Arc<EnmapArchive>),
+    Envi(Arc<EnviRaster>),
+    GeoTiff(Arc<GeoTiffRaster>),
     Unavailable,
 }
 

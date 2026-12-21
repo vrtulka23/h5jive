@@ -7,7 +7,9 @@ use crate::raster::{
     numeric_metadata_for_fill, projected_axis_entries, wavelength_entry, ProjectedAxisValues,
     RasterCatalog, RasterGeoreference,
 };
-use crate::{display_path, AttributeValue, DataError, DatasetInfo, Entry, Kind, Region};
+use crate::{
+    canonical_path, display_path, AttributeValue, DataError, DatasetInfo, Entry, Kind, Region,
+};
 use header::parse_header;
 pub(crate) use header::{parse_header_with_default_units, EnviHeader};
 use std::{
@@ -65,39 +67,9 @@ pub(crate) fn calibration_attributes(header: &EnviHeader) -> Vec<AttributeValue>
 
 impl EnviRaster {
     pub(crate) fn open(path: &Path) -> Result<Self, DataError> {
-        let extension = path
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .map(str::to_ascii_lowercase);
-        let (header_path, header_text) = if extension.as_deref() == Some("hdr") {
-            let text = fs::read_to_string(path).map_err(|error| {
-                DataError(format!(
-                    "Could not read ENVI header {}: {error}",
-                    display_path(path)
-                ))
-            })?;
-            (path.to_path_buf(), text)
-        } else {
-            let header_path = find_sibling(path, "hdr").ok_or_else(|| {
-                DataError(format!(
-                    "Could not find a matching .hdr file for {}",
-                    display_path(path)
-                ))
-            })?;
-            let text = fs::read_to_string(&header_path).map_err(|error| {
-                DataError(format!(
-                    "Could not read ENVI header {}: {error}",
-                    display_path(&header_path)
-                ))
-            })?;
-            (header_path, text)
-        };
+        let (header_path, header_text) = read_header(path)?;
         let header = parse_header(&header_text, &display_path(&header_path))?;
-        let data_path = if extension.as_deref() == Some("hdr") {
-            find_envi_data_file(&header_path, &header)?
-        } else {
-            path.to_path_buf()
-        };
+        let data_path = resolve_data_path(path, &header_path, &header)?;
         let mapped = fs::File::open(&data_path).map_err(|error| {
             DataError(format!(
                 "Could not open ENVI data file {}: {error}",
@@ -120,9 +92,11 @@ impl EnviRaster {
                 .map(&mapped)
                 .map_err(|error| DataError(format!("Could not map ENVI data file: {error}")))?
         };
-        let stem = data_path
+        let canonical_data_path = canonical_path(&data_path);
+        let canonical_header_path = canonical_path(&header_path);
+        let stem = canonical_data_path
             .file_stem()
-            .or_else(|| header_path.file_stem())
+            .or_else(|| canonical_header_path.file_stem())
             .and_then(|stem| stem.to_str())
             .filter(|stem| !stem.is_empty())
             .unwrap_or("ENVI")
@@ -483,6 +457,58 @@ impl EnviRaster {
             )));
         }
         self.read_data_region(&vec![0; shape.len()], &shape)
+    }
+}
+
+pub(crate) fn source_paths(path: &Path) -> Result<Vec<PathBuf>, DataError> {
+    let (header_path, header_text) = read_header(path)?;
+    let header = parse_header(&header_text, &display_path(&header_path))?;
+    let data_path = resolve_data_path(path, &header_path, &header)?;
+    Ok(vec![header_path, data_path])
+}
+
+fn read_header(path: &Path) -> Result<(PathBuf, String), DataError> {
+    let extension = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase);
+    if extension.as_deref() == Some("hdr") {
+        let text = fs::read_to_string(path).map_err(|error| {
+            DataError(format!(
+                "Could not read ENVI header {}: {error}",
+                display_path(path)
+            ))
+        })?;
+        return Ok((path.to_path_buf(), text));
+    }
+    let header_path = find_sibling(path, "hdr").ok_or_else(|| {
+        DataError(format!(
+            "Could not find a matching .hdr file for {}",
+            display_path(path)
+        ))
+    })?;
+    let text = fs::read_to_string(&header_path).map_err(|error| {
+        DataError(format!(
+            "Could not read ENVI header {}: {error}",
+            display_path(&header_path)
+        ))
+    })?;
+    Ok((header_path, text))
+}
+
+fn resolve_data_path(
+    path: &Path,
+    header_path: &Path,
+    header: &EnviHeader,
+) -> Result<PathBuf, DataError> {
+    if path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("hdr"))
+    {
+        find_envi_data_file(header_path, header)
+    } else {
+        Ok(path.to_path_buf())
     }
 }
 

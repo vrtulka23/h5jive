@@ -7,7 +7,7 @@ use crate::raster::{
     attribute, coordinate_entries, derived_group, derived_path, numeric_metadata_for_fill,
     projected_axis_entries, ProjectedAxisValues, RasterCatalog, RasterGeoreference,
 };
-use crate::{AttributeValue, DataError, DatasetInfo, Entry, Kind, Region};
+use crate::{canonical_path, AttributeValue, DataError, DatasetInfo, Entry, Kind, Region};
 use geokeys::parse_georeference;
 pub(crate) use pixels::TiffPixels;
 use std::{
@@ -51,7 +51,8 @@ impl GeoTiffRaster {
             .map_err(|error| DataError(format!("Could not read GeoTIFF: {error}")))?;
         let georef = parse_georeference(&mut decoder);
         let pixels = TiffPixels::decode(&mut decoder)?;
-        let stem = path
+        let canonical = canonical_path(path);
+        let stem = canonical
             .file_stem()
             .and_then(|stem| stem.to_str())
             .filter(|stem| !stem.is_empty())
