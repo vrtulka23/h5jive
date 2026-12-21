@@ -1,4 +1,14 @@
 use super::*;
+use crate::backends::hdf5::{
+    children, normalize_h5_cell_value, read_h5_attributes, read_h5_cell_text, read_h5_fill_value,
+    read_h5_scalar_text, read_h5_text_values, write_h5_cell_value,
+};
+use crate::backends::netcdf::{
+    format_netcdf_attribute, netcdf_numeric_attribute, netcdf_type_is_numeric,
+    read_netcdf_scalar_text, read_netcdf_text_values,
+};
+use crate::backends::{envi, geotiff};
+use crate::formats::find_entry;
 
 enum BackendRef<'a> {
     Hdf5(&'a H5File),
@@ -526,10 +536,7 @@ impl File {
         }
         let in_derived_group = |root: &str| path.starts_with(&format!("{root}/derived/"));
         match &self.inner {
-            Backend::Enmap(archive) => archive
-                .cubes
-                .iter()
-                .any(|cube| in_derived_group(&cube.path)),
+            Backend::Enmap(archive) => archive.is_derived_coordinate(path),
             Backend::Envi(raster) => in_derived_group(&raster.path),
             Backend::GeoTiff(raster) => in_derived_group(&raster.path),
             Backend::Hdf5(_) | Backend::ClassicNetcdf(_) | Backend::Unavailable => false,

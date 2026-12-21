@@ -2,12 +2,9 @@
 use hdf5_metno::{
     dataset::Layout as H5Layout,
     filters::Filter as H5Filter,
-    types::{
-        FixedAscii, FixedUnicode, FloatSize, IntSize, TypeDescriptor, VarLenArray, VarLenAscii,
-        VarLenUnicode,
-    },
-    Attribute as H5Attribute, Dataset as H5Dataset, File as H5File, Group, Hyperslab, LocationType,
-    ObjectReference1, ReferencedObject, SliceOrIndex,
+    types::{FloatSize, IntSize, TypeDescriptor, VarLenArray, VarLenAscii, VarLenUnicode},
+    Dataset as H5Dataset, File as H5File, Hyperslab, ObjectReference1, ReferencedObject,
+    SliceOrIndex,
 };
 use ndarray::{ArrayD, IxDyn};
 use netcdf_reader::{
@@ -21,29 +18,30 @@ use std::{
     path::{Component, Path, PathBuf},
     sync::{OnceLock, RwLock},
 };
+mod backends;
 pub mod cf;
 mod crs;
 mod dataset_content;
 mod dataset_operations;
 mod derived;
 mod dipl_data_pattern;
-mod enmap;
-mod envi;
 mod file;
 mod file_operations;
 mod find_replace;
 mod formats;
 mod geolocation;
-mod geotiff;
 mod metadata;
 mod model;
 mod numeric;
+mod products;
 mod raster;
 use numeric::NumericMetadata;
 mod satellite;
 mod statistics;
 mod subset;
 mod temp;
+use backends::envi::EnviRaster;
+use backends::geotiff::GeoTiffRaster;
 pub use crs::{
     Ellipsoid, ProjectedCrs, ProjectionMethod, TransverseMercator, WGS84_INVERSE_FLATTENING,
     WGS84_SEMI_MAJOR_AXIS,
@@ -64,8 +62,6 @@ pub use dipl_data_pattern::{
     DataPatternFormat, DataPatternGroup, DataPatternGroupNode, DataPatternOptions, DataPatternType,
     DataPatternValue, DiplDataPattern,
 };
-use enmap::EnmapArchive;
-use envi::EnviRaster;
 pub use file_operations::{
     copy_hdf5_object, copy_missing_objects, copy_plan, dataset_path_parts, replace_hdf5_object,
     same_file, CopyItem, CopyOutcome, Hdf5ObjectKind, StagedOutput, WritableFile,
@@ -73,13 +69,11 @@ pub use file_operations::{
 pub use find_replace::{
     NumericMatch, NumericReplaceOutcome, NumericSearchMatch, NumericSearchSummary,
 };
-use formats::*;
 pub use geolocation::{
     geographic_coordinate_role, select_geographic_axes, CoordinateCandidate, CoordinateRole,
     GeographicAxes, Geolocation, GeolocationRule, ProjectedGeolocation, ScanDirection,
     ScanDirectionClass, ScanDirectionRule, ScanFilter,
 };
-use geotiff::GeoTiffRaster;
 pub use metadata::{
     apply_metadata_delete, apply_metadata_edit, attribute_copy_restriction,
     copy_metadata_attribute, inspect_metadata, inspect_metadata_batch, validate_metadata_delete,
@@ -87,6 +81,7 @@ pub use metadata::{
     MetadataFormat, MetadataKind, MetadataSnapshot,
 };
 pub use model::*;
+use products::enmap::EnmapArchive;
 pub use satellite::{
     read_satellite_track, SatelliteGeometry, SatelliteRule, SatelliteSample, SatelliteTrack,
 };

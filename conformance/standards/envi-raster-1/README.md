@@ -122,7 +122,7 @@ pixel-center coordinates. The adapter requires `gdalinfo`, `gdal_translate`,
 python3 conformance/verify.py envi-raster-1
 ```
 
-This runs fourteen named Rust checks plus the `gdal-json` adapter over eight ENVI
+This runs sixteen named Rust checks plus the `gdal-json` adapter over eight ENVI
 fixtures: `envi_bsq`, `envi_bil`, `envi_bip`, `envi_geographic`, `envi_utm`,
 `envi_offset_big_endian`, `envi_arbitrary`, and `envi_crs_string`. The same
 adapter run also covers the five GeoTIFF fixtures in the

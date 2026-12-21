@@ -38,7 +38,8 @@
       "status": "implemented",
       "source": "https://www.nv5geospatialsoftware.com/docs/enviheaderfiles.html",
       "implementation": [
-        "crates/data-source/src/envi.rs",
+        "crates/data-source/src/backends/envi/mod.rs",
+        "crates/data-source/src/backends/envi/header.rs",
         "crates/data-source/src/file.rs",
         "crates/data-source/src/model.rs"
       ],
@@ -55,7 +56,8 @@
       "status": "implemented",
       "source": "https://www.nv5geospatialsoftware.com/docs/enviimagefiles.html",
       "implementation": [
-        "crates/data-source/src/envi.rs",
+        "crates/data-source/src/backends/envi/mod.rs",
+        "crates/data-source/src/backends/envi/samples.rs",
         "crates/data-source/src/file.rs",
         "crates/data-source/src/model.rs"
       ],
@@ -72,7 +74,8 @@
       "status": "implemented",
       "source": "https://www.nv5geospatialsoftware.com/docs/enviheaderfiles.html#data_type",
       "implementation": [
-        "crates/data-source/src/envi.rs",
+        "crates/data-source/src/backends/envi/samples.rs",
+        "crates/data-source/src/backends/envi/header.rs",
         "crates/data-source/src/file.rs"
       ],
       "checks": [
@@ -88,7 +91,8 @@
       "status": "implemented",
       "source": "https://www.nv5geospatialsoftware.com/docs/enviheaderfiles.html#header_offset",
       "implementation": [
-        "crates/data-source/src/envi.rs",
+        "crates/data-source/src/backends/envi/mod.rs",
+        "crates/data-source/src/backends/envi/header.rs",
         "crates/data-source/src/file.rs"
       ],
       "checks": [
@@ -103,11 +107,13 @@
       "status": "implemented",
       "source": "https://www.nv5geospatialsoftware.com/docs/enviheaderfiles.html#data_ignore_value",
       "implementation": [
-        "crates/data-source/src/envi.rs",
+        "crates/data-source/src/backends/envi/mod.rs",
+        "crates/data-source/src/backends/envi/header.rs",
+        "crates/data-source/src/backends/envi/samples.rs",
         "crates/data-source/src/file.rs",
         "crates/data-source/src/raster.rs",
         "crates/data-source/src/statistics.rs",
-        "crates/data-source/src/enmap.rs"
+        "crates/data-source/src/products/enmap/mod.rs"
       ],
       "checks": [
         "envi-ignore-value",
@@ -124,10 +130,11 @@
       "status": "implemented",
       "source": "https://www.nv5geospatialsoftware.com/docs/enviheaderfiles.html",
       "implementation": [
-        "crates/data-source/src/envi.rs",
+        "crates/data-source/src/backends/envi/mod.rs",
         "crates/data-source/src/file.rs",
         "crates/data-source/src/raster.rs",
-        "crates/data-source/src/crs.rs"
+        "crates/data-source/src/crs.rs",
+        "crates/data-source/src/raster/catalog.rs"
       ],
       "checks": [
         "envi-geolocation",
@@ -145,7 +152,7 @@
       "status": "implemented",
       "source": "https://www.nv5geospatialsoftware.com/docs/enviheaderfiles.html",
       "implementation": [
-        "crates/data-source/src/envi.rs",
+        "crates/data-source/src/backends/envi/mod.rs",
         "crates/data-source/src/file.rs",
         "crates/data-source/src/raster.rs",
         "crates/data-source/src/crs.rs"
@@ -163,7 +170,7 @@
       "statement": "Keep ENVI rasters read-only in the file API: reading values, coordinates, attributes, and statistics is supported, while cell-edit validation rejects editing with an explicit HDF5/NetCDF-4-only error.",
       "status": "implemented",
       "implementation": [
-        "crates/data-source/src/envi.rs",
+        "crates/data-source/src/backends/envi/mod.rs",
         "crates/data-source/src/file.rs",
         "crates/data-source/src/model.rs"
       ],
@@ -178,14 +185,16 @@
       "status": "implemented",
       "source": "https://www.nv5geospatialsoftware.com/docs/enviheaderfiles.html",
       "implementation": [
-        "crates/data-source/src/envi.rs",
+        "crates/data-source/src/backends/envi/mod.rs",
         "crates/data-source/src/raster.rs",
         "crates/data-source/src/file.rs",
         "crates/data-source/src/geolocation.rs",
-        "crates/data-source/src/model.rs"
+        "crates/data-source/src/model.rs",
+        "crates/data-source/src/raster/catalog.rs"
       ],
       "checks": [
-        "envi-derived-group"
+        "envi-derived-group",
+        "raster-metadata-parity"
       ]
     }
   ],
@@ -536,6 +545,28 @@
       ],
       "test_files": [
         "crates/data-source/tests/enmap_geolocation.rs"
+      ]
+    },
+    {
+      "id": "raster-metadata-parity",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "raster_metadata",
+        "raster_metadata_coordinates_match_across_envi_geotiff_and_enmap",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "raster_metadata_coordinates_match_across_envi_geotiff_and_enmap"
+      ],
+      "test_files": [
+        "crates/data-source/tests/raster_metadata.rs"
       ]
     }
   ]

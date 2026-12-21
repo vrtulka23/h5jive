@@ -50,8 +50,8 @@
       "implementation": [
         "crates/data-source/src/derived/mod.rs",
         "crates/data-source/src/file.rs",
-        "crates/data-source/src/enmap.rs",
-        "crates/data-source/src/envi.rs"
+        "crates/data-source/src/products/enmap/mod.rs",
+        "crates/data-source/src/backends/envi/mod.rs"
       ],
       "checks": [
         "virtual-reads",
@@ -69,7 +69,7 @@
         "crates/data-source/src/derived/mod.rs",
         "crates/data-source/src/derived/rgb.rs",
         "crates/data-source/src/derived/spectral.rs",
-        "crates/data-source/src/enmap.rs"
+        "crates/data-source/src/products/enmap/mod.rs"
       ],
       "checks": [
         "rgb-shape-order",
@@ -145,8 +145,8 @@
         "crates/data-source/src/derived/normalized_difference.rs",
         "crates/data-source/src/derived/spectral.rs",
         "crates/h5jive/src/core/spectral.rs",
-        "crates/data-source/src/enmap.rs",
-        "crates/data-source/src/envi.rs"
+        "crates/data-source/src/products/enmap/mod.rs",
+        "crates/data-source/src/backends/envi/mod.rs"
       ],
       "checks": [
         "normalized-difference",
@@ -178,7 +178,7 @@
         "settings/runtime/spectral.dip",
         "settings/runtime/schemas/viewer.dip",
         "settings/runtime/viewer.dip",
-        "crates/data-source/src/enmap.rs"
+        "crates/data-source/src/products/enmap/mod.rs"
       ],
       "checks": [
         "spectral-presets",
@@ -201,7 +201,7 @@
         "crates/data-source/src/file.rs",
         "crates/data-source/src/geolocation.rs",
         "crates/data-source/src/derived/spectral.rs",
-        "crates/data-source/src/enmap.rs"
+        "crates/data-source/src/products/enmap/mod.rs"
       ],
       "checks": [
         "projected-axes",

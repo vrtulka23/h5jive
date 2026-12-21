@@ -1,7 +1,9 @@
 //! Shared affine georeferencing and synthetic coordinate reads for raster backends.
+mod catalog;
 use super::numeric::NumericMetadata;
 use super::{AttributeValue, DataError, DatasetInfo, Entry, Kind, Region};
 use crate::crs::{normalize_longitude, ProjectedCrs};
+pub(crate) use catalog::{RasterCatalog, RasterDataset};
 
 /// Keep the original marker alongside its display approximation. Integer
 /// missingness must be decided before converting stored samples to f64.
@@ -534,21 +536,6 @@ pub(crate) fn read_vector_region(
     })
 }
 
-pub(crate) fn vector_values(values: &[f64], limit: usize) -> Result<Region, DataError> {
-    if values.len() > limit {
-        return Err(DataError(format!(
-            "dataset has {} values; limit is {limit}",
-            values.len()
-        )));
-    }
-    Ok(Region {
-        data: values.to_vec(),
-        shape: vec![values.len()],
-        fill_value: None,
-        missing: None,
-    })
-}
-
 pub(crate) fn coordinate_dataset_info(lines: usize, samples: usize) -> DatasetInfo {
     let elements = lines as u128 * samples as u128;
     DatasetInfo {
@@ -577,94 +564,6 @@ pub(crate) fn coordinate_bounds_dataset_info(lines: usize, samples: usize) -> Da
         compression: "None".into(),
         stored_byte_size: None,
     }
-}
-
-pub(crate) fn read_coordinate_region(
-    georef: &RasterGeoreference,
-    lines: usize,
-    samples: usize,
-    role: CoordinateRole,
-    start: &[usize],
-    count: &[usize],
-) -> Result<Region, DataError> {
-    if start.len() != 2 || count.len() != 2 {
-        return Err(DataError(
-            "Raster coordinate region must have two dimensions".into(),
-        ));
-    }
-    if start[0] >= lines || count[0] > lines - start[0] {
-        return Err(DataError("Raster coordinate region exceeds bounds".into()));
-    }
-    if start[1] >= samples || count[1] > samples - start[1] {
-        return Err(DataError("Raster coordinate region exceeds bounds".into()));
-    }
-    let mut data = Vec::with_capacity(count[0] * count[1]);
-    for line in start[0]..start[0] + count[0] {
-        for sample in start[1]..start[1] + count[1] {
-            let (latitude, longitude) = georef.pixel_center(line, sample).ok_or_else(|| {
-                DataError("Raster coordinate is outside the supported CRS domain".into())
-            })?;
-            data.push(match role {
-                CoordinateRole::Latitude => latitude,
-                CoordinateRole::Longitude => longitude,
-            });
-        }
-    }
-    Ok(Region {
-        data,
-        shape: count.to_vec(),
-        fill_value: None,
-        missing: None,
-    })
-}
-
-pub(crate) fn read_coordinate_bounds_region(
-    georef: &RasterGeoreference,
-    lines: usize,
-    samples: usize,
-    role: CoordinateRole,
-    start: &[usize],
-    count: &[usize],
-) -> Result<Region, DataError> {
-    if start.len() != 3 || count.len() != 3 {
-        return Err(DataError(
-            "Raster coordinate bounds region must have three dimensions".into(),
-        ));
-    }
-    if start[0] >= lines || count[0] > lines - start[0] {
-        return Err(DataError("Raster bounds region exceeds line bounds".into()));
-    }
-    if start[1] >= samples || count[1] > samples - start[1] {
-        return Err(DataError(
-            "Raster bounds region exceeds sample bounds".into(),
-        ));
-    }
-    if start[2] >= 4 || count[2] > 4 - start[2] {
-        return Err(DataError(
-            "Raster bounds region exceeds corner bounds".into(),
-        ));
-    }
-    let mut data = Vec::with_capacity(count[0] * count[1] * count[2]);
-    for line in start[0]..start[0] + count[0] {
-        for sample in start[1]..start[1] + count[1] {
-            for corner in start[2]..start[2] + count[2] {
-                let (latitude, longitude) =
-                    georef.pixel_corner(line, sample, corner).ok_or_else(|| {
-                        DataError("Raster coordinate is outside the supported CRS domain".into())
-                    })?;
-                data.push(match role {
-                    CoordinateRole::Latitude => latitude,
-                    CoordinateRole::Longitude => longitude,
-                });
-            }
-        }
-    }
-    Ok(Region {
-        data,
-        shape: count.to_vec(),
-        fill_value: None,
-        missing: None,
-    })
 }
 
 pub(crate) fn coordinate_entries(group_path: &str, lines: usize, samples: usize) -> Vec<Entry> {

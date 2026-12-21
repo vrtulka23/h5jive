@@ -256,6 +256,21 @@ offset to L1B images. The
 describes the independent orthorectification and subsequent co-registration
 performed by that processor. H5Jive does not reproduce those processing steps.
 
+TIFF members in EnMAP archives share the standalone TIFF sample decoder and
+bounded pixel reads. Single-band layers retain `[line, sample]`; chunky and
+planar multiband layers expose `[band, line, sample]` with bands separated
+without changing sample values. All planes are decoded even when a planar image
+exceeds the TIFF decoder's default single-allocation buffer, so large masks are
+not truncated to their first plane. GDAL nodata markers are exposed as
+`_FillValue` and excluded from statistics with the same storage-precision and
+exact integer mask rules as standalone TIFFs. Only top-left orientation is
+accepted, and WhiteIsZero is rejected before its display normalization can
+change scientific values. An unreadable or unsupported TIFF member fails
+archive opening with the member name in the error; layers are not silently
+omitted. These layers do not inherit cube geolocation or wavelength metadata.
+Their interpretation comes from the source TIFF, with no interpolation or DIP
+tuning choices.
+
 GeoTIFF georeferencing uses `ModelPixelScaleTag` together with
 `ModelTiepointTag`, or `ModelTransformationTag` for rotated or sheared
 transforms. GeoKeys recognize WGS 84 geographic (`GeographicTypeGeoKey`
@@ -272,10 +287,18 @@ performed. GeoTIFF integer sample types from 8 to 64 bits and floating-point
 
 None of these raster backends has DIP tuning settings; source metadata
 determines the interpretation. Main implementation:
-`crates/data-source/src/envi.rs`, `crates/data-source/src/enmap.rs`,
-`crates/data-source/src/geotiff.rs`, `crates/data-source/src/raster.rs`, and
+`crates/data-source/src/backends/envi/`,
+`crates/data-source/src/backends/geotiff/`,
+`crates/data-source/src/products/enmap/`,
+`crates/data-source/src/raster.rs`, and
 `crates/data-source/src/geolocation.rs`; the auxiliary coordinate table is in
 `crates/h5jive/src/app/inspector/details/coordinates.rs`.
+Shared TIFF decoding, nodata masks, and bounded sample reads are in
+`crates/data-source/src/backends/geotiff/pixels.rs`.
+ENVI, GeoTIFF, and EnMAP use the same path-based metadata catalog and bounded
+coordinate/bounds iteration in `crates/data-source/src/raster/catalog.rs`.
+The adapters still supply their own affine or approximate polygon coordinates;
+this shared routing does not change interpolation, sampling, or statistics.
 
 ### Time coordinates and date filtering
 

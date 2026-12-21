@@ -46,7 +46,8 @@
       "status": "implemented",
       "source": "https://docs.unidata.ucar.edu/netcdf-c/current/netcdf_data_model.html#classic_model",
       "implementation": [
-        "crates/data-source/src/formats.rs",
+        "crates/data-source/src/backends/netcdf/values.rs",
+        "crates/data-source/src/backends/netcdf/attributes.rs",
         "crates/data-source/src/lib.rs",
         "crates/data-source/src/model.rs"
       ],
@@ -62,7 +63,7 @@
       "status": "implemented",
       "source": "https://docs.unidata.ucar.edu/netcdf-c/current/netcdf_data_model.html#classic_model",
       "implementation": [
-        "crates/data-source/src/formats.rs",
+        "crates/data-source/src/backends/netcdf/values.rs",
         "crates/data-source/src/lib.rs",
         "crates/data-source/src/model.rs"
       ],
@@ -78,7 +79,8 @@
       "status": "implemented",
       "source": "https://docs.unidata.ucar.edu/netcdf-c/current/netcdf_data_model.html#enhanced_model",
       "implementation": [
-        "crates/data-source/src/formats.rs",
+        "crates/data-source/src/backends/netcdf/values.rs",
+        "crates/data-source/src/backends/netcdf/attributes.rs",
         "crates/data-source/src/lib.rs",
         "crates/data-source/src/metadata.rs",
         "crates/data-source/src/model.rs"
@@ -95,7 +97,8 @@
       "status": "implemented",
       "source": "https://docs.unidata.ucar.edu/netcdf-c/current/netcdf_data_model.html#enhanced_model",
       "implementation": [
-        "crates/data-source/src/formats.rs",
+        "crates/data-source/src/backends/netcdf/values.rs",
+        "crates/data-source/src/backends/netcdf/attributes.rs",
         "crates/data-source/src/lib.rs",
         "crates/data-source/src/metadata.rs",
         "crates/data-source/src/model.rs"
@@ -127,7 +130,8 @@
       "status": "implemented",
       "source": "https://docs.unidata.ucar.edu/netcdf-c/current/attribute_conventions.html",
       "implementation": [
-        "crates/data-source/src/formats.rs",
+        "crates/data-source/src/backends/netcdf/values.rs",
+        "crates/data-source/src/backends/netcdf/attributes.rs",
         "crates/data-source/src/lib.rs",
         "crates/data-source/src/model.rs",
         "crates/data-source/src/numeric.rs",

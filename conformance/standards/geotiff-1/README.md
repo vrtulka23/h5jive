@@ -16,7 +16,7 @@ H5Jive scope below; it does not certify arbitrary third-party files.
 | ID | Scoped behavior |
 | --- | --- |
 | GTIFF-001 | Extension/magic detection, read-only GeoTIFF opening, and top-left orientation enforcement |
-| GTIFF-002 | Single-band and chunky multiband decoding for the tested integer and floating-point sample types |
+| GTIFF-002 | Single-band and chunky or planar multiband decoding for the tested integer and floating-point sample types |
 | GTIFF-003 | ModelPixelScaleTag/ModelTiepointTag affine georeferencing, pixel centers, bounds, and WGS 84 geographic GeoKeys |
 | GTIFF-004 | ModelTransformationTag affine transforms and pixel-is-area versus pixel-is-point bounds |
 | GTIFF-005 | WGS 84 UTM and WGS 84 Transverse Mercator GeoKeys converted to latitude/longitude |
@@ -24,6 +24,7 @@ H5Jive scope below; it does not certify arbitrary third-party files.
 | GTIFF-007 | Pixel-only fallback when no supported CRS is present |
 | GTIFF-008 | Read-only file API with explicit rejection of cell edits |
 | GTIFF-009 | Virtual `Derived` group, aligned projected axes, and omission of 1D axes for rotated/sheared transforms |
+| GTIFF-010 | Shared TIFF sample interpretation for EnMAP archive layers, including planar and chunky multiband shape, nodata, and explicit errors |
 
 ## Supported
 
@@ -34,11 +35,13 @@ H5Jive scope below; it does not certify arbitrary third-party files.
   misread.
   WhiteIsZero photometric interpretation is also rejected because the decoder
   normalizes its stored samples, which would alter scientific values and nodata.
-- **Shapes and values.** Single-band rasters use `[line, sample]` and chunky
-  multiband rasters use `[band, line, sample]`. Values are decoded to `f64`
-  for the tested 8-64-bit integer sample types and IEEE floating-point types.
-  Band-interleaved pixel values are separated into bands without losing sample
-  order.
+- **Shapes and values.** Single-band rasters use `[line, sample]`; chunky and
+  planar multiband rasters use `[band, line, sample]`. Every plane is decoded
+  into compact native sample storage, including planar images larger than the
+  TIFF decoder's default single-allocation buffer, and values are exposed as
+  `f64` for the tested 8-64-bit integer sample types and IEEE floating-point
+  types. Band-interleaved and band-separated pixel values are reordered into
+  bands without losing sample order.
 - **Georeferencing.** `ModelPixelScaleTag` plus `ModelTiepointTag`, and
   `ModelTransformationTag` affine matrices, produce pixel-center coordinates
   and four-corner bounds ordered upper-left, upper-right, lower-right, and
@@ -65,6 +68,17 @@ H5Jive scope below; it does not certify arbitrary third-party files.
 - **Read-only API.** Values, coordinates, attributes, and statistics can be
   read. Cell-edit validation rejects editing with an explicit HDF5/NetCDF-4
   only error.
+- **EnMAP archive layers.** TIFF members use the same sample decoder and
+  bounded reads as standalone files. Single-band layers retain `[line, sample]`;
+  chunky and planar multiband layers preserve all channels as
+  `[band, line, sample]` without truncating large planar images to one plane.
+  Nodata masks and statistics use the same storage-precision and wide-integer
+  rules. Non-top-left orientation and WhiteIsZero are rejected. Corrupt or
+  unsupported members stop archive opening with the member name in the error
+  instead of silently omitting the layer. This scope covers sample
+  interpretation; it does not infer a layer's geolocation or spectral axes
+  from nearby cube metadata. See the
+  [central methodology reference](../../../docs/src/methodologies.md#enmap-envi-and-geotiff-rasters).
 
 ## Partial
 
@@ -80,9 +94,9 @@ H5Jive scope below; it does not certify arbitrary third-party files.
   per-pixel geographic coordinates.
 - Compression tags are reported and common TIFF compression is delegated to
   the TIFF decoder, but H5Jive does not claim a complete compression matrix or
-  lossless validation across every TIFF predictor, tile, or planar
-  configuration. The conformance fixtures specifically exercise chunky
-  multiband and uncompressed rasters.
+  lossless validation across every TIFF predictor or tile configuration. The
+  conformance fixtures specifically exercise chunky and planar multiband and
+  uncompressed rasters.
 - TIFF metadata beyond the fields used by H5Jive is not surfaced as a full
   generic TIFF tag browser.
 
@@ -113,7 +127,7 @@ from `gdal-bin` and `libtiff-tools`.
 python3 conformance/verify.py geotiff-1
 ```
 
-This runs thirteen named Rust checks plus the `gdal-json` adapter over five
+This runs twenty-one named Rust checks plus the `gdal-json` adapter over five
 GeoTIFF fixtures: `geotiff_geographic`, `geotiff_utm_multiband`,
 `geotiff_transform`, `geotiff_transverse_mercator`, and `geotiff_no_crs`.
 The same adapter run also covers the eight ENVI fixtures in the

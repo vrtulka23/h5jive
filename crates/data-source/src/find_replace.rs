@@ -1,5 +1,6 @@
 //! Bounded whole-dataset numeric search and replacement.
 use super::*;
+use crate::backends::hdf5::normalize_dataset_numeric_value;
 use hdf5_metno::H5Type;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 

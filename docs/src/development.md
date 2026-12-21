@@ -5,7 +5,13 @@
 - `crates/data-source` (`h5jive-data`) is the backend boundary and handles file
   access, dataset discovery, attributes, mutations, copies, statistics,
   coordinate discovery, and bounded region reads. It is the only crate that
-  may depend on HDF5, NetCDF, or ndarray.
+  may depend on HDF5, NetCDF, or ndarray. Storage backends live under
+  `crates/data-source/src/backends/` (HDF5, NetCDF, ENVI, and GeoTIFF);
+  product adapters that compose them live under
+  `crates/data-source/src/products/` (currently EnMAP). Shared raster
+  georeferencing and virtual coordinate routing live in
+  `crates/data-source/src/raster.rs` and
+  `crates/data-source/src/raster/catalog.rs`.
 - `crates/h5jive/src/core/` contains GUI-independent dataset indexing,
   slice models, value classification, and profile, heatmap, volume, and
   geospatial loading routines. It may use `h5jive-data`, but not the UI or
