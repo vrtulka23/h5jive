@@ -1,11 +1,41 @@
 //! Bounded, collocated channel reads for virtual RGB views.
 use super::*;
+use h5jive_data::{AttributeValue, DerivedRecipe};
 
 pub(crate) struct RgbSamples {
     pub(crate) bounds: [usize; 4],
     pub(crate) grid: [usize; 2],
     pub(crate) values: Vec<[f64; 3]>,
     pub(crate) missing: Vec<bool>,
+}
+
+pub(crate) fn resolve_rgb_display(
+    file: &File,
+    path: &str,
+    preference: RgbDisplayPreference,
+) -> RgbDisplay {
+    let source = DerivedRecipe::from_path(path)
+        .map(|recipe| recipe.source().to_owned())
+        .unwrap_or_else(|| path.to_owned());
+    let attributes = file.attributes(&source).unwrap_or_default();
+    preference.resolve(attributes_declare_reflectance(&attributes))
+}
+
+pub(crate) fn attributes_declare_reflectance(attributes: &[AttributeValue]) -> bool {
+    attributes.iter().any(|attribute| {
+        let name = attribute.name.trim().to_ascii_lowercase();
+        let value = attribute.value.trim().to_ascii_lowercase();
+        match name.as_str() {
+            "units" => {
+                value.contains("reflectance")
+                    || matches!(value.as_str(), "1" | "dimensionless" | "unitless")
+            }
+            "short_name" | "standard_name" | "long_name" | "data format" | "title" => {
+                value.contains("reflectance")
+            }
+            _ => false,
+        }
+    })
 }
 
 pub(crate) fn load_rgb_samples(
@@ -67,41 +97,6 @@ pub(crate) fn load_rgb_samples(
 mod tests {
     use super::*;
     use h5jive_data::{nearest_spectral_band, DerivedRecipe, DerivedSemantics};
-
-    #[test]
-    fn derived_normalized_difference_keeps_map_samples_and_coordinates() {
-        let dir = std::env::temp_dir().join(format!("h5jive-derived-map-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("map.bsq");
-        std::fs::write(dir.join("map.hdr"),"ENVI\nsamples = 2\nlines = 2\nbands = 2\ndata type = 5\nmap info = {Geographic Lat/Lon, 1, 1, 10, 45, 1, 1, WGS-84, units=Degrees}\n").unwrap();
-        std::fs::write(
-            &path,
-            [3.0_f64; 4]
-                .into_iter()
-                .chain([1.0; 4])
-                .flat_map(f64::to_le_bytes)
-                .collect::<Vec<_>>(),
-        )
-        .unwrap();
-        let mut file = File::open(&path).unwrap();
-        let derived = file
-            .add_derived_view(DerivedRecipe::normalized_difference("/map/data", 0, 1))
-            .unwrap();
-        let geo = file.geolocation(&derived).unwrap().unwrap();
-        let mapped =
-            load_map_data(&file, &MapLoadRequest::new(&derived, &[2, 2], &geo, 4)).unwrap();
-        assert_eq!(mapped.points.len(), 4);
-        assert!(mapped
-            .points
-            .iter()
-            .all(|p| p.value == 0.5 && p.special.is_none()));
-        assert!(mapped
-            .points
-            .iter()
-            .any(|p| (p.latitude - 44.5).abs() < 1e-6 && (p.longitude - 10.5).abs() < 1e-6));
-        drop(file);
-        std::fs::remove_dir_all(dir).unwrap();
-    }
 
     #[test]
     fn derived_rgb_map_preserves_channels_collocation_and_cancellation() {
@@ -200,5 +195,86 @@ mod tests {
         );
         drop(file);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn rgb_display_auto_uses_reflectance_metadata_and_explicit_overrides() {
+        let attribute = |name: &str, value: &str| AttributeValue {
+            name: name.into(),
+            value: value.into(),
+            float_values: None,
+        };
+        assert!(attributes_declare_reflectance(&[attribute(
+            "short_name",
+            "surface_reflectance"
+        )]));
+        assert!(attributes_declare_reflectance(&[attribute(
+            "units",
+            "dimensionless"
+        )]));
+        assert!(!attributes_declare_reflectance(&[
+            attribute("units", "W/m^2/sr/nm"),
+            attribute(
+                "data format",
+                "binary, unit: at-sensor-radiance in W/m^2/sr/nm"
+            ),
+        ]));
+        let preference = RgbDisplayPreference {
+            stretch: RgbStretchPreference::Auto,
+            lower_percentile: 2.0,
+            upper_percentile: 98.0,
+            fixed_lower: 0.0,
+            fixed_upper: 1.0,
+            transfer: RgbTransfer::Srgb,
+            gamma: 2.2,
+        };
+        assert_eq!(preference.resolve(true).stretch, RgbStretch::Fixed);
+        assert_eq!(
+            preference.resolve(false).stretch,
+            RgbStretch::SharedPercentile
+        );
+        let fixed = RgbDisplayPreference {
+            stretch: RgbStretchPreference::Fixed,
+            ..preference
+        };
+        assert_eq!(fixed.resolve(false).stretch, RgbStretch::Fixed);
+        let per_channel = RgbDisplayPreference {
+            stretch: RgbStretchPreference::PerChannelPercentile,
+            ..preference
+        };
+        assert_eq!(
+            per_channel.resolve(true).stretch,
+            RgbStretch::PerChannelPercentile
+        );
+
+        let directory =
+            std::env::temp_dir().join(format!("h5jive-rgb-reflectance-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("reflectance.h5");
+        {
+            let file = hdf5_metno::File::create(&path).unwrap();
+            let dataset = file
+                .new_dataset::<f32>()
+                .shape([3, 1, 1])
+                .create("reflectance")
+                .unwrap();
+            dataset.write_raw(&[0.1_f32, 0.2, 0.3]).unwrap();
+            dataset
+                .new_attr::<hdf5_metno::types::VarLenAscii>()
+                .create("short_name")
+                .unwrap()
+                .write_scalar(
+                    &hdf5_metno::types::VarLenAscii::from_ascii("surface_reflectance").unwrap(),
+                )
+                .unwrap();
+        }
+        let file = File::open(&path).unwrap();
+        let recipe = DerivedRecipe::rgb("/reflectance", [0, 1, 2]);
+        let display = resolve_rgb_display(&file, &recipe.path(), preference);
+        assert_eq!(display.stretch, RgbStretch::Fixed);
+        assert_eq!(display.fixed_lower, 0.0);
+        assert_eq!(display.fixed_upper, 1.0);
+        drop(file);
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }

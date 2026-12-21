@@ -246,8 +246,8 @@ transforms omit independent one-dimensional projected axes while retaining
 per-pixel geographic coordinates.
 
 Numeric `[band, row, column]` cubes with a leading spectral wavelength
-coordinate can also receive automatic virtual `Derived` RGB and
-normalized-difference entries. RGB entries come from the named presets in
+coordinate can also receive automatic virtual `Derived` RGB entries. RGB
+entries come from the named presets in
 `viewer.spectral.rgb_presets` when all three target wavelengths match within the
 configured tolerance (30 nm by default); the five bundled presets are True
 Color, False Color Vegetation, Agriculture, SWIR Geology, and Moisture False
@@ -255,14 +255,12 @@ Color. Matching depends only on the leading wavelength axis, so it is
 product-agnostic and applies to EnMAP, AVUELO, and other spectral cubes without
 product-specific code. Cubes whose spatial dimensions and coordinates are
 compatible are grouped, so a product such as EnMAP VNIR plus SWIR can combine
-bands across cubes; those multi-cube RGB and normalized-difference entries are
-placed in one root-level `Derived` group at `/@h5jive/views`. Cubes with
+bands across cubes; those multi-cube RGB entries are placed in one root-level
+`Derived` group at `/@h5jive/views`. Cubes with
 incompatible spatial grids remain separate. ENVI and GeoTIFF three-band cubes
 without a matching preset fall back to bands 0, 1, and 2 for generic RGB only.
-The normalized difference uses the configured NIR and red targets (847 nm and
-658 nm by default) and can also draw its two operands from different compatible
-cubes. These datasets are read-only, evaluated on demand, session-scoped, and
-never written to the file. RGB composites are available in the 2D slice, World
+These datasets are read-only, evaluated on demand, session-scoped, and never
+written to the file. RGB composites are available in the 2D slice, World
 map, and Globe; the 1D profile and 3D projection views are disabled for RGB
 selections. See
 [Methodologies](methodologies.md#virtual-derived-datasets) for the selection,

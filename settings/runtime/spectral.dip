@@ -1,19 +1,21 @@
 # Product-level automatic spectral-derived settings shared by all spectral products.
 enabled bool = true
 
-normalized_difference bool = true
-
-red_wavelength float = 658
-
-nir_wavelength float = 847
-
 wavelength_tolerance float = 30
+
+stretch str = "auto"
 
 lower_percentile float = 2
 
 upper_percentile float = 98
 
-gamma float = 1.0
+fixed_lower float = 0.0
+
+fixed_upper float = 1.0
+
+transfer str = "srgb"
+
+gamma float = 2.2
 
 show_missing bool = false
 

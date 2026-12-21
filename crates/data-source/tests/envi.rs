@@ -99,6 +99,79 @@ fn envi_float_fill_uses_storage_precision_without_masking_adjacent_values() {
 }
 
 #[test]
+fn envi_per_band_gain_and_offset_decode_physical_values_and_preserve_fill() {
+    use h5jive_data::ValueEncoding;
+
+    let dir = test_dir("gain-offset");
+    let header = "ENVI\nsamples = 2\nlines = 1\nbands = 3\ndata type = 12\ninterleave = bsq\nbyte order = 0\ndata ignore value = 0\ndata gain values = {0.5, 2.0, 0.25}\ndata offset values = {10.0, -1.0, 100.0}\n";
+    let bytes = [0_u16, 4, 0, 3, 0, 8]
+        .into_iter()
+        .flat_map(u16::to_le_bytes)
+        .collect::<Vec<_>>();
+    let path = write_envi(&dir, "calibrated", header, "bsq", &bytes);
+    let file = File::open(&path).unwrap();
+    let start = [0, 0, 0];
+    let count = [3, 1, 2];
+
+    let stored = file
+        .region_with_encoding("/calibrated/data", &start, &count, ValueEncoding::Stored)
+        .unwrap();
+    assert_eq!(stored.data, [0.0, 4.0, 0.0, 3.0, 0.0, 8.0]);
+    let physical = file
+        .region_with_encoding("/calibrated/data", &start, &count, ValueEncoding::Physical)
+        .unwrap();
+    assert_eq!(physical.data, [0.0, 12.0, 0.0, 5.0, 0.0, 102.0]);
+    let physical_slice = file
+        .region_with_encoding(
+            "/calibrated/data",
+            &[1, 0, 0],
+            &[2, 1, 2],
+            ValueEncoding::Physical,
+        )
+        .unwrap();
+    assert_eq!(physical_slice.data, [0.0, 5.0, 0.0, 102.0]);
+    let values = file
+        .values_with_encoding("/calibrated/data", 6, ValueEncoding::Physical)
+        .unwrap();
+    assert_eq!(values.data, [0.0, 12.0, 0.0, 5.0, 0.0, 102.0]);
+
+    let masked = file
+        .masked_region_with_encoding("/calibrated/data", &start, &count, ValueEncoding::Physical)
+        .unwrap();
+    assert_eq!(masked.data, [0.0, 12.0, 0.0, 5.0, 0.0, 102.0]);
+    assert_eq!(
+        masked.missing.as_deref(),
+        Some([true, false, true, false, true, false].as_slice())
+    );
+    let cf = file
+        .cf_region_with_encoding("/calibrated/data", &start, &count, ValueEncoding::Physical)
+        .unwrap();
+    assert_eq!(cf.values, [0.0, 12.0, 0.0, 5.0, 0.0, 102.0]);
+    assert_eq!(cf.missing, [true, false, true, false, true, false]);
+
+    let statistics = file
+        .statistics_with_encoding("/calibrated/data", 6, ValueEncoding::Physical)
+        .unwrap();
+    assert_eq!((statistics.valid, statistics.fill), (3, 3));
+    assert_eq!(statistics.min, Some(5.0));
+    assert_eq!(statistics.max, Some(102.0));
+    assert!((statistics.mean.unwrap() - 119.0 / 3.0).abs() < 1e-12);
+
+    let attributes = file.attributes("/calibrated/data").unwrap();
+    assert!(
+        attributes
+            .iter()
+            .any(|attribute| attribute.name == "data gain values"
+                && attribute.value == "0.5, 2, 0.25")
+    );
+    assert!(attributes.iter().any(
+        |attribute| attribute.name == "data offset values" && attribute.value == "10, -1, 100"
+    ));
+    drop(file);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn envi_nv5_wgs84_datum_alias_retains_geolocation() {
     let dir = test_dir("nv5-wkt");
     // Geographic example in the pinned NV5 ENVI Header Files reference.

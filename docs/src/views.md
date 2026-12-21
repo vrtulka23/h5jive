@@ -271,9 +271,7 @@ and zoom-in buttons around the current magnification. Wheel and button
 zoom-out clamp at the complete source extent, matching scalar 2D slices.
 RGB composites are available in the 2D slice, World map, and Globe; their 1D
 profile and 3D projection entries are disabled, and selecting one while either
-view is active switches to the 2D slice. Scalar derived entries such as
-normalized difference behave like native 2D slices and use the active data
-colormap. See
+view is active switches to the 2D slice. See
 [Virtual derived datasets](methodologies.md#virtual-derived-datasets).
 
 ## 1D profiles
@@ -312,10 +310,9 @@ time or wavelength); the slider label follows the dimension metadata and `0`
 loads every slice. In 4D data the fourth-axis channel is also pinned. Icon
 buttons to the left of **Update** switch pixel styles immediately.
 
-Virtual scalar and RGB derived datasets from spectral cubes can be mapped when
-the source has usable coordinates. RGB channels must share the same point
-layout and special-value mask; the composite uses the configured RGB display
-stretch, while scalar derived datasets use the active data colormap.
+Virtual RGB derived datasets from spectral cubes can be mapped when the source
+has usable coordinates. RGB channels must share the same point layout and
+special-value mask; the composite uses the configured RGB display stretch.
 
 Wheel zoom is centered on the pointer; drag to pan. Use the zoom arrows or
 select a PICS site to zoom in, or select **Center** to refit the selected
@@ -347,9 +344,8 @@ initial settings when bounds are available. Fill values start hidden; use the
 value buttons to show them. **Data opacity** controls the transparency of the
 observations.
 
-Virtual RGB and scalar derived datasets follow the same globe behavior; RGB
-channels must be collocated and use the configured RGB display stretch, while
-scalar derived datasets use the active data colormap.
+Virtual RGB derived datasets follow the same globe behavior; RGB channels must
+be collocated and use the configured RGB display stretch.
 
 Latitude and longitude labels follow the visible graticule; when zoomed in
 beyond the globe edge, they snap to the viewport border at the grid crossings.

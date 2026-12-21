@@ -3,31 +3,38 @@
 enabled bool = true
   ?descr "Automatically add read-only derived entries for supported spectral cubes when opening a file."
 
-normalized_difference bool = true
-  ?descr "Add (NIR - red)/(NIR + red) when both configured wavelengths match; this is NDVI for reflectance inputs."
-
-red_wavelength float = 658 nm
-  ?descr "Red target wavelength used by the automatic normalized-difference entry."
-  !condition (all_finite({.}) && {.} > 0 nm)
-
-nir_wavelength float = 847 nm
-  ?descr "Near-infrared target wavelength used as A in normalized difference."
-  !condition (all_finite({.}) && {.} > 0 nm)
-
 wavelength_tolerance float = 30 nm
   ?descr "Maximum difference between a preset wavelength and an available band center."
   !condition (all_finite({.}) && {.} >= 0 nm)
 
+stretch str = "auto"
+  ?descr "Choose the RGB stretch applied before display transfer. Automatic uses a fixed 0-1 range when the source dataset declares surface reflectance and a shared percentile stretch otherwise. Shared percentile applies one range to all three channels, preserving channel ratios. Per-channel percentile stretches each channel independently for maximum contrast but can shift color balance. Fixed applies fixed_lower and fixed_upper to all channels."
+  !options ["auto", "shared_percentile", "per_channel_percentile", "fixed"]
+  !labels ["Automatic", "Shared percentile", "Per-channel percentile", "Fixed range"]
+
 lower_percentile float = 2 %
-  ?descr "Lower per-channel RGB display percentile over jointly valid samples."
+  ?descr "Lower RGB display percentile over jointly valid samples for automatic non-reflectance, shared-percentile, and per-channel-percentile stretches."
   !condition (all_finite({.}) && {.} >= 0 % && {.} < {.upper_percentile})
 
 upper_percentile float = 98 %
-  ?descr "Upper per-channel RGB display percentile over jointly valid samples."
+  ?descr "Upper RGB display percentile over jointly valid samples for automatic non-reflectance, shared-percentile, and per-channel-percentile stretches."
   !condition (all_finite({.}) && {.} > {.lower_percentile} && {.} <= 100 %)
 
-gamma float = 1.0
-  ?descr "RGB display exponent uses 1/gamma after independent percentile stretches."
+fixed_lower float = 0.0
+  ?descr "Lower fixed physical RGB display value applied to all channels when stretch is fixed."
+  !condition (all_finite({.}) && {.} < {.fixed_upper})
+
+fixed_upper float = 1.0
+  ?descr "Upper fixed physical RGB display value applied to all channels when stretch is fixed."
+  !condition (all_finite({.}) && {.} > {.fixed_lower})
+
+transfer str = "srgb"
+  ?descr "Display transfer applied after the RGB stretch. sRGB is the IEC 61966-2-1 encoding for linear reflectance or radiance. Linear passes stretched values through for already display-encoded RGB. Gamma applies the display exponent 1/gamma."
+  !options ["srgb", "linear", "gamma"]
+  !labels ["sRGB", "Linear", "Gamma"]
+
+gamma float = 2.2
+  ?descr "Power-law RGB display exponent uses 1/gamma when transfer is gamma. The sRGB transfer does not use this value."
   !condition (all_finite({.}) && {.} >= 0.1 && {.} <= 5.0)
 
 show_missing bool = false

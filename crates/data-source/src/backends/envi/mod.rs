@@ -36,6 +36,33 @@ pub(crate) fn is_envi_path(path: &Path) -> bool {
     }
 }
 
+pub(crate) fn calibration_attributes(header: &EnviHeader) -> Vec<AttributeValue> {
+    let mut attributes = Vec::new();
+    if !header.data_gain_values.is_empty() {
+        attributes.push(attribute(
+            "data gain values",
+            header
+                .data_gain_values
+                .iter()
+                .map(f64::to_string)
+                .collect::<Vec<_>>()
+                .join(", "),
+        ));
+    }
+    if !header.data_offset_values.is_empty() {
+        attributes.push(attribute(
+            "data offset values",
+            header
+                .data_offset_values
+                .iter()
+                .map(f64::to_string)
+                .collect::<Vec<_>>()
+                .join(", "),
+        ));
+    }
+    attributes
+}
+
 impl EnviRaster {
     pub(crate) fn open(path: &Path) -> Result<Self, DataError> {
         let extension = path
@@ -282,6 +309,7 @@ impl EnviRaster {
             attributes.push(attribute("data ignore value", fill.text.clone()));
             attributes.push(attribute("_FillValue", fill.text.clone()));
         }
+        attributes.extend(calibration_attributes(&self.header));
         if let Some(wavelengths) = self.wavelengths() {
             let minimum = wavelengths.iter().copied().fold(f64::INFINITY, f64::min);
             let maximum = wavelengths
@@ -386,7 +414,13 @@ impl EnviRaster {
                     .map(|fill| fill.value)
             })
             .flatten();
-        numeric_metadata_for_fill(fill)
+        let mut metadata = numeric_metadata_for_fill(fill)?;
+        if path == self.data_path() {
+            if let Some(packings) = self.header.band_packing() {
+                metadata.set_band_packing(packings);
+            }
+        }
+        Ok(metadata)
     }
 
     pub(crate) fn read_region(

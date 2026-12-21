@@ -2,7 +2,7 @@
 mod archive;
 mod footprint;
 mod metadata;
-use crate::backends::envi::EnviHeader;
+use crate::backends::envi::{calibration_attributes, EnviHeader};
 use crate::backends::geotiff::TiffPixels;
 use crate::numeric::NumericMetadata;
 use crate::raster::{
@@ -122,6 +122,7 @@ impl EnmapCube {
             attributes.push(attribute("data ignore value", fill.text.clone()));
             attributes.push(attribute("_FillValue", fill.text.clone()));
         }
+        attributes.extend(calibration_attributes(&self.header));
         if let Some(format) = &self.data_format {
             attributes.push(attribute("data format", format.clone()));
         }
@@ -347,13 +348,15 @@ impl EnmapArchive {
                 layer.pixels.fill_value.as_ref().map(|fill| fill.value),
             );
         }
-        let fill = self
-            .cubes
-            .iter()
-            .find(|cube| cube.data_path() == path)
+        let cube = self.cubes.iter().find(|cube| cube.data_path() == path);
+        let fill = cube
             .and_then(|cube| cube.header.data_ignore_value.as_ref())
             .map(|fill| fill.value);
-        numeric_metadata_for_fill(fill)
+        let mut metadata = numeric_metadata_for_fill(fill)?;
+        if let Some(packings) = cube.and_then(|cube| cube.header.band_packing()) {
+            metadata.set_band_packing(packings);
+        }
+        Ok(metadata)
     }
 
     pub(crate) fn dataset_info(&self, path: &str) -> Result<DatasetInfo, DataError> {

@@ -4,9 +4,6 @@ use std::collections::HashSet;
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpectralDefaults {
     pub rgb_presets: Vec<RgbPreset>,
-    pub normalized_difference: bool,
-    pub red_wavelength: f64,
-    pub nir_wavelength: f64,
     pub tolerance: f64,
 }
 
@@ -30,15 +27,6 @@ fn match_rgb_preset(preset: &RgbPreset, wavelengths: &[f64], tolerance: f64) -> 
         nearest_spectral_band(wavelengths, green, tolerance)?,
         nearest_spectral_band(wavelengths, blue, tolerance)?,
     ])
-}
-
-fn nearest_normalized_difference_pair(
-    wavelengths: &[f64],
-    defaults: &SpectralDefaults,
-) -> Option<(usize, usize)> {
-    let positive = nearest_spectral_band(wavelengths, defaults.nir_wavelength, defaults.tolerance)?;
-    let negative = nearest_spectral_band(wavelengths, defaults.red_wavelength, defaults.tolerance)?;
-    (positive != negative).then_some((positive, negative))
 }
 
 struct SpectralCube {
@@ -247,11 +235,7 @@ impl File {
                 cubes(child, paths);
             }
         }
-        if !defaults.red_wavelength.is_finite()
-            || defaults.red_wavelength <= 0.0
-            || !defaults.nir_wavelength.is_finite()
-            || defaults.nir_wavelength <= 0.0
-            || !defaults.tolerance.is_finite()
+        if !defaults.tolerance.is_finite()
             || defaults.tolerance < 0.0
             || defaults.rgb_presets.iter().any(|preset| {
                 preset
@@ -329,17 +313,6 @@ impl File {
                 if matched_rgb {
                     rgb_matched_sources.insert(cube.source.clone());
                 }
-                if defaults.normalized_difference {
-                    if let Some((positive, negative)) =
-                        nearest_normalized_difference_pair(&cube.wavelengths, &defaults)
-                    {
-                        let _ = self.add_derived_view(DerivedRecipe::normalized_difference(
-                            cube.source.clone(),
-                            positive,
-                            negative,
-                        ));
-                    }
-                }
             } else {
                 let recipes = product_rgb_recipes(&group, &defaults);
                 if !recipes.is_empty() {
@@ -349,11 +322,6 @@ impl File {
                 }
                 for recipe in recipes {
                     let _ = self.add_derived_view(recipe);
-                }
-                if defaults.normalized_difference {
-                    if let Some(recipe) = product_normalized_difference_recipe(&group, &defaults) {
-                        let _ = self.add_derived_view(recipe);
-                    }
                 }
             }
         }
@@ -445,38 +413,6 @@ fn product_rgb_recipes(group: &[SpectralCube], defaults: &SpectralDefaults) -> V
         }
     }
     recipes
-}
-
-fn product_normalized_difference_recipe(
-    group: &[SpectralCube],
-    defaults: &SpectralDefaults,
-) -> Option<DerivedRecipe> {
-    if let Some((cube, (positive, negative))) = group.iter().find_map(|cube| {
-        nearest_normalized_difference_pair(&cube.wavelengths, defaults).map(|pair| (cube, pair))
-    }) {
-        return DerivedRecipe::normalized_difference_product(
-            cube.source.clone(),
-            positive,
-            cube.source.clone(),
-            negative,
-        )
-        .ok();
-    }
-    let combined = combined_bands(group);
-    let positive = nearest_spectral_band(&combined.0, defaults.nir_wavelength, defaults.tolerance)?;
-    let negative = nearest_spectral_band(&combined.0, defaults.red_wavelength, defaults.tolerance)?;
-    let (positive_source, positive_band) = combined.1[positive];
-    let (negative_source, negative_band) = combined.1[negative];
-    if (positive_source, positive_band) == (negative_source, negative_band) {
-        return None;
-    }
-    DerivedRecipe::normalized_difference_product(
-        positive_source,
-        positive_band,
-        negative_source,
-        negative_band,
-    )
-    .ok()
 }
 
 fn combined_bands(group: &[SpectralCube]) -> (Vec<f64>, Vec<(&str, usize)>) {

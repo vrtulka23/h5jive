@@ -1,0 +1,4 @@
+# Keep surrounding geography visible; RGB uses the default sRGB display transfer.
+viewer.views.earth_background.enabled = false
+viewer.views.world_map.max_zoom = 1800
+viewer.views.globe.zoom_max = 300

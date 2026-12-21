@@ -1,5 +1,4 @@
 //! Read-only, path-addressable derived datasets evaluated on demand.
-mod normalized_difference;
 mod rgb;
 mod spectral;
 
@@ -40,8 +39,6 @@ fn masked_derived_region(data: Vec<f64>, shape: Vec<usize>, missing: Vec<bool>) 
 
 const RGB_OPERATION: &str = rgb::ID;
 const RGB_PRODUCT_OPERATION: &str = rgb::PRODUCT_ID;
-const NORMALIZED_DIFFERENCE_OPERATION: &str = normalized_difference::ID;
-const NORMALIZED_DIFFERENCE_PRODUCT_OPERATION: &str = normalized_difference::PRODUCT_ID;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DerivedSemantics {
@@ -89,39 +86,6 @@ impl DerivedRecipe {
             arguments.push(band.to_string());
         }
         Self::new(anchor, RGB_PRODUCT_OPERATION, arguments)
-    }
-
-    pub fn normalized_difference(
-        source: impl Into<String>,
-        positive: usize,
-        negative: usize,
-    ) -> Self {
-        Self {
-            source: source.into(),
-            operation: NORMALIZED_DIFFERENCE_OPERATION.into(),
-            arguments: vec![positive.to_string(), negative.to_string()],
-        }
-    }
-
-    pub fn normalized_difference_product(
-        positive_source: impl Into<String>,
-        positive: usize,
-        negative_source: impl Into<String>,
-        negative: usize,
-    ) -> Result<Self> {
-        let positive_source = positive_source.into();
-        let negative_source = negative_source.into();
-        let arguments = vec![
-            encode_source_argument(&positive_source),
-            positive.to_string(),
-            encode_source_argument(&negative_source),
-            negative.to_string(),
-        ];
-        Self::new(
-            positive_source,
-            NORMALIZED_DIFFERENCE_PRODUCT_OPERATION,
-            arguments,
-        )
     }
 
     pub fn new(
@@ -180,10 +144,7 @@ impl DerivedRecipe {
     }
 
     pub(crate) fn placed_at_root(&self) -> bool {
-        matches!(
-            self.operation.as_str(),
-            RGB_PRODUCT_OPERATION | NORMALIZED_DIFFERENCE_PRODUCT_OPERATION
-        )
+        self.operation == RGB_PRODUCT_OPERATION
     }
 
     fn validate_path_syntax(&self) -> Result<()> {
@@ -271,15 +232,6 @@ impl DerivedContext<'_> {
         Ok(())
     }
 
-    pub(crate) fn read_band(
-        &self,
-        band: usize,
-        start: [usize; 2],
-        count: [usize; 2],
-    ) -> Result<cf::CfRegion> {
-        self.read_band_from(self.source, band, start, count)
-    }
-
     pub(crate) fn read_band_from(
         &self,
         source: &str,
@@ -298,8 +250,12 @@ impl DerivedContext<'_> {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum DerivedAxisLayout {
+    #[allow(dead_code)]
     DropLeading,
-    ReplaceLeading { name: &'static str, length: usize },
+    ReplaceLeading {
+        name: &'static str,
+        length: usize,
+    },
 }
 
 impl DerivedAxisLayout {
@@ -417,8 +373,6 @@ fn builtin_registry() -> &'static DerivedRegistry {
         registry.register(&rgb::RgbOperation);
         registry.register(&rgb::RgbNamedOperation);
         registry.register(&rgb::RgbProductOperation);
-        registry.register(&normalized_difference::NormalizedDifferenceOperation);
-        registry.register(&normalized_difference::NormalizedDifferenceProductOperation);
         registry
     })
 }
@@ -1000,7 +954,8 @@ mod tests {
         ) -> Result<Region> {
             let [band] = decimal_arguments::<1>(arguments)?;
             let count = [_count[0], _count[1]];
-            let region = context.read_band(band, [start[0], start[1]], count)?;
+            let region =
+                context.read_band_from(context.source, band, [start[0], start[1]], count)?;
             let missing = region
                 .values
                 .iter()

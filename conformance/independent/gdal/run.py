@@ -27,6 +27,7 @@ FIXTURES = [
     "envi_geographic",
     "envi_utm",
     "envi_offset_big_endian",
+    "envi_gain_offset",
     "envi_arbitrary",
     "envi_crs_string",
     "geotiff_geographic",
@@ -136,6 +137,17 @@ EXPECTED = {
         "size": [3, 2],
         "band_types": ["Int16"],
         "bands": [[1.0, 2.0, 3.0, -4.0, 5.0, 6.0]],
+        "geotransform": None,
+        "crs": None,
+    },
+    "envi_gain_offset": {
+        "driver": "ENVI",
+        "size": [2, 2],
+        "band_types": ["UInt16", "UInt16"],
+        "bands": [[2.0, 4.0, 6.0, 8.0], [10.0, 20.0, 30.0, 40.0]],
+        "scales": [0.5, 2.0],
+        "offsets": [10.0, -1.0],
+        "unscaled_bands": [[11.0, 12.0, 13.0, 14.0], [19.0, 39.0, 59.0, 79.0]],
         "geotransform": None,
         "crs": None,
     },
@@ -449,6 +461,17 @@ def verify_fixture(name, path, tools, report_dir, xyz_dir):
         actual_types == expected["band_types"],
         f"types={actual_types!r}",
     )
+    if "scales" in expected or "offsets" in expected:
+        actual_scales = [band.get("scale", 1.0) for band in info.get("bands", [])]
+        actual_offsets = [band.get("offset", 0.0) for band in info.get("bands", [])]
+        expected_scales = expected.get("scales", [1.0] * len(expected["bands"]))
+        expected_offsets = expected.get("offsets", [0.0] * len(expected["bands"]))
+        checker.check(
+            "gdalinfo reports the expected per-band scale and offset",
+            close_sequence(actual_scales, expected_scales)
+            and close_sequence(actual_offsets, expected_offsets),
+            f"scales={actual_scales!r}, offsets={actual_offsets!r}",
+        )
     expected_nodata = expected.get("nodata")
     actual_nodata = info["bands"][0].get("noDataValue") if info.get("bands") else None
     if expected_nodata is None:
@@ -522,6 +545,40 @@ def verify_fixture(name, path, tools, report_dir, xyz_dir):
             and all(close(actual, target) for actual, target in zip(actual_values, expected_values)),
             f"values={actual_values!r}",
         )
+        unscaled_bands = expected.get("unscaled_bands")
+        if unscaled_bands is not None:
+            unscaled_path = xyz_dir / f"{name}.band{band_number}.unscaled.xyz"
+            code, stdout, stderr = invoke(
+                [
+                    tools["gdal_translate"],
+                    "-q",
+                    "-unscale",
+                    "-of",
+                    "XYZ",
+                    "-b",
+                    band_number,
+                    path,
+                    unscaled_path,
+                ],
+                report_dir / f"{name}.band{band_number}.gdal_translate_unscale.log",
+            )
+            if code != 0:
+                detail = (stderr or stdout).strip()
+                raise RuntimeError(
+                    f"gdal_translate -unscale XYZ band {band_number} exited {code}: {detail}"
+                )
+            if not unscaled_path.is_file() or unscaled_path.stat().st_size == 0:
+                raise RuntimeError(
+                    f"gdal_translate -unscale XYZ band {band_number} produced no output"
+                )
+            unscaled_rows = read_xyz(unscaled_path)
+            actual_unscaled = [row[2] for row in unscaled_rows]
+            expected_unscaled = unscaled_bands[band_number - 1]
+            checker.check(
+                f"gdal_translate -unscale applies band {band_number} scale and offset",
+                close_sequence(actual_unscaled, expected_unscaled),
+                f"values={actual_unscaled!r}",
+            )
         xyz_expected = expected.get("xyz")
         if xyz_expected is not None:
             expected_coords = xyz_expected[band_number - 1]

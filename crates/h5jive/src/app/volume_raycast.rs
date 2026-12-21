@@ -401,16 +401,29 @@ mod tests {
     fn rgb_volume_stretch_changes_invalidate_the_full_overview_raster() {
         let full_slice = VolumeSlice::for_rgb(&[3, 8, 8]);
         let fill = [0.2, 0.4, 0.6, 1.0];
+        let preference =
+            |lower_percentile: f64, upper_percentile: f64, gamma: f64| RgbDisplayPreference {
+                stretch: RgbStretchPreference::SharedPercentile,
+                lower_percentile,
+                upper_percentile,
+                fixed_lower: 0.0,
+                fixed_upper: 1.0,
+                transfer: RgbTransfer::Gamma,
+                gamma,
+            };
         let mut overview = raster_key(full_slice.clone(), [400, 300], [200.0, 150.0], [100.0; 3]);
-        overview.volume.rgb = Some(VolumeRgbKey::new(2.0, 98.0, 1.0, fill));
+        overview.volume.rgb = Some(VolumeRgbKey::new(preference(2.0, 98.0, 1.0), fill));
         overview.layer_keys = vec![overview.volume.clone()];
         let mut selected = overview.clone();
         assert!(raster_has_full_overview(&overview, &selected, &full_slice));
-        selected.volume.rgb = Some(VolumeRgbKey::new(5.0, 95.0, 1.0, fill));
+        selected.volume.rgb = Some(VolumeRgbKey::new(preference(5.0, 95.0, 1.0), fill));
         assert!(!raster_has_full_overview(&overview, &selected, &full_slice));
-        selected.volume.rgb = Some(VolumeRgbKey::new(2.0, 98.0, 2.0, fill));
+        selected.volume.rgb = Some(VolumeRgbKey::new(preference(2.0, 98.0, 2.0), fill));
         assert!(!raster_has_full_overview(&overview, &selected, &full_slice));
-        selected.volume.rgb = Some(VolumeRgbKey::new(2.0, 98.0, 1.0, [0.1, 0.2, 0.3, 1.0]));
+        selected.volume.rgb = Some(VolumeRgbKey::new(
+            preference(2.0, 98.0, 1.0),
+            [0.1, 0.2, 0.3, 1.0],
+        ));
         assert!(!raster_has_full_overview(&overview, &selected, &full_slice));
         selected.volume.rgb = None;
         assert!(!raster_has_full_overview(&overview, &selected, &full_slice));

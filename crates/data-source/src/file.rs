@@ -676,15 +676,20 @@ impl File {
                 .map(|value| metadata.is_missing(*value))
                 .collect()
         };
+        let band_stride = (metadata.has_band_packing() && region.shape.len() == 3)
+            .then(|| region.shape[1].saturating_mul(region.shape[2]).max(1));
+        let band_start = start.first().copied().unwrap_or(0);
         let values = region
             .data
             .into_iter()
             .zip(&missing)
-            .map(|(value, missing)| {
+            .enumerate()
+            .map(|(index, (value, missing))| {
                 if *missing {
                     value
                 } else {
-                    metadata.decode_valid(value, encoding)
+                    let band = band_stride.map_or(0, |stride| band_start + index / stride);
+                    metadata.decode_valid_at(value, band, encoding)
                 }
             })
             .collect();
@@ -976,7 +981,7 @@ impl File {
         };
         if encoding == ValueEncoding::Physical {
             self.numeric_metadata(path)?
-                .apply(&mut region, encoding, false);
+                .apply(&mut region, start, encoding, false);
         }
         Ok(region)
     }
@@ -1170,8 +1175,15 @@ impl File {
         }?;
         if encoding == ValueEncoding::Physical {
             let metadata = self.numeric_metadata(path)?;
-            for value in &mut values.data {
-                *value = metadata.decode(*value, encoding);
+            let band_stride = if metadata.has_band_packing() {
+                let shape = self.dataset_info(path)?.shape;
+                (shape.len() == 3).then(|| shape[1].saturating_mul(shape[2]).max(1))
+            } else {
+                None
+            };
+            for (index, value) in values.data.iter_mut().enumerate() {
+                let band = band_stride.map_or(0, |stride| index / stride);
+                *value = metadata.decode_at(*value, band, encoding);
             }
         }
         Ok(values)

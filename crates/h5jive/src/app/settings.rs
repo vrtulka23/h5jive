@@ -1316,13 +1316,14 @@ impl ViewerValues<'_> {
 #[derive(Clone, Debug)]
 pub(super) struct SpectralSettings {
     pub(super) enabled: bool,
-    pub(super) normalized_difference: bool,
     pub(super) rgb_presets: Vec<h5jive_data::RgbPreset>,
-    pub(super) red_wavelength: f64,
-    pub(super) nir_wavelength: f64,
     pub(super) tolerance: f64,
+    pub(super) stretch: RgbStretchPreference,
     pub(super) lower: f64,
     pub(super) upper: f64,
+    pub(super) fixed_lower: f64,
+    pub(super) fixed_upper: f64,
+    pub(super) transfer: RgbTransfer,
     pub(super) gamma: f64,
     pub(super) show_missing: bool,
 }
@@ -1331,11 +1332,20 @@ impl SpectralSettings {
     pub(super) fn options(&self) -> Option<h5jive_data::SpectralDefaults> {
         self.enabled.then_some(h5jive_data::SpectralDefaults {
             rgb_presets: self.rgb_presets.clone(),
-            normalized_difference: self.normalized_difference,
-            red_wavelength: self.red_wavelength,
-            nir_wavelength: self.nir_wavelength,
             tolerance: self.tolerance,
         })
+    }
+
+    pub(super) fn rgb_display(&self) -> RgbDisplayPreference {
+        RgbDisplayPreference {
+            stretch: self.stretch,
+            lower_percentile: self.lower,
+            upper_percentile: self.upper,
+            fixed_lower: self.fixed_lower,
+            fixed_upper: self.fixed_upper,
+            transfer: self.transfer,
+            gamma: self.gamma,
+        }
     }
 }
 
@@ -1372,15 +1382,20 @@ fn read_spectral_settings(
         labels.push(preset.label().to_owned());
         rgb_presets.push(preset);
     }
+    let stretch = RgbStretchPreference::from_key(&values.string("spectral.stretch")?)
+        .expect("DIPL validates viewer.spectral.stretch");
+    let transfer = RgbTransfer::from_key(&values.string("spectral.transfer")?)
+        .expect("DIPL validates viewer.spectral.transfer");
     Ok(SpectralSettings {
         enabled: values.boolean("spectral.enabled")?,
-        normalized_difference: values.boolean("spectral.normalized_difference")?,
         rgb_presets,
-        red_wavelength: values.decimal("spectral.red_wavelength")?,
-        nir_wavelength: values.decimal("spectral.nir_wavelength")?,
         tolerance: values.decimal("spectral.wavelength_tolerance")?,
+        stretch,
         lower: values.decimal("spectral.lower_percentile")?,
         upper: values.decimal("spectral.upper_percentile")?,
+        fixed_lower: values.decimal("spectral.fixed_lower")?,
+        fixed_upper: values.decimal("spectral.fixed_upper")?,
+        transfer,
         gamma: values.decimal("spectral.gamma")?,
         show_missing: values.boolean("spectral.show_missing")?,
     })
@@ -2357,6 +2372,7 @@ mod settings_tests {
         remember_recent_file, resolve_configured_file, resolve_export_directory,
         user_settings_directory, write_recent_files_cache, ResolutionMode, Settings, ViewerValues,
     };
+    use crate::core::{RgbDisplayPreference, RgbStretchPreference, RgbTransfer};
     use dear_app::wgpu;
     use scinumtools3::Project;
     use std::path::Path;
@@ -2657,9 +2673,50 @@ mod settings_tests {
     fn spectral_rgb_presets_are_loaded_from_the_dipl_collection() {
         let defaults = Settings::for_screenshot("").unwrap();
         assert!(!defaults.spectral.show_missing);
+        assert_eq!(defaults.spectral.stretch, RgbStretchPreference::Auto);
+        assert_eq!(
+            (defaults.spectral.lower, defaults.spectral.upper),
+            (2.0, 98.0)
+        );
+        assert_eq!(
+            (defaults.spectral.fixed_lower, defaults.spectral.fixed_upper),
+            (0.0, 1.0)
+        );
+        assert_eq!(defaults.spectral.transfer, RgbTransfer::Srgb);
+        assert_eq!(defaults.spectral.gamma, 2.2);
         let visible_fill =
             Settings::for_screenshot("viewer.spectral.show_missing = true\n").unwrap();
         assert!(visible_fill.spectral.show_missing);
+        let overridden = Settings::for_screenshot(
+            "viewer.spectral.stretch = \"fixed\"\nviewer.spectral.lower_percentile = 1\nviewer.spectral.upper_percentile = 99\nviewer.spectral.fixed_lower = 0.05\nviewer.spectral.fixed_upper = 0.95\nviewer.spectral.transfer = \"gamma\"\nviewer.spectral.gamma = 1.0\n",
+        )
+        .unwrap();
+        assert_eq!(overridden.spectral.stretch, RgbStretchPreference::Fixed);
+        assert_eq!(
+            (overridden.spectral.lower, overridden.spectral.upper),
+            (1.0, 99.0)
+        );
+        assert_eq!(
+            (
+                overridden.spectral.fixed_lower,
+                overridden.spectral.fixed_upper
+            ),
+            (0.05, 0.95)
+        );
+        assert_eq!(overridden.spectral.transfer, RgbTransfer::Gamma);
+        assert_eq!(overridden.spectral.gamma, 1.0);
+        assert_eq!(
+            overridden.spectral.rgb_display(),
+            RgbDisplayPreference {
+                stretch: RgbStretchPreference::Fixed,
+                lower_percentile: 1.0,
+                upper_percentile: 99.0,
+                fixed_lower: 0.05,
+                fixed_upper: 0.95,
+                transfer: RgbTransfer::Gamma,
+                gamma: 1.0,
+            }
+        );
         let presets = &defaults.spectral.rgb_presets;
         assert_eq!(
             presets

@@ -123,17 +123,69 @@ fn enmap_zip_preserves_envi_nodata_masks_and_statistics() {
         }
         let stats = archive.statistics(&rgb.path(), 6).unwrap();
         assert_eq!((stats.valid, stats.fill, stats.nan), (3, 3, 0), "{name}");
-        let normalized = DerivedRecipe::normalized_difference("/scene/data", 1, 0);
-        let region = archive
-            .masked_region(&normalized.path(), &[0, 0], &[1, 2])
-            .unwrap();
-        assert!(!region.is_missing(0), "{name}");
-        assert!(region.is_missing(1), "{name}");
-        assert_eq!(
-            region.data[1], source_fill,
-            "{name}: normalized difference fill"
-        );
     }
+}
+
+#[test]
+fn enmap_zip_per_band_gain_and_offset_apply_to_physical_reads() {
+    use h5jive_data::{DerivedRecipe, ValueEncoding};
+
+    let workspace = TempWorkspace::new("enmap-gain-offset").unwrap();
+    let header = "ENVI\nsamples = 2\nlines = 1\nbands = 3\ndata type = 12\ninterleave = bsq\nbyte order = 0\ndata ignore value = 0\ndata gain values = {0.5, 2.0, 0.25}\ndata offset values = {10.0, -1.0, 100.0}\n";
+    let bytes = [0_u16, 4, 0, 3, 0, 8]
+        .into_iter()
+        .flat_map(u16::to_le_bytes)
+        .collect::<Vec<_>>();
+    let zip_path = workspace.path().join("calibrated.zip");
+    let mut writer = ZipWriter::new(std::fs::File::create(&zip_path).unwrap());
+    writer
+        .start_file("scene.hdr", FileOptions::<()>::default())
+        .unwrap();
+    writer.write_all(header.as_bytes()).unwrap();
+    writer
+        .start_file("scene.bsq", FileOptions::<()>::default())
+        .unwrap();
+    writer.write_all(&bytes).unwrap();
+    writer.finish().unwrap();
+
+    let file = File::open(&zip_path).unwrap();
+    let start = [0, 0, 0];
+    let count = [3, 1, 2];
+    let stored = file
+        .masked_region_with_encoding("/scene/data", &start, &count, ValueEncoding::Stored)
+        .unwrap();
+    assert_eq!(stored.data, [0.0, 4.0, 0.0, 3.0, 0.0, 8.0]);
+    let physical = file
+        .masked_region_with_encoding("/scene/data", &start, &count, ValueEncoding::Physical)
+        .unwrap();
+    assert_eq!(physical.data, [0.0, 12.0, 0.0, 5.0, 0.0, 102.0]);
+    assert_eq!(
+        physical.missing,
+        Some(vec![true, false, true, false, true, false])
+    );
+    let attributes = file.attributes("/scene/data").unwrap();
+    assert!(attributes
+        .iter()
+        .any(|attribute| attribute.name == "data gain values"));
+    assert!(attributes
+        .iter()
+        .any(|attribute| attribute.name == "data offset values"));
+
+    let rgb = DerivedRecipe::rgb("/scene/data", [0, 1, 2]);
+    for (channel, expected) in [[0.0, 12.0], [0.0, 5.0], [0.0, 102.0]]
+        .into_iter()
+        .enumerate()
+    {
+        let region = file
+            .derived_component_region(&rgb.path(), channel, &[0, 0], &[1, 2])
+            .unwrap();
+        assert_eq!(region.data, expected);
+        assert_eq!(region.missing, Some(vec![true, false]));
+    }
+    let statistics = file.statistics(&rgb.path(), 6).unwrap();
+    assert_eq!((statistics.valid, statistics.fill), (3, 3));
+    assert_eq!(statistics.min, Some(5.0));
+    assert_eq!(statistics.max, Some(102.0));
 }
 
 #[test]

@@ -1,0 +1,41 @@
+# Headless proof captures for the large UTM-based AVUELO L2B product.
+# Input follows the repository's sibling mock_datasets layout.
+
+scenes[avuelo-true-color-2d] : screenshot_scene
+  file = "../../../mock_datasets/AVUELO/AV320250228t154201_000_L2A_OE_5988d8f5_RFL_ORT_enhanced_v1.nc"
+  dataset = "/reflectance/@h5jive/rgb_named/True Color/37/23/14"
+  output = "avuelo-true-color-2d.png"
+  settings_file = "../../settings/scenes/viewer.dip, camera.dip"
+  width = 2546
+  height = 1430
+  gui_scale = 1.5
+  timeout = 600 s
+  pane_a
+    view = "slice_2d"
+    pinned = "0,0,0"
+
+scenes[avuelo-true-color-world-map] : screenshot_scene
+  file = "../../../mock_datasets/AVUELO/AV320250228t154201_000_L2A_OE_5988d8f5_RFL_ORT_enhanced_v1.nc"
+  dataset = "/reflectance/@h5jive/rgb_named/True Color/37/23/14"
+  output = "avuelo-true-color-world-map.png"
+  settings_file = "../../settings/scenes/viewer.dip, camera.dip"
+  width = 2546
+  height = 1430
+  gui_scale = 1.5
+  timeout = 600 s
+  pane_a
+    view = "world_map"
+    pinned = "0,0,0"
+
+scenes[avuelo-true-color-globe] : screenshot_scene
+  file = "../../../mock_datasets/AVUELO/AV320250228t154201_000_L2A_OE_5988d8f5_RFL_ORT_enhanced_v1.nc"
+  dataset = "/reflectance/@h5jive/rgb_named/True Color/37/23/14"
+  output = "avuelo-true-color-globe.png"
+  settings_file = "../../settings/scenes/viewer.dip, camera.dip"
+  width = 2546
+  height = 1430
+  gui_scale = 1.5
+  timeout = 600 s
+  pane_a
+    view = "globe"
+    pinned = "0,0,0"

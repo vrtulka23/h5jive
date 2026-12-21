@@ -196,6 +196,25 @@
         "envi-derived-group",
         "raster-metadata-parity"
       ]
+    },
+    {
+      "id": "ENVI-010",
+      "level": "required",
+      "statement": "Parse ENVI data gain values and data offset values lists with one finite value per band, expose them in dataset attributes, apply stored * gain + offset per band in Physical encoding while preserving raw samples in Stored encoding, match data ignore value against stored samples before calibration so fill remains masked, and use the same calibration rules for standalone ENVI rasters and EnMAP cube members across region, values, CF, masked, derived RGB, and statistics reads.",
+      "status": "implemented",
+      "source": "https://www.nv5geospatialsoftware.com/docs/enviheaderfiles.html",
+      "implementation": [
+        "crates/data-source/src/backends/envi/header.rs",
+        "crates/data-source/src/backends/envi/mod.rs",
+        "crates/data-source/src/products/enmap/mod.rs",
+        "crates/data-source/src/numeric.rs",
+        "crates/data-source/src/file.rs"
+      ],
+      "checks": [
+        "envi-gain-offset",
+        "enmap-gain-offset",
+        "independent-gdal"
+      ]
     }
   ],
   "checks": [
@@ -429,6 +448,7 @@
         "envi_geographic",
         "envi_utm",
         "envi_offset_big_endian",
+        "envi_gain_offset",
         "envi_arbitrary",
         "envi_crs_string"
       ],
@@ -567,6 +587,50 @@
       ],
       "test_files": [
         "crates/data-source/tests/raster_metadata.rs"
+      ]
+    },
+    {
+      "id": "envi-gain-offset",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "envi",
+        "envi_per_band_gain_and_offset_decode_physical_values_and_preserve_fill",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "envi_per_band_gain_and_offset_decode_physical_values_and_preserve_fill"
+      ],
+      "test_files": [
+        "crates/data-source/tests/envi.rs"
+      ]
+    },
+    {
+      "id": "enmap-gain-offset",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "enmap_geolocation",
+        "enmap_zip_per_band_gain_and_offset_apply_to_physical_reads",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "enmap_zip_per_band_gain_and_offset_apply_to_physical_reads"
+      ],
+      "test_files": [
+        "crates/data-source/tests/enmap_geolocation.rs"
       ]
     }
   ]

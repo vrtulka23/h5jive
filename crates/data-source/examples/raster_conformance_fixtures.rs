@@ -40,6 +40,13 @@ fn int16_be(values: &[i16]) -> Vec<u8> {
         .collect()
 }
 
+fn uint16_le(values: &[u16]) -> Vec<u8> {
+    values
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect()
+}
+
 fn float32_le(values: &[f32]) -> Vec<u8> {
     values
         .iter()
@@ -229,6 +236,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         "ENVI\nsamples = 3\nlines = 2\nbands = 1\ndata type = 2\ninterleave = bsq\nbyte order = 1\nheader offset = 8\n",
         &offset_bytes,
     )?;
+    let gain_offset = write_envi(
+        &directory,
+        "envi_gain_offset",
+        "bsq",
+        "ENVI\nsamples = 2\nlines = 2\nbands = 2\ndata type = 12\ninterleave = bsq\nbyte order = 0\ndata gain values = {0.5, 2.0}\ndata offset values = {10.0, -1.0}\n",
+        &uint16_le(&[2, 4, 6, 8, 10, 20, 30, 40]),
+    )?;
     let arbitrary = write_envi(
         &directory,
         "envi_arbitrary",
@@ -282,6 +296,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("envi_geographic", geographic),
         ("envi_utm", utm),
         ("envi_offset_big_endian", offset_big_endian),
+        ("envi_gain_offset", gain_offset),
         ("envi_arbitrary", arbitrary),
         ("envi_crs_string", crs_string),
         ("geotiff_geographic", geotiff_geographic),

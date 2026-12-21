@@ -2,7 +2,7 @@
 use super::samples::datatype_for;
 use crate::{
     raster::{RasterFillValue, RasterGeoreference},
-    DataError,
+    DataError, NumericPacking,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +37,8 @@ pub(crate) struct EnviHeader {
     pub(crate) coordinate_system: Option<String>,
     pub(crate) band_names: Vec<String>,
     pub(crate) data_ignore_value: Option<RasterFillValue>,
+    pub(crate) data_gain_values: Vec<f64>,
+    pub(crate) data_offset_values: Vec<f64>,
     pub(crate) wavelengths: Vec<f64>,
     pub(crate) fwhm: Vec<f64>,
     pub(crate) wavelength_units: Option<String>,
@@ -47,6 +49,22 @@ impl EnviHeader {
         self.map_info.as_deref().and_then(|map_info| {
             RasterGeoreference::from_envi_map_info(map_info, self.coordinate_system.as_deref())
         })
+    }
+
+    pub(crate) fn band_packing(&self) -> Option<Vec<NumericPacking>> {
+        if self.data_gain_values.is_empty() && self.data_offset_values.is_empty() {
+            return None;
+        }
+        let packings = (0..self.bands)
+            .map(|band| NumericPacking {
+                scale_factor: self.data_gain_values.get(band).copied().unwrap_or(1.0),
+                add_offset: self.data_offset_values.get(band).copied().unwrap_or(0.0),
+            })
+            .collect::<Vec<_>>();
+        packings
+            .iter()
+            .any(|packing| !packing.is_identity())
+            .then_some(packings)
     }
 }
 pub(crate) fn parse_header(text: &str, source: &str) -> Result<EnviHeader, DataError> {
@@ -157,6 +175,8 @@ pub(crate) fn parse_header_with_default_units(
     if fwhm.len() != bands {
         fwhm.clear();
     }
+    let data_gain_values = parse_band_values(text, "data gain values", bands, source)?;
+    let data_offset_values = parse_band_values(text, "data offset values", bands, source)?;
     let wavelength_units = if wavelengths.is_empty() {
         None
     } else {
@@ -179,10 +199,30 @@ pub(crate) fn parse_header_with_default_units(
         coordinate_system,
         band_names,
         data_ignore_value: ignore_value,
+        data_gain_values,
+        data_offset_values,
         wavelengths,
         fwhm,
         wavelength_units,
     })
+}
+
+fn parse_band_values(
+    text: &str,
+    key: &str,
+    bands: usize,
+    source: &str,
+) -> Result<Vec<f64>, DataError> {
+    let Some(value) = braced_value(text, key) else {
+        return Ok(Vec::new());
+    };
+    let values = parse_number_list(&value);
+    if values.len() != bands || values.iter().any(|value| !value.is_finite()) {
+        return Err(DataError(format!(
+            "Invalid ENVI {key}: expected {bands} finite values in {source}"
+        )));
+    }
+    Ok(values)
 }
 
 fn parse_number_list(value: &str) -> Vec<f64> {

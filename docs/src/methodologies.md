@@ -223,6 +223,14 @@ Floating markers are rounded to the stored sample precision before exact
 comparison; adjacent representable values remain valid. Signed and unsigned
 64-bit integer markers are compared before conversion to f64. Attribute text
 retains the original marker spelling. These rules also apply to GeoTIFF nodata.
+When a header supplies `data gain values` or `data offset values` lists with
+one finite value per band, Physical encoding decodes each band as
+`stored * gain + offset`; Stored encoding keeps the raw samples. The ignore
+value is matched against the stored sample before calibration, so fill remains
+masked and does not turn into a calibrated value. The gain and offset lists are
+also exposed in dataset attributes. This calibration path is shared by
+standalone ENVI rasters and EnMAP cubes and is used by physical reads, derived
+recipes, statistics, RGB, map, and globe views.
 `map info` recognizes Geographic Lat/Lon and UTM, including the one-based
 reference pixel. Other projected map-info forms are georeferenced only when
 `coordinate system string` contains a supported Transverse Mercator WKT;
@@ -247,8 +255,8 @@ preview footprint, not per-detector geolocation or orthorectification. Its
 provenance is exposed in the cube's `geolocation_method` attribute. A shared
 product polygon cannot establish VNIR/SWIR pixel registration: independent
 sensor-grid cubes such as EnMAP L1B remain separate for spectral discovery and
-cross-cube RGB/normalized-difference recipes are rejected without supported map
-georeferencing. Single-detector composites remain available. Registered
+cross-cube RGB products are rejected without supported map georeferencing.
+Single-detector composites remain available. Registered
 L1C/L2A cubes can supply the cross-spectral Moisture False Color preset; H5Jive
 does not apply RPC orthorectification, detector shifts, or a guessed pixel
 offset to L1B images. The
@@ -673,13 +681,12 @@ derived operations, validates each recipe against the source, and exposes
 read-only path-based datasets through the same region, statistics, metadata,
 attribute, axis, and geolocation APIs as native datasets. App and core code
 query the resulting semantics (`Scalar` or `Rgb`) and plan capabilities rather
-than matching operation variants, so new scalar operations can be added under
+than matching operation variants, so new operations can be added under
 `crates/data-source/src/derived/` without adding view-specific matches.
 
 A recipe is addressed canonically as
 `<source>/@h5jive/<operation>/<argument>...`, for example
-`/scene/data/@h5jive/rgb/2/1/0` or
-`/scene/data/@h5jive/normalized_difference/4/0`. Only paths whose prefix is an
+`/scene/data/@h5jive/rgb/2/1/0`. Only paths whose prefix is an
 actual source dataset are treated as derived recipes; native groups or
 datasets whose names resemble that namespace retain ordinary HDF5/NetCDF
 semantics. Unknown operations, noncanonical argument spellings, and invalid
@@ -691,8 +698,8 @@ file. Reopening or reloading the source recreates automatic entries and
 preserves session recipes that remain valid after a write.
 
 Product recipes that read from several source cubes keep their canonical path
-anchored at a participating source (the first RGB channel or the positive
-normalized-difference source) and percent-encode each source path argument.
+anchored at a participating source (the first RGB channel) and percent-encode
+each source path argument.
 Only unreserved ASCII bytes (`A-Z`, `a-z`, `0-9`, `-`, `.`, `_`, `~`) are left
 literal; every other byte is written as uppercase `%XX`.
 
@@ -783,12 +790,49 @@ The internal planar RGB volume kernel and its picking tests remain in the
 repository for regression coverage, but the kernel is not exposed through the
 3D projection view selector.
 
-Each channel is stretched independently between the configured lower and upper
-percentiles (linear-interpolated quantiles over samples valid in all three
-channels; defaults 2% and 98%). A constant channel maps to the midpoint, and
-finite extreme values are scaled to avoid overflow. Values are clamped, then
-the display exponent `1/gamma` is applied (`gamma` defaults to 1.0). Missing
-pixels in 2D RGB images are transparent by default.
+RGB display first reads physical channel values, including ENVI/EnMAP per-band
+gain and offset calibration. The stretch and display transfer are separate
+steps, and neither changes the source arrays or derived statistics.
+
+`viewer.spectral.stretch` selects the stretch. `auto` (the default) checks the
+source dataset metadata for a surface-reflectance declaration: `units`
+containing `reflectance` or equal to `1`, `dimensionless`, or `unitless`, or a
+`short_name`, `standard_name`, `long_name`, `data format`, or `title` containing
+`reflectance`. Declared surface reflectance uses a fixed physical `0` to `1`
+range; all other inputs use a shared percentile range. Explicit settings are
+always available: `shared_percentile` applies one lower/upper percentile range
+to all three channels, preserving their ratios and avoiding color-balance
+shifts; `per_channel_percentile` stretches each channel independently for
+maximum contrast but can shift color balance; and `fixed` applies
+`fixed_lower` to `fixed_upper` to all channels.
+
+Percentile stretches use linear-interpolated quantiles over samples valid in
+all three channels (defaults 2% and 98%). Their range can change with zoom or
+sampling region. The default 2%-98% span clips bright cloud, snow, or specular
+outliers on non-reflectance data; setting `lower_percentile = 0` and
+`upper_percentile = 100` uses the full valid range, which is not the default
+because extreme outliers dominate linear radiance. For a constant channel or
+an equal-range stretch, values map to the midpoint; finite extreme values are
+scaled without overflow. Stretched values are clamped to `0` to `1` before
+display transfer.
+
+`viewer.spectral.transfer` selects the display transfer. `srgb` (the default)
+applies the exact IEC 61966-2-1 sRGB encoding: `12.92 * x` for
+`x <= 0.0031308`, otherwise `1.055 * x^(1/2.4) - 0.055`. This is appropriate
+for linear surface reflectance and linear radiance once stretched to `0` to
+`1`. `linear` passes clamped values through for already display-encoded RGB.
+`gamma` applies `1/gamma` (`gamma` defaults to 2.2 and is limited to 0.1-5.0)
+for explicit compatibility with power-law displays.
+
+Automatic behavior is not a claim of colorimetric or surface-reflectance
+processing. AVUELO L2B declares surface reflectance, so automatic fixed `0` to
+`1` plus sRGB presents the product's calibrated reflectance without
+per-channel range shifts. EnMAP L1C headers provide at-sensor radiance, not
+surface reflectance, so automatic shared-percentile plus sRGB is a documented
+display transform; atmospheric and solar effects remain in the data, and true
+surface color requires an atmospheric-correction product.
+
+Missing pixels in 2D RGB images are transparent by default.
 `viewer.spectral.show_missing` (default `false`) can show them in the active
 data fill color; there is no missing-pixel checkbox in the 2D figure. This also
 applies to 2D figure exports. Missing-pixel visibility participates in raster cache identity
@@ -799,25 +843,6 @@ retain independent choices. RGB hover labels retain Fill, NaN, or signed infinit
 propagated invalid-value class.
 The source arrays and statistics are never modified, and the stretch may change
 as zoom or the sampled region changes.
-
-### Normalized difference
-
-The `normalized_difference` operation computes `(A - B) / (A + B)` from two
-distinct bands using physical source values. The `normalized_difference_product`
-operation takes two `(source dataset, band index)` pairs so `A` and `B` can come
-from different compatible cubes; it validates every participating source before
-reading and lists the distinct sources in its `source_datasets` attribute. If
-the direct sum or difference overflows, the implementation falls back to
-scaling both operands by `max(|A|, |B|)` before subtracting and adding. If
-either operand is missing or nonfinite, if the result is nonfinite, or if the
-denominator is zero, the output sample is missing. Finite source fill operands
-propagate a masked finite Fill value before arithmetic; actual NaNs, nonfinite
-operands, and undefined arithmetic remain NaN. The first operand resolves
-multiple finite fill markers. These fixed rules preserve valid results and
-valid-sample statistics; invalid-value counts distinguish Fill from NaN. The
-result declares units `1` and records the formula in its `formula` attribute.
-With NIR as `A` and red as `B`, this is NDVI only for reflectance inputs; it is
-not a general vegetation-index calculator.
 
 ### Automatic spectral discovery
 
@@ -832,14 +857,14 @@ positive. Malformed or unreadable wavelength metadata skips automatic entries
 for that cube rather than failing file open.
 
 Cubes with compatible spatial dimensions and coordinates are grouped before
-matching. A group with one cube produces single-source `rgb_named` and
-`normalized_difference` entries under that cube's `Derived` group. A group with
-several compatible cubes, such as VNIR and SWIR files in one EnMAP product,
-searches their combined bands and produces `rgb_product` and
-`normalized_difference_product` entries under the root `Derived` group at
-`/@h5jive/views`. A channel or operand can therefore come from a sibling cube
-when the band is absent from the anchor cube. Cubes with incompatible spatial
-grids stay separate and keep their own single-source entries.
+matching. A group with one cube produces single-source `rgb_named` entries
+under that cube's `Derived` group. A group with several
+compatible cubes, such as VNIR and SWIR files in one EnMAP product, searches
+their combined bands and produces `rgb_product` entries under the root
+`Derived` group at `/@h5jive/views`. A channel can therefore come from a
+sibling cube when the band is absent from the anchor cube. Cubes with
+incompatible spatial grids stay separate and keep their own single-source
+entries.
 
 Settings live at product level under `viewer.spectral`, not under a specific
 view. Each enabled entry in `viewer.spectral.rgb_presets` defines one named RGB
@@ -862,10 +887,8 @@ there. When all three match, H5Jive adds a `rgb_product` entry such as
 group). A generic RGB fallback is not added when a named preset already
 matched. ENVI and GeoTIFF cubes with exactly three bands and no wavelength
 match fall back to generic bands `0`, `1`, and `2` only when no product recipe
-matched. A separate normalized-difference entry uses `red_wavelength` (658 nm)
-as `B` and `nir_wavelength` (847 nm) as `A` from the group's combined bands when
-both match and differ. No other fallbacks, neighborhood filters, or expression
-evaluation are implemented.
+matched. No other fallbacks, neighborhood filters, or expression evaluation are
+implemented.
 
 Add or override presets in `settings/user/overrides.dip`; no Rust change is
 needed. An empty `label` uses the DIPL map key. For example:
@@ -881,13 +904,18 @@ viewer.spectral.rgb_presets[agriculture].enabled = false
 ```
 
 The remaining `viewer.spectral` settings control discovery and RGB display:
-`enabled` (default `true`), `normalized_difference` (default `true`),
-`red_wavelength` (658 nm), `nir_wavelength` (847 nm), `wavelength_tolerance`
-(30 nm), `lower_percentile` (2%), `upper_percentile` (98%), `gamma` (1.0), and
-`show_missing` (default `false`,
+`enabled` (default `true`), `wavelength_tolerance` (30 nm), `stretch` (`auto`;
+also `shared_percentile`, `per_channel_percentile`, and `fixed`),
+`lower_percentile` (2%), `upper_percentile` (98%), `fixed_lower` (0.0),
+`fixed_upper` (1.0), `transfer` (`srgb`; also `linear` and `gamma`), `gamma`
+(2.2, used only when `transfer = gamma`), and `show_missing` (default `false`,
 initial missing-pixel visibility for RGB image, map, and globe views).
 Wavelengths and tolerance use nm; `gamma` is limited to 0.1-5.0. Automatic
-entries are not created when `enabled` is false.
+entries are not created when `enabled` is false. The stretch and transfer are
+implemented in `crates/h5jive/src/core/model.rs`,
+`crates/h5jive/src/core/spectral.rs`, and
+`crates/h5jive/src/rendering/rgb.rs`; `attributes_declare_reflectance` in
+`core/spectral.rs` performs the automatic metadata check.
 
 ### On-demand evaluation versus materialization
 
@@ -897,7 +925,7 @@ stale relative to its source, and keeps derived definitions inspectable from
 source metadata. Its cost is repeated computation: each zoom or pan in RGB
 re-reads the visible source region and recomputes quantiles and the stretch
 after navigation settles, with intervening requests coalesced to the latest
-gesture, and each normalized-difference request reads both source bands.
+gesture.
 
 Precalculated (materialized) derived datasets could amortize repeated scans or
 support expensive operations that do not fit interactive region reads. They are
@@ -917,13 +945,12 @@ a repeated-read bottleneck.
 - No interpolation, gap filling, resampling, reprojection, or neighborhood
   filtering is performed.
 - Derived datasets cannot be edited or written. Their values can be inspected
-  in Data and Statistics; RGB entries render as composites in 2D, World map,
-  and Globe, while scalar derived datasets also open in 1D profiles and the 3D
-  projection like native datasets. RGB composites are display-only images:
-  their 1D-profile and 3D-projection entries are disabled, and selecting one
-  while either view is active switches to the 2D slice. The internal planar
-  RGB volume kernel and its tests remain in the repository for regression
-  coverage, but it is not exposed through the 3D projection view selector.
+  in Data and Statistics. RGB composites are display-only images and render in
+  2D, World map, and Globe; their 1D-profile and 3D-projection entries are
+  disabled, and selecting one while either view is active switches to the 2D
+  slice. The internal planar RGB volume kernel and its tests remain in the
+  repository for regression coverage, but it is not exposed through the 3D
+  projection view selector.
 - The 2D RGB slice shares the Adaptive/Fixed resolution control with scalar
   slices; the map and globe use their display point budgets. RGB composites do
   not provide scalar visibility, opacity, colorbar, or depth-shading controls.
@@ -1330,7 +1357,7 @@ timing, notices, and file publication in `app/export.rs`.
   use them as substitutes for native-resolution data in quantitative analysis.
 - Virtual RGB composites and their per-channel percentile stretches are
   presentation outputs, not stored or calibrated scientific products. Use the
-  source bands and normalized-difference values for quantitative work.
+  source bands for quantitative work.
 
 ## Implementation map
 

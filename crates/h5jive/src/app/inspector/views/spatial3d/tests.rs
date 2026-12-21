@@ -1206,7 +1206,18 @@ fn rgb_volume_loader_uses_planar_layout_bounded_samples_and_cancellation() {
         Some(h5jive_data::DerivedSemantics::Rgb)
     );
     let slice = VolumeSlice::for_rgb(&shape);
-    let rgb = VolumeRgbKey::new(0.0, 100.0, 1.0, [0.2, 0.4, 0.6, 1.0]);
+    let rgb = VolumeRgbKey::new(
+        RgbDisplayPreference {
+            stretch: RgbStretchPreference::Fixed,
+            lower_percentile: 2.0,
+            upper_percentile: 98.0,
+            fixed_lower: 0.0,
+            fixed_upper: 100.0,
+            transfer: RgbTransfer::Linear,
+            gamma: 1.0,
+        },
+        [0.2, 0.4, 0.6, 1.0],
+    );
     let exact = load_rgb_volume(
         &file,
         &derived,
@@ -1245,7 +1256,7 @@ fn rgb_volume_loader_uses_planar_layout_bounded_samples_and_cancellation() {
     assert!(bounded.sampled);
     assert_eq!(
         bounded.direct_colors,
-        Some(vec![[255, 255, 128, 255], [0, 0, 128, 255]])
+        Some(vec![[255, 255, 255, 255], [0, 0, 255, 255]])
     );
     let generic = VolumeSlice::new(&shape, false, PinnedDefault::Start);
     assert!(load_rgb_volume(
@@ -1400,7 +1411,7 @@ fn rgb_composite_selection_switches_profiles_and_3d_to_slice() {
 }
 
 #[test]
-fn rgb_volume_keys_track_stretch_fill_and_resolution() {
+fn rgb_volume_keys_track_display_preferences_fill_and_resolution() {
     let slice = VolumeSlice::for_rgb(&[3, 2, 2]);
     let key = |resolution, rgb| VolumeKey {
         version: DatasetVersion::default(),
@@ -1411,37 +1422,46 @@ fn rgb_volume_keys_track_stretch_fill_and_resolution() {
         rgb: Some(rgb),
     };
     let fill = [0.2, 0.4, 0.6, 1.0];
+    let preference = |lower_percentile: f64, gamma: f64| RgbDisplayPreference {
+        stretch: RgbStretchPreference::SharedPercentile,
+        lower_percentile,
+        upper_percentile: 98.0,
+        fixed_lower: 0.0,
+        fixed_upper: 1.0,
+        transfer: RgbTransfer::Gamma,
+        gamma,
+    };
     let base = key(
         VolumeResolution::adaptive(100),
-        VolumeRgbKey::new(2.0, 98.0, 1.0, fill),
+        VolumeRgbKey::new(preference(2.0, 1.0), fill),
     );
     assert!(volume_keys_compatible(&base, &base));
     assert!(!volume_keys_compatible(
         &base,
         &key(
             VolumeResolution::adaptive(100),
-            VolumeRgbKey::new(5.0, 98.0, 1.0, fill),
+            VolumeRgbKey::new(preference(5.0, 1.0), fill),
         )
     ));
     assert!(!volume_keys_compatible(
         &base,
         &key(
             VolumeResolution::adaptive(100),
-            VolumeRgbKey::new(2.0, 98.0, 2.0, fill),
+            VolumeRgbKey::new(preference(2.0, 2.0), fill),
         )
     ));
     assert!(!volume_keys_compatible(
         &base,
         &key(
             VolumeResolution::adaptive(100),
-            VolumeRgbKey::new(2.0, 98.0, 1.0, [0.1, 0.2, 0.3, 1.0]),
+            VolumeRgbKey::new(preference(2.0, 1.0), [0.1, 0.2, 0.3, 1.0]),
         )
     ));
     assert!(!volume_keys_compatible(
         &base,
         &key(
             VolumeResolution::adaptive(101),
-            VolumeRgbKey::new(2.0, 98.0, 1.0, fill),
+            VolumeRgbKey::new(preference(2.0, 1.0), fill),
         )
     ));
 }

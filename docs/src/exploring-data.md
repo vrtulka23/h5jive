@@ -17,12 +17,12 @@ a separate virtual `Derived` group, making generated data distinct from stored
 data.
 
 Numeric `[band, row, column]` cubes with a leading wavelength coordinate also
-get session-only virtual `Derived` entries for named RGB composites and
-normalized difference. The bundled RGB presets are configurable under
+get session-only virtual `Derived` entries for named RGB composites. The
+bundled RGB presets are configurable under
 `viewer.spectral`, and matching works for any spectral product without
 product-specific rules. Cubes with compatible spatial grids are grouped, so
-channels or normalized-difference operands can come from sibling cubes such as
-VNIR and SWIR; multi-cube product entries appear together in a root-level
+channels can come from sibling cubes such as VNIR and SWIR; multi-cube product
+entries appear together in a root-level
 `Derived` group at `/@h5jive/views`, while single-cube entries stay beside their
 source cube. RGB composites are available in the 2D slice, World map, and
 Globe; the 1D profile and 3D projection entries are disabled for RGB selections.

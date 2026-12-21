@@ -24,6 +24,7 @@ below; it does not certify every ENVI header, projection, or file variant.
 | ENVI-007 | Coordinate-system-string WKT fallback and non-geographic Arbitrary map info |
 | ENVI-008 | Read-only file API with explicit rejection of cell edits |
 | ENVI-009 | Virtual `Derived` group for reconstructed coordinates, bounds, projected axes, and spectral vectors |
+| ENVI-010 | Per-band `data gain values` / `data offset values` calibration in physical reads, with stored fill preserved |
 
 ## Supported
 
@@ -51,10 +52,19 @@ below; it does not certify every ENVI header, projection, or file variant.
   compared before f64 conversion. Attributes retain the original marker text.
   EnMAP ZIP cubes share the same header/sample decoder and nodata rules while
   retaining their leading band axis. `enmap-nodata-parity` verifies direct/ZIP
-  masks, statistics, RGB, normalized difference, adjacent float32 markers, and
+  masks, statistics, RGB, adjacent float32 markers, and
   exact signed/unsigned 64-bit markers. Format-specific wavelength defaults and
   other scientific methods are recorded in the
   [central methodology reference](../../../docs/src/methodologies.md#enmap-envi-and-geotiff-rasters).
+- **Band calibration.** `data gain values` and `data offset values` lists with
+  one finite value per band are exposed in dataset attributes. Physical reads
+  decode each band as `stored * gain + offset` while Stored reads keep raw
+  samples. The ignore value is matched in stored space before calibration, so
+  fill remains masked. Standalone ENVI rasters and EnMAP ZIP cubes share the
+  same region, values, CF, masked, derived RGB, and statistics path.
+  `envi-gain-offset` and `enmap-gain-offset` cover the Rust regression paths;
+  the independent GDAL fixture verifies reported `scale`/`offset` metadata and
+  `gdal_translate -unscale` physical values.
 - **Map info georeferencing.** Geographic Lat/Lon and WGS 84 UTM `map info`
   entries generate latitude/longitude and four-corner bounds datasets and
   expose a CRS label. The one-based reference pixel offsets the raster origin
@@ -122,9 +132,10 @@ pixel-center coordinates. The adapter requires `gdalinfo`, `gdal_translate`,
 python3 conformance/verify.py envi-raster-1
 ```
 
-This runs sixteen named Rust checks plus the `gdal-json` adapter over eight ENVI
+This runs eighteen named Rust checks plus the `gdal-json` adapter over nine ENVI
 fixtures: `envi_bsq`, `envi_bil`, `envi_bip`, `envi_geographic`, `envi_utm`,
-`envi_offset_big_endian`, `envi_arbitrary`, and `envi_crs_string`. The same
+`envi_offset_big_endian`, `envi_gain_offset`, `envi_arbitrary`, and
+`envi_crs_string`. The same
 adapter run also covers the five GeoTIFF fixtures in the
 [GeoTIFF catalog](../geotiff-1/README.md). Raw tool output and `summary.json`
 are written under `conformance/results/independent-gdal/`. The verifier rejects

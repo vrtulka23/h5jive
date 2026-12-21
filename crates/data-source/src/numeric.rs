@@ -4,6 +4,7 @@ pub(crate) mod integer;
 
 pub(crate) struct NumericMetadata {
     pub(crate) packing: Option<NumericPacking>,
+    band_packing: Option<Vec<NumericPacking>>,
     markers: Vec<f64>,
     valid_min: Option<f64>,
     valid_max: Option<f64>,
@@ -133,11 +134,34 @@ impl NumericMetadata {
         }
         Ok(Self {
             packing: (!packing.is_identity()).then_some(packing),
+            band_packing: None,
             markers,
             valid_min,
             valid_max,
             explicit_fill,
         })
+    }
+
+    pub(crate) fn set_band_packing(&mut self, packings: Vec<NumericPacking>) {
+        if let Some(first) = packings
+            .iter()
+            .copied()
+            .find(|packing| !packing.is_identity())
+        {
+            self.packing.get_or_insert(first);
+            self.band_packing = Some(packings);
+        }
+    }
+
+    pub(crate) fn has_band_packing(&self) -> bool {
+        self.band_packing.is_some()
+    }
+
+    fn packing_for_band(&self, band: usize) -> Option<NumericPacking> {
+        self.band_packing
+            .as_ref()
+            .and_then(|packings| packings.get(band).copied())
+            .or(self.packing)
     }
 
     pub(crate) fn from_netcdf(variable: &netcdf::Variable<'_>) -> Result<Self, String> {
@@ -214,16 +238,26 @@ impl NumericMetadata {
     }
 
     pub(crate) fn decode(&self, value: f64, encoding: ValueEncoding) -> f64 {
+        self.decode_at(value, 0, encoding)
+    }
+
+    pub(crate) fn decode_at(&self, value: f64, band: usize, encoding: ValueEncoding) -> f64 {
         if encoding == ValueEncoding::Physical && value.is_finite() && !self.is_missing(value) {
-            self.packing.map_or(value, |packing| packing.decode(value))
+            self.packing_for_band(band)
+                .map_or(value, |packing| packing.decode(value))
         } else {
             value
         }
     }
 
     pub(crate) fn decode_valid(&self, value: f64, encoding: ValueEncoding) -> f64 {
+        self.decode_valid_at(value, 0, encoding)
+    }
+
+    pub(crate) fn decode_valid_at(&self, value: f64, band: usize, encoding: ValueEncoding) -> f64 {
         if encoding == ValueEncoding::Physical && value.is_finite() {
-            self.packing.map_or(value, |packing| packing.decode(value))
+            self.packing_for_band(band)
+                .map_or(value, |packing| packing.decode(value))
         } else {
             value
         }
@@ -238,7 +272,13 @@ impl NumericMetadata {
         value.is_finite().then_some(value)
     }
 
-    pub(crate) fn apply(&self, region: &mut Region, encoding: ValueEncoding, mask: bool) {
+    pub(crate) fn apply(
+        &self,
+        region: &mut Region,
+        start: &[usize],
+        encoding: ValueEncoding,
+        mask: bool,
+    ) {
         if mask {
             region.fill_value = region
                 .fill_value
@@ -249,13 +289,17 @@ impl NumericMetadata {
                     (self.valid_min.is_some() || self.valid_max.is_some()).then_some(f64::NAN)
                 });
         }
-        for value in &mut region.data {
+        let band_stride = (self.band_packing.is_some() && region.shape.len() == 3)
+            .then(|| region.shape[1].saturating_mul(region.shape[2]).max(1));
+        let band_start = start.first().copied().unwrap_or(0);
+        for (index, value) in region.data.iter_mut().enumerate() {
+            let band = band_stride.map_or(0, |stride| band_start + index / stride);
             if mask && value.is_finite() && self.is_missing(*value) {
                 if let Some(fill) = region.fill_value {
                     *value = fill;
                 }
             } else {
-                *value = self.decode(*value, encoding);
+                *value = self.decode_at(*value, band, encoding);
             }
         }
     }

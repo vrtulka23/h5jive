@@ -185,14 +185,15 @@ settings change their initial state or advanced behavior.
 | `viewer.views.slice_2d.range_mode` | `auto` | Preferred color-range preset: `auto` for Full, `quart` for 2%-98% or Q1-Q3, or `fixed` for saved custom bounds |
 | `viewer.views.slice_2d.quartile_range` | `q1_q3` | Preferred span when `range_mode` is `quart`: `q1_q3` or `p2_p98` |
 | `viewer.views.slice_2d.colorbar_range_drag` | `true` | Show draggable colorbar range handles; set `false` to hide them |
-| `viewer.spectral.enabled` | `true` | Automatically add virtual derived RGB and normalized-difference entries for supported spectral cubes with a leading wavelength coordinate, grouping compatible cubes into cross-cube products |
-| `viewer.spectral.normalized_difference` | `true` | Add a virtual normalized-difference entry when the configured NIR and red bands match, including across compatible cubes |
-| `viewer.spectral.red_wavelength` / `nir_wavelength` | `658` / `847` nm | Target wavelengths for the automatic normalized-difference entry (`B` and `A`) |
+| `viewer.spectral.enabled` | `true` | Automatically add virtual derived RGB entries for supported spectral cubes with a leading wavelength coordinate, grouping compatible cubes into cross-cube products |
 | `viewer.spectral.wavelength_tolerance` | `30 nm` | Maximum difference between a target wavelength and an available band center |
 | `viewer.spectral.rgb_presets[key]` | five bundled presets | Named RGB target wavelengths; add entries in `settings/user/overrides.dip` without Rust changes |
 | `viewer.spectral.rgb_presets[key].enabled` / `label` | `true` / map key | Enable or disable one preset and set its Derived tree display name; an empty label uses the map key |
-| `viewer.spectral.lower_percentile` / `upper_percentile` | `2 %` / `98 %` | Per-channel RGB display stretch percentiles over jointly valid samples |
-| `viewer.spectral.gamma` | `1.0` | RGB display exponent; values are raised to `1/gamma` after clamping |
+| `viewer.spectral.stretch` | `auto` | RGB stretch mode: automatic (`fixed` 0-1 when surface reflectance is declared, shared percentile otherwise), `shared_percentile`, `per_channel_percentile`, or `fixed` |
+| `viewer.spectral.lower_percentile` / `upper_percentile` | `2 %` / `98 %` | RGB percentile stretch bounds over jointly valid samples for automatic non-reflectance, shared-percentile, and per-channel-percentile modes |
+| `viewer.spectral.fixed_lower` / `fixed_upper` | `0.0` / `1.0` | Physical RGB display range for `fixed` and automatic declared-reflectance stretches |
+| `viewer.spectral.transfer` | `srgb` | Display transfer after stretching: exact IEC 61966-2-1 `srgb`, `linear` for already display-encoded RGB, or `gamma` |
+| `viewer.spectral.gamma` | `2.2` | Power-law display exponent (`1/gamma`) used only when `transfer = gamma`; sRGB and linear do not use it |
 | `viewer.views.spatial_3d.preview_max_voxels` | schema default | Scalar voxel preview budget, subject to the compiled resource ceiling |
 | `viewer.views.spatial_3d.hover_tooltip` | `true` | Show the structured voxel hover tooltip |
 | `viewer.views.spatial_3d.axis_tick_length` | `7` | Inward screen-space tick length in logical pixels |
@@ -223,7 +224,7 @@ When a compiled ceiling caps full resolution, the slider stops at the highest
 available percentage.
 
 Virtual derived datasets are read-only and session-scoped; they are never
-written to the file. Automatic RGB and normalized-difference entries use the
+written to the file. Automatic RGB entries use the
 `viewer.spectral` settings above, and RGB display stretches are
 presentation-only. The bundled RGB presets are `true_color` (`665`/`560`/`490`
 nm), `false_color_vegetation` (`842`/`665`/`560` nm), `agriculture`

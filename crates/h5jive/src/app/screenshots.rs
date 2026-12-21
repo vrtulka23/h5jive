@@ -1114,6 +1114,8 @@ impl App {
         if wants_quartiles && !statistics_ready {
             return false;
         }
+        let rgb = self.session.files[selection.file].derived_semantics(&selection.path)
+            == Some(h5jive_data::DerivedSemantics::Rgb);
         match self.pane.view {
             ViewMode::Data => !self.pane.region_cache.is_empty(),
             ViewMode::Metadata => {
@@ -1130,12 +1132,17 @@ impl App {
                 .cache
                 .as_ref()
                 .is_some_and(|(_, data)| data.is_ok()),
-            ViewMode::Slice2d => self
-                .pane
-                .heatmap
-                .cache
-                .as_ref()
-                .is_some_and(|(_, data)| data.is_ok()),
+            ViewMode::Slice2d => {
+                if rgb {
+                    self.pane.spectral.has_ready_image()
+                } else {
+                    self.pane
+                        .heatmap
+                        .cache
+                        .as_ref()
+                        .is_some_and(|(_, data)| data.is_ok())
+                }
+            }
             ViewMode::Spatial3d => self.pane.volume.raster.is_some(),
             ViewMode::WorldMap | ViewMode::Globe => {
                 self.pane
@@ -2054,5 +2061,69 @@ mod tests {
             app.workspace.plugins.help_plugin_key(&app.settings),
             Some("spatiotemporal_subset")
         );
+    }
+
+    #[test]
+    fn rgb_slice_screenshot_readiness_uses_the_rgb_cache() {
+        let directory = std::env::temp_dir().join(format!(
+            "h5jive-rgb-screenshot-ready-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("cube.bsq");
+        std::fs::write(
+            directory.join("cube.hdr"),
+            "ENVI\nsamples = 2\nlines = 2\nbands = 3\ndata type = 4\nwavelength = {490, 560, 665}\nwavelength units = nm\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &path,
+            (0..12)
+                .flat_map(|value| (value as f32).to_le_bytes())
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
+
+        let settings = Settings::for_screenshot("").unwrap();
+        let file = File::open_with_options(
+            &path,
+            OpenOptions {
+                spectral: settings.spectral.options(),
+                ..OpenOptions::default()
+            },
+        )
+        .unwrap();
+        let rgb = file
+            .derived_views()
+            .into_iter()
+            .find(|recipe| recipe.semantics() == Some(h5jive_data::DerivedSemantics::Rgb))
+            .unwrap();
+        let selection = Selection {
+            file: 0,
+            path: rgb.path(),
+        };
+        let mut app = App {
+            session: SessionState::new(vec![file], &[(path.clone(), None)], Some(selection)),
+            workspace: WorkspaceState::new(&settings),
+            dataset: DatasetState::new(),
+            metadata: MetadataState::default(),
+            pane: PaneState::new(&settings, ViewMode::Slice2d),
+            resource_monitor: ResourceMonitor::new(),
+            gpu_initialized: Arc::new(AtomicBool::new(false)),
+            wayland_session: false,
+            forwarded_x11: false,
+            display_backend: None,
+            settings,
+        };
+
+        assert!(!app.screenshot_pane_ready());
+        app.pane.spectral.set_ready_image_for_test(true);
+        assert!(app.screenshot_pane_ready());
+        drop(app);
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }

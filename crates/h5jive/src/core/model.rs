@@ -8,6 +8,109 @@ pub(crate) struct DatasetVersion {
     pub(crate) encoding: h5jive_data::ValueEncoding,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RgbStretch {
+    SharedPercentile,
+    PerChannelPercentile,
+    Fixed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RgbStretchPreference {
+    Auto,
+    SharedPercentile,
+    PerChannelPercentile,
+    Fixed,
+}
+
+impl RgbStretchPreference {
+    pub(crate) fn from_key(value: &str) -> Option<Self> {
+        match value {
+            "auto" => Some(Self::Auto),
+            "shared_percentile" => Some(Self::SharedPercentile),
+            "per_channel_percentile" => Some(Self::PerChannelPercentile),
+            "fixed" => Some(Self::Fixed),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RgbTransfer {
+    Srgb,
+    Linear,
+    Gamma,
+}
+
+impl RgbTransfer {
+    pub(crate) fn from_key(value: &str) -> Option<Self> {
+        match value {
+            "srgb" => Some(Self::Srgb),
+            "linear" => Some(Self::Linear),
+            "gamma" => Some(Self::Gamma),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RgbDisplayPreference {
+    pub(crate) stretch: RgbStretchPreference,
+    pub(crate) lower_percentile: f64,
+    pub(crate) upper_percentile: f64,
+    pub(crate) fixed_lower: f64,
+    pub(crate) fixed_upper: f64,
+    pub(crate) transfer: RgbTransfer,
+    pub(crate) gamma: f64,
+}
+
+impl RgbDisplayPreference {
+    pub(crate) fn resolve(self, reflectance: bool) -> RgbDisplay {
+        let stretch = match self.stretch {
+            RgbStretchPreference::Auto if reflectance => RgbStretch::Fixed,
+            RgbStretchPreference::Auto | RgbStretchPreference::SharedPercentile => {
+                RgbStretch::SharedPercentile
+            }
+            RgbStretchPreference::PerChannelPercentile => RgbStretch::PerChannelPercentile,
+            RgbStretchPreference::Fixed => RgbStretch::Fixed,
+        };
+        RgbDisplay {
+            stretch,
+            lower_percentile: self.lower_percentile,
+            upper_percentile: self.upper_percentile,
+            fixed_lower: self.fixed_lower,
+            fixed_upper: self.fixed_upper,
+            transfer: self.transfer,
+            gamma: self.gamma,
+        }
+    }
+}
+
+impl PartialEq for RgbDisplayPreference {
+    fn eq(&self, other: &Self) -> bool {
+        self.stretch == other.stretch
+            && self.transfer == other.transfer
+            && self.lower_percentile.to_bits() == other.lower_percentile.to_bits()
+            && self.upper_percentile.to_bits() == other.upper_percentile.to_bits()
+            && self.fixed_lower.to_bits() == other.fixed_lower.to_bits()
+            && self.fixed_upper.to_bits() == other.fixed_upper.to_bits()
+            && self.gamma.to_bits() == other.gamma.to_bits()
+    }
+}
+
+impl Eq for RgbDisplayPreference {}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct RgbDisplay {
+    pub(crate) stretch: RgbStretch,
+    pub(crate) lower_percentile: f64,
+    pub(crate) upper_percentile: f64,
+    pub(crate) fixed_lower: f64,
+    pub(crate) fixed_upper: f64,
+    pub(crate) transfer: RgbTransfer,
+    pub(crate) gamma: f64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MapKey {
     pub(crate) version: DatasetVersion,
@@ -16,6 +119,7 @@ pub(crate) struct MapKey {
     pub(crate) time: Option<usize>,
     pub(crate) spectral: usize,
     pub(crate) max_points: usize,
+    pub(crate) rgb_display: Option<RgbDisplayPreference>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -614,32 +718,20 @@ impl VolumeSlice {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct VolumeRgbKey {
-    pub(crate) lower: u64,
-    pub(crate) upper: u64,
-    pub(crate) gamma: u64,
+    pub(crate) display: RgbDisplayPreference,
     pub(crate) fill: [u32; 4],
 }
 
 impl VolumeRgbKey {
-    pub(crate) fn new(lower: f64, upper: f64, gamma: f64, fill: [f32; 4]) -> Self {
+    pub(crate) fn new(display: RgbDisplayPreference, fill: [f32; 4]) -> Self {
         Self {
-            lower: lower.to_bits(),
-            upper: upper.to_bits(),
-            gamma: gamma.to_bits(),
+            display,
             fill: fill.map(f32::to_bits),
         }
     }
 
-    pub(crate) fn lower(&self) -> f64 {
-        f64::from_bits(self.lower)
-    }
-
-    pub(crate) fn upper(&self) -> f64 {
-        f64::from_bits(self.upper)
-    }
-
-    pub(crate) fn gamma(&self) -> f64 {
-        f64::from_bits(self.gamma)
+    pub(crate) fn display(&self) -> RgbDisplayPreference {
+        self.display
     }
 
     pub(crate) fn fill(&self) -> [f32; 4] {
@@ -715,11 +807,23 @@ mod tests {
 
     #[test]
     fn rgb_volume_key_round_trips_stretch_and_fill_settings() {
-        let key = VolumeRgbKey::new(2.0, 98.0, 1.5, [0.1, 0.2, 0.3, 0.4]);
-        assert_eq!(key.lower(), 2.0);
-        assert_eq!(key.upper(), 98.0);
-        assert_eq!(key.gamma(), 1.5);
+        let display = |lower, gamma| RgbDisplayPreference {
+            stretch: RgbStretchPreference::PerChannelPercentile,
+            lower_percentile: lower,
+            upper_percentile: 98.0,
+            fixed_lower: 0.0,
+            fixed_upper: 1.0,
+            transfer: RgbTransfer::Gamma,
+            gamma,
+        };
+        let key = VolumeRgbKey::new(display(2.0, 1.5), [0.1, 0.2, 0.3, 0.4]);
+        assert_eq!(key.display().lower_percentile, 2.0);
+        assert_eq!(key.display().upper_percentile, 98.0);
+        assert_eq!(key.display().gamma, 1.5);
         assert_eq!(key.fill(), [0.1, 0.2, 0.3, 0.4]);
-        assert_ne!(key, VolumeRgbKey::new(5.0, 98.0, 1.5, [0.1, 0.2, 0.3, 0.4]));
+        assert_ne!(
+            key,
+            VolumeRgbKey::new(display(5.0, 1.5), [0.1, 0.2, 0.3, 0.4])
+        );
     }
 }

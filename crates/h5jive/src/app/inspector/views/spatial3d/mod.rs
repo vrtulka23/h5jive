@@ -54,14 +54,8 @@ fn load_rgb_volume(
     }
     let bounds = [r0, r1 + 1, c0, c1 + 1];
     let samples = load_rgb_samples(file, path, bounds, grid, budget, cancelled)?;
-    let rgba = render_rgb(
-        &samples,
-        rgb.lower(),
-        rgb.upper(),
-        rgb.gamma(),
-        rgb.fill(),
-        cancelled,
-    )?;
+    let display = resolve_rgb_display(file, path, rgb.display());
+    let rgba = render_rgb(&samples, display, rgb.fill(), cancelled)?;
     let direct_colors = rgba
         .chunks_exact(4)
         .map(|pixel| [pixel[0], pixel[1], pixel[2], pixel[3]])
@@ -102,9 +96,7 @@ impl App {
     fn selected_volume_rgb_key(&self, is_rgb: bool) -> Option<VolumeRgbKey> {
         is_rgb.then(|| {
             VolumeRgbKey::new(
-                self.settings.spectral.lower,
-                self.settings.spectral.upper,
-                self.settings.spectral.gamma,
+                self.settings.spectral.rgb_display(),
                 self.settings.data_colors().fill,
             )
         })

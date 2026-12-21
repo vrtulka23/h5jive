@@ -690,25 +690,10 @@ mod navigation_tests {
                 [0, 1, 2],
             ))
             .unwrap();
-        let normalized = file
-            .add_derived_view(h5jive_data::DerivedRecipe::normalized_difference(
-                "/envi_geographic/data",
-                1,
-                0,
-            ))
-            .unwrap();
         let rgb_entry = find_entry(&file.tree, &rgb).unwrap();
-        let normalized_entry = find_entry(&file.tree, &normalized).unwrap();
         let source_entry = find_entry(&file.tree, "/envi_geographic/data").unwrap();
         assert_eq!(
             leaf_tree_icon(rgb_entry, file.derived_recipe(&rgb_entry.path).is_some()),
-            TreeEntryIcon::Eye
-        );
-        assert_eq!(
-            leaf_tree_icon(
-                normalized_entry,
-                file.derived_recipe(&normalized_entry.path).is_some()
-            ),
             TreeEntryIcon::Eye
         );
         assert_eq!(

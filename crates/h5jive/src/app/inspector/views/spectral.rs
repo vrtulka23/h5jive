@@ -12,9 +12,7 @@ pub(in crate::app) struct RgbKey {
     version: DatasetVersion,
     bounds: [usize; 4],
     grid: [usize; 2],
-    lower: u64,
-    upper: u64,
-    gamma: u64,
+    display: RgbDisplayPreference,
     fill: [u32; 4],
 }
 pub(in crate::app) struct RgbImage {
@@ -71,6 +69,46 @@ impl SpectralState {
     }
     pub(in crate::app) fn navigation_at(&self) -> Option<Instant> {
         self.navigation_at
+    }
+
+    pub(in crate::app) fn has_ready_image(&self) -> bool {
+        self.cache.as_ref().is_some_and(|(_, image)| image.is_ok())
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn set_ready_image_for_test(&mut self, ready: bool) {
+        self.cache = ready.then(|| {
+            (
+                RgbKey {
+                    selection: Selection {
+                        file: 0,
+                        path: String::new(),
+                    },
+                    version: DatasetVersion::default(),
+                    bounds: [0, 1, 0, 1],
+                    grid: [1, 1],
+                    display: RgbDisplayPreference {
+                        stretch: RgbStretchPreference::SharedPercentile,
+                        lower_percentile: 2.0,
+                        upper_percentile: 98.0,
+                        fixed_lower: 0.0,
+                        fixed_upper: 1.0,
+                        transfer: RgbTransfer::Srgb,
+                        gamma: 2.2,
+                    },
+                    fill: [0; 4],
+                },
+                Ok(RgbImage {
+                    samples: crate::core::RgbSamples {
+                        bounds: [0, 1, 0, 1],
+                        grid: [1, 1],
+                        values: vec![[0.0; 3]],
+                        missing: vec![false],
+                    },
+                    rgba: vec![0, 0, 0, 255],
+                }),
+            )
+        });
     }
 }
 impl App {
@@ -527,9 +565,7 @@ impl App {
             version: self.dataset_version(selection.file),
             bounds: visible,
             grid,
-            lower: self.settings.spectral.lower.to_bits(),
-            upper: self.settings.spectral.upper.to_bits(),
-            gamma: self.settings.spectral.gamma.to_bits(),
+            display: self.settings.spectral.rgb_display(),
             fill: fill.map(f32::to_bits),
         };
         let (status, detail) = match self.pane.spectral.cache.as_ref() {
@@ -590,18 +626,15 @@ impl App {
         }
         let file_path = self.session.file_paths[selection.file].clone();
         let path = selection.path.clone();
-        let (lower, upper, gamma) = (
-            self.settings.spectral.lower,
-            self.settings.spectral.upper,
-            self.settings.spectral.gamma,
-        );
+        let preference = self.settings.spectral.rgb_display();
         self.pane.spectral.job.start(key, move |cancelled| {
             if cancelled() {
                 return Err("RGB loading cancelled".into());
             }
             let file = open_dataset_reader(&file_path)?;
+            let display = resolve_rgb_display(&file, &path, preference);
             let samples = load_rgb_samples(&file, &path, visible, grid, max_cells, cancelled)?;
-            let rgba = render_rgb(&samples, lower, upper, gamma, fill, cancelled)?;
+            let rgba = render_rgb(&samples, display, fill, cancelled)?;
             Ok(RgbImage { samples, rgba })
         });
     }
@@ -627,8 +660,6 @@ mod tests {
         )
         .unwrap();
         let mut settings = Settings::for_screenshot("").unwrap();
-        assert_eq!(settings.spectral.red_wavelength, 658.0);
-        assert_eq!(settings.spectral.nir_wavelength, 847.0);
         assert_eq!(
             settings
                 .spectral

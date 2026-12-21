@@ -15,7 +15,7 @@ Name=H5Jive
 Comment=Explore scientific HDF5 and NetCDF data
 Exec=h5jive
 Icon=h5jive
-Categories=Science;Education;
+Categories=Science;
 Terminal=false
 StartupWMClass=h5jive
 EOF

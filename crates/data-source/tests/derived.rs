@@ -86,70 +86,6 @@ fn rgb_joint_masks_match_regions_components_and_statistics() {
 }
 
 #[test]
-fn normalized_difference_preserves_fill_and_keeps_undefined_results_nan() {
-    let workspace = TempWorkspace::new("derived-fill-classes").unwrap();
-    let path = workspace.path().join("scene.bsq");
-    std::fs::write(
-        workspace.path().join("scene.hdr"),
-        "ENVI\nsamples = 7\nlines = 1\nbands = 2\ndata type = 5\ndata ignore value = -999\n",
-    )
-    .unwrap();
-    std::fs::write(
-        &path,
-        [
-            3.0_f64,
-            -999.0,
-            3.0,
-            f64::NAN,
-            1.0,
-            1.0,
-            -999.0,
-            1.0,
-            2.0,
-            -999.0,
-            2.0,
-            -1.0,
-            1.0,
-            f64::NAN,
-        ]
-        .into_iter()
-        .flat_map(f64::to_le_bytes)
-        .collect::<Vec<_>>(),
-    )
-    .unwrap();
-    let file = File::open(&path).unwrap();
-    for recipe in [
-        DerivedRecipe::normalized_difference("/scene/data", 0, 1),
-        DerivedRecipe::normalized_difference_product("/scene/data", 0, "/scene/data", 1).unwrap(),
-    ] {
-        for region in [
-            file.region(&recipe.path(), &[0, 0], &[1, 7]).unwrap(),
-            file.masked_region(&recipe.path(), &[0, 0], &[1, 7])
-                .unwrap(),
-        ] {
-            assert_eq!(region.fill_value, Some(-999.0));
-            assert_eq!(
-                region.missing.as_deref(),
-                Some(&[false, true, true, true, true, false, true][..])
-            );
-            assert_eq!(region.data[0], 0.5);
-            assert_eq!(region.data[5], 0.0);
-            for index in [1, 2, 6] {
-                assert_eq!(region.data[index], -999.0);
-            }
-            assert!(region.data[3].is_nan(), "Source NaN remains NaN");
-            assert!(region.data[4].is_nan(), "Zero denominator remains NaN");
-        }
-        let statistics = file.statistics(&recipe.path(), 7).unwrap();
-        assert_eq!(
-            (statistics.valid, statistics.fill, statistics.nan),
-            (2, 3, 2)
-        );
-        assert_eq!(statistics.mean, Some(0.25));
-    }
-}
-
-#[test]
 fn rgb_fill_propagation_preserves_valid_physical_values_equal_to_the_marker() {
     let workspace = TempWorkspace::new("rgb-fill-collision").unwrap();
     let path = workspace.path().join("scene.h5");
@@ -257,7 +193,7 @@ fn virtual_root_groups_preserve_native_attributes_and_reject_collisions() {
         [7.0]
     );
     let single = file
-        .add_derived_view(DerivedRecipe::normalized_difference("/cube", 0, 1))
+        .add_derived_view(DerivedRecipe::rgb("/cube", [0, 1, 0]))
         .unwrap();
     let native = file
         .tree
@@ -377,13 +313,10 @@ fn derived_products_validate_entire_coordinate_arrays_and_validity() {
             "automatic discovery: {name}"
         );
         let rgb = DerivedRecipe::rgb_product("Mixed", [("/a", 0), ("/b", 1), ("/a", 2)]).unwrap();
-        let normalized = DerivedRecipe::normalized_difference_product("/a", 0, "/b", 1).unwrap();
-        for recipe in [rgb, normalized] {
-            let result = file.add_derived_view(recipe);
-            assert_eq!(result.is_ok(), compatible, "{name}: {result:?}");
-            if let Err(error) = result {
-                assert!(error.to_string().contains("compatible spatial coordinates"));
-            }
+        let result = file.add_derived_view(rgb);
+        assert_eq!(result.is_ok(), compatible, "{name}: {result:?}");
+        if let Err(error) = result {
+            assert!(error.to_string().contains("compatible spatial coordinates"));
         }
     }
 }
@@ -473,15 +406,11 @@ fn enmap_sensor_grids_do_not_form_cross_detector_products() {
             [("/SWIR/data", 1), ("/VNIR/data", 3), ("/VNIR/data", 2)],
         )
         .unwrap();
-        let normalized =
-            DerivedRecipe::normalized_difference_product("/SWIR/data", 1, "/VNIR/data", 2).unwrap();
-        for recipe in [moisture, normalized] {
-            assert!(file
-                .add_derived_view(recipe)
-                .unwrap_err()
-                .to_string()
-                .contains("compatible spatial coordinates"));
-        }
+        assert!(file
+            .add_derived_view(moisture)
+            .unwrap_err()
+            .to_string()
+            .contains("compatible spatial coordinates"));
         let same_detector = DerivedRecipe::rgb_product(
             "Same detector",
             [("/VNIR/data", 2), ("/VNIR/data", 1), ("/VNIR/data", 0)],
@@ -568,9 +497,6 @@ fn default_rgb_presets() -> Vec<RgbPreset> {
 fn spectral_defaults() -> SpectralDefaults {
     SpectralDefaults {
         rgb_presets: default_rgb_presets(),
-        normalized_difference: true,
-        red_wavelength: 658.0,
-        nir_wavelength: 847.0,
         tolerance: 30.0,
     }
 }
@@ -701,29 +627,45 @@ fn virtual_recipes_read_physical_regions_masks_and_statistics_without_files() {
     let (dir, path) = fixture();
     let original = std::fs::read(&path).unwrap();
     let mut file = File::open(&path).unwrap();
-    let recipe = DerivedRecipe::normalized_difference("/data", 3, 2);
+    let recipe = DerivedRecipe::rgb("/data", [2, 1, 0]);
     let derived = file.add_derived_view(recipe.clone()).unwrap();
-    assert_eq!(file.dataset_info(&derived).unwrap().shape, [2, 3]);
+    assert_eq!(file.dataset_info(&derived).unwrap().shape, [3, 2, 3]);
     assert_eq!(
         file.dataset_info(&derived).unwrap().stored_byte_size,
         Some(0)
     );
     for encoding in [ValueEncoding::Stored, ValueEncoding::Physical] {
         let r = file
-            .cf_region_with_encoding(&derived, &[0, 0], &[2, 3], encoding)
+            .cf_region_with_encoding(&derived, &[0, 0, 0], &[3, 2, 3], encoding)
             .unwrap();
-        assert_eq!(r.missing, [false, false, true, true, false, false]);
-        assert!((r.values[0] - 1.0 / 3.0).abs() < 1e-14); // offset must be applied before the ratio
-        assert_eq!(r.values[1], 0.0);
-        assert!((r.values[4] - 0.25).abs() < 1e-14);
+        assert_eq!(r.shape, [3, 2, 3]);
+        assert_eq!(
+            r.missing,
+            [
+                false, false, false, true, false, false, false, false, false, true, false, false,
+                false, false, false, true, false, false,
+            ]
+        );
+        assert!((r.values[0] - 2.0).abs() < 1e-14); // gain/offset apply before RGB assembly
+        assert!((r.values[1] - 1.0).abs() < 1e-14);
+        assert!((r.values[6] - 2.1).abs() < 1e-14);
+        assert!((r.values[12] - 1.1).abs() < 1e-14);
+        assert_eq!(r.values[3], -999.0);
         let slice = file
-            .masked_region_with_encoding(&derived, &[1, 1], &[1, 2], encoding)
+            .masked_region_with_encoding(&derived, &[1, 1, 1], &[2, 1, 2], encoding)
             .unwrap();
-        assert_eq!(slice.shape, [1, 2]);
-        assert_eq!(slice.missing.unwrap(), [false, false]);
+        assert_eq!(slice.shape, [2, 1, 2]);
+        assert_eq!(slice.missing.unwrap(), [false, false, false, false]);
+        assert_eq!(slice.data[..2], [2.5, 2.6]);
+        assert_eq!(slice.data[2..], [1.5, 1.6]);
     }
-    assert_eq!(file.statistics(&derived, 6).unwrap().valid, 4);
-    assert_eq!(file.coordinate_axes(&derived).unwrap().len(), 2);
+    let statistics = file.statistics(&derived, 18).unwrap();
+    assert_eq!(
+        (statistics.valid, statistics.fill, statistics.nan),
+        (15, 3, 0)
+    );
+    assert!((statistics.mean.unwrap() - 28.4 / 15.0).abs() < 1e-12);
+    assert_eq!(file.coordinate_axes(&derived).unwrap().len(), 3);
     assert_eq!(
         file.geolocation(&derived).unwrap().unwrap().latitude,
         "/latitude"
@@ -732,12 +674,16 @@ fn virtual_recipes_read_physical_regions_masks_and_statistics_without_files() {
         .attributes(&derived)
         .unwrap()
         .iter()
-        .any(|a| a.name == "units" && a.value == "1"));
+        .any(|a| a.name == "source_dataset" && a.value == "/data"));
     assert!(file.validate_cell_edit(&derived, "1").is_err());
     drop(file);
     let reopened = File::open(&path).unwrap();
-    assert!(
-        (reopened.region(&derived, &[0, 0], &[1, 1]).unwrap().data[0] - 1.0 / 3.0).abs() < 1e-14
+    assert_eq!(
+        reopened
+            .region(&derived, &[0, 0, 0], &[1, 1, 1])
+            .unwrap()
+            .data,
+        [2.0]
     );
     assert_eq!(
         reopened.spectral_wavelengths("/data").unwrap().unwrap(),
@@ -785,7 +731,6 @@ fn virtual_rgb_regions_preserve_channel_order_and_reject_invalid_recipes() {
     for invalid in [
         DerivedRecipe::rgb("/data", [0, 1, 4]),
         DerivedRecipe::rgb_named("/data", "Invalid", [0, 1, 4]).unwrap(),
-        DerivedRecipe::normalized_difference("/data", 1, 1),
     ] {
         assert!(file.add_derived_view(invalid).is_err());
     }
@@ -856,11 +801,6 @@ fn spectral_discovery_uses_defaults_and_three_band_fallback() {
         );
     }
     assert!(!views.iter().any(|recipe| recipe.operation_id() == "rgb"));
-    assert!(views.contains(&DerivedRecipe::normalized_difference("/data", 3, 2)));
-    assert_eq!(
-        file.derived_semantics(&DerivedRecipe::normalized_difference("/data", 3, 2).path()),
-        Some(DerivedSemantics::Scalar)
-    );
     drop(file);
 
     let matched = dir.join("matched.bsq");
@@ -956,10 +896,7 @@ fn spectral_discovery_adds_named_rgb_presets_and_honors_flags() {
         ),
     ];
     let options = OpenOptions {
-        spectral: Some(SpectralDefaults {
-            normalized_difference: false,
-            ..spectral_defaults()
-        }),
+        spectral: Some(spectral_defaults()),
         ..OpenOptions::default()
     };
     let file = File::open_with_options(&path, options).unwrap();
@@ -985,7 +922,6 @@ fn spectral_discovery_adds_named_rgb_presets_and_honors_flags() {
                     rgb_presets: vec![
                         RgbPreset::new("SWIR Geology", [2200.0, 1650.0, 1200.0]).unwrap()
                     ],
-                    normalized_difference: false,
                     ..spectral_defaults()
                 }),
                 ..OpenOptions::default()
@@ -1100,32 +1036,6 @@ fn spectral_discovery_converts_micrometre_leading_coordinates() {
     let views = file.derived_views();
     assert!(views.contains(&DerivedRecipe::rgb_named("/data", "True Color", [2, 1, 0]).unwrap()));
     assert!(!views.iter().any(|recipe| recipe.operation_id() == "rgb"));
-    assert!(views.contains(&DerivedRecipe::normalized_difference("/data", 3, 2)));
-    drop(file);
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-#[test]
-fn normalized_difference_avoids_overflow_and_masks_zero_denominators() {
-    let dir = std::env::temp_dir().join(format!("h5jive-derived-overflow-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("values.bsq");
-    std::fs::write(dir.join("values.hdr"),"ENVI\nsamples = 3\nlines = 1\nbands = 2\ndata type = 5\ninterleave = bsq\nbyte order = 0\n").unwrap();
-    std::fs::write(
-        &path,
-        [1.5e308_f64, 1.0, f64::NAN, 0.5e308, -1.0, 2.0]
-            .into_iter()
-            .flat_map(f64::to_le_bytes)
-            .collect::<Vec<_>>(),
-    )
-    .unwrap();
-    let file = File::open(&path).unwrap();
-    let recipe = DerivedRecipe::normalized_difference("/values/data", 0, 1);
-    let region = file
-        .masked_region(&recipe.path(), &[0, 0], &[1, 3])
-        .unwrap();
-    assert!((region.data[0] - 0.5).abs() < 1e-14);
-    assert_eq!(region.missing.unwrap(), [false, true, true]);
     drop(file);
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -1183,7 +1093,7 @@ fn virtual_recipes_keep_projected_axes_and_reject_band_varying_coordinates() {
             .unwrap();
         }
         let mut file = File::open(&path).unwrap();
-        let result = file.add_derived_view(DerivedRecipe::normalized_difference("/data", 1, 0));
+        let result = file.add_derived_view(DerivedRecipe::rgb("/data", [0, 1, 0]));
         if moving {
             assert!(result.is_err());
         } else {
@@ -1194,7 +1104,7 @@ fn virtual_recipes_keep_projected_axes_and_reject_band_varying_coordinates() {
                 .unwrap()
                 .projected
                 .unwrap();
-            assert_eq!((geo.x_axis, geo.y_axis), (1, 0));
+            assert_eq!((geo.x_axis, geo.y_axis), (2, 1));
             assert_eq!(
                 file.geolocation_with_rules(&derived, &[])
                     .unwrap()
@@ -1202,7 +1112,7 @@ fn virtual_recipes_keep_projected_axes_and_reject_band_varying_coordinates() {
                     .projected
                     .unwrap()
                     .x_axis,
-                1
+                2
             );
         }
     }
@@ -1236,7 +1146,7 @@ fn virtual_namespace_keeps_native_groups_and_hdf5_views_read_only() {
     assert!(file.derived_recipe(native).is_none());
     assert_eq!(file.values(native, 1).unwrap().data, [42.0]);
     let derived = file
-        .add_derived_view(DerivedRecipe::normalized_difference("/cube", 0, 1))
+        .add_derived_view(DerivedRecipe::rgb("/cube", [0, 1, 0]))
         .unwrap();
     assert!(file
         .validate_cell_edit(&derived, "4")
@@ -1251,7 +1161,13 @@ fn virtual_namespace_keeps_native_groups_and_hdf5_views_read_only() {
     for recipe in recipes {
         reopened.add_derived_view(recipe).unwrap();
     }
-    assert_eq!(reopened.values(&derived, 1).unwrap().data, [0.5]);
+    assert_eq!(
+        reopened
+            .region(&derived, &[0, 0, 0], &[3, 1, 1])
+            .unwrap()
+            .data,
+        [3.0, 1.0, 3.0]
+    );
     drop(reopened);
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -1277,7 +1193,6 @@ fn spectral_discovery_groups_compatible_cubes_into_root_products() {
         DerivedRecipe::rgb_product("Agriculture", [(vnir, 3), (vnir, 1), (vnir, 0)]).unwrap(),
         DerivedRecipe::rgb_product("SWIR Geology", [(swir, 3), (swir, 2), (swir, 0)]).unwrap(),
         moisture.clone(),
-        DerivedRecipe::normalized_difference_product(vnir, 3, vnir, 2).unwrap(),
     ];
     let views = file.derived_views();
     for recipe in &expected {
@@ -1377,9 +1292,6 @@ fn spectral_discovery_keeps_incompatible_spatial_cubes_separate() {
     assert!(!views
         .iter()
         .any(|recipe| recipe.operation_id() == "rgb_product"));
-    assert!(!views
-        .iter()
-        .any(|recipe| recipe.operation_id() == "normalized_difference_product"));
     assert!(views.contains(&DerivedRecipe::rgb_named(vnir, "True Color", [2, 1, 0]).unwrap()));
     assert!(views.contains(&DerivedRecipe::rgb_named(swir, "SWIR Geology", [3, 2, 0]).unwrap()));
     assert!(!views
@@ -1393,7 +1305,7 @@ fn spectral_discovery_keeps_incompatible_spatial_cubes_separate() {
 }
 
 #[test]
-fn spectral_discovery_matches_cross_cube_normalized_difference_generically() {
+fn spectral_discovery_matches_cross_cube_products_generically() {
     let workspace = TempWorkspace::new("derived-generic-multicube").unwrap();
     let path = workspace.path().join("product.nc");
     {
@@ -1403,11 +1315,7 @@ fn spectral_discovery_matches_cross_cube_normalized_difference_generically() {
         file.close().unwrap();
     }
     let options = OpenOptions {
-        spectral: Some(SpectralDefaults {
-            red_wavelength: 658.0,
-            nir_wavelength: 1600.0,
-            ..spectral_defaults()
-        }),
+        spectral: Some(spectral_defaults()),
         ..OpenOptions::default()
     };
     let file = File::open_with_options(&path, options).unwrap();
@@ -1418,18 +1326,18 @@ fn spectral_discovery_matches_cross_cube_normalized_difference_generically() {
     )
     .unwrap();
     assert!(views.contains(&moisture));
-    let normalized =
-        DerivedRecipe::normalized_difference_product("/swir/data", 1, "/vnir/data", 2).unwrap();
-    assert!(views.contains(&normalized));
     assert_eq!(
-        DerivedRecipe::from_path(&normalized.path()),
-        Some(normalized.clone())
+        DerivedRecipe::from_path(&moisture.path()),
+        Some(moisture.clone())
     );
-    let region = file.region(&normalized.path(), &[0, 0], &[2, 3]).unwrap();
-    assert_eq!(region.shape, [2, 3]);
-    assert!(region.data.iter().all(|&value| (value + 0.5).abs() < 1e-14));
+    let region = file
+        .region(&moisture.path(), &[0, 0, 0], &[3, 2, 3])
+        .unwrap();
+    assert_eq!(region.shape, [3, 2, 3]);
+    assert!(region.data[..6].iter().all(|&value| value == 10.0));
+    assert!(region.data[6..].iter().all(|&value| value == 30.0));
     let sources = file
-        .attributes(&normalized.path())
+        .attributes(&moisture.path())
         .unwrap()
         .into_iter()
         .find(|attribute| attribute.name == "source_datasets")
@@ -1482,9 +1390,5 @@ fn derived_product_recipes_validate_every_source_for_band_varying_coordinates() 
     )
     .unwrap();
     let error = file.add_derived_view(rgb).unwrap_err().to_string();
-    assert!(error.contains("band-varying"), "{error}");
-    let normalized =
-        DerivedRecipe::normalized_difference_product("/anchor/data", 1, "/moving/data", 0).unwrap();
-    let error = file.add_derived_view(normalized).unwrap_err().to_string();
     assert!(error.contains("band-varying"), "{error}");
 }
