@@ -105,7 +105,20 @@ EXPECTED = {
         "band_types": ["Float32"],
         "bands": [[1.0, -9999.0, 3.0, 4.0, 5.0, 6.0]],
         "geotransform": [-10.0, 0.1, 0.0, 50.0, 0.0, -0.2],
-        "crs": {"contains": ["WGS 84", "EPSG\",4326"]},
+        "crs": {
+            "any_of": [
+                {
+                    "contains": ["GEOGCRS", "WGS 84", "World Geodetic System 1984"],
+                    "contains_any": ["EPSG\",4326", "EPSG\",6326"],
+                    "forbidden": ["PROJCRS", "ENGCRS"],
+                },
+                {
+                    "contains": ["GEOGCS", "WGS 84"],
+                    "contains_any": ["EPSG\",\"4326", "EPSG\",\"6326"],
+                    "forbidden": ["PROJCS", "LOCAL_CS"],
+                },
+            ]
+        },
         "nodata": -9999.0,
         "xyz": [GEOGRAPHIC_COORDS],
     },
@@ -392,6 +405,23 @@ def crs_wkt(info):
     return info.get("wkt") or ""
 
 
+def crs_matches(wkt, expected):
+    lowered = wkt.lower()
+
+    def matches(pattern):
+        alternatives = pattern.get("contains_any", [])
+        return (
+            all(token.lower() in lowered for token in pattern.get("contains", []))
+            and (not alternatives or any(token.lower() in lowered for token in alternatives))
+            and all(token.lower() not in lowered for token in pattern.get("forbidden", []))
+        )
+
+    variants = expected.get("any_of")
+    if variants is not None:
+        return any(matches(variant) for variant in variants)
+    return matches(expected)
+
+
 def verify_fixture(name, path, tools, report_dir, xyz_dir):
     expected = EXPECTED[name]
     checker = FixtureCheck(name)
@@ -435,11 +465,7 @@ def verify_fixture(name, path, tools, report_dir, xyz_dir):
     if crs_expected is None:
         crs_ok = not wkt.strip()
     else:
-        lowered = wkt.lower()
-        crs_ok = all(token.lower() in lowered for token in crs_expected.get("contains", []))
-        crs_ok = crs_ok and all(
-            token.lower() not in lowered for token in crs_expected.get("forbidden", [])
-        )
+        crs_ok = crs_matches(wkt, crs_expected)
     checker.check(
         "coordinate reference system matches the fixture",
         crs_ok,

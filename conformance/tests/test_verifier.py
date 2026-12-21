@@ -207,6 +207,43 @@ class IndependentAdapterTests(unittest.TestCase):
         self.assertIsNone(runner.allowed_failure("§3.1 Units", "invalid units"))
 
 
+class GdalAdapterTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location(
+            "gdal_runner", v.BASE / "independent/gdal/run.py"
+        )
+        cls.runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.runner)
+
+    def test_envi_geographic_crs_accepts_gdal_wkt_variants(self):
+        expected = self.runner.EXPECTED["envi_geographic"]["crs"]
+        accepted = [
+            'GEOGCRS["WGS 84",DATUM["World Geodetic System 1984",'
+            'ELLIPSOID["WGS 84",6378137,298.257223563,LENGTHUNIT["metre",1]],'
+            'ID["EPSG",6326]],CS[ellipsoidal,2]]',
+            'GEOGCRS["WGS 84",DATUM["World Geodetic System 1984",'
+            'ELLIPSOID["WGS 84",6378137,298.257223563,LENGTHUNIT["metre",1]]],'
+            'CS[ellipsoidal,2],ID["EPSG",4326]]',
+            'GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],'
+            'AUTHORITY["EPSG","4326"]]',
+        ]
+        for wkt in accepted:
+            with self.subTest(wkt=wkt):
+                self.assertTrue(self.runner.crs_matches(wkt, expected))
+
+        rejected = [
+            'PROJCRS["WGS 84 / UTM zone 32N",BASEGEOGCRS["WGS 84",'
+            'DATUM["World Geodetic System 1984"],ID["EPSG",4326]],ID["EPSG",32632]]',
+            'PROJCS["WGS 84 / UTM zone 32N",GEOGCS["WGS 84",DATUM["WGS_1984"],'
+            'AUTHORITY["EPSG","4326"]],AUTHORITY["EPSG","32632"]]',
+            'GEOGCRS["NAD83",DATUM["North American Datum 1983"],ID["EPSG",4269]]',
+        ]
+        for wkt in rejected:
+            with self.subTest(wkt=wkt):
+                self.assertFalse(self.runner.crs_matches(wkt, expected))
+
+
 BACKEND_TOOLS = {
     "hdf5-json": ("h5dump", "h5ls", "h5diff", "h5repack"),
     "netcdf-json": ("ncdump", "nccopy", "nc-config"),
