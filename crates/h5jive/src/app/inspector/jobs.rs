@@ -46,6 +46,7 @@ impl App {
             return;
         }
         self.pane.spectral.job.reset();
+        self.pane.spectrum.leave_view();
         self.pane.spectral.reset_navigation();
         let keep_map_job = matches!(self.pane.view, ViewMode::WorldMap | ViewMode::Globe)
             && matches!(view, ViewMode::WorldMap | ViewMode::Globe);

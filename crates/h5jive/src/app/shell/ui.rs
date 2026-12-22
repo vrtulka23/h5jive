@@ -928,6 +928,78 @@ mod notice_tests {
         let (_, cancelled) = draw(&mut context);
         assert!(cancelled, "loading notice should cancel over a modal popup");
     }
+
+    #[test]
+    fn notice_close_blocks_control_beneath_after_focus_change() {
+        let palette = Settings::load().unwrap().palette;
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([800.0, 600.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let message =
+            "A long error message that forces the notice to use its maximum width. ".repeat(8);
+        let mut underlying_clicks = 0;
+        let mut draw = |context: &mut Context, notice_height: f32| {
+            let ui = context.frame();
+            ui.window("Underlying controls")
+                .position([0.0, 0.0], Condition::Always)
+                .size([800.0, 600.0], Condition::Always)
+                .build(|| {
+                    let close_center = [400.0 + 260.0 - 21.0, 40.0 + notice_height * 0.5];
+                    ui.set_cursor_screen_pos([close_center[0] - 10.0, close_center[1] - 10.0]);
+                    if ui.button_with_size("##under_notice", [20.0, 20.0]) {
+                        underlying_clicks += 1;
+                    }
+                    ui.set_cursor_screen_pos([20.0, 300.0]);
+                    ui.button_with_size("##focus_target", [80.0, 24.0]);
+                });
+            let (height, close_clicked) = draw_notice_bubble(
+                &ui,
+                "error",
+                400.0,
+                40.0,
+                &message,
+                NoticeKind::Error,
+                true,
+                &palette,
+                520.0,
+            );
+            context.end_frame();
+            (height, close_clicked)
+        };
+
+        let (notice_height, _) = draw(&mut context, 0.0);
+        context.io_mut().add_mouse_pos_event([60.0, 312.0]);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, true);
+        draw(&mut context, notice_height);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, false);
+        draw(&mut context, notice_height);
+
+        let close = [400.0 + 260.0 - 21.0, 40.0 + notice_height * 0.5];
+        context.io_mut().add_mouse_pos_event(close);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, true);
+        draw(&mut context, notice_height);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, false);
+        let (_, dismissed) = draw(&mut context, notice_height);
+        assert!(dismissed, "error notice should dismiss when clicking close");
+        assert_eq!(
+            underlying_clicks, 0,
+            "clicking the notice close must not activate the control beneath it"
+        );
+    }
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 use super::super::*;
 use super::figure_layout::FigureLegendGeometry;
+use super::spectrum::SpectrumRailLayout;
 
 pub(crate) struct GeoSource {
     pub(crate) rgb: bool,
@@ -13,6 +14,12 @@ pub(crate) struct GeoSource {
     pub(crate) pinned_axis_name: String,
     pub(crate) slice_axis_tip: String,
     pub(crate) pinned_axis_tip: String,
+}
+
+impl GeoSource {
+    pub(super) fn spectrum_canvas_eligible(&self) -> bool {
+        self.rgb || self.shape.len() == 3
+    }
 }
 
 pub(super) fn regular_grid_axes(file: &File, shape: &[usize], geolocation: &Geolocation) -> bool {
@@ -263,6 +270,7 @@ pub(super) struct GeoFigureLayout {
     pub(super) content_start_y: f32,
     pub(super) area: [f32; 2],
     pub(super) cursor: [f32; 2],
+    spectrum_rail: SpectrumRailLayout,
 }
 
 /// Data selected for a map or globe frame.
@@ -417,9 +425,17 @@ impl GeoFigureLayout {
             self.legend_width,
             self.area[1],
             self.cursor[1] + self.area[1],
-            plot_nav_height(encoding_supported, true),
+            plot_nav_height(encoding_supported, true) + self.spectrum_rail.offset(),
             exporting,
         )
+    }
+
+    pub(super) fn navigation_origin(&self) -> [f32; 2] {
+        self.spectrum_rail.navigation_origin()
+    }
+
+    pub(super) fn spectrum_badge_rect(&self) -> [f32; 4] {
+        self.spectrum_rail.badge_rect()
     }
 
     pub(super) fn footer_height(&self, ui: &Ui) -> f32 {
@@ -456,12 +472,19 @@ pub(super) fn geo_figure_layout(
         (available[1] - controls_height).max(1.0),
     ];
     let cursor = ui.cursor_screen_pos();
+    let spectrum_rail = SpectrumRailLayout::beside(
+        cursor,
+        area[0],
+        legend_width,
+        source.is_some_and(GeoSource::spectrum_canvas_eligible),
+    );
     Some(GeoFigureLayout {
         available,
         legend_width,
         content_start_y,
         area,
         cursor,
+        spectrum_rail,
     })
 }
 
@@ -1772,6 +1795,82 @@ mod tests {
         context.end_frame();
         let (plain, satellite) = areas.expect("layout was evaluated");
         assert_eq!(plain, satellite);
+    }
+
+    #[test]
+    fn geographic_spectrum_badge_uses_right_rail_above_navigation_and_legend() {
+        let settings = Settings::load().unwrap();
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([900.0, 650.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let mut source = satellite_source();
+        source.shape = vec![3, 2, 2];
+        let mut measured = None;
+        {
+            let ui = context.frame();
+            let _style = apply_gui_style(&ui, &settings);
+            ui.window("Geo layout")
+                .position([0.0, 0.0], Condition::Always)
+                .size([900.0, 650.0], Condition::Always)
+                .flags(WindowFlags::NO_TITLE_BAR)
+                .build(|| {
+                    let layout =
+                        geo_figure_layout(&ui, &settings, Some(&source), 0.0, GeoFigureKind::Globe)
+                            .unwrap();
+                    measured = Some((
+                        layout.cursor,
+                        layout.area,
+                        layout.legend_width,
+                        layout.spectrum_badge_rect(),
+                        layout.navigation_origin(),
+                        layout.legend_geometry(true, false),
+                    ));
+                });
+        }
+        context.end_frame();
+        let (cursor, area, legend_width, badge, nav, legend) =
+            measured.expect("layout was evaluated");
+        let area_right = cursor[0] + area[0];
+        assert!(
+            badge[0] >= area_right + PANEL_GAP - 0.5,
+            "spectrum badge must sit outside the figure: badge={badge:?} area_right={area_right}"
+        );
+        assert!((badge[2] - badge[0] - legend_width).abs() < 0.5);
+        assert!(badge[1] >= cursor[1]);
+        assert!(
+            nav[1] >= badge[3] + PLOT_CONTROL_GAP - 0.5,
+            "navigation must start below the spectrum badge: badge={badge:?} nav={nav:?}"
+        );
+        assert!(
+            legend.origin[1] >= nav[1],
+            "legend must not overlap the navigation controls: nav={nav:?} legend={legend:?}"
+        );
+
+        let plain = satellite_source();
+        let mut plain_rail = None;
+        {
+            let ui = context.frame();
+            let _style = apply_gui_style(&ui, &settings);
+            ui.window("Geo layout plain")
+                .position([0.0, 0.0], Condition::Always)
+                .size([900.0, 650.0], Condition::Always)
+                .flags(WindowFlags::NO_TITLE_BAR)
+                .build(|| {
+                    let layout =
+                        geo_figure_layout(&ui, &settings, Some(&plain), 0.0, GeoFigureKind::Globe)
+                            .unwrap();
+                    plain_rail = Some((layout.cursor, layout.navigation_origin()));
+                });
+        }
+        context.end_frame();
+        let (cursor, nav) = plain_rail.expect("plain layout was evaluated");
+        assert_eq!(nav[1], cursor[1]);
     }
 
     #[test]

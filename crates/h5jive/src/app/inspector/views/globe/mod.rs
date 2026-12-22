@@ -851,7 +851,6 @@ impl App {
             layout.area[0],
             layout.area[1],
         ];
-        let available = layout.available;
         let legend_width = layout.legend_width;
         let value_name = self.value_name();
         let value_units = self.value_units();
@@ -860,6 +859,7 @@ impl App {
         let center = [cursor[0] + area[0] * 0.5, cursor[1] + area[1] * 0.5];
         let radius = (area[0].min(area[1]) * 0.43 * self.pane.geo.globe_zoom).max(10.0);
         let captured = resolution_captures_pointer(ui, &self.pane.geo.resolution)
+            || self.pane.spectrum.captures_pointer(ui)
             || satellite_animation_captures_pointer(ui, &self.pane.geo.satellite_animation);
         ui.set_next_item_allow_overlap();
         ui.invisible_button("##globe_canvas", area);
@@ -1086,6 +1086,26 @@ impl App {
                         .thickness(1.15)
                         .build();
                 }
+            }
+        }
+        if let Some(source) = &source {
+            if source.spectrum_canvas_eligible() {
+                self.pane.spectrum.canvas = Some(super::spectrum::SpectrumCanvas::geographic(
+                    [
+                        cursor[0],
+                        cursor[1],
+                        cursor[0] + area[0],
+                        cursor[1] + area[1],
+                    ],
+                    layout.spectrum_badge_rect(),
+                    source.geolocation.clone(),
+                    SpectrumProjection::Globe(GlobeProjection {
+                        center,
+                        radius,
+                        yaw: self.pane.geo.globe_yaw,
+                        pitch: self.pane.geo.globe_pitch,
+                    }),
+                ));
             }
         }
         let visible = self.visible_geo_data(overview_key.as_ref(), key.as_ref());
@@ -1428,7 +1448,7 @@ impl App {
         let nav = self.draw_geo_figure_navigation(
             ui,
             "globe",
-            [cursor[0] + available[0] - legend_width, cursor[1]],
+            layout.navigation_origin(),
             legend_width,
             self.pane.geo.globe_zoom,
             exporting,

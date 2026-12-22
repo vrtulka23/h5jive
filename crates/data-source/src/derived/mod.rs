@@ -747,6 +747,35 @@ impl File {
         Some(recipe)
     }
 
+    /// Original cubes participating in a scalar source or registered RGB view.
+    /// This deliberately does not infer registration from sibling names.
+    pub fn spectrum_sources(&self, path: &str) -> Result<Vec<String>> {
+        let Some(recipe) = self.derived_recipe(path) else {
+            self.dataset_info(path)?;
+            return Ok(vec![path.to_owned()]);
+        };
+        self.derived_plan(&recipe)?;
+        let sources = match recipe.operation_id() {
+            "rgb" | "rgb_named" => vec![recipe.source().to_owned()],
+            "rgb_product" => rgb::decode_product_channels(&recipe.arguments()[1..])?
+                .into_iter()
+                .map(|(source, _)| source)
+                .collect(),
+            _ => {
+                return Err(error(
+                    "This derived operation does not identify a native spectrum",
+                ))
+            }
+        };
+        let mut unique = Vec::new();
+        for source in sources {
+            if !unique.contains(&source) {
+                unique.push(source);
+            }
+        }
+        Ok(unique)
+    }
+
     pub fn derived_semantics(&self, path: &str) -> Option<DerivedSemantics> {
         self.derived_recipe(path)
             .and_then(|recipe| recipe.semantics())

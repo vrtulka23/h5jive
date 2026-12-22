@@ -289,7 +289,8 @@ impl App {
             }
             self.pane.heatmap.resolution_applied = Some(resolution_policy);
         }
-        let captured = resolution_captures_pointer(ui, &self.pane.heatmap.resolution);
+        let captured = resolution_captures_pointer(ui, &self.pane.heatmap.resolution)
+            || (spectrum_spatial_slice(&slice, shape) && self.pane.spectrum.captures_pointer(ui));
         let large_plane = native_cells > full_budget;
         let log_scale = self.pane.heatmap.log_scale;
         let wants_quartiles = self.pane.heatmap.colorbar.wants_quartiles(&self.settings);
@@ -358,6 +359,20 @@ impl App {
         let plot_width = (available[0] - legend_width - PANEL_GAP).max(1.0);
         let panel_origin = ui.cursor_screen_pos();
         let encoding_supported = self.pane.numeric_packing.is_some();
+        let spectrum_slot = spectrum_spatial_slice(&slice, shape);
+        let spectrum_rail = super::spectrum::SpectrumRailLayout::beside(
+            panel_origin,
+            plot_width,
+            legend_width,
+            spectrum_slot,
+        );
+        let figure_bounds = [
+            panel_origin[0],
+            panel_origin[1],
+            panel_origin[0] + plot_width,
+            panel_origin[1] + (available[1] - 2.0).max(1.0),
+        ];
+        let spectrum_badge = spectrum_rail.badge_rect();
         if plot_width < 180.0 || available[1] < 150.0 {
             self.pane.hover_tip.reset();
             empty_state(
@@ -850,6 +865,39 @@ impl App {
                         [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max],
                     );
                     plot_bounds = Some((figure_min, figure_max));
+                    if spectrum_spatial_slice(&slice, shape) {
+                        let project = |x, y| {
+                            plot_ui.plot_to_pixels_axes(ImPlotPoint { x, y }, XAxis::X1, YAxis::Y1)
+                        };
+                        let x0 = project(current_limits[0], current_limits[2]);
+                        let x1 = project(current_limits[1], current_limits[2]);
+                        let y0 = x0;
+                        let y1 = project(current_limits[0], current_limits[3]);
+                        let x_axis = super::spectrum::SpectrumImageAxis::new(
+                            current_limits[0],
+                            x0[0],
+                            current_limits[1],
+                            x1[0],
+                        );
+                        let y_axis = super::spectrum::SpectrumImageAxis::new(
+                            current_limits[2],
+                            y0[1],
+                            current_limits[3],
+                            y1[1],
+                        );
+                        if let (Some(x), Some(y)) = (x_axis, y_axis) {
+                            self.pane.spectrum.canvas =
+                                Some(super::spectrum::SpectrumCanvas::image(
+                                    [figure_min[0], figure_min[1], figure_max[0], figure_max[1]],
+                                    figure_bounds,
+                                    spectrum_badge,
+                                    x,
+                                    y,
+                                    slice.row_axis.unwrap(),
+                                    [shape[1], shape[2]],
+                                ));
+                        }
+                    }
                     if visible_count > 0 && self.session.pending_export.is_none() {
                         let overview = overview_for_visible(
                             &self.pane.heatmap.view_overview_cache,
@@ -939,6 +987,7 @@ impl App {
             panel_origin[1],
         ]);
         let origin = ui.cursor_screen_pos();
+        let nav_origin = spectrum_rail.navigation_origin();
         if !resolved.fixed && resolved.range.is_none() {
             let provisional = sanitize_color_range(display_range, log_scale);
             resolved.auto_range = provisional;
@@ -977,7 +1026,7 @@ impl App {
             legend_width,
             (available[1] - 2.0).max(1.0),
             plot_frame_bottom.unwrap_or(panel_origin[1] + available[1]),
-            plot_nav_height(encoding_supported, false),
+            plot_nav_height(encoding_supported, false) + spectrum_rail.offset(),
             exporting,
         );
         self.pane.figure_legend_rect = Some(legend.export_rect);
@@ -1006,7 +1055,7 @@ impl App {
             draw_visibility_navigation(
                 ui,
                 "heatmap",
-                origin,
+                nav_origin,
                 legend_width,
                 zoom,
                 &mut self.pane.value_visibility,

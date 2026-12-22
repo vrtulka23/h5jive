@@ -265,9 +265,9 @@ Zooming out stops at the full slice extent; zoom in further to inspect
 individual cells. Fill values start hidden; use the value buttons to show them.
 
 Virtual RGB entries from spectral cubes open here as display-only composites.
-The view loads bounded channel regions, stretches each channel independently
-between the configured lower and upper percentiles, and applies the configured
-gamma. The RGB stretch and automatic preset list are shared through
+
+The view loads bounded physical channel regions and applies the configured
+RGB stretch followed by display transfer (sRGB by default). The RGB stretch and automatic preset list are shared through
 `viewer.spectral`, not a slice-only setting. RGB slices use the same passive
 axes, palette-background plot frame, edge-clamped horizontal tick labels, and
 top-right resolution bubble as scalar slices; Adaptive and Fixed resolution
@@ -286,6 +286,32 @@ RGB composites are available in the 2D slice, World map, and Globe; their 1D
 profile and 3D projection entries are disabled, and selecting one while either
 view is active switches to the 2D slice. See
 [Virtual derived datasets](methodologies.md#virtual-derived-datasets).
+In the 2D slice, an RGB composite places the **Spectrum** button in the
+right-hand control rail outside the figure when spectral support preflight
+succeeds; clicking the composite reads the original participating source cubes
+rather than the displayed RGB channels.
+
+Use the **Spectrum** button to open a movable bubble. In a 2D view the button
+sits in the right-hand control rail outside the figure, and the bubble can be
+dragged and resized across the whole figure panel. The button appears when Rows
+and Columns are the two spatial axes (for example axes 1 and 2), and 2D RGB
+composites always use their spatial row/column grid; wavelength-displayed slices
+do not show it. H5Jive checks support asynchronously: the button is disabled
+while checking and shows the reason in its tooltip when the source is
+unsupported. Click a pixel, or use the paired Pixel/Area selector and drag a
+rectangle, to read its full native spectrum. The paired Physical/Stored and
+Linear/Log selectors choose the value encoding and scale, with the active
+segment highlighted in the standard orange control color. The bubble's `x`
+closes it, and its panel
+background opacity is controlled by `viewer.spectral.spectrum_opacity` (default
+`0.96`) while controls and plot marks remain opaque; the translucent background
+stays above the 2D heatmap. The spectrum plot adds a small buffer around the
+wavelength and value limits so the complete curve remains visible. Its controls
+include paired Linear/Log and CSV export. The World map and Globe place the button in the
+same right-hand control rail outside the figure, above navigation and the
+legend, and support native geolocation. See
+[Native spectrum bubble](methodologies.md#native-spectrum-bubble) for sampling,
+limits, and supported cube layouts.
 
 ## 1D profiles
 

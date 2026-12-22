@@ -104,8 +104,13 @@ controls, with the global button colors, rounding, hover, pressed, and focus
 states. `gui_spacing.plot_button_height` gives value, zoom, encoding, and scale
 buttons the same compiled height. The Physical/Stored and Linear/Log controls
 are two-segment selectors: both options stay visible, the selected segment is
-highlighted, and clicking either segment selects it directly. All five figure
-views share a fixed-width value/control panel. `gui_spacing.plot_value_panel_width`
+highlighted, and clicking either segment selects it directly; the spectrum
+bubble's Pixel/Area, Physical/Stored, and Linear/Log controls use the same
+paired-segment pattern. All five figure views share a fixed-width value/control
+panel. The spectrum bubble shares `SpectrumRailLayout` and `SpectrumCanvas`
+picking/overlay helpers across 2D, RGB, World map, and Globe views so badge,
+rail, and selection behavior stay consistent.
+`gui_spacing.plot_value_panel_width`
 defaults to 107 px as a floor; the panel grows only to the font-derived minimum
 needed for both full labels and the global button padding. The panel never
 shrinks with the canvas; undersized views ask for more room. Value filters put

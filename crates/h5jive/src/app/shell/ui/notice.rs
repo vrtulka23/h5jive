@@ -1,5 +1,16 @@
 use super::super::*;
 
+fn bring_notice_to_display_front() {
+    let window = unsafe { dear_app::imgui::sys::igGetCurrentWindow() };
+    if !window.is_null() {
+        unsafe { dear_app::imgui::sys::igBringWindowToDisplayFront(window) };
+    }
+}
+
+fn modal_popup_open() -> bool {
+    !unsafe { dear_app::imgui::sys::igGetTopMostPopupModal() }.is_null()
+}
+
 fn wrap_notice_text(ui: &Ui, text: &str, max_width: f32) -> Vec<String> {
     fn push_word(ui: &Ui, lines: &mut Vec<String>, line: &mut String, word: &str, max_width: f32) {
         if line.is_empty() {
@@ -151,7 +162,6 @@ pub(crate) fn draw_notice_bubble(
         | WindowFlags::NO_BACKGROUND
         | WindowFlags::NO_SAVED_SETTINGS
         | WindowFlags::NO_FOCUS_ON_APPEARING
-        | WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS
         | WindowFlags::NO_NAV;
     if !closable {
         flags |= WindowFlags::NO_INPUTS;
@@ -163,6 +173,7 @@ pub(crate) fn draw_notice_bubble(
         .size([width, height], Condition::Always)
         .flags(flags)
         .build(|| {
+            bring_notice_to_display_front();
             let draw = ui.get_foreground_draw_list();
             draw.add_rect(min, max, palette.panel)
                 .rounding(rounding)
@@ -197,11 +208,21 @@ pub(crate) fn draw_notice_bubble(
                 ];
                 let close_max = [close_min[0] + close_size, close_min[1] + close_size];
                 let mouse = ui.io().mouse_pos();
-                let hovered = mouse[0] >= close_min[0]
+                let pointer_over_close = mouse[0] >= close_min[0]
                     && mouse[0] <= close_max[0]
                     && mouse[1] >= close_min[1]
                     && mouse[1] <= close_max[1];
-                dismissed = hovered && ui.is_mouse_released(dear_app::imgui::MouseButton::Left);
+                let modal_open = modal_popup_open();
+                let window_hovered = ui.is_window_hovered();
+                ui.set_cursor_screen_pos(close_min);
+                let close_clicked = ui.invisible_button("##notice_close", [close_size, close_size]);
+                let hovered =
+                    pointer_over_close && (ui.is_item_hovered() || (modal_open && !window_hovered));
+                dismissed = close_clicked
+                    || (modal_open
+                        && pointer_over_close
+                        && ui.is_mouse_released(dear_app::imgui::MouseButton::Left)
+                        && !window_hovered);
                 if hovered {
                     ui.set_mouse_cursor(Some(MouseCursor::Hand));
                 }

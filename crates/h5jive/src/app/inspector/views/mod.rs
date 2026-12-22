@@ -13,6 +13,7 @@ mod profiles;
 mod slice2d;
 mod spatial3d;
 pub(in crate::app) mod spectral;
+pub(in crate::app) mod spectrum;
 mod world_map;
 
 use crate::core::tick_coordinate;

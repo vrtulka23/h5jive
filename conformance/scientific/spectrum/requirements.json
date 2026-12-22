@@ -1,0 +1,782 @@
+{
+  "schema_version": 1,
+  "id": "scientific-spectrum",
+  "title": "Native spectrum viewer methodology contract",
+  "category": "scientific",
+  "target": "H5Jive native spectrum viewer 1",
+  "scope": "Explicit native pixel and area spectrum extraction and its spatial-view bubble for supported leading-wavelength rank-three cubes. This self-defined contract covers calibration/masks, bounded exact means, native spatial picking, asynchronous support preflight, pane job lifetime, and prepared CSV publication. It does not claim universal hyperspectral layouts, spectral resampling, colorimetric reconstruction, per-band RPC geolocation, physical-area-weighted means, complete provenance, or arbitrary-width integer-lossless CSV. Scientific methods and limitations are documented in docs/src/methodologies.md.",
+  "inventory_reviewed": true,
+  "sources": [],
+  "requirements": [
+    {
+      "id": "H5-SPC-001",
+      "level": "required",
+      "statement": "Native spectra require a nonempty numeric [wavelength,row,column] cube and a finite positive strictly increasing leading wavelength coordinate in nm or um; um is normalized to nm without band interpolation. The same validation runs as an asynchronous preflight before the viewer enables extraction. RGB requests resolve their original validated participating cubes, not the three stretched RGB channels or a joint RGB missing mask. Curves remain separate; physical curves with unequal declared units cannot share one value axis.",
+      "status": "implemented",
+      "implementation": [
+        "crates/h5jive/src/core/spectrum.rs",
+        "crates/data-source/src/derived/mod.rs"
+      ],
+      "checks": [
+        "native-values",
+        "rgb-sources",
+        "limits-cancel-axes",
+        "preflight-support",
+        "cross-cube-metadata"
+      ]
+    },
+    {
+      "id": "H5-SPC-002",
+      "level": "required",
+      "statement": "Physical mode uses backend calibration and explicit missing masks, preserving valid decoded values equal to stored fill markers; Stored mode keeps stored values. Area means use all finite nonmissing samples independently per band, record exact valid counts, and leave all-missing bands absent. Source arrays and statistics are unchanged; there is no spatial subsampling, spectral interpolation, atmospheric correction, or detector registration.",
+      "status": "implemented",
+      "implementation": [
+        "crates/h5jive/src/core/spectrum.rs"
+      ],
+      "checks": [
+        "native-values",
+        "area-means",
+        "mean-extremes",
+        "bounded-chunks"
+      ]
+    },
+    {
+      "id": "H5-SPC-003",
+      "level": "required",
+      "statement": "Pixel and area selections use spatial axes only. Image rectangles snap outward to touched native cells with exclusive upper bounds, including inverted or swapped spatial axes; wavelength-displayed slices are unavailable. In a 2D RGB composite the same click selection remains active above the nested RGB panel and resolves the original participating spectral sources. Geographic selection scans native centers in bounded tiles, uses the active map or globe projection, chooses the closest visible native center within the configured pixel radius for Pixel mode, and includes only projected centers inside the drawn rectangle for Area mode. Back-hemisphere centers are excluded. Approximate product-corner geolocation and band-varying coordinates are rejected. Geographic source-cell previews never stand in for native pixels. Display markers are a deterministic bounded reservoir sample of selected native centers.",
+      "status": "implemented",
+      "implementation": [
+        "crates/h5jive/src/core/spectrum.rs",
+        "crates/h5jive/src/app/inspector/views/slice2d/mod.rs",
+        "crates/h5jive/src/app/inspector/views/world_map/mod.rs",
+        "crates/h5jive/src/app/inspector/views/globe/mod.rs"
+      ],
+      "checks": [
+        "limits-cancel-axes",
+        "image-axes",
+        "actual-slice-click",
+        "rgb-2d-badge",
+        "native-geography",
+        "geographic-guards",
+        "globe-visibility",
+        "marker-reservoir"
+      ]
+    },
+    {
+      "id": "H5-SPC-004",
+      "level": "required",
+      "statement": "Spectrum reads have configurable band and selected-pixel budgets capped by compiled safety ceilings, tile contiguous native reads, and honor cancellation. A keyed asynchronous preflight validates source support before the Spectrum control enables; checking and unsupported states disable the control and expose the reason through its tooltip, and no spectrum bands are read until support is confirmed. In 2D, World map, and Globe views the Spectrum control sits in the same right-hand control rail outside the figure and remains clickable above a nested RGB panel while the figure beneath remains interactive; the geographic rail reserves its slot above navigation and the legend. Shared rail-layout and canvas picking/selection helpers keep 2D scalar, 2D RGB, World map, and Globe geometry and selection behavior consistent. The bubble can move and resize across the whole 2D figure panel (or geographic figure bounds), and its plot adds a small axis buffer so the full curve remains visible. Pixel/Area, Physical/Stored, and Linear/Log are paired segmented selectors separated by a clear control-group gap, with the active segment highlighted in the shared orange control style. The pane-local movable/resizable bubble starts off with a configurable translucent panel background (default 96%) drawn in the panel's own draw list above the 2D heatmap child, reads only on an explicit click or completed area selection, always retains the full curve and controls, cancels read work when closed or leaving a supported view, and invalidates on source, version, or view changes. Work uses shared keyed background jobs and failures/loading use the shared notice stack; hovering and bubble interaction do not read spectra.",
+      "status": "implemented",
+      "implementation": [
+        "crates/h5jive/src/core/spectrum.rs",
+        "crates/h5jive/src/app/inspector/views/spectrum.rs",
+        "crates/h5jive/src/app/view_state.rs",
+        "crates/h5jive/src/app/shell/layout.rs",
+        "crates/h5jive/src/app/background_job.rs",
+        "crates/h5jive/src/app/lifecycle.rs",
+        "crates/h5jive/src/app/inspector/jobs.rs"
+      ],
+      "checks": [
+        "limits-cancel-axes",
+        "bounded-chunks",
+        "preflight-support",
+        "availability-disabled",
+        "explicit-interaction",
+        "actual-slice-click",
+        "rgb-2d-badge",
+        "figure-bounds",
+        "plot-axis-buffer",
+        "translucent-surface",
+        "panel-background-order",
+        "selection-background",
+        "paired-mode-controls",
+    "shared-layout",
+    "shared-picking",
+        "geographic-rail",
+        "bubble-cursor-bounds",
+        "area-resize",
+        "pane-cancellation",
+        "view-switch",
+        "runtime-settings"
+      ]
+    },
+    {
+      "id": "H5-SPC-005",
+      "level": "required",
+      "statement": "CSV export retains source dataset path, one-based source band, nm wavelength, extracted f64 value or an empty field for missing data, per-band count, units, encoding, and native selection summary. CSV string fields are quoted and escaped. Output is staged and published without replacing existing destinations. Spectrum CSV does not claim lossless arbitrary-width integer or complete source provenance export.",
+      "status": "implemented",
+      "implementation": [
+        "crates/h5jive/src/core/spectrum.rs",
+        "crates/data-source/src/spectrum_export.rs",
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ],
+      "checks": [
+        "area-means",
+        "csv-publication",
+        "csv-export-ui"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "native-values",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::spectrum::tests::spectrum_pixel_reads_calibrated_native_bands_and_retains_fill_collisions",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::spectrum::tests::spectrum_pixel_reads_calibrated_native_bands_and_retains_fill_collisions"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/spectrum.rs"
+      ]
+    },
+    {
+      "id": "area-means",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::spectrum::tests::spectrum_area_means_exclude_each_bands_missing_and_nonfinite_values",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::spectrum::tests::spectrum_area_means_exclude_each_bands_missing_and_nonfinite_values"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/spectrum.rs"
+      ]
+    },
+    {
+      "id": "rgb-sources",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::spectrum::tests::spectrum_rgb_uses_all_original_bands_without_joint_rgb_mask_or_stretch",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::spectrum::tests::spectrum_rgb_uses_all_original_bands_without_joint_rgb_mask_or_stretch"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/spectrum.rs"
+      ]
+    },
+    {
+      "id": "mean-extremes",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::spectrum::tests::spectrum_means_stay_finite_for_high_offset_and_extreme_values",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::spectrum::tests::spectrum_means_stay_finite_for_high_offset_and_extreme_values"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/spectrum.rs"
+      ]
+    },
+    {
+      "id": "limits-cancel-axes",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::spectrum::tests::spectrum_limits_cancellation_and_wavelength_views_are_explicit",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::spectrum::tests::spectrum_limits_cancellation_and_wavelength_views_are_explicit"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/spectrum.rs"
+      ]
+    },
+    {
+      "id": "preflight-support",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::spectrum::tests::spectrum_support_preflight_rejects_rank_three_cubes_without_wavelengths",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::spectrum::tests::spectrum_support_preflight_rejects_rank_three_cubes_without_wavelengths"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/spectrum.rs"
+      ]
+    },
+    {
+      "id": "bounded-chunks",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::spectrum::tests::spectrum_chunk_boundaries_preserve_native_values_and_counts",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::spectrum::tests::spectrum_chunk_boundaries_preserve_native_values_and_counts"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/spectrum.rs"
+      ]
+    },
+    {
+      "id": "native-geography",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::spectrum::tests::spectrum_geographic_selection_resolves_native_centers_and_exact_area_counts",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::spectrum::tests::spectrum_geographic_selection_resolves_native_centers_and_exact_area_counts"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/spectrum.rs"
+      ]
+    },
+    {
+      "id": "globe-visibility",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::spectrum::tests::spectrum_globe_picking_excludes_the_back_hemisphere",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::spectrum::tests::spectrum_globe_picking_excludes_the_back_hemisphere"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/spectrum.rs"
+      ]
+    },
+    {
+      "id": "geographic-guards",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::spectrum::tests::spectrum_geographic_guards_reject_approximate_and_band_varying_coordinates",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::spectrum::tests::spectrum_geographic_guards_reject_approximate_and_band_varying_coordinates"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/spectrum.rs"
+      ]
+    },
+    {
+      "id": "marker-reservoir",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::spectrum::tests::spectrum_marker_reservoir_is_bounded_and_representative",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::spectrum::tests::spectrum_marker_reservoir_is_bounded_and_representative"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/spectrum.rs"
+      ]
+    },
+    {
+      "id": "image-axes",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_image_axes_are_local_swappable_and_inverted",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_image_axes_are_local_swappable_and_inverted"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "actual-slice-click",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_actual_slice_click_reads_after_implot_activates_item",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_actual_slice_click_reads_after_implot_activates_item"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "availability-disabled",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_unavailable_source_disables_bubble_without_reading",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_unavailable_source_disables_bubble_without_reading"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "bubble-cursor-bounds",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_bubble_restores_cursor_without_extending_parent_bounds",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_bubble_restores_cursor_without_extending_parent_bounds"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "explicit-interaction",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_bubble_reads_only_on_selection_and_moves_without_repicking",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_bubble_reads_only_on_selection_and_moves_without_repicking"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "pane-cancellation",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_close_and_invalidation_cancel_work_and_keep_panes_independent",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_close_and_invalidation_cancel_work_and_keep_panes_independent"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "area-resize",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_area_drag_and_resize_update_the_selection_without_repicking",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_area_drag_and_resize_update_the_selection_without_repicking"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "view-switch",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_view_switch_clears_cached_selection",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_view_switch_clears_cached_selection"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "runtime-settings",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_runtime_settings_have_valid_units_and_limits",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_runtime_settings_have_valid_units_and_limits"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "csv-publication",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "spectrum_export::tests::spectrum_csv_preserves_precision_missing_counts_quotes_and_refuses_overwrite",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "spectrum_export::tests::spectrum_csv_preserves_precision_missing_counts_quotes_and_refuses_overwrite"
+      ],
+      "test_files": [
+        "crates/data-source/src/spectrum_export.rs"
+      ]
+    },
+    {
+      "id": "cross-cube-metadata",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::spectrum::tests::spectrum_cross_cube_curves_preserve_source_metadata_and_separate_bands",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::spectrum::tests::spectrum_cross_cube_curves_preserve_source_metadata_and_separate_bands"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/spectrum.rs"
+      ]
+    },
+    {
+      "id": "csv-export-ui",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_csv_export_resolves_relative_paths_and_refuses_overwrite",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_csv_export_resolves_relative_paths_and_refuses_overwrite"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "rgb-2d-badge",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_rgb_2d_badge_sits_above_nested_rgb_panel_and_reads_native_spectrum",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_rgb_2d_badge_sits_above_nested_rgb_panel_and_reads_native_spectrum"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "translucent-surface",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_bubble_background_is_translucent_and_clamped",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_bubble_background_is_translucent_and_clamped"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "figure-bounds",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_2d_badge_sits_outside_figure_and_bubble_uses_full_figure_bounds",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_2d_badge_sits_outside_figure_and_bubble_uses_full_figure_bounds"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "plot-axis-buffer",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_plot_limits_keep_endpoints_inside_a_small_axis_buffer",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_plot_limits_keep_endpoints_inside_a_small_axis_buffer"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "panel-background-order",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_2d_panel_background_survives_actual_slice_rendering",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_2d_panel_background_survives_actual_slice_rendering"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "selection-background",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_bubble_keeps_translucent_background_after_selection",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_bubble_keeps_translucent_background_after_selection"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "paired-mode-controls",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_paired_mode_controls_switch_pixel_area_and_physical_stored",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_paired_mode_controls_switch_pixel_area_and_physical_stored"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "shared-layout",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_shared_rail_and_control_layouts_are_consistent",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_shared_rail_and_control_layouts_are_consistent"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "shared-picking",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_canvas_picking_is_shared_by_image_and_geographic_views",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_canvas_picking_is_shared_by_image_and_geographic_views"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "geographic-rail",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::geo_figure::tests::geographic_spectrum_badge_uses_right_rail_above_navigation_and_legend",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::geo_figure::tests::geographic_spectrum_badge_uses_right_rail_above_navigation_and_legend"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/geo_figure.rs"
+      ]
+    }
+  ]
+}

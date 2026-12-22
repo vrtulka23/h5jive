@@ -270,6 +270,10 @@ impl Application for App {
         self.advance_export();
         self.expire_notices(Instant::now());
         self.poll_update_jobs();
+        self.poll_spectrum_jobs();
+        if self.workspace.dual_view.is_some() {
+            let _ = self.with_inactive_view_state(|app| app.poll_spectrum_jobs());
+        }
         self.poll_rgb_raster(frame.gpu());
         if self.workspace.dual_view.is_some() {
             let _ = self.with_inactive_view_state(|app| app.poll_rgb_raster(frame.gpu()));
@@ -345,6 +349,9 @@ impl Application for App {
                 .as_ref()
                 .is_some_and(|dialog| dialog.search_job.is_busy())
             || self.pane.spectral.job.is_busy()
+            || self.pane.spectrum.job.is_busy()
+            || self.pane.spectrum.export_job.is_busy()
+            || self.pane.spectrum.availability_busy()
             || self.pane.heatmap.overview_job.is_busy()
             || self.pane.table_reads.is_busy()
             || self.pane.heatmap.view_overview_job.is_busy()
@@ -371,6 +378,7 @@ impl Application for App {
         let hover_delay = self.settings.hover_tooltip_delay;
         let hover_deadlines = [
             self.pane.hover_tip.deadline(hover_delay),
+            self.pane.spectrum.hover_deadline(hover_delay),
             self.workspace
                 .dual_view
                 .as_ref()
@@ -429,6 +437,7 @@ struct FilePickerEntry {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FilePickerTarget {
     Input(usize),
+    SpectrumExport(usize),
     ViewExport,
     ManipulationOutput,
     SubsetOutput,
@@ -445,6 +454,7 @@ impl FilePickerTarget {
             Self::Input(0) => "Open File A",
             Self::Input(_) => "Open File B",
             Self::ViewExport => "Choose figure path",
+            Self::SpectrumExport(_) => "Choose spectrum CSV path",
             Self::ManipulationOutput => "Choose HDF5 path",
             Self::SubsetOutput => "Choose NetCDF path",
             Self::DataPatternInput => "Open DIPL data pattern",
@@ -461,6 +471,7 @@ impl FilePickerTarget {
             .map(str::to_ascii_lowercase)
             .as_deref()
         {
+            Some("csv") if matches!(self, Self::SpectrumExport(_)) => true,
             Some("png" | "jpg" | "jpeg" | "pdf") if self == Self::ViewExport => true,
             Some("h5" | "hdf5") if self == Self::ManipulationOutput => true,
             Some("nc") if self == Self::SubsetOutput => true,

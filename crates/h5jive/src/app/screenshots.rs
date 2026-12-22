@@ -1167,6 +1167,18 @@ impl App {
                         .cache
                         .as_ref()
                         .is_some_and(|(_, data)| data.is_ok())
+                        || self
+                            .pane
+                            .heatmap
+                            .overview_cache
+                            .as_ref()
+                            .is_some_and(|(_, data)| data.is_ok())
+                        || self
+                            .pane
+                            .heatmap
+                            .view_overview_cache
+                            .as_ref()
+                            .is_some_and(|(_, data)| data.is_ok())
                 }
             }
             ViewMode::Spatial3d => self.pane.volume.raster.is_some(),
@@ -2200,6 +2212,88 @@ mod tests {
 
         assert!(!app.screenshot_pane_ready());
         app.pane.spectral.set_ready_image_for_test(true);
+        assert!(app.screenshot_pane_ready());
+        drop(app);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn large_slice_screenshot_readiness_accepts_the_overview_cache() {
+        let directory = std::env::temp_dir().join(format!(
+            "h5jive-large-screenshot-ready-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("scene.bsq");
+        std::fs::write(
+            directory.join("scene.hdr"),
+            "ENVI\nsamples = 3\nlines = 2\nbands = 3\ndata type = 4\nwavelength = {450, 550, 850}\nwavelength units = nm\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &path,
+            (0..18)
+                .flat_map(|value| (value as f32).to_le_bytes())
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
+
+        let settings = Settings::for_screenshot("").unwrap();
+        let file = File::open_with_options(
+            &path,
+            OpenOptions {
+                spectral: settings.spectral.options(),
+                ..OpenOptions::default()
+            },
+        )
+        .unwrap();
+        let selection = Selection {
+            file: 0,
+            path: "/scene/data".into(),
+        };
+        let mut app = App {
+            session: SessionState::new(vec![file], &[(path.clone(), None)], Some(selection)),
+            workspace: WorkspaceState::new(&settings),
+            dataset: DatasetState::new(),
+            metadata: MetadataState::default(),
+            pane: PaneState::new(&settings, ViewMode::Slice2d),
+            resource_monitor: ResourceMonitor::new(),
+            gpu_initialized: Arc::new(AtomicBool::new(false)),
+            wayland_session: false,
+            forwarded_x11: false,
+            display_backend: None,
+            settings,
+        };
+
+        assert!(!app.screenshot_pane_ready());
+        let key = HeatmapOverviewKey {
+            version: app.dataset_version(0),
+            file: 0,
+            path: "/scene/data".into(),
+            slice: TableSlice {
+                row_axis: Some(1),
+                column_axis: 2,
+                pinned: vec![0; 3],
+            },
+            bounds: [0, 2, 0, 3],
+            grid: [2, 3],
+        };
+        app.pane.heatmap.overview_cache = Some((
+            key,
+            Ok(HeatmapImage {
+                bounds: [0, 2, 0, 3],
+                grid: [2, 3],
+                values: vec![0.0; 6],
+                plotted: vec![0.0; 6],
+                specials: vec![None; 6],
+                fill_value: None,
+                ranges: ColorRanges::default(),
+            }),
+        ));
         assert!(app.screenshot_pane_ready());
         drop(app);
         std::fs::remove_dir_all(directory).unwrap();

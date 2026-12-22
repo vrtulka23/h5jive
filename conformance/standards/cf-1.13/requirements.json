@@ -239,7 +239,7 @@
     {
       "id": "H5-CF-VIEW-001",
       "level": "required",
-      "statement": "Preserve exact missingness through every supported GUI consumer, including packed-fill collisions and 64-bit integer markers. Profile source-window refinement preserves physical decoding and missing masks; profile navigation stays within the full domain and does not apply other views' value filters. Sampled volume loading chunks selected planes above the backend region limit and preserves sampled source values and ordering across chunk boundaries.",
+      "statement": "Preserve exact missingness through every supported GUI consumer, including packed-fill collisions and 64-bit integer markers. Profile source-window refinement preserves physical decoding and missing masks; profile navigation stays within the full domain and does not apply other views' value filters. Sampled volume loading chunks selected planes above the backend region limit and preserves sampled source values and ordering across chunk boundaries. Native spectrum pixel reads and per-band exact area means preserve backend calibration and explicit missing masks, including decoded-fill collisions, and exclude nonfinite samples independently per band.",
       "status": "implemented",
       "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#missing-data",
       "implementation": [
@@ -258,7 +258,8 @@
         "crates/h5jive/src/app/inspector/views/geospatial.rs",
         "crates/h5jive/src/core/profile_view.rs",
         "crates/h5jive/src/app/inspector/jobs.rs",
-        "crates/h5jive/src/app/inspector/views/profiles.rs"
+        "crates/h5jive/src/app/inspector/views/profiles.rs",
+        "crates/h5jive/src/core/spectrum.rs"
       ],
       "checks": [
         "gui-packing",
@@ -270,7 +271,9 @@
         "gui-profile-bounds",
         "gui-profile-mouse",
         "gui-profile-cache",
-        "gui-oversized-volume-order"
+        "gui-oversized-volume-order",
+        "gui-spectrum-packing",
+        "gui-spectrum-means"
       ]
     },
     {
@@ -343,7 +346,7 @@
     {
       "id": "H5-CF-VIEW-002",
       "level": "required",
-      "statement": "Supported inspector figures preserve available dataset long_name and units in value labels, including exported figures, append discovered coordinate units to 2D/profile axis names, expose dataset labels in tree tooltips, and append available units to ordinary numeric hover values without changing displayed number text or special-value labels. Table-cell, 1D-profile, 2D-slice, 3D-voxel, map, globe, and Dataset value comparison hover values use a shared structured layout with an optional sample-class heading, Value, optional Unit, coordinate or position lines with cached coordinate values when available, and plugin-specific detail lines; special-value labels omit units. Coordinate values in table labels, plot ticks, 3D axes, and hover lines appear in parentheses only when they differ from the source index; an identity coordinate displays as the index alone, except that a hover coordinate line with a non-unity physical unit keeps the value and unit. Missing, blank, and unity (1) units are treated as absent across value labels, hover Unit lines, coordinate units, colorbar details, and comparison details, except that map and globe latitude/longitude positions retain a degree default when their coordinate units are missing or blank; CF degree aliases render as a degree sign, unity is omitted, and other declared position units are shown without conversion. Missing long names fall back to Data values. Label preferences, wrapping, pane changes, and reloads do not change samples or claim unit conversion or validation. Figure data-value tooltips in 1D profiles, 2D slices, 3D volumes, maps, globes, and the Dataset value comparison plugin wait for viewer.labels.hover_tooltip_delay (default 250 ms, schema range 0-2000; 0 is immediate) after the pointer enters the figure, update visible content without restarting the delay while movement stays within the figure, and reset when the pointer leaves or interaction begins; metadata, control, and status tooltips remain immediate. 3D hover reports the outermost visible voxel using renderer-consistent ray traversal, source sample indexes, and masked source values; clicks, camera interaction, stale rasters, and exports suppress hover details. Interactive dimension controls use coordinate names without long names or units; source coordinate long names and units remain available in control hover tooltips independently of figure label preferences and Tutorial tips. 3D scene axes use short coordinate names with X/Y/Z prefixes, including rendered figure exports; full coordinate metadata remains available in hover details and value badges retain dataset units. 3D tick annotations point inward in screen space on all axes with a camera- and thickness-independent length; tick text stays immediately on the exterior side of its projected axis for centered and cropped volumes, including long-thin perspective projections without sliding to the opposite silhouette edge, and tick labels relax outward so origin and crowded tick labels clear each other and axis names; all scene axes share the camera-facing corner of the visible volume as their origin and flip to the user-facing side as the view rotates, so the shared origin can carry the minimum or maximum bound of an axis depending on rotation, while edge-on planar axes keep the preferred camera-facing bound, and scene axes are composited above the volume raster so they remain visible; axis-name rectangles clear all tick-label rectangles and previously placed axis names. Figure colorbars in the 2D slice, 3D projection, map, and globe views expose a preferred-range button and a Custom button above the bar, with standard control padding before the bar and its Vmax/Vmin labels, and the vertical bar and lower numeric limit align to the bottom of the figure in every view, including 3D. The first button displays the saved preferred range among Full, 2%-98%, and Q1-Q3, applies that preference on a normal click without cycling, and opens a hover popup listing those three options; choosing an option applies it immediately and persists the shared preference. Full uses the data-derived range and retains finite constant ranges as a solid middle-color bar with one exact value label rather than reporting missing data, in both linear and positive logarithmic modes; 2D heatmap scales apply display-only centered padding to constant ranges so the rendered value matches that midpoint without changing the reported range, samples, or statistics. 2%-98% uses whole-dataset 2nd and 98th percentiles and Q1-Q3 uses whole-dataset first and third quartiles from the same cached bounded statistics sample as the Statistics and Distribution tabs without loading statistics separately, falling back temporarily to Full while the selected interval is pending, missing, not strictly increasing (including constant intervals), or unusable on the selected scale; Custom opens the exact Vmin/Vmax editor and is also selected by dragging a colorbar handle, seeding centered bounds when opened from a constant range. Switching Linear/Log resets the active range to Full for the selected scale; changing, reloading, or clearing the dataset resets every active figure colorbar to Full while preserving the saved preference; range controls and handles are interactive-only and omitted from exports, and range presets and logarithmic spacing change presentation only, not samples or derived statistics. The Dataset value comparison plugin uses the primary (left) dataset's coordinate names, coordinate values, coordinate units, long name, and units; offers Physical/Stored when either input declares CF packing, initialized from viewer.data.value_encoding; provides zoom, Linear/Log, and the same preferred Full/2%-98%/Q1-Q3 range button, hover preference popup, and Custom editor; uses a symmetric-around-zero Full range for Left - Right, the finite result range for Left / Right, and positive finite results on a logarithmic scale; computes 2%-98% and Q1-Q3 from finite comparison preview results rather than the Statistics cache, with fallback when unavailable or unusable; and reports a shared result unit for Left - Right only when both inputs have the same physical unit, with dimensionless ratios. The shared DIPL preference viewer.views.slice_2d.range_mode accepts auto, quart, and fixed, and viewer.views.slice_2d.quartile_range accepts q1_q3 and p2_p98; selecting a popup option writes both keys. Profile hover selects the nearest clipped rendered sample or line segment within viewer.views.profiles_1d.hover_radius (6 px by default, range 1-32 px), reports cached endpoint values without interpolation, identifies sampled previews, and reports envelope source-index intervals, valid counts, and extrema without inventing exact extrema indexes. Shared units, comparison-axis and pinned-slice coordinates identify values and lines. Empty bins and invisible logarithmic values do not form hoverable connections; navigation, resolution controls, disabled viewer.views.profiles_1d.hover_tooltip, and exports suppress profile value tooltips. EnMAP cube quantity and processing-level descriptions prepared by the data-source adapter appear as dataset labels in the tree under viewer.labels.show_long_name and supply shared value labels and metadata tooltips without changing object paths. Recognized absolute surface-reflectance metadata supplies unity units, which the shared layout omits; native radiance units remain visible.",
+      "statement": "Supported inspector figures preserve available dataset long_name and units in value labels, including exported figures, append discovered coordinate units to 2D/profile axis names, expose dataset labels in tree tooltips, and append available units to ordinary numeric hover values without changing displayed number text or special-value labels. Table-cell, 1D-profile, 2D-slice, 3D-voxel, map, globe, and Dataset value comparison hover values use a shared structured layout with an optional sample-class heading, Value, optional Unit, coordinate or position lines with cached coordinate values when available, and plugin-specific detail lines; special-value labels omit units. Coordinate values in table labels, plot ticks, 3D axes, and hover lines appear in parentheses only when they differ from the source index; an identity coordinate displays as the index alone, except that a hover coordinate line with a non-unity physical unit keeps the value and unit. Missing, blank, and unity (1) units are treated as absent across value labels, hover Unit lines, coordinate units, colorbar details, and comparison details, except that map and globe latitude/longitude positions retain a degree default when their coordinate units are missing or blank; CF degree aliases render as a degree sign, unity is omitted, and other declared position units are shown without conversion. Missing long names fall back to Data values. Label preferences, wrapping, pane changes, and reloads do not change samples or claim unit conversion or validation. Figure data-value tooltips in 1D profiles, 2D slices, 3D volumes, maps, globes, and the Dataset value comparison plugin wait for viewer.labels.hover_tooltip_delay (default 250 ms, schema range 0-2000; 0 is immediate) after the pointer enters the figure, update visible content without restarting the delay while movement stays within the figure, and reset when the pointer leaves or interaction begins; metadata, control, and status tooltips remain immediate. 3D hover reports the outermost visible voxel using renderer-consistent ray traversal, source sample indexes, and masked source values; clicks, camera interaction, stale rasters, and exports suppress hover details. Interactive dimension controls use coordinate names without long names or units; source coordinate long names and units remain available in control hover tooltips independently of figure label preferences and Tutorial tips. 3D scene axes use short coordinate names with X/Y/Z prefixes, including rendered figure exports; full coordinate metadata remains available in hover details and value badges retain dataset units. 3D tick annotations point inward in screen space on all axes with a camera- and thickness-independent length; tick text stays immediately on the exterior side of its projected axis for centered and cropped volumes, including long-thin perspective projections without sliding to the opposite silhouette edge, and tick labels relax outward so origin and crowded tick labels clear each other and axis names; all scene axes share the camera-facing corner of the visible volume as their origin and flip to the user-facing side as the view rotates, so the shared origin can carry the minimum or maximum bound of an axis depending on rotation, while edge-on planar axes keep the preferred camera-facing bound, and scene axes are composited above the volume raster so they remain visible; axis-name rectangles clear all tick-label rectangles and previously placed axis names. Figure colorbars in the 2D slice, 3D projection, map, and globe views expose a preferred-range button and a Custom button above the bar, with standard control padding before the bar and its Vmax/Vmin labels, and the vertical bar and lower numeric limit align to the bottom of the figure in every view, including 3D. The first button displays the saved preferred range among Full, 2%-98%, and Q1-Q3, applies that preference on a normal click without cycling, and opens a hover popup listing those three options; choosing an option applies it immediately and persists the shared preference. Full uses the data-derived range and retains finite constant ranges as a solid middle-color bar with one exact value label rather than reporting missing data, in both linear and positive logarithmic modes; 2D heatmap scales apply display-only centered padding to constant ranges so the rendered value matches that midpoint without changing the reported range, samples, or statistics. 2%-98% uses whole-dataset 2nd and 98th percentiles and Q1-Q3 uses whole-dataset first and third quartiles from the same cached bounded statistics sample as the Statistics and Distribution tabs without loading statistics separately, falling back temporarily to Full while the selected interval is pending, missing, not strictly increasing (including constant intervals), or unusable on the selected scale; Custom opens the exact Vmin/Vmax editor and is also selected by dragging a colorbar handle, seeding centered bounds when opened from a constant range. Switching Linear/Log resets the active range to Full for the selected scale; changing, reloading, or clearing the dataset resets every active figure colorbar to Full while preserving the saved preference; range controls and handles are interactive-only and omitted from exports, and range presets and logarithmic spacing change presentation only, not samples or derived statistics. The Dataset value comparison plugin uses the primary (left) dataset's coordinate names, coordinate values, coordinate units, long name, and units; offers Physical/Stored when either input declares CF packing, initialized from viewer.data.value_encoding; provides zoom, Linear/Log, and the same preferred Full/2%-98%/Q1-Q3 range button, hover preference popup, and Custom editor; uses a symmetric-around-zero Full range for Left - Right, the finite result range for Left / Right, and positive finite results on a logarithmic scale; computes 2%-98% and Q1-Q3 from finite comparison preview results rather than the Statistics cache, with fallback when unavailable or unusable; and reports a shared result unit for Left - Right only when both inputs have the same physical unit, with dimensionless ratios. The shared DIPL preference viewer.views.slice_2d.range_mode accepts auto, quart, and fixed, and viewer.views.slice_2d.quartile_range accepts q1_q3 and p2_p98; selecting a popup option writes both keys. Profile hover selects the nearest clipped rendered sample or line segment within viewer.views.profiles_1d.hover_radius (6 px by default, range 1-32 px), reports cached endpoint values without interpolation, identifies sampled previews, and reports envelope source-index intervals, valid counts, and extrema without inventing exact extrema indexes. Shared units, comparison-axis and pinned-slice coordinates identify values and lines. Empty bins and invisible logarithmic values do not form hoverable connections; navigation, resolution controls, disabled viewer.views.profiles_1d.hover_tooltip, and exports suppress profile value tooltips. EnMAP cube quantity and processing-level descriptions prepared by the data-source adapter appear as dataset labels in the tree under viewer.labels.show_long_name and supply shared value labels and metadata tooltips without changing object paths. Recognized absolute surface-reflectance metadata supplies unity units, which the shared layout omits; native radiance units remain visible. Native spectrum curves preserve source long names and physical units, omit unity units and stored-value physical units, use numeric wavelength centers normalized from nm or um, and use the shared delayed structured value tooltip without changing the extracted samples.",
       "status": "implemented",
       "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#long-name",
       "implementation": [
@@ -391,7 +394,8 @@
         "crates/data-source/src/products/enmap/archive.rs",
         "crates/data-source/src/products/enmap/mod.rs",
         "crates/data-source/src/file.rs",
-        "crates/h5jive/src/app/shell/ui/tree.rs"
+        "crates/h5jive/src/app/shell/ui/tree.rs",
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
       ],
       "checks": [
         "gui-dataset-labels",
@@ -430,7 +434,9 @@
         "gui-profile-hover",
         "gui-profile-hover-picking",
         "gui-profile-hover-settings",
-        "gui-enmap-quantity-labels"
+        "gui-enmap-quantity-labels",
+        "gui-spectrum-interaction",
+        "gui-spectrum-metadata"
       ]
     },
     {
@@ -2576,6 +2582,86 @@
       ],
       "test_files": [
         "crates/h5jive/src/app/shell/ui/tree.rs"
+      ]
+    },
+    {
+      "id": "gui-spectrum-packing",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::spectrum::tests::spectrum_pixel_reads_calibrated_native_bands_and_retains_fill_collisions",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::spectrum::tests::spectrum_pixel_reads_calibrated_native_bands_and_retains_fill_collisions"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/spectrum.rs"
+      ]
+    },
+    {
+      "id": "gui-spectrum-means",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::spectrum::tests::spectrum_area_means_exclude_each_bands_missing_and_nonfinite_values",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::spectrum::tests::spectrum_area_means_exclude_each_bands_missing_and_nonfinite_values"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/spectrum.rs"
+      ]
+    },
+    {
+      "id": "gui-spectrum-interaction",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_bubble_reads_only_on_selection_and_moves_without_repicking",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_bubble_reads_only_on_selection_and_moves_without_repicking"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "gui-spectrum-metadata",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::spectrum::tests::spectrum_cross_cube_curves_preserve_source_metadata_and_separate_bands",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::spectrum::tests::spectrum_cross_cube_curves_preserve_source_metadata_and_separate_bands"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/spectrum.rs"
       ]
     }
   ]

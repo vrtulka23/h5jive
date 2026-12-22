@@ -6,7 +6,7 @@ pub(crate) struct GlobePoint {
     pub(crate) depth: f32,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct GlobeProjection {
     pub(crate) center: [f32; 2],
     pub(crate) radius: f32,

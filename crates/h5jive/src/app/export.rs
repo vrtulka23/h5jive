@@ -398,7 +398,10 @@ fn save_view_image(request: &PendingExport) -> Result<(), String> {
     Ok(())
 }
 
-fn export_path_from_input(input: &str, directory: &std::path::Path) -> Result<PathBuf, String> {
+pub(super) fn export_path_from_input(
+    input: &str,
+    directory: &std::path::Path,
+) -> Result<PathBuf, String> {
     let input = input.trim();
     if input.is_empty() {
         return Err("Enter a filename for the image.".into());

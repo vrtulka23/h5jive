@@ -628,6 +628,7 @@ impl GeoState {
 /// The active pane lives in `App::pane`. The other pane stores the same type
 /// and swaps it in for its render pass, keeping the two panes independent.
 pub(super) struct PaneState {
+    pub(super) spectrum: super::inspector::views::spectrum::SpectrumState,
     pub(super) spectral: super::inspector::views::spectral::SpectralState,
     pub(super) view: ViewMode,
     pub(super) view_rect: [f32; 4],
@@ -663,6 +664,7 @@ impl PaneState {
     pub(super) fn new(settings: &Settings, view: ViewMode) -> Self {
         Self {
             spectral: super::inspector::views::spectral::SpectralState::new(settings),
+            spectrum: super::inspector::views::spectrum::SpectrumState::default(),
             view,
             view_rect: [0.0; 4],
             figure_rect: [0.0; 4],
@@ -728,6 +730,9 @@ impl PaneViewState {
 
     pub(super) fn jobs_busy(&self) -> bool {
         self.spectral_busy()
+            || self.pane.spectrum.job.is_busy()
+            || self.pane.spectrum.export_job.is_busy()
+            || self.pane.spectrum.availability_busy()
             || self.pane.table_reads.is_busy()
             || self.pane.heatmap.overview_job.is_busy()
             || self.pane.heatmap.view_overview_job.is_busy()
@@ -746,6 +751,14 @@ impl PaneViewState {
         self.pane.spectral.job.is_busy()
     }
 
+    pub(super) fn spectrum_export_busy(&self) -> bool {
+        self.pane.spectrum.export_job.is_busy()
+    }
+
+    pub(super) fn spectrum_busy(&self) -> bool {
+        self.pane.spectrum.job.is_busy()
+    }
+
     pub(super) fn globe_rotating(&self) -> bool {
         self.pane.geo.globe_rotation.is_some()
     }
@@ -755,7 +768,12 @@ impl PaneViewState {
     }
 
     pub(super) fn hover_tip_deadline(&self, delay: Duration) -> Option<Instant> {
-        self.pane.hover_tip.deadline(delay)
+        self.pane
+            .hover_tip
+            .deadline(delay)
+            .into_iter()
+            .chain(self.pane.spectrum.hover_deadline(delay))
+            .min()
     }
 
     #[cfg(test)]

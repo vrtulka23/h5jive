@@ -967,6 +967,112 @@ propagated invalid-value class.
 The source arrays and statistics are never modified, and the stretch may change
 as zoom or the sampled region changes.
 
+An RGB entry in the 2D view shows the **Spectrum** button in the right-hand
+control rail outside the figure when the asynchronous spectral preflight
+confirms support. The figure picking layer remains interactive over the RGB
+panel, and a selected pixel reads every band of the original participating
+source cube or validated cross-cube product rather than the three displayed RGB
+channels.
+
+### Native spectrum bubble
+
+In a spatial 2D image the **Spectrum** button sits in the right-hand control
+rail outside the figure, and the movable, resizable bubble may be placed across
+the whole 2D figure panel, including margins around an aspect-fitted RGB image.
+The World map and Globe place the button in the same right-hand control rail
+outside the figure, reserving its slot above navigation and the legend, and
+clamp the bubble to the figure bounds. The bubble starts off and uses a
+translucent panel background configured by `viewer.spectral.spectrum_opacity`
+(default `0.96`) that is drawn in the bubble's own draw list above the 2D
+heatmap child; controls and plot marks remain opaque, and the plot background
+stays transparent so the translucent surface shows through. The spectrum plot
+expands the wavelength limits by 2% on each side and the value limits by 5% on
+each side (in log space when logarithmic) so endpoints and markers remain fully
+visible. Paired **Pixel**/**Area**, **Physical**/**Stored**, and
+**Linear**/**Log** segmented selectors show both options joined together with
+the active segment in the standard orange control color. **Pixel** reads a
+spectrum on a click; **Area** reads one when a rectangle drag finishes. Hovering alone does not read data.
+The bubble always shows the selection, source labels, CSV controls, and plot.
+Closing the bubble cancels its pending read. Each dual-view pane has
+independent selection, controls, cache, and jobs.
+
+Supported sources are numeric `[wavelength, row, column]` cubes with an explicit,
+positive, strictly increasing leading wavelength coordinate in nanometres or
+micrometres. Micrometres are converted to nanometres for the numeric horizontal
+axis. Spatial row/column axes may be swapped or inverted. In a 2D slice the
+Spectrum control appears only when both displayed axes are spatial; a
+wavelength-displayed slice does not show it. A 2D RGB composite uses its
+spatial row/column grid and therefore shows the Spectrum control in the
+right-hand control rail outside the figure. H5Jive asynchronously preflights
+source support whenever the selection, dataset version, view, or configured
+band limit changes. The control is disabled while checking and when the source
+is unsupported, with the reason in its tooltip; no spectrum bands are read
+until support is confirmed and the user makes an explicit selection. Other
+axis orders, 4D spectral cubes, and wavelength interpolation are not
+implemented.
+
+RGB selections resolve the original participating source cubes, including
+validated cross-cube RGB products. They read every source band, rather than
+the three displayed RGB channels. Curves stay separate; H5Jive does not merge,
+resample, or register detectors. Sources with different declared physical
+units cannot share the spectrum value axis; select an individual cube instead.
+An EnMAP L1B detector remains independent of the other detector.
+
+**Physical** is the default and uses the backend's physical decoding, including
+EnMAP per-band `DN * gain + offset`. **Stored** reads stored values and omits
+physical units. Fill markers and explicit validity masks are interpreted before
+calibration; valid decoded values equal to a stored marker remain valid.
+Every band's area result is the arithmetic mean of its finite, nonmissing
+samples, with an independent valid-pixel count. An empty band is a gap, rather
+than zero. No spatial weighting, spectral interpolation, RGB stretch, or display
+transfer is applied. These operations do not change source arrays or Statistics.
+
+Image rectangles snap outward to the native cells touched by their endpoints;
+the highlighted index rectangle is the actual sampled region. Row/column ranges
+use zero-based indices and exclusive upper bounds. Geographic picking scans
+native pixel centers in bounded tiles, using the current map or orthographic
+globe projection. Pixel chooses the nearest visible native center within
+`viewer.spectral.spectrum_pick_radius` (default `12 px`). Area includes exactly
+the native centers projected into the screen rectangle; cells on the back of
+the globe are excluded. This is a pixel-center mean, not a physical-area-weighted
+mean. Display overview samples and aggregated cells never become spectrum
+samples. Geographic selection retains its selected native pixels while the map
+or globe camera moves; switching views clears the cached spectrum so the next
+selection is explicit. A deterministic bounded reservoir sample of selected
+centers marks geographic selections. Approximate product corner geolocation and
+band-varying coordinates are rejected. L1B RPC spectrum geolocation is not
+implemented; use the detector's spatial image instead.
+
+Reads run on demand through cancellable shared background jobs. Requests are
+limited by `viewer.spectral.spectrum_max_cells` (default 1,000,000 selected
+native spatial pixels) and `spectrum_max_bands` (default 8,192 per source), with
+compiled ceilings of 4,000,000 and 65,536. Large selections are rejected rather
+than subsampled. Geographic center searches can visit the whole source grid;
+the selected-pixel limit bounds the retained selection, not the search cost.
+Contiguous reads contain at most 16,384 values. Initial bubble dimensions are
+`spectrum_width = 480 px` and `spectrum_height = 340 px`; drag its header or
+lower-right handle to change its placement or size within the 2D figure panel
+or geographic figure bounds. Source, version, and view changes invalidate cached
+spectra. Loading, cancellation, and errors use the shared notice stack.
+
+The plot supports zoom and pan. The paired **Linear**/**Log** selector switches
+the value scale; **Log** shows positive values only and changes presentation,
+not the extracted values. Missing and nonpositive logarithmic
+bands break the line. Hovering near a sample uses the shared delayed value
+tooltip with wavelength, source band, units, and valid count. Source long names
+label curves, with the source object path appended when participating cubes have
+identical labels; unity units are omitted. Data colors come from the active data
+color profile. The interactive bubble is omitted from figure exports.
+
+**Save CSV** exports all extracted bands with source object path, one-based
+source band, wavelength in nm, value, valid count, units, encoding, and native
+selection summary. Missing values are empty fields. CSV is staged and published
+without overwriting an existing file. Values are the same `f64` values used by
+the plot; this is not an arbitrary-width integer-lossless or complete-provenance
+export. Main implementation: `core/spectrum.rs`,
+`app/inspector/views/spectrum.rs`, and `data-source/src/spectrum_export.rs`.
+The scoped regression inventory is in `conformance/scientific/spectrum/`.
+
 ### Automatic spectral discovery
 
 When opening a file with spectral discovery enabled, H5Jive scans numeric

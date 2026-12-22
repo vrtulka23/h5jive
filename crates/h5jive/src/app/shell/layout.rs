@@ -47,6 +47,7 @@ fn file_menu_label(path: &std::path::Path) -> String {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum LoadingCancel {
+    Spectrum(usize),
     Spectral(usize),
     TableReads(usize),
     File(usize),
@@ -1011,7 +1012,9 @@ impl App {
         }
         self.pane.figure_rect = [0.0; 4];
         self.pane.figure_legend_rect = None;
+        self.pane.spectrum.canvas = None;
         self.draw_active_view_body(ui, plot_ui, plot_ctx);
+        self.draw_spectrum_bubble(ui, plot_ui);
         if single {
             self.record_screenshot_view(0);
         }
@@ -1286,6 +1289,46 @@ impl App {
             .dual_view
             .as_ref()
             .map_or(0, |dual| dual.active);
+        if self.pane.spectrum.job.is_busy() {
+            bubbles.push(LoadingBubble {
+                id: format!("spectrum-{active}"),
+                label: "Reading native spectrum".into(),
+                cancel: Some(LoadingCancel::Spectrum(active)),
+            });
+        }
+        if self.pane.spectrum.export_job.is_busy() {
+            bubbles.push(LoadingBubble {
+                id: format!("spectrum-export-{active}"),
+                label: "Saving spectrum CSV".into(),
+                cancel: None,
+            });
+        }
+        if self
+            .workspace
+            .dual_view
+            .as_ref()
+            .and_then(|d| d.inactive.as_ref())
+            .is_some_and(PaneViewState::spectrum_busy)
+        {
+            bubbles.push(LoadingBubble {
+                id: format!("spectrum-{}", 1 - active),
+                label: "Reading other pane's native spectrum".into(),
+                cancel: Some(LoadingCancel::Spectrum(1 - active)),
+            });
+        }
+        if self
+            .workspace
+            .dual_view
+            .as_ref()
+            .and_then(|d| d.inactive.as_ref())
+            .is_some_and(PaneViewState::spectrum_export_busy)
+        {
+            bubbles.push(LoadingBubble {
+                id: format!("spectrum-export-{}", 1 - active),
+                label: "Saving other pane's spectrum CSV".into(),
+                cancel: None,
+            });
+        }
         if self.pane.table_reads.is_busy() {
             bubbles.push(LoadingBubble {
                 id: format!("table-reads-{active}"),
@@ -1535,6 +1578,16 @@ impl App {
 
     fn cancel_loading(&mut self, cancel: &LoadingCancel) {
         match cancel {
+            LoadingCancel::Spectrum(pane) => {
+                let active = self.workspace.dual_view.as_ref().map_or(0, |d| d.active);
+                if *pane == active {
+                    self.pane.spectrum.job.cancel();
+                } else {
+                    self.with_inactive_view_state(|app| {
+                        app.pane.spectrum.job.cancel();
+                    });
+                }
+            }
             LoadingCancel::Spectral(pane) => {
                 let active = self
                     .workspace

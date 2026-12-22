@@ -36,6 +36,10 @@
     {
       "id": "envi-raster-1",
       "path": "standards/envi-raster-1/requirements.json"
+    },
+    {
+      "id": "scientific-spectrum",
+      "path": "scientific/spectrum/requirements.json"
     }
   ]
 }

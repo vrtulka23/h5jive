@@ -106,13 +106,12 @@ fn same_tip_text(normal: &str, tutorial: &str) -> bool {
     !normal.is_empty() && normal == tutorial.trim()
 }
 
-/// Shared tooltip behavior for the app and built-in plugins.
-pub(in crate::app) fn item_tip(ui: &Ui, tutorial_tips: bool, normal: &str, tutorial: &str) {
+fn item_tip_inner(ui: &Ui, tutorial_tips: bool, normal: &str, tutorial: &str, hovered: bool) {
     if tooltips_suppressed() {
         return;
     }
     if tutorial_tips && !tutorial.is_empty() {
-        if ui.is_item_hovered() {
+        if hovered {
             let _padding = ui.push_style_var(StyleVar::WindowPadding(TOOLTIP_PADDING));
             ui.tooltip(|| {
                 if !normal.is_empty() {
@@ -131,9 +130,30 @@ pub(in crate::app) fn item_tip(ui: &Ui, tutorial_tips: bool, normal: &str, tutor
                 );
             });
         }
-    } else if !normal.is_empty() {
-        item_plain_tip(ui, normal);
+    } else if hovered && !normal.is_empty() {
+        show_plain_tip(ui, normal);
     }
+}
+
+/// Shared tooltip behavior for the app and built-in plugins.
+pub(in crate::app) fn item_tip(ui: &Ui, tutorial_tips: bool, normal: &str, tutorial: &str) {
+    item_tip_inner(ui, tutorial_tips, normal, tutorial, ui.is_item_hovered());
+}
+
+/// Tooltip for a disabled item, where standard ImGui hover checks are suppressed.
+pub(in crate::app) fn item_tip_allowing_disabled(
+    ui: &Ui,
+    tutorial_tips: bool,
+    normal: &str,
+    tutorial: &str,
+) {
+    item_tip_inner(
+        ui,
+        tutorial_tips,
+        normal,
+        tutorial,
+        ui.is_item_hovered_with_flags(dear_app::imgui::ItemHoveredFlags::ALLOW_WHEN_DISABLED),
+    );
 }
 
 #[cfg(test)]

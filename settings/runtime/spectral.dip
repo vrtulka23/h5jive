@@ -21,6 +21,18 @@ gamma float = 2.2
 
 show_missing bool = false
 
+spectrum_width float = 480
+
+spectrum_height float = 340
+
+spectrum_opacity float = 0.96
+
+spectrum_max_cells int = 1000000
+
+spectrum_max_bands int = 8192
+
+spectrum_pick_radius float = 12
+
 rgb_presets[true_color]
   label str = "True Color"
 

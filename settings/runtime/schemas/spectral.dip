@@ -46,3 +46,27 @@ show_missing bool = false
 
 rgb_presets map : rgb_preset
   ?descr "Named RGB wavelength combinations added automatically when all three bands match. Add more entries in settings/user/overrides.dip."
+
+spectrum_width float = 480 px
+  ?descr "Initial width of the movable spectrum bubble."
+  !condition (all_finite({.}) && {.} >= 260 px && {.} <= 1600 px)
+
+spectrum_height float = 340 px
+  ?descr "Initial height of the movable spectrum bubble."
+  !condition (all_finite({.}) && {.} >= 220 px && {.} <= 1200 px)
+
+spectrum_opacity float = 0.96
+  ?descr "Panel background opacity of the movable spectrum bubble from 0.1 (mostly transparent) to 1 (opaque). Controls and plot marks remain opaque while the plot background stays transparent."
+  !condition (all_finite({.}) && {.} >= 0.1 && {.} <= 1.0)
+
+spectrum_max_cells int = 1000000
+  ?descr "Maximum native spatial pixels averaged for one spectrum selection. Reads are tiled; no spatial subsampling is applied."
+  !condition ({.} >= 1 && {.} <= 4000000)
+
+spectrum_max_bands int = 8192
+  ?descr "Maximum wavelength bands per source cube for spectrum extraction."
+  !condition ({.} >= 1 && {.} <= 65536)
+
+spectrum_pick_radius float = 12 px
+  ?descr "Maximum screen distance to a native pixel center when picking a spectrum on a map or globe."
+  !condition (all_finite({.}) && {.} >= 1 px && {.} <= 64 px)

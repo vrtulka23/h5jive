@@ -1315,6 +1315,12 @@ impl ViewerValues<'_> {
 
 #[derive(Clone, Debug)]
 pub(super) struct SpectralSettings {
+    pub(super) spectrum_width: f32,
+    pub(super) spectrum_height: f32,
+    pub(super) spectrum_opacity: f32,
+    pub(super) spectrum_max_cells: usize,
+    pub(super) spectrum_max_bands: usize,
+    pub(super) spectrum_pick_radius: f32,
     pub(super) enabled: bool,
     pub(super) rgb_presets: Vec<h5jive_data::RgbPreset>,
     pub(super) tolerance: f64,
@@ -1388,6 +1394,12 @@ fn read_spectral_settings(
     let transfer = RgbTransfer::from_key(&values.string("spectral.transfer")?)
         .expect("DIPL validates viewer.spectral.transfer");
     Ok(SpectralSettings {
+        spectrum_width: values.fraction("spectral.spectrum_width")?,
+        spectrum_height: values.fraction("spectral.spectrum_height")?,
+        spectrum_opacity: values.fraction("spectral.spectrum_opacity")?,
+        spectrum_max_cells: values.count("spectral.spectrum_max_cells")?,
+        spectrum_max_bands: values.count("spectral.spectrum_max_bands")?,
+        spectrum_pick_radius: values.fraction("spectral.spectrum_pick_radius")?,
         enabled: values.boolean("spectral.enabled")?,
         rgb_presets,
         tolerance: values.decimal("spectral.wavelength_tolerance")?,

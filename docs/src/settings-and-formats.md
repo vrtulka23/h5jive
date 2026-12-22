@@ -200,6 +200,11 @@ settings change their initial state or advanced behavior.
 | `viewer.spectral.fixed_lower` / `fixed_upper` | `0.0` / `1.0` | Physical RGB display range for `fixed` and automatic declared-reflectance stretches |
 | `viewer.spectral.transfer` | `srgb` | Display transfer after stretching: exact IEC 61966-2-1 `srgb`, `linear` for already display-encoded RGB, or `gamma` |
 | `viewer.spectral.gamma` | `2.2` | Power-law display exponent (`1/gamma`) used only when `transfer = gamma`; sRGB and linear do not use it |
+| `viewer.spectral.spectrum_width` / `spectrum_height` | `480 px` / `340 px` | Initial spectrum bubble dimensions; drag its header or lower-right corner to move or resize it |
+| `viewer.spectral.spectrum_opacity` | `0.96` | Panel background opacity of the spectrum bubble from `0.1` (mostly transparent) to `1` (opaque); controls and plot marks remain opaque and the plot background stays transparent |
+| `viewer.spectral.spectrum_max_cells` | `1000000` | Maximum selected native pixels for a spectrum mean; no spatial subsampling |
+| `viewer.spectral.spectrum_max_bands` | `8192` | Maximum source bands per spectrum curve |
+| `viewer.spectral.spectrum_pick_radius` | `12 px` | Maximum screen distance to a native pixel center for map/globe spectrum picking |
 | `viewer.views.spatial_3d.preview_max_voxels` | schema default | Scalar voxel preview budget, subject to the compiled resource ceiling |
 | `viewer.views.spatial_3d.hover_tooltip` | `true` | Show the structured voxel hover tooltip |
 | `viewer.views.spatial_3d.axis_tick_length` | `7` | Inward screen-space tick length in logical pixels |

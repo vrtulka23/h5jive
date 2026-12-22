@@ -180,7 +180,8 @@ impl App {
         let adaptive_budget = self.settings.heatmap_max_cells.min(slice_ceiling);
         let resolution_mode = self.pane.heatmap.resolution.mode;
         let preferred_percent = self.pane.heatmap.resolution.percent;
-        let captured = resolution_captures_pointer(ui, &self.pane.heatmap.resolution);
+        let captured = resolution_captures_pointer(ui, &self.pane.heatmap.resolution)
+            || self.pane.spectrum.captures_pointer(ui);
         let available = ui.content_region_avail();
         let legend_width = plot_value_panel_width(ui);
         let plot_width = (available[0] - legend_width - PANEL_GAP).max(1.0);
@@ -196,6 +197,15 @@ impl App {
         }
         let image_aspect = columns as f32 / rows.max(1) as f32;
         let origin = ui.cursor_screen_pos();
+        let figure_panel_bounds = [
+            origin[0],
+            origin[1],
+            origin[0] + plot_width,
+            origin[1] + available[1],
+        ];
+        let spectrum_rail =
+            super::spectrum::SpectrumRailLayout::beside(origin, plot_width, legend_width, true);
+        let spectrum_badge = spectrum_rail.badge_rect();
         let figure_rect = aspect_fitted_plot_rect(
             origin,
             [plot_width, available[1]],
@@ -329,6 +339,32 @@ impl App {
                     let figure_min = [a[0].min(b[0]), a[1].min(b[1])];
                     let figure_max = [a[0].max(b[0]), a[1].max(b[1])];
                     figure_bounds = Some((figure_min, figure_max));
+                    let x0 = project(current_limits[0], current_limits[2]);
+                    let x1 = project(current_limits[1], current_limits[2]);
+                    let y1 = project(current_limits[0], current_limits[3]);
+                    let x_axis = super::spectrum::SpectrumImageAxis::new(
+                        current_limits[0],
+                        x0[0],
+                        current_limits[1],
+                        x1[0],
+                    );
+                    let y_axis = super::spectrum::SpectrumImageAxis::new(
+                        current_limits[2],
+                        x0[1],
+                        current_limits[3],
+                        y1[1],
+                    );
+                    if let (Some(x), Some(y)) = (x_axis, y_axis) {
+                        self.pane.spectrum.canvas = Some(super::spectrum::SpectrumCanvas::image(
+                            [figure_min[0], figure_min[1], figure_max[0], figure_max[1]],
+                            figure_panel_bounds,
+                            spectrum_badge,
+                            x,
+                            y,
+                            1,
+                            [rows, columns],
+                        ));
+                    }
                     self.pane.spectral.image_rect = [
                         figure_min[0],
                         figure_min[1],
@@ -481,7 +517,7 @@ impl App {
             self.settings.hover_tooltip_delay,
         );
         let exporting = self.session.pending_export.is_some();
-        let nav_origin = [origin[0] + plot_width + PANEL_GAP, origin[1]];
+        let nav_origin = spectrum_rail.navigation_origin();
         self.pane.spectral.zoom_nav_rect = None;
         if let Some(limits) = plot_limits.or(self.pane.spectral.view_limits) {
             let zoom = if !exporting {

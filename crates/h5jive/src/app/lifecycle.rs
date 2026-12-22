@@ -67,6 +67,7 @@ impl App {
     /// Invalidate data derived from the selected numeric dataset, including in-flight work.
     pub(super) fn clear_selected_dataset_views(&mut self) {
         self.pane.spectral.invalidate();
+        self.pane.spectrum.invalidate();
         self.dataset.rgb_stretch_cache.clear();
         self.pane.hover_tip.reset();
         self.pane

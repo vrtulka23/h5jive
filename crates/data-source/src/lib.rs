@@ -38,6 +38,7 @@ mod products;
 mod raster;
 use numeric::NumericMetadata;
 mod satellite;
+mod spectrum_export;
 mod statistics;
 mod subset;
 mod temp;
@@ -86,6 +87,7 @@ use products::enmap::EnmapArchive;
 pub use satellite::{
     read_satellite_track, SatelliteGeometry, SatelliteRule, SatelliteSample, SatelliteTrack,
 };
+pub use spectrum_export::{export_spectrum_csv, SpectrumCsvRow};
 pub use statistics::{DatasetAnalysis, DatasetDistribution, DatasetStatistics};
 pub use subset::{
     export_subset, export_subset_with_limits, export_subset_with_options, inspect_subset_product,

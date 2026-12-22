@@ -291,6 +291,17 @@ impl App {
                         dialog.path = display_path(&path);
                     }
                 }
+                FilePickerTarget::SpectrumExport(pane) => {
+                    if pane == self.pane.spectrum.id {
+                        self.pane.spectrum.export_path = display_path(&path);
+                    } else {
+                        self.with_inactive_view_state(|app| {
+                            if app.pane.spectrum.id == pane {
+                                app.pane.spectrum.export_path = display_path(&path);
+                            }
+                        });
+                    }
+                }
                 FilePickerTarget::ManipulationOutput => self
                     .workspace
                     .plugins

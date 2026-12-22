@@ -450,7 +450,7 @@ fn single_source_channels(source: &str, bands: [usize; 3]) -> [(String, usize); 
     std::array::from_fn(|index| (source.to_owned(), bands[index]))
 }
 
-fn decode_product_channels(arguments: &[String]) -> Result<[(String, usize); 3]> {
+pub(super) fn decode_product_channels(arguments: &[String]) -> Result<[(String, usize); 3]> {
     if arguments.len() != 6 {
         return Err(error(
             "RGB product operation requires six channel arguments",

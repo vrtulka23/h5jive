@@ -357,7 +357,6 @@ impl App {
             return;
         };
         self.pane.view_rect = layout.view_rect();
-        let available = layout.available;
         let legend_width = layout.legend_width;
         let value_name = self.value_name();
         let value_units = self.value_units();
@@ -369,7 +368,8 @@ impl App {
             cursor[0] + (map_area[0] - map_width) * 0.5,
             cursor[1] + (map_area[1] - map_size[1]) * 0.5,
         ];
-        let captured = resolution_captures_pointer(ui, &self.pane.geo.resolution);
+        let captured = resolution_captures_pointer(ui, &self.pane.geo.resolution)
+            || self.pane.spectrum.captures_pointer(ui);
         ui.set_next_item_allow_overlap();
         ui.invisible_button("##map_canvas", map_area);
         let controls_cursor = ui.cursor_screen_pos();
@@ -536,6 +536,20 @@ impl App {
         )
         .build();
         let mut nearest: Option<(&MapPoint, f32)> = None;
+        if let Some(source) = &source {
+            if source.spectrum_canvas_eligible() {
+                self.pane.spectrum.canvas = Some(super::spectrum::SpectrumCanvas::geographic(
+                    [frame_min[0], frame_min[1], frame_max[0], frame_max[1]],
+                    layout.spectrum_badge_rect(),
+                    source.geolocation.clone(),
+                    SpectrumProjection::Map {
+                        origin,
+                        size: map_size,
+                        view,
+                    },
+                ));
+            }
+        }
         let mut nearest_rgb = None;
         let visible = self.visible_geo_data(overview_key.as_ref(), key.as_ref());
         let mut log_scale = self.pane.geo.map_log_scale;
@@ -800,7 +814,7 @@ impl App {
         let nav = self.draw_geo_figure_navigation(
             ui,
             "world",
-            [cursor[0] + available[0] - legend_width, cursor[1]],
+            layout.navigation_origin(),
             legend_width,
             self.pane.geo.map_viewport.zoom,
             exporting,
