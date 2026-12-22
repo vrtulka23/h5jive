@@ -21,6 +21,8 @@ fixed_resolution int = 100
 
 zoom_detail_factor float = 4.0
 
+screen_samples int = 4
+
 point_radius float = 2.0
 
 pinned_default str = "middle"

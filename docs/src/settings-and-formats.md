@@ -202,8 +202,9 @@ settings change their initial state or advanced behavior.
 | `viewer.views.world_map.grid_labels` | `true` | Show visible latitude/longitude grid labels |
 | `viewer.views.world_map.auto_fit` | `true` | Frame the selected dataset when the map opens or **Center** is clicked |
 | `viewer.views.globe.auto_fit` | `true` | Frame the selected dataset when the globe opens or **Center** is clicked |
-| `viewer.views.world_map.max_points` | `30000` | Whole-world display-cell budget for map and globe |
+| `viewer.views.world_map.max_points` | `30000` | Base display budget and whole-dataset overview budget for map and globe |
 | `viewer.views.world_map.zoom_detail_factor` | `4.0` | How quickly display detail grows with zoom; applies to map and globe |
+| `viewer.views.world_map.screen_samples` | `4` | Maximum display samples per screen pixel in map and globe views; lower values aggregate more aggressively when data covers few screen pixels |
 | `viewer.views.world_map.max_zoom` | `4096` | Flat-map maximum magnification |
 | `viewer.views.globe.zoom_max` | `1024` | Globe maximum magnification |
 | `viewer.views.globe.texture_error` | `0.5 px` | Maximum background mesh interpolation error; smaller values increase mesh density |
@@ -220,9 +221,17 @@ settings change their initial state or advanced behavior.
 
 Each graphical view also has `resolution_mode` (`adaptive` by default) and
 `fixed_resolution` (`100 %` by default) under its own view settings.
-Adaptive follows zoom; Fixed keeps the requested percentage of native detail.
-When a compiled ceiling caps full resolution, the slider stops at the highest
-available percentage.
+Adaptive follows zoom; Fixed keeps a chosen percentage of native detail and
+does not adapt that percentage with zoom.
+For the 2D slice, flat map, and globe, the percentage is relative to the native
+cells or samples in the visible window, and the slider allows 100%. A compiled
+view ceiling and, for map and globe, the current screen-coverage cap
+(`viewer.views.world_map.screen_samples`) may temporarily reduce the effective
+percentage; the cap is reported in the badge and the preferred percentage
+restores when zooming in makes it achievable again. Profiles and 3D volumes
+use the full profile or volume as the reference, so a compiled ceiling stops
+the slider at the highest available percentage and notes that lifting the
+ceiling is required for 100%.
 
 Virtual derived datasets are read-only and session-scoped; they are never
 written to the file. Automatic RGB entries use the

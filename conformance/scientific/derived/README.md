@@ -11,7 +11,7 @@ requirement to repository implementation files and named tests:
 | H5-DER-002 | On-demand physical values, masks, statistics, attributes, axes, and geolocation; read-only; no file writes | `virtual-reads`, `native-namespace` |
 | H5-DER-003 | RGB, named-preset RGB, and cross-cube `rgb_product` `[3, row, column]` plans, channel order, canonical labels, region bounds, source validation, and invalid recipe rejection | `rgb-shape-order`, `spectral-discovery` |
 | H5-DER-004 | Physical RGB reads with ENVI/EnMAP gain/offset calibration; automatic reflectance detection selecting fixed 0-1 or shared percentile stretch; explicit shared-percentile, per-channel-percentile, and fixed modes; whole-dataset bounded overview quantiles cached and reused across zoom, 2D, map, globe, and 3D views; midpoint constant channels, overflow-safe clamping, IEC 61966-2-1 sRGB, linear, or gamma transfer; caller-selected missing-pixel RGBA; and unchanged source samples | `rgb-stretch`, `rgb-stretch-cache`, `rgb-stable-stretch`, `rgb-reflectance-auto`, `spectral-presets` |
-| H5-DER-005 | Bounded 2D RGB loads with shared Adaptive/Fixed resolution, centered native pixel-aspect plot fitting, transparent missing pixels by default through runtime settings, right-side zoom/reset controls with full-extent zoom-out clamping, debounced/coalesced navigation loading, source row/column axis labels, plot frame styling, and edge-clamped ticks; joint single-pass RGB map/globe loading with channel collocation, unchanged display-cell sampling and per-channel aggregation across chunk boundaries, and independent RGB visibility with NaN, infinities, and fill hidden by default; 1D/3D RGB view restrictions and switch-to-2D behavior; cancellation, view cache cleanup, and retained internal planar-kernel regression coverage | `rgb-bounded`, `rgb-map-collocation`, `rgb-map-chunk-aggregation`, `rgb-missing-visibility`, `rgb-view`, `rgb-resolution`, `rgb-centering`, `rgb-navigation`, `rgb-job-coalescing`, `rgb-frame-style`, `rgb-view-availability`, `rgb-3d-plane` |
+| H5-DER-005 | Bounded 2D RGB loads; shared scalar/RGB Adaptive/Fixed resolution relative to the visible window, with the preferred Fixed percentage retained across temporary caps, Overview for capped or sampled windows, and Native only when fully sampled; centered native pixel-aspect plot fitting, transparent missing pixels by default through runtime settings, right-side zoom/reset controls with full-extent zoom-out clamping, debounced/coalesced navigation loading, source row/column axis labels, plot frame styling, and edge-clamped ticks; joint single-pass RGB map/globe loading with channel collocation, unchanged display-cell sampling and per-channel aggregation across chunk boundaries, source-window detail refinement with aligned channels, and independent RGB visibility with NaN, infinities, and fill hidden by default; 1D/3D RGB view restrictions and switch-to-2D behavior; cancellation, view cache cleanup, and retained internal planar-kernel regression coverage | `rgb-bounded`, `rgb-map-collocation`, `rgb-map-chunk-aggregation`, `rgb-map-window`, `map-sampling-budget`, `rgb-missing-visibility`, `rgb-view`, `rgb-resolution`, `slice2d-resolution`, `rgb-centering`, `rgb-navigation`, `rgb-job-coalescing`, `rgb-frame-style`, `rgb-view-availability`, `rgb-3d-plane` |
 | H5-DER-006 | Compatible multi-cube grouping into a root `/@h5jive/views` Derived group; product-agnostic matching of configurable product-level named RGB presets across the combined bands within tolerance; micrometre conversion; three-band ENVI/GeoTIFF RGB fallback; DIPL override loading; and malformed-metadata resilience | `spectral-presets`, `spectral-discovery`, `wavelength-match`, `malformed-wavelength` |
 | H5-DER-007 | Preserved RGB coordinate axes, projected-axis geolocation, matching row/column shapes and compatible spatial coordinates for product sources, and rejection of band-varying coordinates on every source | `projected-axes`, `derived-product-coordinates` |
 
@@ -35,7 +35,9 @@ differences between the former sampled positions and beyond a tile boundary
 (`complete-product-coordinates`),
 joint RGB map channel order, collocation, and arithmetic-mean aggregation across
 chunk boundaries (`rgb-map-chunk-aggregation`), cancellation during joint RGB map
-reads (`rgb-map-collocation`),
+reads (`rgb-map-collocation`), windowed RGB map detail channel alignment
+(`rgb-map-window`), strict spatial point budgets even below one swath scanline
+(`map-sampling-budget`, including gap-free source-block coverage),
 and source nodata parity between direct ENVI and EnMAP ZIP reads (`enmap-source-masks`,
 in [enmap_geolocation.rs](../../../crates/data-source/tests/enmap_geolocation.rs)).
 `enmap-detector-registration` rejects cross-detector recipes for independent
@@ -43,6 +45,9 @@ sensor-grid cubes even when their approximate product polygons are identical,
 while retaining same-detector recipes and registered-grid product coverage.
 Keyed background job coalescing is covered in
 [app/background_job.rs](../../../crates/h5jive/src/app/background_job.rs).
+Scalar 2D visible-window Fixed resolution, temporary-cap retention, and
+Native/Overview consistency are covered by `slice2d-resolution` in
+[app/inspector/views/slice2d/layout.rs](../../../crates/h5jive/src/app/inspector/views/slice2d/layout.rs).
 RGB plot styling and view-availability checks are in
 [app/inspector/views/slice2d/mod.rs](../../../crates/h5jive/src/app/inspector/views/slice2d/mod.rs),
 [app/inspector/views/slice2d/layout.rs](../../../crates/h5jive/src/app/inspector/views/slice2d/layout.rs),
@@ -95,7 +100,9 @@ applies 1/gamma for explicit power-law compatibility.
   61966-2-1 sRGB by default, linear passthrough, or 1/gamma. ENMAP L1C is
   at-sensor radiance, so its automatic shared-percentile plus sRGB rendering is
   a display transform rather than atmospheric correction. The 2D slice shares
-  Adaptive/Fixed resolution, the resolution bubble, plot frame
+  Adaptive/Fixed resolution (Fixed is relative to the visible row/column
+  window, retains the preferred percentage across temporary compiled view caps,
+  and reports Native only when that window is fully sampled), the resolution bubble, plot frame
   styling, and edge-clamped horizontal ticks with scalar slices, fits the plot
   frame to the native image aspect, centers it within the available panel, and
   labels the axes with the source row and column dimensions. Missing pixels are

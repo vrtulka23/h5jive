@@ -32,7 +32,7 @@ grid_labels bool = true
   !setup
 
 max_points int = 30000
-  ?descr "Geolocated display cells at whole-world zoom for map and globe; higher zoom uses more cells."
+  ?descr "Base geolocated display budget and whole-dataset overview budget for map and globe; higher zoom refines the visible source window."
   !condition ({.} >= 1000 && {.} <= 2000000)
   ?performance_impact "Higher limits retain more swath samples and increase map draw time."
 
@@ -43,13 +43,17 @@ resolution_mode str = "adaptive"
   !setup
 
 fixed_resolution int = 100 %
-  ?descr "Percentage of native geolocated samples used in Fixed mode; choices stop at the highest percentage allowed by the compiled render ceiling."
+  ?descr "Preferred percentage of native geolocated samples in the visible map or globe window used in Fixed mode; temporary view caps are noted in the badge and the preference restores when the view allows it."
   !condition ({.} >= 1 % && {.} <= 100 %)
   !setup
 
 zoom_detail_factor float = 4.0
   ?descr "Multiplier for geolocated display cells each time map or globe zoom doubles."
   !condition ({.} >= 1 && {.} <= 8)
+
+screen_samples int = 4
+  ?descr "Maximum display samples per screen pixel in map and globe views. Lower values aggregate cells more aggressively when data covers few screen pixels."
+  !condition ({.} >= 1 && {.} <= 16)
 
 point_radius float = 2.0 px
   ?descr "Radius of satellite sample points on the map in pixels."

@@ -99,7 +99,7 @@
     {
       "id": "H5-DER-005",
       "level": "required",
-      "statement": "RGB 2D views load bounded channel projections within the configured cell budget and honor cancellation; the 2D slice shares Adaptive/Fixed sampling resolution, the resolution bubble, active-palette plot framing, coordinate-based inversion, and edge-clamped horizontal tick labels with scalar slices, fits the plot frame to the native row/column pixel aspect after accounting for axis insets, centers that fitted frame within the available panel so the unconstrained axis has equal margins, labels the vertical and horizontal axes from the source row and column dimensions instead of the leading RGB channel dimension, defaults missing RGB pixels to transparent with a viewer.spectral.show_missing runtime setting and no missing-pixel checkbox in the 2D view, includes the resolved fill RGBA in raster cache identity without changing valid pixels or statistics, and places zoom reset and zoom-out/zoom-in controls in a right-hand column with wheel and button zoom-out clamped at the full source extent; zoom and pan navigation defers RGB reloads until motion settles and keyed background-job replacement coalesces to one active worker so rapid gestures cannot accumulate open file readers; RGB composites are unavailable in the 1D profile and 3D projection views and selecting one while either view is active switches to the 2D slice, while the internal planar RGB volume kernel remains covered as a non-exposed regression; map and globe read derived RGB channels jointly in bounded row chunks over the display point budget, retain one shared point count and coordinate layout, verify channel collocation, assemble multi-chunk planes channel-major, and apply the same display-cell selection and per-channel arithmetic-mean aggregation across chunk boundaries while keeping RGB and scalar visibility choices independent, initializing RGB NaN, infinity, and fill visibility from viewer.spectral.show_missing (false by default), and preserving manual visibility choices across repeated frames and view switches; loading propagates cancellation, missing or nonfinite values in any channel mask the whole RGB pixel, switching away from a view cancels active work, and clearing the selection drops cached RGB state.",
+      "statement": "RGB 2D views load bounded channel projections within the configured cell budget and honor cancellation; scalar 2D slices and RGB composites share Adaptive/Fixed sampling resolution (Fixed requests the configured percentage of visible native row/column cells without adapting that percentage to zoom, retains the preferred percentage across temporary compiled view caps, reports Overview while the visible window is capped or sampled, and reports Native only when the visible window is fully sampled; lower Fixed percentages sample the visible window and report Overview); the RGB 2D view uses the shared resolution bubble, active-palette plot framing, coordinate-based inversion, and edge-clamped horizontal tick labels, fits the plot frame to the native row/column pixel aspect after accounting for axis insets, centers that fitted frame within the available panel so the unconstrained axis has equal margins, labels the vertical and horizontal axes from the source row and column dimensions instead of the leading RGB channel dimension, defaults missing RGB pixels to transparent with a viewer.spectral.show_missing runtime setting and no missing-pixel checkbox in the 2D view, includes the resolved fill RGBA in raster cache identity without changing valid pixels or statistics, and places zoom reset and zoom-out/zoom-in controls in a right-hand column with wheel and button zoom-out clamped at the full source extent; zoom and pan navigation defers RGB reloads until motion settles and keyed background-job replacement coalesces to one active worker so rapid gestures cannot accumulate open file readers; RGB composites are unavailable in the 1D profile and 3D projection views and selecting one while either view is active switches to the 2D slice, while the internal planar RGB volume kernel remains covered as a non-exposed regression; map and globe read derived RGB channels jointly in bounded row chunks over the display point budget, retain one shared point count and coordinate layout, verify channel collocation, assemble multi-chunk planes channel-major, and apply the same display-cell selection and per-channel arithmetic-mean aggregation across chunk boundaries while keeping RGB and scalar visibility choices independent, initializing RGB NaN, infinity, and fill visibility from viewer.spectral.show_missing (false by default), and preserving manual visibility choices across repeated frames and view switches; windowed map and globe detail loads derive their source window from overview cells while keeping derived RGB channels aligned and source-cell bounds absolute; loading propagates cancellation, missing or nonfinite values in any channel mask the whole RGB pixel, switching away from a view cancels active work, and clearing the selection drops cached RGB state. The shared geospatial sampler bounds spatial display-cell counts even when one native cross-track row exceeds the display budget, grouping columns as well as rows while retaining complete source-cell coverage.",
       "status": "implemented",
       "implementation": [
         "crates/h5jive/src/core/spectral.rs",
@@ -125,15 +125,18 @@
         "rgb-bounded",
         "rgb-map-collocation",
         "rgb-map-chunk-aggregation",
+        "rgb-map-window",
         "rgb-view",
         "rgb-resolution",
+        "slice2d-resolution",
         "rgb-centering",
         "rgb-navigation",
         "rgb-job-coalescing",
         "rgb-frame-style",
         "rgb-view-availability",
         "rgb-3d-plane",
-        "rgb-missing-visibility"
+        "rgb-missing-visibility",
+        "map-sampling-budget"
       ]
     },
     {
@@ -455,6 +458,26 @@
       ],
       "test_files": [
         "crates/h5jive/src/app/inspector/views/spectral.rs"
+      ]
+    },
+    {
+      "id": "slice2d-resolution",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::slice2d::layout::tests::fixed_heatmap_view_budget_tracks_visible_cells_and_retains_preference",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::slice2d::layout::tests::fixed_heatmap_view_budget_tracks_visible_cells_and_retains_preference"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/slice2d/layout.rs"
       ]
     },
     {
@@ -870,6 +893,46 @@
       ],
       "test_files": [
         "crates/data-source/tests/derived.rs"
+      ]
+    },
+    {
+      "id": "rgb-map-window",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::world_map::data::tests::projected_windowed_rgb_keeps_channels_aligned",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::world_map::data::tests::projected_windowed_rgb_keeps_channels_aligned"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/world_map/data.rs"
+      ]
+    },
+    {
+      "id": "map-sampling-budget",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::geospatial::cell_tests::swath_sampling_respects_budgets_smaller_than_one_scanline",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::geospatial::cell_tests::swath_sampling_respects_budgets_smaller_than_one_scanline"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/geospatial.rs"
       ]
     }
   ]

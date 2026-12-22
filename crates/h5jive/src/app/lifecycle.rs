@@ -97,7 +97,9 @@ impl App {
         self.pane.volume.raster_job = None;
         self.pane.volume.raster_cancelled = None;
         self.pane.geo.map_cache = None;
+        self.pane.geo.map_preview_cache = None;
         self.pane.geo.map_job.reset();
+        self.pane.geo.map_overview_cache = None;
         self.pane.geo.map_plane = None;
         self.pane
             .geo

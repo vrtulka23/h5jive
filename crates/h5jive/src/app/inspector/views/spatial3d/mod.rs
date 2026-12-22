@@ -383,10 +383,6 @@ impl App {
             if is_rgb { "pixels" } else { "voxels" },
             if is_rgb { "3D RGB" } else { "3D volume" },
         );
-        self.pane
-            .volume
-            .resolution
-            .apply_fixed_limit(resolution_limit.max_percent);
         let policy = (
             self.pane.volume.resolution.mode,
             if self.pane.volume.resolution.mode == ResolutionMode::Fixed {

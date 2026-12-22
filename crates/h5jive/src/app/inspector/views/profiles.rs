@@ -207,16 +207,6 @@ impl App {
         let Some(slice) = self.pane.profile.applied_slice.clone() else {
             return;
         };
-        let resolution_limit = ResolutionLimit::fixed(
-            shape[slice.x_axis] as u128,
-            PROFILE_MAX_BINS_LIMIT,
-            "samples/line",
-            "profile-bin",
-        );
-        self.pane
-            .profile
-            .resolution
-            .apply_fixed_limit(resolution_limit.max_percent);
         let profile_resolution = match self.pane.profile.resolution.mode {
             ResolutionMode::Adaptive => ProfileResolution::adaptive(self.settings.profile_max_bins),
             ResolutionMode::Fixed => ProfileResolution::fixed(fixed_sample_budget(

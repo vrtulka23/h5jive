@@ -404,9 +404,17 @@ impl VolumeState {
 }
 
 /// Map and globe caches, controls, projection, and globe camera.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct GeoMapJobKey {
+    pub(super) key: MapKey,
+    pub(super) overview: bool,
+}
+
 pub(super) struct GeoState {
     pub(super) map_cache: Option<(MapKey, Result<MapData, String>)>,
-    pub(super) map_job: ProgressJob<MapKey, (MapData, Option<Arc<Region>>), MapData>,
+    pub(super) map_preview_cache: Option<(MapKey, Result<MapData, String>)>,
+    pub(super) map_job: ProgressJob<GeoMapJobKey, (MapData, Option<Arc<Region>>), MapData>,
+    pub(super) map_overview_cache: Option<(MapKey, Result<MapData, String>)>,
     pub(super) map_plane: Option<(MapPlaneKey, Arc<Region>)>,
     pub(super) map_load_generation: Arc<AtomicU64>,
     pub(super) visibility: ValueVisibility,
@@ -430,11 +438,13 @@ pub(super) struct GeoState {
     pub(super) globe_yaw: f32,
     pub(super) globe_pitch: f32,
     pub(super) globe_zoom: f32,
+    pub(super) globe_auto_fit: bool,
     pub(super) globe_auto_center_source: Option<(usize, String)>,
     pub(super) globe_auto_center_pending: bool,
     pub(super) globe_rotation: Option<GlobeRotation>,
     pub(super) map_auto_fit_source: Option<(usize, String)>,
     pub(super) map_auto_fit_pending: bool,
+    pub(super) map_auto_fit: bool,
     pub(super) map_log_scale: bool,
     pub(super) globe_log_scale: bool,
     pub(super) map_colorbar: ColorbarState,
@@ -550,7 +560,9 @@ impl GeoState {
     pub(super) fn new(settings: &Settings) -> Self {
         Self {
             map_cache: None,
+            map_preview_cache: None,
             map_job: ProgressJob::default(),
+            map_overview_cache: None,
             map_plane: None,
             map_load_generation: Arc::new(AtomicU64::new(0)),
             visibility: ValueVisibility {
@@ -590,11 +602,13 @@ impl GeoState {
             globe_yaw: 0.0,
             globe_pitch: 0.0,
             globe_zoom: 1.0,
+            globe_auto_fit: true,
             globe_auto_center_source: None,
             globe_auto_center_pending: false,
             globe_rotation: None,
             map_auto_fit_source: None,
             map_auto_fit_pending: false,
+            map_auto_fit: true,
             map_log_scale: settings.view_defaults.map_log_scale,
             globe_log_scale: settings.view_defaults.globe_log_scale,
             map_colorbar: ColorbarState::default(),

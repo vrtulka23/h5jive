@@ -120,6 +120,78 @@ pub(crate) struct MapKey {
     pub(crate) spectral: usize,
     pub(crate) max_points: usize,
     pub(crate) rgb_display: Option<RgbDisplayPreference>,
+    pub(crate) window: MapSourceWindow,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct MapSourceWindow {
+    pub(crate) row_start: usize,
+    pub(crate) row_end: usize,
+    pub(crate) column_start: usize,
+    pub(crate) column_end: usize,
+}
+
+impl MapSourceWindow {
+    pub(crate) fn full(rows: usize, columns: usize) -> Self {
+        Self {
+            row_start: 0,
+            row_end: rows,
+            column_start: 0,
+            column_end: columns,
+        }
+    }
+
+    pub(crate) fn clamped(self, rows: usize, columns: usize) -> Self {
+        let row_start = self.row_start.min(rows);
+        let row_end = self.row_end.clamp(row_start, rows);
+        let column_start = self.column_start.min(columns);
+        let column_end = self.column_end.clamp(column_start, columns);
+        Self {
+            row_start,
+            row_end,
+            column_start,
+            column_end,
+        }
+    }
+
+    pub(crate) fn expanded(self, padding: usize, rows: usize, columns: usize) -> Self {
+        Self {
+            row_start: self.row_start.saturating_sub(padding),
+            row_end: self.row_end.saturating_add(padding).min(rows),
+            column_start: self.column_start.saturating_sub(padding),
+            column_end: self.column_end.saturating_add(padding).min(columns),
+        }
+    }
+
+    pub(crate) fn rows(self) -> usize {
+        self.row_end.saturating_sub(self.row_start)
+    }
+
+    pub(crate) fn columns(self) -> usize {
+        self.column_end.saturating_sub(self.column_start)
+    }
+
+    pub(crate) fn cells(self) -> usize {
+        self.rows().saturating_mul(self.columns())
+    }
+
+    pub(crate) fn contains(self, other: Self) -> bool {
+        self.row_start <= other.row_start
+            && self.row_end >= other.row_end
+            && self.column_start <= other.column_start
+            && self.column_end >= other.column_end
+    }
+
+    pub(crate) fn intersects(self, other: Self) -> bool {
+        self.row_start < other.row_end
+            && other.row_start < self.row_end
+            && self.column_start < other.column_end
+            && other.column_start < self.column_end
+    }
+
+    pub(crate) fn is_empty(self) -> bool {
+        self.rows() == 0 || self.columns() == 0
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -146,7 +218,11 @@ pub(crate) struct MapData {
     pub(crate) ranges: ColorRanges,
     pub(crate) aggregated: bool,
     pub(crate) sampled: bool,
+    /// Omitted leading-axis slices make overview geometry incomplete.
+    pub(crate) sampled_times: bool,
     pub(crate) preview: bool,
+    pub(crate) has_footprints: bool,
+    pub(crate) source_cells: Option<Vec<MapSourceWindow>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -794,6 +870,40 @@ pub(crate) struct ExactVolumeData {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn map_source_window_contains_and_intersects() {
+        let outer = MapSourceWindow {
+            row_start: 2,
+            row_end: 8,
+            column_start: 2,
+            column_end: 8,
+        };
+        let inner = MapSourceWindow {
+            row_start: 3,
+            row_end: 7,
+            column_start: 3,
+            column_end: 7,
+        };
+        let overlapping = MapSourceWindow {
+            row_start: 6,
+            row_end: 10,
+            column_start: 6,
+            column_end: 10,
+        };
+        let disjoint = MapSourceWindow {
+            row_start: 8,
+            row_end: 10,
+            column_start: 8,
+            column_end: 10,
+        };
+        assert!(outer.contains(inner));
+        assert!(!inner.contains(outer));
+        assert!(!outer.contains(overlapping));
+        assert!(outer.intersects(inner));
+        assert!(outer.intersects(overlapping));
+        assert!(!outer.intersects(disjoint));
+    }
 
     #[test]
     fn rgb_volume_slice_keeps_the_channel_axis_hidden_and_rows_columns_visible() {

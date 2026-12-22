@@ -53,6 +53,11 @@ pub(super) struct ScreenshotPane {
     opacity: f32,
     show_fill: bool,
     globe_zoom: f32,
+    globe_auto_fit: bool,
+    map_zoom: f32,
+    map_longitude: f32,
+    map_latitude: f32,
+    map_auto_fit: bool,
     volume_zoom: f32,
     volume_yaw: f32,
     volume_pitch: f32,
@@ -196,6 +201,11 @@ pub(super) fn load_scenes(path: &Path) -> Result<Vec<ScreenshotScene>, AnyError>
                 opacity: decimal(&format!("{key}.opacity"))?,
                 show_fill: boolean("show_fill")?,
                 globe_zoom: decimal(&format!("{key}.globe_zoom"))?,
+                globe_auto_fit: boolean("globe_auto_fit")?,
+                map_zoom: decimal(&format!("{key}.map_zoom"))?,
+                map_longitude: decimal(&format!("{key}.map_longitude"))?,
+                map_latitude: decimal(&format!("{key}.map_latitude"))?,
+                map_auto_fit: boolean("map_auto_fit")?,
                 volume_zoom: decimal(&format!("{key}.volume_zoom"))?,
                 volume_yaw: decimal(&format!("{key}.volume_yaw"))?,
                 volume_pitch: decimal(&format!("{key}.volume_pitch"))?,
@@ -853,7 +863,22 @@ impl App {
         }
         self.pane.geo.map_log_scale = pane.log_scale;
         self.pane.geo.globe_log_scale = pane.log_scale;
-        self.pane.geo.globe_zoom = pane.globe_zoom;
+        self.pane.geo.globe_auto_fit = pane.globe_auto_fit;
+        self.pane.geo.map_auto_fit = pane.map_auto_fit;
+        if !pane.globe_auto_fit {
+            self.pane.geo.globe_zoom = pane.globe_zoom;
+        }
+        if !pane.map_auto_fit {
+            if !(1.0..=self.settings.map_max_zoom).contains(&pane.map_zoom) {
+                return Err("Screenshot map_zoom is outside the configured viewer limits".into());
+            }
+            let mut viewport = MapViewport {
+                center: [pane.map_longitude, pane.map_latitude],
+                zoom: pane.map_zoom,
+            };
+            viewport.clamp();
+            self.pane.geo.map_viewport = viewport;
+        }
         if matches!(pane.view, ViewMode::WorldMap | ViewMode::Globe) {
             let source = self
                 .selected_geo_source()
@@ -864,8 +889,9 @@ impl App {
             {
                 return Err("Screenshot geo_time is outside the dataset".into());
             }
-            if !(self.settings.globe_zoom_min..=self.settings.globe_zoom_max)
-                .contains(&pane.globe_zoom)
+            if !pane.globe_auto_fit
+                && !(self.settings.globe_zoom_min..=self.settings.globe_zoom_max)
+                    .contains(&pane.globe_zoom)
             {
                 return Err("Screenshot globe_zoom is outside the configured viewer limits".into());
             }
@@ -1145,11 +1171,24 @@ impl App {
             }
             ViewMode::Spatial3d => self.pane.volume.raster.is_some(),
             ViewMode::WorldMap | ViewMode::Globe => {
-                self.pane
+                (self
+                    .pane
                     .geo
                     .map_cache
                     .as_ref()
                     .is_some_and(|(_, data)| data.is_ok())
+                    || self
+                        .pane
+                        .geo
+                        .map_preview_cache
+                        .as_ref()
+                        .is_some_and(|(_, data)| data.is_ok())
+                    || self
+                        .pane
+                        .geo
+                        .map_overview_cache
+                        .as_ref()
+                        .is_some_and(|(_, data)| data.is_ok()))
                     && self.pane.geo.earth_texture.is_some()
                     && (self.pane.view != ViewMode::Globe
                         || !self.pane.geo.globe_auto_center_pending)
@@ -1803,6 +1842,45 @@ mod tests {
         pane.pinned[3] = 32;
         pane.view = ViewMode::Data;
         pane.scroll_row = 625;
+        assert!(app.apply_screenshot_pane(&pane).is_err());
+    }
+
+    #[test]
+    fn screenshot_camera_controls_keep_auto_fit_and_validate_explicit_zoom() {
+        let scenes = load_scenes(&bundled_scenes()).unwrap();
+        let globe = scenes
+            .iter()
+            .find(|scene| scene.name == "view-globe")
+            .unwrap();
+        let mut app = scene_app(globe);
+        app.refresh_selection();
+        let mut pane = globe.panes[0].clone();
+        assert!(pane.globe_auto_fit);
+        assert!(pane.map_auto_fit);
+        pane.globe_auto_fit = false;
+        pane.globe_zoom = 400.0;
+        app.apply_screenshot_pane(&pane).unwrap();
+        assert_eq!(app.pane.geo.globe_zoom, 400.0);
+        assert!(!app.pane.geo.globe_auto_fit);
+        pane.globe_zoom = app.settings.globe_zoom_max + 1.0;
+        assert!(app.apply_screenshot_pane(&pane).is_err());
+
+        let world = scenes
+            .iter()
+            .find(|scene| scene.name == "view-world")
+            .unwrap();
+        let mut app = scene_app(world);
+        app.refresh_selection();
+        let mut pane = world.panes[0].clone();
+        pane.map_auto_fit = false;
+        pane.map_zoom = 1000.0;
+        pane.map_longitude = 10.81;
+        pane.map_latitude = 47.1;
+        app.apply_screenshot_pane(&pane).unwrap();
+        assert_eq!(app.pane.geo.map_viewport.zoom, 1000.0);
+        assert_eq!(app.pane.geo.map_viewport.center, [10.81, 47.1]);
+        assert!(!app.pane.geo.map_auto_fit);
+        pane.map_zoom = app.settings.map_max_zoom + 1.0;
         assert!(app.apply_screenshot_pane(&pane).is_err());
     }
 

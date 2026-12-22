@@ -1763,8 +1763,14 @@ impl App {
     }
 
     fn map_loading_label(&self) -> Option<&'static str> {
-        let working = self.pane.geo.map_job.key()?;
-        let Some((previous, Ok(_))) = self.pane.geo.map_cache.as_ref().filter(|(key, _)| {
+        let job = self.pane.geo.map_job.key()?;
+        let working = &job.key;
+        let cache = if job.overview {
+            &self.pane.geo.map_overview_cache
+        } else {
+            &self.pane.geo.map_cache
+        };
+        let Some((previous, Ok(_))) = cache.as_ref().filter(|(key, _)| {
             key.file == working.file
                 && key.path == working.path
                 && key.time == working.time

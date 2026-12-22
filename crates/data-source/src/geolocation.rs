@@ -35,6 +35,15 @@ impl ProjectedGeolocation {
         self.crs
             .inverse(x * self.x_metres_per_unit, y * self.y_metres_per_unit)
     }
+
+    /// Convert longitude/latitude degrees to source-axis values using their declared units.
+    pub fn forward(&self, longitude: f64, latitude: f64) -> Option<(f64, f64)> {
+        if self.x_metres_per_unit == 0.0 || self.y_metres_per_unit == 0.0 {
+            return None;
+        }
+        let (x, y) = self.crs.forward(longitude, latitude)?;
+        Some((x / self.x_metres_per_unit, y / self.y_metres_per_unit))
+    }
 }
 
 impl Geolocation {

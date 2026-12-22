@@ -98,13 +98,26 @@ and sets a fixed percentage of native resolution from 1% to 100%. The choice
 applies immediately when a mode button is clicked and when the slider is
 released, and the displayed data reloads.
 
-Adaptive follows zoom and uses coarse overview data while finer detail loads.
-Fixed keeps the requested share of native detail regardless of zoom, which can
-sharpen a zoomed-out view at the cost of wait time. When a compiled resource
-ceiling caps full native resolution, the fixed slider stops at the highest
-available percentage and the expanded control notes that the ceiling must be
-lifted to allow 100%. Initial values come from `resolution_mode` and
-`fixed_resolution` under each view in DIPL.
+Adaptive follows zoom and uses coarse overview data for new areas while finer
+detail loads; the previously focused detail stays on top so already viewed
+cells do not blur while panning or zooming. Fixed uses the requested share of
+the visible native detail and keeps that percentage fixed as you zoom, which
+can sharpen a zoomed-out view at the cost of wait time. For the 2D slice, flat
+map, and globe, the
+percentage is relative to the native cells or samples in the visible window;
+the slider allows 100%, and a temporary view cap is shown in the badge and
+expanded control without overwriting the preferred percentage. The preference
+restores when zooming in reduces the visible native count enough, and the
+badge reports **Native** only when the visible window is displayed at full
+sampling. A 2D slice at Fixed 36% therefore shows a sampled overview, not
+**Native**, and a zoomed-in window displayed natively shows **Fixed 100%**. For
+profiles and 3D volumes, where the budget covers the full profile or volume,
+the fixed slider stops at the highest percentage allowed by the compiled
+ceiling and notes that the ceiling must be lifted to allow 100%. On the flat
+map and globe, overview data drives
+auto-fit, auto-center, and the automatic **Full** color range, and detail is
+loaded for the visible geographic window. Initial values come from
+`resolution_mode` and `fixed_resolution` under each view in DIPL.
 
 ### Zoom and centering
 

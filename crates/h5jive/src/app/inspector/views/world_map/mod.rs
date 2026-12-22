@@ -1,8 +1,8 @@
 use super::super::*;
 use super::geo_figure::{
     draw_geo_figure_legend, draw_geo_figure_resolution_badge, draw_geo_figure_status,
-    geo_figure_layout, geo_figure_render_badge, geo_hover_heading, show_geo_nearest_tooltip,
-    GeoFigureData, GeoFigureKind,
+    geo_figure_layout, geo_figure_render_badge, geo_hover_heading, projected_screen_area,
+    show_geo_nearest_tooltip, GeoFigureData, GeoFigureKind,
 };
 use super::{observation_color, pixel_hover_distance};
 use crate::rendering::earth::{map_detail_pixels_per_degree, map_earth_detail_bounds};
@@ -307,7 +307,8 @@ impl App {
         if !self.pane.geo.map_auto_fit_pending {
             return;
         }
-        let (Some(key), Some((cached, result))) = (key, self.pane.geo.map_cache.as_ref()) else {
+        let (Some(key), Some((cached, result))) = (key, self.pane.geo.map_overview_cache.as_ref())
+        else {
             return;
         };
         if cached != key {
@@ -334,9 +335,7 @@ impl App {
             source,
             options,
             encoding_supported,
-            resolution_limit,
-            max_points,
-            key,
+            overview_key,
         } = self.prepare_geo_figure(GeoFigureKind::Map);
         let quartile_selection = source.as_ref().map(|source| source.selection.clone());
         let quantile_ranges = if self.pane.geo.map_colorbar.wants_quartiles(&self.settings) {
@@ -347,7 +346,7 @@ impl App {
         } else {
             QuantileRanges::default()
         };
-        self.try_fit_map_dataset(key.as_ref(), options.scan_filter);
+        self.try_fit_map_dataset(overview_key.as_ref(), options.scan_filter);
         let Some(layout) = geo_figure_layout(
             ui,
             &self.settings,
@@ -407,9 +406,33 @@ impl App {
             (frame_max[0] - frame_min[0]).max(1.0),
             (frame_max[1] - frame_min[1]).max(1.0),
         ];
+        let visible = map_earth_detail_bounds(view, origin, map_size, frame_min, frame_max);
+        let screen_area = |overview: &MapData, window: MapSourceWindow| {
+            projected_screen_area(
+                overview,
+                window,
+                [frame_min[0], frame_min[1], frame_max[0], frame_max[1]],
+                |point, corner| {
+                    Some(project(
+                        origin,
+                        map_size,
+                        view,
+                        longitude_near(corner[0], point.longitude),
+                        corner[1],
+                    ))
+                },
+            )
+        };
+        let (resolution_limit, max_points, key) = self.resolve_geo_detail(
+            source.as_ref(),
+            options,
+            overview_key.as_ref(),
+            [visible.west, visible.south, visible.east, visible.north],
+            view.zoom,
+            screen_area,
+        );
         let detail_enabled = view.zoom >= self.settings.earth_background_map_zoom;
         if detail_enabled {
-            let visible = map_earth_detail_bounds(view, origin, map_size, frame_min, frame_max);
             let pixels_per_degree = map_detail_pixels_per_degree(
                 map_size,
                 view.zoom,
@@ -514,10 +537,10 @@ impl App {
         .build();
         let mut nearest: Option<(&MapPoint, f32)> = None;
         let mut nearest_rgb = None;
-        let map_data = self.visible_geo_data(key.as_ref());
+        let visible = self.visible_geo_data(overview_key.as_ref(), key.as_ref());
         let mut log_scale = self.pane.geo.map_log_scale;
-        let map_auto_range = map_data
-            .and_then(|result| result.as_ref().ok())
+        let map_auto_range = self
+            .geo_overview_data(overview_key.as_ref())
             .and_then(|data| data.ranges.select(log_scale));
         let mut resolved = self.pane.geo.map_colorbar.resolve(
             &self.settings,
@@ -526,19 +549,40 @@ impl App {
             log_scale,
         );
         let range = resolved.range;
-        let hover_heading = map_data
-            .and_then(|result| result.as_ref().ok())
-            .map_or("Map point", geo_hover_heading);
-        let map_ok = matches!(map_data, Some(Ok(_)));
-        let map_error = map_data.and_then(|result| result.as_ref().err()).cloned();
+        let mut hover_heading = "Map point";
+        let map_ok = visible.top().is_some();
+        let map_error = visible.error.map(str::to_owned);
         let mut export_legend_rect = None;
-        if let Some(Ok(data)) = map_data {
-            let stride = geo_point_stride(data.points.len(), max_points);
+        let filled_footprints = options.pixel_style == 2;
+        for (data, overlay) in visible.layers() {
+            let Some(data) = data else {
+                continue;
+            };
+            let stride = geo_render_stride(
+                data.points.len(),
+                max_points,
+                options.pixel_style,
+                data.has_footprints,
+            );
             let dense = data.points.len().div_ceil(stride) > DENSE_GEO_POINT_THRESHOLD;
-            let filled_footprints = options.pixel_style == 2;
+            let overlay_window = if overlay {
+                key.as_ref().map(|key| key.window)
+            } else {
+                None
+            };
             let draw_points = || {
                 for special_pass in [false, true] {
                     for (point_index, point) in data.points.iter().enumerate().step_by(stride) {
+                        if let (Some(window), Some(cells)) =
+                            (overlay_window, data.source_cells.as_ref())
+                        {
+                            if cells
+                                .get(point_index)
+                                .is_some_and(|cell| !cell.intersects(window))
+                            {
+                                continue;
+                            }
+                        }
                         if !options.scan_filter.allows(point.scan_direction) {
                             continue;
                         }
@@ -648,6 +692,7 @@ impl App {
                             ) {
                                 if nearest.is_none_or(|(_, previous)| distance <= previous) {
                                     nearest = Some((point, distance));
+                                    hover_heading = geo_hover_heading(data);
                                     nearest_rgb = data
                                         .rgb_samples
                                         .as_ref()
@@ -660,8 +705,7 @@ impl App {
             };
             with_seamless_footprint_fills(&draw, filled_footprints, draw_points);
         }
-        let render_badge =
-            geo_figure_render_badge(map_data, key.as_ref(), &self.pane.geo.map_cache, exporting);
+        let render_badge = geo_figure_render_badge(visible.top(), visible.current, exporting);
         let nearest =
             nearest.map(|(point, _)| (point.latitude, point.longitude, point.value, point.special));
         if self.settings.map_grid_labels {
@@ -770,7 +814,7 @@ impl App {
             }
             PlotNavAction::Center => {
                 self.pane.geo.map_auto_fit_pending = true;
-                self.try_fit_map_dataset(key.as_ref(), options.scan_filter);
+                self.try_fit_map_dataset(overview_key.as_ref(), options.scan_filter);
             }
             PlotNavAction::ZoomOut | PlotNavAction::ZoomIn => {
                 self.pane.geo.map_auto_fit_pending = false;

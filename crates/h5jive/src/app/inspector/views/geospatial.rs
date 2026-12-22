@@ -16,6 +16,25 @@ pub(crate) fn geo_point_stride(point_count: usize, budget: usize) -> usize {
     point_count.div_ceil(budget.max(1)).max(1)
 }
 
+/// Sample stride for one rendered map or globe layer.
+///
+/// Filled footprints are area coverage, not a point cloud: dropping every Nth
+/// cell leaves holes in the image. Retained detail layers therefore keep all
+/// of their cells while a new request loads, and their point count is already
+/// bounded by the compiled map render ceiling.
+pub(crate) fn geo_render_stride(
+    point_count: usize,
+    budget: usize,
+    pixel_style: usize,
+    has_footprints: bool,
+) -> usize {
+    if pixel_style == 2 && has_footprints {
+        1
+    } else {
+        geo_point_stride(point_count, budget)
+    }
+}
+
 pub(crate) fn draw_geo_point(
     draw: &DrawListMut<'_>,
     center: [f32; 2],
@@ -602,6 +621,15 @@ pub(crate) fn observation_color(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn area_footprint_stride_preserves_cell_coverage_for_retained_layers() {
+        assert_eq!(geo_render_stride(999_646, 245_000, 2, true), 1);
+        assert_eq!(geo_render_stride(999_646, 30_000, 2, true), 1);
+        assert_eq!(geo_render_stride(999_646, 245_000, 2, false), 5);
+        assert_eq!(geo_render_stride(999_646, 245_000, 1, true), 5);
+        assert_eq!(geo_point_stride(999_646, 245_000), 5);
+    }
 
     #[test]
     fn pixel_tooltip_follows_the_selected_geometry() {

@@ -1,4 +1,5 @@
 use super::super::*;
+use super::slice2d::heatmap_view_resolution;
 use crate::app::view_gpu::{ViewGpu, ViewTexture};
 use crate::rendering::{
     rgb::render_rgb_with_limits,
@@ -175,33 +176,10 @@ impl App {
         shape: &[usize],
     ) {
         let (rows, columns) = (shape[1], shape[2]);
-        let native_cells = rows.saturating_mul(columns);
-        let resolution_limit = ResolutionLimit::fixed(
-            native_cells as u128,
-            self.settings.slice_max_cells_limit,
-            "cells",
-            "2D slice",
-        );
-        self.pane
-            .heatmap
-            .resolution
-            .apply_fixed_limit(resolution_limit.max_percent);
-        let (resolution_mode, max_cells) = match self.pane.heatmap.resolution.mode {
-            ResolutionMode::Adaptive => (
-                ResolutionMode::Adaptive,
-                self.settings
-                    .heatmap_max_cells
-                    .min(self.settings.slice_max_cells_limit),
-            ),
-            ResolutionMode::Fixed => (
-                ResolutionMode::Fixed,
-                fixed_sample_budget(
-                    native_cells,
-                    self.pane.heatmap.resolution.percent,
-                    self.settings.slice_max_cells_limit,
-                ),
-            ),
-        };
+        let slice_ceiling = self.settings.slice_max_cells_limit;
+        let adaptive_budget = self.settings.heatmap_max_cells.min(slice_ceiling);
+        let resolution_mode = self.pane.heatmap.resolution.mode;
+        let preferred_percent = self.pane.heatmap.resolution.percent;
         let captured = resolution_captures_pointer(ui, &self.pane.heatmap.resolution);
         let available = ui.content_region_avail();
         let legend_width = plot_value_panel_width(ui);
@@ -544,6 +522,14 @@ impl App {
         if visible[0] >= visible[1] || visible[2] >= visible[3] {
             return;
         }
+        let visible_count = (visible[1] - visible[0]).saturating_mul(visible[3] - visible[2]);
+        let (resolution_limit, view_budget) = heatmap_view_resolution(
+            resolution_mode,
+            visible_count,
+            adaptive_budget,
+            preferred_percent,
+            slice_ceiling,
+        );
         let plot_size =
             plot_extent.unwrap_or([(size[0] - 75.0).max(1.0), (size[1] - 55.0).max(1.0)]);
         let grid = heatmap_sample_grid(
@@ -552,7 +538,7 @@ impl App {
             visible[3] - visible[2],
             plot_size,
             self.settings.heatmap_cell_size,
-            max_cells,
+            view_budget,
         )
         .map(|d| d.min(self.pane.spectral.dimension_limit));
         let fill = if self.settings.spectral.show_missing {
@@ -641,7 +627,7 @@ impl App {
             }
             let file = open_dataset_reader(&file_path)?;
             let display = resolve_rgb_display(&file, &path, preference);
-            let samples = load_rgb_samples(&file, &path, visible, grid, max_cells, cancelled)?;
+            let samples = load_rgb_samples(&file, &path, visible, grid, view_budget, cancelled)?;
             if display.stretch != RgbStretch::Fixed
                 && visible == [0, rows, 0, columns]
                 && grid == fixed_sample_grid(rows, columns, stretch_budget)
@@ -1609,6 +1595,34 @@ mod tests {
             .cache
             .as_ref()
             .is_some_and(|(key, result)| key == &fixed_key && result.is_ok()));
+
+        app.pane.spectral.nav_override = Some([0.0, 50.0, 0.0, 20.0]);
+        app.pane.heatmap.resolution.percent = 100;
+        draw_rgb_test_frame(&mut app, &mut context, &plot_context);
+        std::thread::sleep(REFINEMENT_IDLE + Duration::from_millis(30));
+        draw_rgb_test_frame(&mut app, &mut context, &plot_context);
+        let native_view_key = app
+            .pane
+            .spectral
+            .job
+            .key()
+            .expect("fixed 100% starts a visible-window RGB load")
+            .clone();
+        assert_eq!(native_view_key.bounds, [0, 20, 0, 50]);
+        assert_eq!(native_view_key.grid, [20, 50]);
+
+        app.pane.heatmap.resolution.percent = 36;
+        draw_rgb_test_frame(&mut app, &mut context, &plot_context);
+        let partial_view_key = app
+            .pane
+            .spectral
+            .job
+            .key()
+            .expect("fixed 36% starts a sampled visible-window RGB load")
+            .clone();
+        assert_eq!(partial_view_key.bounds, [0, 20, 0, 50]);
+        assert_ne!(partial_view_key.grid, [20, 50]);
+        assert!(partial_view_key.grid.iter().product::<usize>() <= 360);
 
         drop(app);
         std::fs::remove_dir_all(dir).unwrap();

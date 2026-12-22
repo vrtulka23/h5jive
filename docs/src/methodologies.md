@@ -503,17 +503,48 @@ detail planning live in `rendering/earth.rs`, GPU texture registration in
 `rendering/textures.rs`, and download/cache policy and app lifecycle in
 `app/geo_texture.rs`.
 
-Large geolocated datasets first show a labeled sampled preview and then replace
-it with the full map when loading finishes. When the map is zoomed out, reduced
-detail groups neighboring bounded pixels into display cells. Each cell uses the
-arithmetic mean of finite, non-missing source values and the block's outer
-corners; this is not an area-weighted mean. Datasets without bounds use point
-sampling. Zooming in loads finer detail and returns to native samples when the
-source resolution is reached. `viewer.views.world_map.max_points` (30,000 by
-default) sets the whole-world display budget; `zoom_detail_factor` (4 by default)
-controls its growth as zoom doubles. Point-budget totals follow the spatial
-plane of the displayed slice rather than every unselected leading-axis slice.
-Both settings apply to map and globe.
+Map and globe rendering loads data in two tiers. A whole-dataset overview is
+requested first at `min(max_points, map_render_max_points)` and supplies the
+automatic flat-map fit, globe centering, and automatic **Full** colorbar range
+so those do not jump as finer data arrives. Once the overview is available, its
+recorded source cells translate the visible geographic rectangle into a
+conservative source window, and a detail load covers only that window. This
+window selection is uniform for projected grids, regular latitude/longitude
+grids, and curvilinear swaths when the overview has complete block footprints.
+Sampled centers and individual native-pixel footprints do not bound omitted
+source cells. If a sampled overview lacks aggregated block footprints, has any
+block without a footprint, or omits leading-axis slices, H5Jive retains the full
+source window instead of estimating coverage from those samples. This is a
+conservative display fallback, not footprint inference or interpolation.
+Detail replaces the overview as the view zooms
+in, and zooming back out returns to the overview while the corresponding detail
+loads. A detail request is never started before an overview exists.
+
+When the map is zoomed out, reduced detail groups neighboring bounded pixels
+into display cells. Each cell uses the arithmetic mean of finite, non-missing
+source values and the block's outer corners; this is not an area-weighted mean.
+Datasets without bounds use point sampling. Zooming in loads finer detail and
+returns to native samples when the visible window is fully sampled.
+`viewer.views.world_map.max_points` (30,000 by default) sets the base display
+budget and the whole-dataset overview budget; `zoom_detail_factor` (4 by
+default) controls its growth as zoom doubles. Adaptive and Fixed budgets are
+applied to the native sample count of the visible source window rather than
+every unselected leading-axis slice or the entire dataset. Both settings apply
+to map and globe.
+Adaptive detail is also bounded by screen coverage. The
+`viewer.views.world_map.screen_samples` setting (4 by default, selectable 1–16)
+sets the maximum display samples per output pixel. H5Jive estimates the screen
+area covered by the visible data by projecting the overview footprints that
+intersect the visible source window, clipping them to the figure viewport,
+summing their areas (sampling at most 4096 overview cells and scaling by the
+sampling stride), and using the full viewport when no footprints are available.
+The screen sample budget is the ceiling of that area multiplied by
+`screen_samples`, rounded up to a power of two so panning does not flicker
+between budgets, and bounded by the compiled `map_render_max_points` ceiling.
+The adaptive sample budget is the minimum of the zoom budget and this screen
+budget. This follows the screen-space-error rule used by map and globe
+level-of-detail renderers: source cells that occupy fewer than a fraction of a
+screen pixel are aggregated instead of being drawn as sparse points.
 Derived RGB composites are read jointly across all three channels in bounded
 row chunks rather than in separate channel traversals. Multi-chunk planes are
 assembled channel-major before sampling and aggregation. Display-cell
@@ -528,20 +559,67 @@ Hovering the badge expands a control that switches between **Adaptive** and
 **Fixed** resolution and sets the fixed percentage. Adaptive is the default and
 follows the zoom-dependent budget above. Fixed requests
 `viewer.views.world_map.fixed_resolution` (1–100 %, default 100 %) of the
-native geolocated samples regardless of zoom, rounded up and bounded by the
-native count and the compiled `map_render_max_points` ceiling (1,000,000). This
-lets a zoomed-out view load finer source detail at the cost of read time; the
-fixed slider stops at the highest percentage allowed by the compiled ceiling
-and notes that the ceiling must be lifted to allow 100%.
+native geolocated samples in the visible source window regardless of zoom,
+rounded up and bounded by the visible native count, the compiled
+`map_render_max_points` ceiling (1,000,000), and the current view's screen
+sample budget. When the current view cannot honor the preferred percentage
+within those caps, the badge summary shows the effective percentage and the
+expanded control notes the temporary view cap; the preferred percentage is
+retained and restores automatically when zooming in reduces the visible native
+count enough. For other figures, a compiled resource ceiling instead limits
+the slider and notes that the ceiling must be lifted to allow 100%.
 Startup defaults come from `viewer.views.world_map.resolution_mode` and
 `viewer.views.world_map.fixed_resolution`, shared by the flat map and
 globe; changing the policy invalidates and reloads the displayed map data.
 Fixed-resolution display cells use the same arithmetic-mean aggregation as
 adaptive cells.
+Swath loading preserves every cross-track column when one scanline fits the
+per-slice point budget. If even one scanline exceeds it, the loader samples
+columns as well as rows and groups bounded pixels into rectangular source
+blocks. The existing arithmetic-mean and outer-corner rules apply to both
+dimensions; the sampling partition tiles the requested window without gaps or
+overlap, and entries with invalid geolocation remain omitted. This enforces the
+loaded-cell budget without stride-thinning filled footprints. Unbounded points
+retain point sampling instead of invented cells.
+With **All** leading-axis slices selected, the point budget is shared across
+those slices. If there are more slices than available points, uniformly spaced
+stored slice indices are selected (including both endpoints when at least two
+fit). The budget is divided equally between the selected slices, rounded
+down. This is temporal/index sampling, with no interpolation or averaging
+between slices; the result remains marked sampled. Selecting an explicit slice
+always retains that slice. A zero point budget is rejected.
+While a new detail request is pending, the last completed detail layer stays
+drawn over the overview or current progressive preview so that already focused
+cells remain sharp; newly exposed cells use the overview or preview until the
+new detail arrives. The retained detail layer keeps only cells intersecting the
+current visible source window and is clipped to the viewport, so panning never
+draws cells outside the frame. Filled area footprints are never strided when
+they are drawn, because dropping every Nth cell would open holes in continuous
+coverage; point markers without filled footprints retain stride sampling. The
+badge reports **Updating** while the
+overview or retained detail is shown and the
+detail for the current view is still loading, **Preview** for a progressive
+preview, **Aggregated** when display cells group bounded pixels, **Sampled**
+when point sampling is active, and **Native** only when the displayed data
+covers the visible source window at full sampling. An overview alone is not
+labeled **Native** unless its request equals the visible detail request.
 Display aggregation changes the preview values, not source statistics or subset
 export methods. The map cache stores decoded source planes up to 4,000,000
 cells and is invalidated when the file changes. Main implementation:
-`core/geospatial.rs`.
+`core/geospatial.rs`, `app/inspector/views/geo_figure.rs`,
+`app/inspector/views/world_map/mod.rs`, and
+`app/inspector/views/globe/mod.rs`.
+
+The display-coverage estimate is approximate: it samples at most 4096 overview
+footprints, assumes point-only data can occupy the full viewport, and on the
+globe omits any footprint with a corner behind the horizon. Aggregation uses
+arithmetic means, not area weighting, and gaps between cells remain gaps rather
+than being interpolated. The conservative full-window fallback reduces local
+refinement efficiency: zooming still increases the display budget, but a
+dataset larger than the compiled point ceiling cannot become fully native
+through zoom alone without complete overview block coverage. These budgets
+affect display detail only; they never change source samples, statistics, or
+export values.
 
 Filled pixel footprints are emitted without per-cell anti-aliased edges so
 adjacent cells share exact, watertight boundaries at high magnification;
@@ -778,10 +856,12 @@ selecting an RGB composite while either view is active switches to the 2D
 slice. In the 2D slice, H5Jive uses the same Adaptive/Fixed resolution policy,
 sample grid, top-right resolution bubble, and passive axes as scalar slices (no
 axis context menus, highlighting, or side switching). Adaptive follows zoom and
-uses `viewer.views.slice_2d.max_cells` and `cell_size`; Fixed requests the
-configured percentage of native row/column cells through the compiled slice
-ceiling. The bubble reports `Loading`, `Native`, `Overview`, or `Failed` with
-the current sample or cell dimensions, and it shares the slice resolution
+uses `viewer.views.slice_2d.max_cells` and `cell_size`. Fixed requests the
+configured percentage of native row/column cells in the visible window,
+rounded up and bounded by the compiled slice ceiling; when the ceiling caps the
+visible window, the preferred percentage is retained and the view reports the
+effective cap. The bubble reports `Loading`, `Native`, `Overview`, or `Failed`
+with the current sample or cell dimensions, and it shares the slice resolution
 controls. RGB tick labels use the source row/column coordinate names and clamp
 the right-edge label inside the plot, matching scalar 2D slices. The 2D plot
 frame is fitted to the native row/column aspect ratio after accounting for axis
@@ -1206,15 +1286,21 @@ masks, and derived statistics are unchanged. Implementation:
   to choose **Adaptive** (default) or **Fixed** resolution. Adaptive keeps the
   overview and zoom-tile behavior under `max_cells`.
   Fixed requests `viewer.views.slice_2d.fixed_resolution` (1–100 %, default
-  100 %) of the full slice's native cell count as the display-cell
-  budget regardless of zoom, bounded by the compiled 1,000,000-cell ceiling.
-  The overview and visible tiles are sampled to that budget with a
-  budget-driven grid proportional to both native axes, ignoring the adaptive
-  `cell_size` display cap so higher Fixed percentages request more cells even
-  on a small panel. The fixed slider stops at the highest percentage allowed
-  by the compiled ceiling and notes that lifting the ceiling is required for
-  100%. RGB composites use the same resolution state, bubble, and sample-grid
-  rules. Their plot frame uses the active palette background with transparent
+  100 %) of the native row/column cells in the visible 2D window, rounded up
+  and bounded by the visible native count and the compiled 1,000,000-cell
+  ceiling. When the visible window cannot honor the preferred percentage
+  within that ceiling, the badge shows the effective percentage and the
+  expanded control notes the temporary view cap; the preferred percentage is
+  retained and restores as zooming in reduces the visible cell count. At 100%
+  within the ceiling the view loads native cells and reports **Native** and
+  **Fixed 100%**; lower Fixed percentages sample the visible window and report
+  **Overview**, avoiding a misleading **Native** label beside a reduced
+  percentage. The overview and visible windows are sampled to the effective
+  budget with a budget-driven grid proportional to both native axes, ignoring
+  the adaptive `cell_size` display cap so higher Fixed percentages request
+  more cells even on a small panel. The fixed slider allows up to 100%.
+  RGB composites use the same visible-window resolution state, bubble, and
+  sample-grid rules. Their plot frame uses the active palette background with transparent
   axis backgrounds, matching scalar 2D slices, and the physical right-edge
   horizontal tick label is clamped inside the plot and aligned with the table
   end.

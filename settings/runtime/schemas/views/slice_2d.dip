@@ -50,13 +50,13 @@ max_cells int = 65536
   !condition ({.} >= 256)
 
 resolution_mode str = "adaptive"
-  ?descr "Resolution policy for 2D slices. Adaptive shows a coarse overview while zoomed out; Fixed requests a percentage of native cells regardless of zoom."
+  ?descr "Resolution policy for 2D slices. Adaptive shows a coarse overview while zoomed out; Fixed applies a chosen percentage of the native cells in the current view without adapting that percentage to zoom."
   !options ["adaptive", "fixed"]
   !labels ["Adaptive", "Fixed"]
   !setup
 
 fixed_resolution int = 100 %
-  ?descr "Percentage of native cells used in Fixed mode; choices stop at the highest percentage allowed by the compiled slice ceiling."
+  ?descr "Preferred percentage of visible native cells used in Fixed mode; the percentage stays fixed as you zoom, while a compiled view ceiling can temporarily cap the effective percentage and the preference is kept."
   !condition ({.} >= 1 % && {.} <= 100 %)
   !setup
 

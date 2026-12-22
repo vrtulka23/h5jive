@@ -1,8 +1,8 @@
 use super::super::*;
 use super::geo_figure::{
     draw_geo_figure_legend, draw_geo_figure_resolution_badge, draw_geo_figure_status,
-    geo_figure_layout, geo_figure_render_badge, geo_hover_heading, show_geo_nearest_tooltip,
-    GeoFigureData, GeoFigureKind,
+    geo_figure_layout, geo_figure_render_badge, geo_hover_heading, projected_screen_area,
+    show_geo_nearest_tooltip, GeoFigureData, GeoFigureKind,
 };
 use super::world_map::{
     draw_grid_label, format_latitude, format_longitude, grid_label_colors,
@@ -787,10 +787,11 @@ impl App {
         if !self.pane.geo.globe_auto_center_pending {
             return;
         }
-        let (Some(key), Some((cached, result))) = (key, self.pane.geo.map_cache.as_ref()) else {
+        let (Some(key), Some((cached, result))) = (key, self.pane.geo.map_overview_cache.as_ref())
+        else {
             return;
         };
-        if cached != key || self.pane.geo.map_job.is_busy() {
+        if cached != key {
             return;
         }
         let extent = result
@@ -806,11 +807,13 @@ impl App {
                 longitude,
                 latitude,
             );
-            self.pane.geo.globe_zoom = globe_fit_zoom(
-                &extent,
-                self.settings.globe_zoom_min,
-                self.settings.globe_zoom_max,
-            );
+            if self.pane.geo.globe_auto_fit {
+                self.pane.geo.globe_zoom = globe_fit_zoom(
+                    &extent,
+                    self.settings.globe_zoom_min,
+                    self.settings.globe_zoom_max,
+                );
+            }
         }
     }
 
@@ -820,9 +823,7 @@ impl App {
             source,
             options,
             encoding_supported,
-            resolution_limit,
-            max_points,
-            key,
+            overview_key,
         } = self.prepare_geo_figure(GeoFigureKind::Globe);
         self.poll_satellite_animation(source.as_ref());
         let quartile_selection = source.as_ref().map(|source| source.selection.clone());
@@ -884,7 +885,7 @@ impl App {
             self.pane.geo.globe_pitch =
                 (self.pane.geo.globe_pitch + d[1] / radius).clamp(-1.5, 1.5);
         }
-        self.try_center_dataset(key.as_ref(), options.scan_filter);
+        self.try_center_dataset(overview_key.as_ref(), options.scan_filter);
         if let Some(rotation) = self.pane.geo.globe_rotation {
             let (yaw, pitch, finished) = rotation.angles_at(Instant::now());
             self.pane.geo.globe_yaw = yaw;
@@ -893,14 +894,40 @@ impl App {
                 self.pane.geo.globe_rotation = None;
             }
         }
+        let visible = globe_visible_bounds(
+            radius,
+            area,
+            self.pane.geo.globe_yaw,
+            self.pane.geo.globe_pitch,
+        );
+        let yaw = self.pane.geo.globe_yaw;
+        let pitch = self.pane.geo.globe_pitch;
+        let screen_area = |overview: &MapData, window: MapSourceWindow| {
+            projected_screen_area(
+                overview,
+                window,
+                [
+                    cursor[0],
+                    cursor[1],
+                    cursor[0] + area[0],
+                    cursor[1] + area[1],
+                ],
+                |_point, corner| {
+                    let projected = project(corner[0], corner[1], center, radius, yaw, pitch);
+                    (projected.depth >= 0.0).then_some(projected.point)
+                },
+            )
+        };
+        let (resolution_limit, max_points, key) = self.resolve_geo_detail(
+            source.as_ref(),
+            options,
+            overview_key.as_ref(),
+            [visible.west, visible.south, visible.east, visible.north],
+            self.pane.geo.globe_zoom,
+            screen_area,
+        );
         let detail_enabled = self.pane.geo.globe_zoom >= self.settings.earth_background_globe_zoom;
         if detail_enabled {
-            let visible = globe_visible_bounds(
-                radius,
-                area,
-                self.pane.geo.globe_yaw,
-                self.pane.geo.globe_pitch,
-            );
             let pixels_per_degree =
                 globe_detail_pixels_per_degree(radius, ui.io().display_framebuffer_scale());
             self.ensure_earth_detail(
@@ -919,12 +946,7 @@ impl App {
         if let Some(textures) = earth_textures {
             let (longitudes, latitudes) = earth_texture_axes(
                 textures.detail.map(|(_, bounds)| bounds),
-                globe_visible_bounds(
-                    radius,
-                    area,
-                    self.pane.geo.globe_yaw,
-                    self.pane.geo.globe_pitch,
-                ),
+                visible,
                 radius,
                 self.settings.globe_texture_error
                     / ui.io()
@@ -1066,10 +1088,10 @@ impl App {
                 }
             }
         }
-        let map_data = self.visible_geo_data(key.as_ref());
+        let visible = self.visible_geo_data(overview_key.as_ref(), key.as_ref());
         let mut log_scale = self.pane.geo.globe_log_scale;
-        let auto_range = map_data
-            .and_then(|result| result.as_ref().ok())
+        let auto_range = self
+            .geo_overview_data(overview_key.as_ref())
             .and_then(|data| data.ranges.select(log_scale));
         let mut resolved = self.pane.geo.globe_colorbar.resolve(
             &self.settings,
@@ -1078,20 +1100,41 @@ impl App {
             log_scale,
         );
         let range = resolved.range;
-        let hover_heading = map_data
-            .and_then(|result| result.as_ref().ok())
-            .map_or("Map point", geo_hover_heading);
-        let map_ok = matches!(map_data, Some(Ok(_)));
-        let map_error = map_data.and_then(|result| result.as_ref().err()).cloned();
+        let mut hover_heading = "Map point";
+        let map_ok = visible.top().is_some();
+        let map_error = visible.error.map(str::to_owned);
         let mut nearest: Option<(&MapPoint, f32)> = None;
         let mut nearest_rgb = None;
         let mut export_legend_rect = None;
-        if let Some(Ok(data)) = map_data {
-            let stride = geo_point_stride(data.points.len(), max_points);
+        let filled_footprints = options.pixel_style == 2;
+        for (data, overlay) in visible.layers() {
+            let Some(data) = data else {
+                continue;
+            };
+            let stride = geo_render_stride(
+                data.points.len(),
+                max_points,
+                options.pixel_style,
+                data.has_footprints,
+            );
             let dense = data.points.len().div_ceil(stride) > DENSE_GEO_POINT_THRESHOLD;
-            let filled_footprints = options.pixel_style == 2;
+            let overlay_window = if overlay {
+                key.as_ref().map(|key| key.window)
+            } else {
+                None
+            };
             let draw_points = || {
                 for (point_index, point) in data.points.iter().enumerate().step_by(stride) {
+                    if let (Some(window), Some(cells)) =
+                        (overlay_window, data.source_cells.as_ref())
+                    {
+                        if cells
+                            .get(point_index)
+                            .is_some_and(|cell| !cell.intersects(window))
+                        {
+                            continue;
+                        }
+                    }
                     if !options.scan_filter.allows(point.scan_direction) {
                         continue;
                     }
@@ -1194,6 +1237,7 @@ impl App {
                         ) {
                             if nearest.is_none_or(|(_, old)| distance <= old) {
                                 nearest = Some((point, distance));
+                                hover_heading = geo_hover_heading(data);
                                 nearest_rgb = data
                                     .rgb_samples
                                     .as_ref()
@@ -1205,8 +1249,7 @@ impl App {
             };
             with_seamless_footprint_fills(&draw, filled_footprints, draw_points);
         }
-        let render_badge =
-            geo_figure_render_badge(map_data, key.as_ref(), &self.pane.geo.map_cache, exporting);
+        let render_badge = geo_figure_render_badge(visible.top(), visible.current, exporting);
         let mut hovered_pics = false;
         if options.show_pics {
             for (i, site) in self.settings.pics_sites.iter().enumerate() {
@@ -1403,7 +1446,7 @@ impl App {
             PlotNavAction::Center => {
                 self.pane.geo.globe_auto_center_pending = true;
                 self.pane.geo.globe_rotation = None;
-                self.try_center_dataset(key.as_ref(), options.scan_filter);
+                self.try_center_dataset(overview_key.as_ref(), options.scan_filter);
             }
             PlotNavAction::ZoomOut | PlotNavAction::ZoomIn => {
                 self.pane.geo.globe_auto_center_pending = false;

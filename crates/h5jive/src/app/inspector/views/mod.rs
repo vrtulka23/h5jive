@@ -28,7 +28,7 @@ pub(in crate::app) use figure_chrome::{
 };
 pub(in crate::app) use figure_layout::FigureLegendGeometry;
 pub(in crate::app) use geospatial::{
-    draw_geo_controls, draw_geo_point, geo_controls_height, geo_point_stride, observation_color,
+    draw_geo_controls, draw_geo_point, geo_controls_height, geo_render_stride, observation_color,
     pixel_hover_distance, DENSE_GEO_POINT_THRESHOLD,
 };
 pub(crate) use world_map::coastlines;

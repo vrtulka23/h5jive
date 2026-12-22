@@ -164,7 +164,7 @@
     {
       "id": "H5-CF-COORD-003",
       "level": "required",
-      "statement": "Interpret CF grid_mapping projected CRS metadata for Transverse Mercator and UTM grids, transforming projected x/y coordinates to geographic positions for map and globe views. Preserve spatial dimension identities, prefer declared interval bounds, require opt-in for inferred footprints, retain gaps during display sampling, and validate projection and globe-background geometry against named reference tests. Virtual latitude/longitude center and corner-bound pairs are read together when a raster backend can evaluate both from one geolocation traversal, and produce the same values, shapes, masks, and fill handling as independent masked reads.",
+      "statement": "Interpret CF grid_mapping projected CRS metadata for Transverse Mercator and UTM grids, transforming projected x/y coordinates to geographic positions for map and globe views. Preserve spatial dimension identities, prefer declared interval bounds, require opt-in for inferred footprints, retain gaps during display sampling, and validate projection and globe-background geometry against named reference tests. Virtual latitude/longitude center and corner-bound pairs are read together when a raster backend can evaluate both from one geolocation traversal, and produce the same values, shapes, masks, and fill handling as independent masked reads. Map and globe views load a whole-dataset overview first and then refine the visible source-cell window when overview block coverage is complete, retaining the full window when it is not; windowed projected-grid, regular-grid, and swath reads preserve full-plane coordinates, footprints, gaps, and arithmetic-mean aggregation. Adaptive display detail is additionally bounded by the screen area covered by the projected and viewport-clipped overview footprints, multiplied by viewer.views.world_map.screen_samples and rounded up to a power-of-two bucket so subpixel source cells aggregate instead of drawing as sparse points. While a new detail request loads, the last completed detail layer remains drawn over the overview or progressive preview so already focused cells stay sharp, clipped to the current visible source window; filled area footprints are never stride-thinned while drawn or retained, and the overview or preview covers newly exposed cells until the new detail arrives. The resolution badge reports Native only when the displayed data fully samples the visible window, reports Updating while detail loads, and retains a preferred Fixed percentage across temporary view and screen caps. Sampled overviews without complete block footprints, or with omitted leading-axis slices, retain the full source window rather than infer coverage from sampled centers or native-pixel footprints. Loaded swath display cells obey the point budget even when one cross-track row would exceed it, grouping columns and rows without draw-time thinning. The budget is shared across all selected leading-axis slices; when there are more slices than points, uniformly spaced stored slice indices are sampled without temporal interpolation or averaging and the result remains marked sampled.",
       "status": "implemented",
       "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#grid-mappings-and-projections",
       "implementation": [
@@ -177,7 +177,11 @@
         "crates/data-source/src/products/enmap/mod.rs",
         "crates/h5jive/src/core/geospatial.rs",
         "crates/h5jive/src/core/model.rs",
+        "crates/h5jive/src/app/resolution.rs",
+        "crates/h5jive/src/app/inspector/views/geo_figure.rs",
+        "crates/h5jive/src/app/inspector/views/geospatial.rs",
         "crates/h5jive/src/app/inspector/views/globe/mod.rs",
+        "crates/h5jive/src/app/inspector/views/world_map/mod.rs",
         "crates/data-source/Cargo.toml",
         "crates/h5jive/src/core/geographic_projection.rs",
         "crates/h5jive/src/rendering/earth.rs",
@@ -195,7 +199,19 @@
         "projection-reference-accuracy",
         "globe-background-alignment",
         "geospatial-global-fit",
-        "earth-background-cache-identity"
+        "earth-background-cache-identity",
+        "geospatial-visible-source-window",
+        "projected-window-map",
+        "geographic-window-map",
+        "swath-window-map",
+        "map-resolution-badge",
+        "map-retained-detail",
+        "map-resolution-view-cap",
+        "map-screen-budget",
+        "map-projected-screen-area",
+        "map-area-footprint-coverage",
+        "map-sampling-budget",
+        "map-time-budget"
       ]
     },
     {
@@ -2217,6 +2233,251 @@
       ],
       "test_files": [
         "crates/h5jive/src/app/inspector/views/spatial3d/tests.rs"
+      ]
+    },
+    {
+      "id": "geospatial-visible-source-window",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::geospatial::cell_tests::visible_source_window",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::geospatial::cell_tests::visible_source_window_tracks_wrapped_dateline_bounds",
+        "core::geospatial::cell_tests::visible_source_window_keeps_footprints_whose_center_is_outside",
+        "core::geospatial::cell_tests::visible_source_window_uses_nearest_cells_when_nothing_intersects",
+        "core::geospatial::cell_tests::visible_source_window_keeps_unsampled_points_between_overview_centers",
+        "core::geospatial::cell_tests::visible_source_window_refines_complete_aggregated_footprints"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/geospatial.rs"
+      ]
+    },
+    {
+      "id": "projected-window-map",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::world_map::data::tests::projected_window",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::world_map::data::tests::projected_window_matches_full_native_loading_and_aggregation",
+        "app::inspector::views::world_map::data::tests::projected_windowed_rgb_keeps_channels_aligned",
+        "app::inspector::views::world_map::data::tests::projected_window_budget_bounds_all_times_without_temporal_averaging"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/world_map/data.rs"
+      ]
+    },
+    {
+      "id": "geographic-window-map",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::world_map::data::tests::geographic_window_",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::world_map::data::tests::geographic_window_reads_absolute_cells_and_aggregates_window_values",
+        "app::inspector::views::world_map::data::tests::geographic_window_small_budget_covers_cells_and_preserves_means",
+        "app::inspector::views::world_map::data::tests::geographic_window_sampled_points_retain_visible_source"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/world_map/data.rs"
+      ]
+    },
+    {
+      "id": "swath-window-map",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::world_map::data::tests::swath_window_matches_full_loading_and_keeps_bounds_absolute",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::world_map::data::tests::swath_window_matches_full_loading_and_keeps_bounds_absolute"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/world_map/data.rs"
+      ]
+    },
+    {
+      "id": "map-resolution-badge",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::geo_figure::tests::render_badge_reports_updating_until_detail_matches",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::geo_figure::tests::render_badge_reports_updating_until_detail_matches"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/geo_figure.rs"
+      ]
+    },
+    {
+      "id": "map-retained-detail",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::geo_figure::tests::visible_geo_data_keeps_focused_detail_while_new_detail_loads",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::geo_figure::tests::visible_geo_data_keeps_focused_detail_while_new_detail_loads"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/geo_figure.rs"
+      ]
+    },
+    {
+      "id": "map-resolution-view-cap",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::resolution::tests::temporary_view_cap_keeps_the_preferred_percent",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::resolution::tests::temporary_view_cap_keeps_the_preferred_percent"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/resolution.rs"
+      ]
+    },
+    {
+      "id": "map-screen-budget",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::geo_figure::tests::screen_budget_limits_adaptive_samples_to_visible_output_pixels",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::geo_figure::tests::screen_budget_limits_adaptive_samples_to_visible_output_pixels"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/geo_figure.rs"
+      ]
+    },
+    {
+      "id": "map-projected-screen-area",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::geo_figure::tests::projected_screen_area_clips_footprints_to_the_viewport",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::geo_figure::tests::projected_screen_area_clips_footprints_to_the_viewport"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/geo_figure.rs"
+      ]
+    },
+    {
+      "id": "map-area-footprint-coverage",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::geospatial::tests::area_footprint_stride_preserves_cell_coverage_for_retained_layers",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::geospatial::tests::area_footprint_stride_preserves_cell_coverage_for_retained_layers"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/geospatial.rs"
+      ]
+    },
+    {
+      "id": "map-sampling-budget",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::geospatial::cell_tests::swath_sampling_respects_budgets_smaller_than_one_scanline",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::geospatial::cell_tests::swath_sampling_respects_budgets_smaller_than_one_scanline"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/geospatial.rs"
+      ]
+    },
+    {
+      "id": "map-time-budget",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::geospatial::cell_tests::map_budget_is_shared_across_selected_times",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::geospatial::cell_tests::map_budget_is_shared_across_selected_times"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/geospatial.rs"
       ]
     }
   ]

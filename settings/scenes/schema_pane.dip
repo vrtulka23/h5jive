@@ -35,8 +35,26 @@ show_fill bool = false
   ?descr "Start figure screenshots with fill-value cells visible. Fill cells are hidden by default in the viewer."
 
 globe_zoom float = 1.0
-  ?descr "Globe camera magnification."
-  !condition ({.} >= 0.55 && {.} <= 64)
+  ?descr "Globe camera magnification when globe_auto_fit is false."
+  !condition ({.} >= 0.55 && {.} <= 1024)
+
+globe_auto_fit bool = true
+  ?descr "Frame the dataset automatically on the globe. Set false to keep globe_zoom."
+
+map_zoom float = 1.0
+  ?descr "World map magnification when map_auto_fit is false."
+  !condition ({.} >= 1 && {.} <= 4096)
+
+map_longitude float = 0.0 deg
+  ?descr "World map center longitude when map_auto_fit is false."
+  !condition ({.} >= -180 deg && {.} <= 180 deg)
+
+map_latitude float = 0.0 deg
+  ?descr "World map center latitude when map_auto_fit is false."
+  !condition ({.} >= -90 deg && {.} <= 90 deg)
+
+map_auto_fit bool = true
+  ?descr "Frame the dataset automatically on the world map. Set false to keep map_zoom and map center."
 
 volume_zoom float = 1.0
   ?descr "3D camera magnification; must also fit the runtime viewer max_zoom. Preserves native voxel aspect ratios."

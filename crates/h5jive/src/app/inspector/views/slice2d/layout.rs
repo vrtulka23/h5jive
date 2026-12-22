@@ -1,5 +1,6 @@
 use super::super::super::axis_ticks;
-use crate::core::{fixed_sample_grid, ResolutionMode};
+use crate::app::resolution::ResolutionLimit;
+use crate::core::{fixed_sample_budget, fixed_sample_grid, ResolutionMode};
 use dear_implot::AxisFlags;
 
 pub(crate) fn plot_axis_flags(invert: bool, locked: bool) -> AxisFlags {
@@ -120,6 +121,58 @@ pub(crate) fn heatmap_sample_grid(
     }
 }
 
+/// Resolve the resolution limit and sample budget for the visible 2D window.
+///
+/// Fixed mode is relative to the native cells in the visible row/column
+/// window, matching map and globe behavior: the preferred percentage is kept,
+/// while the compiled ceiling can temporarily cap the effective percentage
+/// for a large visible window.
+pub(crate) fn heatmap_view_resolution(
+    mode: ResolutionMode,
+    visible_cells: usize,
+    adaptive_max_cells: usize,
+    preferred_percent: usize,
+    limit: usize,
+) -> (ResolutionLimit, usize) {
+    let resolution_limit =
+        ResolutionLimit::viewport(visible_cells as u128, limit, limit, "cells", "2D slice");
+    let budget = match mode {
+        ResolutionMode::Adaptive => adaptive_max_cells.min(limit),
+        ResolutionMode::Fixed => fixed_sample_budget(
+            visible_cells,
+            resolution_limit.effective_percent(preferred_percent),
+            limit,
+        ),
+    };
+    (resolution_limit, budget)
+}
+
+pub(crate) fn heatmap_resolution_status(
+    view_large: bool,
+    visible: [usize; 4],
+    overview_grid: Option<[usize; 2]>,
+    native_ready: bool,
+) -> (&'static str, String) {
+    if view_large {
+        overview_grid.map_or(("Loading", "2D overview".to_owned()), |grid| {
+            ("Overview", format!("{} × {} samples", grid[1], grid[0]))
+        })
+    } else if native_ready {
+        (
+            "Native",
+            format!(
+                "{} × {} cells",
+                visible[3] - visible[2],
+                visible[1] - visible[0]
+            ),
+        )
+    } else if let Some(grid) = overview_grid {
+        ("Refining", format!("{} × {} samples", grid[1], grid[0]))
+    } else {
+        ("Loading", "native detail".to_owned())
+    }
+}
+
 pub(crate) fn heatmap_axis_ticks(start: usize, end: usize, maximum: usize) -> Vec<usize> {
     if end <= start {
         return Vec::new();
@@ -145,8 +198,9 @@ pub(crate) fn heatmap_zoom_limits(current: [f64; 4], full: [f64; 4], factor: f64
 mod tests {
     use super::{
         aspect_fitted_plot_rect, aspect_fitted_plot_size, clamped_tick_label_x, edge_x_tick_slot,
-        heatmap_sample_grid, plot_axis_flags,
+        heatmap_resolution_status, heatmap_sample_grid, heatmap_view_resolution, plot_axis_flags,
     };
+    use crate::app::resolution::ResolutionState;
     use crate::core::ResolutionMode;
     use dear_implot::AxisFlags;
 
@@ -158,6 +212,73 @@ mod tests {
         assert!(low[0] * low[1] > 190_000);
         assert!(high[0] * high[1] > 790_000);
         assert!(high[0] * high[1] > low[0] * low[1]);
+    }
+
+    #[test]
+    fn fixed_heatmap_view_budget_tracks_visible_cells_and_retains_preference() {
+        let state = ResolutionState::new(ResolutionMode::Fixed, 100);
+        let (full_limit, full_budget) =
+            heatmap_view_resolution(ResolutionMode::Fixed, 2_724_309, 65_536, 100, 1_000_000);
+        assert_eq!(full_limit.effective_percent(100), 36);
+        assert_eq!(full_budget, 980_752);
+        assert_eq!(state.summary(full_limit), "Fixed 36% (requested 100%)");
+        assert!(2_724_309 > full_budget);
+        assert_eq!(
+            heatmap_resolution_status(true, [0, 1_563, 0, 1_743], Some([1_000, 1_116]), true,),
+            ("Overview", "1116 × 1000 samples".to_owned())
+        );
+
+        let (native_limit, native_budget) =
+            heatmap_view_resolution(ResolutionMode::Fixed, 200_000, 65_536, 100, 1_000_000);
+        assert_eq!(native_limit.effective_percent(100), 100);
+        assert_eq!(native_budget, 200_000);
+        assert_eq!(state.summary(native_limit), "Fixed 100%");
+        assert_eq!(
+            heatmap_resolution_status(false, [0, 200, 0, 1_000], Some([120, 600]), true,),
+            ("Native", "1000 × 200 cells".to_owned())
+        );
+        assert_eq!(
+            heatmap_sample_grid(
+                ResolutionMode::Fixed,
+                1_000,
+                200,
+                [700.0, 500.0],
+                2.0,
+                native_budget
+            ),
+            [1_000, 200]
+        );
+
+        let (partial_limit, partial_budget) =
+            heatmap_view_resolution(ResolutionMode::Fixed, 200_000, 65_536, 36, 1_000_000);
+        assert_eq!(partial_limit.effective_percent(36), 36);
+        assert_eq!(partial_budget, 72_000);
+        assert_eq!(
+            ResolutionState::new(ResolutionMode::Fixed, 36).summary(partial_limit),
+            "Fixed 36%"
+        );
+        assert!(200_000 > partial_budget);
+        assert_eq!(
+            heatmap_resolution_status(true, [0, 200, 0, 1_000], Some([120, 600]), true,),
+            ("Overview", "600 × 120 samples".to_owned())
+        );
+        assert!(
+            heatmap_sample_grid(
+                ResolutionMode::Fixed,
+                1_000,
+                200,
+                [700.0, 500.0],
+                2.0,
+                partial_budget
+            )
+            .iter()
+            .product::<usize>()
+                <= 72_000
+        );
+
+        let (_, adaptive_budget) =
+            heatmap_view_resolution(ResolutionMode::Adaptive, 10_000, 65_536, 100, 1_000_000);
+        assert_eq!(adaptive_budget, 65_536);
     }
 
     #[test]

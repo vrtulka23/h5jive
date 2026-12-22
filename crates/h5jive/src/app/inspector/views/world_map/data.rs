@@ -5,6 +5,7 @@ mod tests {
     use super::super::super::geo_figure::{
         geospatial_point_budget, geospatial_source_points, regular_grid_axes,
     };
+    use super::super::super::geospatial::geo_point_stride;
     use super::*;
     use h5jive_data::{
         export_subset, inspect_subset_product_with_rules, MosaicMethod, MosaicSampling,
@@ -98,6 +99,222 @@ mod tests {
     ) -> Result<Region, String> {
         let request = MapRadianceRequest::new(path, shape, time, spectral).encoding(encoding);
         crate::core::read_map_radiance_plane(file, &request, cancelled)
+    }
+
+    fn load_map_data_with_window(
+        file: &File,
+        path: &str,
+        shape: &[usize],
+        geolocation: &Geolocation,
+        time: Option<usize>,
+        spectral: usize,
+        max_points: usize,
+        window: MapSourceWindow,
+    ) -> Result<MapData, String> {
+        let request = MapLoadRequest::new(path, shape, geolocation, max_points)
+            .time(time)
+            .spectral(spectral)
+            .window(window);
+        crate::core::load_map_data(file, &request)
+    }
+
+    fn load_map_data_with_window_and_radiance(
+        file: &File,
+        path: &str,
+        shape: &[usize],
+        geolocation: &Geolocation,
+        time: Option<usize>,
+        spectral: usize,
+        max_points: usize,
+        window: MapSourceWindow,
+        radiance: &Region,
+    ) -> Result<MapData, String> {
+        let request = MapLoadRequest::new(path, shape, geolocation, max_points)
+            .time(time)
+            .spectral(spectral)
+            .window(window)
+            .radiance(radiance);
+        crate::core::load_map_data(file, &request)
+    }
+
+    fn projected_window_fixture(rows: usize, columns: usize) -> (std::path::PathBuf, File) {
+        use hdf5_metno::types::VarLenAscii;
+        let path = std::env::temp_dir().join(format!(
+            "h5jive-windowed-projected-{}-{}.h5",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut planes = Vec::with_capacity(3 * rows * columns);
+        for offset in [0.0_f32, 100.0, 200.0] {
+            planes.extend((1..=rows * columns).map(|value| offset + value as f32));
+        }
+        {
+            let file = hdf5_metno::File::create(&path).unwrap();
+            let x = file
+                .new_dataset::<f64>()
+                .shape([columns])
+                .create("x")
+                .unwrap();
+            x.write_raw(
+                &(0..columns)
+                    .map(|index| 500_000.0 + index as f64 * 100.0)
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap();
+            let y = file.new_dataset::<f64>().shape([rows]).create("y").unwrap();
+            y.write_raw(
+                &(0..rows)
+                    .map(|index| index as f64 * 100.0)
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap();
+            for (axis, standard_name) in [
+                (&x, "projection_x_coordinate"),
+                (&y, "projection_y_coordinate"),
+            ] {
+                axis.new_attr::<VarLenAscii>()
+                    .create("standard_name")
+                    .unwrap()
+                    .write_scalar(&VarLenAscii::from_ascii(standard_name).unwrap())
+                    .unwrap();
+                axis.new_attr::<VarLenAscii>()
+                    .create("units")
+                    .unwrap()
+                    .write_scalar(&VarLenAscii::from_ascii("m").unwrap())
+                    .unwrap();
+            }
+            let crs = file.new_dataset::<u8>().create("crs").unwrap();
+            crs.new_attr::<VarLenAscii>()
+                .create("grid_mapping_name")
+                .unwrap()
+                .write_scalar(&VarLenAscii::from_ascii("transverse_mercator").unwrap())
+                .unwrap();
+            for (name, value) in [
+                ("longitude_of_central_meridian", 3.0),
+                ("false_easting", 500_000.0),
+                ("scale_factor_at_central_meridian", 0.9996),
+            ] {
+                crs.new_attr::<f64>()
+                    .create(name)
+                    .unwrap()
+                    .write_scalar(&value)
+                    .unwrap();
+            }
+            let data = file
+                .new_dataset::<f32>()
+                .shape([3, rows, columns])
+                .create("data")
+                .unwrap();
+            data.write_raw(&planes).unwrap();
+            data.new_attr::<VarLenAscii>()
+                .create("grid_mapping")
+                .unwrap()
+                .write_scalar(&VarLenAscii::from_ascii("crs").unwrap())
+                .unwrap();
+            data.new_attr::<VarLenAscii>()
+                .create("coordinates")
+                .unwrap()
+                .write_scalar(&VarLenAscii::from_ascii("x y").unwrap())
+                .unwrap();
+        }
+        let file = File::open(&path).unwrap();
+        (path, file)
+    }
+
+    fn geographic_window_fixture(rows: usize, columns: usize) -> (std::path::PathBuf, File) {
+        use hdf5_metno::types::VarLenAscii;
+        let path = std::env::temp_dir().join(format!(
+            "h5jive-windowed-geographic-{}-{}.h5",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let latitudes: Vec<f32> = (0..rows).map(|row| 10.0 + row as f32 * 0.1).collect();
+        let longitudes: Vec<f32> = (0..columns)
+            .map(|column| 20.0 + column as f32 * 0.1)
+            .collect();
+        let mut latitude = Vec::with_capacity(rows * columns);
+        let mut longitude = Vec::with_capacity(rows * columns);
+        let mut latitude_bounds = Vec::with_capacity(rows * columns * 4);
+        let mut longitude_bounds = Vec::with_capacity(rows * columns * 4);
+        for &lat in &latitudes {
+            for &lon in &longitudes {
+                latitude.push(lat);
+                longitude.push(lon);
+                for [dlon, dlat] in [
+                    [-0.05_f32, -0.05],
+                    [0.05, -0.05],
+                    [0.05, 0.05],
+                    [-0.05, 0.05],
+                ] {
+                    longitude_bounds.push(lon + dlon);
+                    latitude_bounds.push(lat + dlat);
+                }
+            }
+        }
+        let data: Vec<f32> = (1..=rows * columns).map(|value| value as f32).collect();
+        {
+            let file = hdf5_metno::File::create(&path).unwrap();
+            let lat = file
+                .new_dataset::<f32>()
+                .shape([1, rows, columns])
+                .create("lat")
+                .unwrap();
+            lat.write_raw(&latitude).unwrap();
+            let lon = file
+                .new_dataset::<f32>()
+                .shape([1, rows, columns])
+                .create("lon")
+                .unwrap();
+            lon.write_raw(&longitude).unwrap();
+            let lat_bounds = file
+                .new_dataset::<f32>()
+                .shape([1, rows, columns, 4])
+                .create("lat_bounds")
+                .unwrap();
+            lat_bounds.write_raw(&latitude_bounds).unwrap();
+            let lon_bounds = file
+                .new_dataset::<f32>()
+                .shape([1, rows, columns, 4])
+                .create("lon_bounds")
+                .unwrap();
+            lon_bounds.write_raw(&longitude_bounds).unwrap();
+            for (axis, standard_name, units, bounds) in [
+                (&lat, "latitude", "degrees_north", "lat_bounds"),
+                (&lon, "longitude", "degrees_east", "lon_bounds"),
+            ] {
+                for (name, value) in [
+                    ("standard_name", standard_name),
+                    ("units", units),
+                    ("bounds", bounds),
+                ] {
+                    axis.new_attr::<VarLenAscii>()
+                        .create(name)
+                        .unwrap()
+                        .write_scalar(&VarLenAscii::from_ascii(value).unwrap())
+                        .unwrap();
+                }
+            }
+            let values = file
+                .new_dataset::<f32>()
+                .shape([1, rows, columns])
+                .create("data")
+                .unwrap();
+            values.write_raw(&data).unwrap();
+            values
+                .new_attr::<VarLenAscii>()
+                .create("coordinates")
+                .unwrap()
+                .write_scalar(&VarLenAscii::from_ascii("lat lon").unwrap())
+                .unwrap();
+        }
+        let file = File::open(&path).unwrap();
+        (path, file)
     }
 
     #[test]
@@ -969,6 +1186,424 @@ mod tests {
             drop(file);
             std::fs::remove_file(path).unwrap();
         }
+    }
+
+    #[test]
+    fn projected_window_matches_full_native_loading_and_aggregation() {
+        let (rows, columns) = (4, 5);
+        let (path, file) = projected_window_fixture(rows, columns);
+        let shape = file.dataset_info("/data").unwrap().shape;
+        let mut geo = file.geolocation("/data").unwrap().unwrap();
+        geo.deduce_bounds = true;
+        let full = load_map_data(&file, "/data", &shape, &geo, Some(0), 0, 100).unwrap();
+        assert_eq!(full.points.len(), rows * columns);
+        assert!(full.source_cells.is_some());
+
+        let window = MapSourceWindow {
+            row_start: 1,
+            row_end: 3,
+            column_start: 2,
+            column_end: 5,
+        };
+        let windowed =
+            load_map_data_with_window(&file, "/data", &shape, &geo, Some(0), 0, 100, window)
+                .unwrap();
+        assert_eq!(windowed.points.len(), (window.rows() * window.columns()));
+        assert!(!windowed.sampled);
+        for (point, cell) in windowed
+            .points
+            .iter()
+            .zip(windowed.source_cells.as_ref().unwrap())
+        {
+            let expected = full
+                .points
+                .iter()
+                .zip(full.source_cells.as_ref().unwrap())
+                .find(|(_, source)| **source == *cell)
+                .map(|(point, _)| point)
+                .expect("windowed source cell exists in the full plane");
+            assert_eq!(point.latitude, expected.latitude);
+            assert_eq!(point.longitude, expected.longitude);
+            assert_eq!(point.footprint, expected.footprint);
+            assert_eq!(point.value, expected.value);
+            assert_eq!(point.scan_direction, expected.scan_direction);
+        }
+        assert!(windowed
+            .source_cells
+            .as_ref()
+            .unwrap()
+            .iter()
+            .all(|cell| cell.row_start >= window.row_start
+                && cell.row_end <= window.row_end
+                && cell.column_start >= window.column_start
+                && cell.column_end <= window.column_end));
+
+        let aggregated =
+            load_map_data_with_window(&file, "/data", &shape, &geo, Some(0), 0, 1, window).unwrap();
+        assert!(aggregated.sampled);
+        assert!(aggregated.aggregated);
+        assert_eq!(aggregated.points.len(), 1);
+        let expected = (1..=rows * columns)
+            .filter(|index| {
+                let row = (index - 1) / columns;
+                let column = (index - 1) % columns;
+                row >= window.row_start
+                    && row < window.row_end
+                    && column >= window.column_start
+                    && column < window.column_end
+            })
+            .map(|value| value as f64)
+            .sum::<f64>()
+            / window.cells() as f64;
+        assert_eq!(aggregated.points[0].value, expected);
+        assert_eq!(
+            aggregated.source_cells.as_ref().unwrap()[0],
+            window,
+            "aggregated source cell must use absolute source coordinates"
+        );
+
+        let plane = read_map_radiance_plane(&file, "/data", &shape, Some(0), 0).unwrap();
+        let cached = load_map_data_with_window_and_radiance(
+            &file,
+            "/data",
+            &shape,
+            &geo,
+            Some(0),
+            0,
+            1,
+            window,
+            &plane,
+        )
+        .unwrap();
+        assert!(cached.aggregated);
+        assert_eq!(cached.points.len(), 1);
+        assert_eq!(cached.points[0].value, expected);
+        assert_eq!(cached.source_cells.as_ref().unwrap()[0], window);
+
+        drop(file);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn projected_windowed_rgb_keeps_channels_aligned() {
+        let (rows, columns) = (4, 5);
+        let (path, mut file) = projected_window_fixture(rows, columns);
+        let rgb = file
+            .add_derived_view(h5jive_data::DerivedRecipe::rgb("/data", [0, 1, 0]))
+            .unwrap();
+        let shape = file.dataset_info(&rgb).unwrap().shape;
+        let mut geo = file.geolocation(&rgb).unwrap().unwrap();
+        geo.deduce_bounds = true;
+        let window = MapSourceWindow {
+            row_start: 1,
+            row_end: 3,
+            column_start: 2,
+            column_end: 5,
+        };
+        let map =
+            load_map_data_with_window(&file, &rgb, &shape, &geo, Some(0), 0, 2, window).unwrap();
+        assert!(map.aggregated);
+        assert_eq!(map.points.len(), 2);
+        let samples = map.rgb_samples.unwrap();
+        assert_eq!(samples.values, [[9.0, 109.0, 9.0], [14.0, 114.0, 14.0]]);
+        assert_eq!(samples.missing, [false, false]);
+        assert_eq!(
+            map.source_cells.as_ref().unwrap(),
+            &[
+                MapSourceWindow {
+                    row_start: 1,
+                    row_end: 2,
+                    column_start: 2,
+                    column_end: 5,
+                },
+                MapSourceWindow {
+                    row_start: 2,
+                    row_end: 3,
+                    column_start: 2,
+                    column_end: 5,
+                },
+            ]
+        );
+
+        drop(file);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn geographic_window_reads_absolute_cells_and_aggregates_window_values() {
+        let (rows, columns) = (8, 10);
+        let (path, file) = geographic_window_fixture(rows, columns);
+        let shape = file.dataset_info("/data").unwrap().shape;
+        let geo = file.geolocation("/data").unwrap().unwrap();
+        assert!(geo.latitude_bounds.is_some());
+        assert!(geo.longitude_bounds.is_some());
+
+        let window = MapSourceWindow {
+            row_start: 2,
+            row_end: 6,
+            column_start: 3,
+            column_end: 8,
+        };
+        let native =
+            load_map_data_with_window(&file, "/data", &shape, &geo, Some(0), 0, 100, window)
+                .unwrap();
+        assert_eq!(native.points.len(), window.cells());
+        assert!(!native.sampled);
+        for (point, cell) in native
+            .points
+            .iter()
+            .zip(native.source_cells.as_ref().unwrap())
+        {
+            let row = cell.row_start - window.row_start;
+            let column = cell.column_start - window.column_start;
+            let source_row = window.row_start + row;
+            let source_column = window.column_start + column;
+            assert_eq!(
+                point.value,
+                (source_row * columns + source_column + 1) as f64
+            );
+            assert!(cell.row_end == cell.row_start + 1 && cell.column_end == cell.column_start + 1);
+        }
+
+        let aggregated =
+            load_map_data_with_window(&file, "/data", &shape, &geo, Some(0), 0, 2, window).unwrap();
+        assert!(aggregated.sampled);
+        assert!(aggregated.aggregated);
+        assert_eq!(aggregated.points.len(), 2);
+        let mut values = aggregated
+            .points
+            .iter()
+            .map(|point| point.value)
+            .collect::<Vec<_>>();
+        values.sort_by(f64::total_cmp);
+        // The two display cells group rows 2..4 and 4..6 respectively, each
+        // spanning columns 3..8; a full five-column scanline exceeds budget.
+        assert_eq!(values, [31.0, 51.0]);
+        assert!(aggregated
+            .source_cells
+            .as_ref()
+            .unwrap()
+            .iter()
+            .all(|cell| cell.row_start >= window.row_start
+                && cell.row_end <= window.row_end
+                && cell.column_start >= window.column_start
+                && cell.column_end <= window.column_end));
+
+        let plane = read_map_radiance_plane(&file, "/data", &shape, Some(0), 0).unwrap();
+        let cached = load_map_data_with_window_and_radiance(
+            &file,
+            "/data",
+            &shape,
+            &geo,
+            Some(0),
+            0,
+            2,
+            window,
+            &plane,
+        )
+        .unwrap();
+        let mut cached_values = cached
+            .points
+            .iter()
+            .map(|point| point.value)
+            .collect::<Vec<_>>();
+        cached_values.sort_by(f64::total_cmp);
+        assert_eq!(cached_values, values);
+
+        drop(file);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn geographic_window_small_budget_covers_cells_and_preserves_means() {
+        let (rows, columns) = (100, 1000);
+        let (path, file) = geographic_window_fixture(rows, columns);
+        let shape = file.dataset_info("/data").unwrap().shape;
+        let geo = file.geolocation("/data").unwrap().unwrap();
+        let window = MapSourceWindow {
+            row_start: 2,
+            row_end: 98,
+            column_start: 3,
+            column_end: 999,
+        };
+        for budget in [1, 2, 64] {
+            for preview in [false, true] {
+                let request = MapLoadRequest::new("/data", &shape, &geo, budget)
+                    .time(Some(0))
+                    .window(window)
+                    .preview(preview);
+                let map = crate::core::load_map_data(&file, &request).unwrap();
+                assert!(!map.points.is_empty() && map.points.len() <= budget);
+                assert!(map.sampled && map.aggregated);
+                assert!(map.points.iter().all(|point| point.footprint.is_some()));
+                let cells = map.source_cells.as_ref().unwrap();
+                assert_eq!(
+                    cells.iter().map(|cell| cell.cells()).sum::<usize>(),
+                    window.cells()
+                );
+                for (index, (point, cell)) in map.points.iter().zip(cells).enumerate() {
+                    assert!(window.contains(*cell));
+                    assert!(cells[index + 1..]
+                        .iter()
+                        .all(|other| !cell.intersects(*other)));
+                    if !preview {
+                        let mean_row = (cell.row_start + cell.row_end - 1) as f64 / 2.0;
+                        let mean_column = (cell.column_start + cell.column_end - 1) as f64 / 2.0;
+                        assert_eq!(point.value, mean_row * columns as f64 + mean_column + 1.0);
+                    }
+                }
+            }
+        }
+        drop(file);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn geographic_window_sampled_points_retain_visible_source() {
+        let (rows, columns) = (8, 1000);
+        let (path, file) = geographic_window_fixture(rows, columns);
+        let shape = file.dataset_info("/data").unwrap().shape;
+        let mut geo = file.geolocation("/data").unwrap().unwrap();
+        geo.latitude_bounds = None;
+        geo.longitude_bounds = None;
+        geo.deduce_bounds = false;
+        let overview = load_map_data(&file, "/data", &shape, &geo, Some(0), 0, 32).unwrap();
+        assert!(overview.sampled && !overview.has_footprints);
+        let window =
+            map_visible_source_window(&overview, &shape, [50.0, 10.0, 60.0, 10.7], 2).unwrap();
+        assert_eq!(window, MapSourceWindow::full(rows, columns));
+        let detail = load_map_data_with_window(
+            &file,
+            "/data",
+            &shape,
+            &geo,
+            Some(0),
+            0,
+            rows * columns,
+            window,
+        )
+        .unwrap();
+        assert!(!detail.sampled);
+        for row in 0..rows {
+            for column in 300..=400 {
+                let index = row * columns + column;
+                assert_eq!(detail.points[index].value, (index + 1) as f64);
+                assert_eq!(
+                    detail.source_cells.as_ref().unwrap()[index],
+                    MapSourceWindow {
+                        row_start: row,
+                        row_end: row + 1,
+                        column_start: column,
+                        column_end: column + 1,
+                    }
+                );
+            }
+        }
+        drop(file);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn projected_window_budget_bounds_all_times_without_temporal_averaging() {
+        let (path, file) = projected_window_fixture(4, 5);
+        let shape = file.dataset_info("/data").unwrap().shape;
+        let mut geo = file.geolocation("/data").unwrap().unwrap();
+        geo.deduce_bounds = true;
+        let map = load_map_data(&file, "/data", &shape, &geo, None, 0, 2).unwrap();
+        assert_eq!(map.points.len(), 2);
+        assert!(map.sampled_times && map.sampled && map.aggregated);
+        assert_eq!(
+            map.points
+                .iter()
+                .map(|point| point.value)
+                .collect::<Vec<_>>(),
+            [10.5, 210.5]
+        );
+        let explicit = load_map_data(&file, "/data", &shape, &geo, Some(1), 0, 2).unwrap();
+        assert!(!explicit.sampled_times);
+        assert_eq!(explicit.points.len(), 2);
+        assert!(explicit
+            .points
+            .iter()
+            .all(|point| point.value > 100.0 && point.value < 121.0));
+        assert!(load_map_data(&file, "/data", &shape, &geo, None, 0, 0).is_err());
+        drop(file);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn swath_window_matches_full_loading_and_keeps_bounds_absolute() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/satellite/gome2_band3_20130106_gome.nc");
+        let file = File::open(&path).unwrap();
+        let dataset = "/MODE_NADIR/BAND_3/OBSERVATIONS/radiance";
+        let geo = file
+            .geolocation_with_rules(dataset, &Settings::load().unwrap().dataset_rules)
+            .unwrap()
+            .unwrap();
+        let shape = file.dataset_info(dataset).unwrap().shape;
+        let full = load_map_data(&file, dataset, &shape, &geo, Some(0), 32, 30_000).unwrap();
+        let window = MapSourceWindow {
+            row_start: 100,
+            row_end: 130,
+            column_start: 0,
+            column_end: shape[2],
+        };
+        let windowed =
+            load_map_data_with_window(&file, dataset, &shape, &geo, Some(0), 32, 30_000, window)
+                .unwrap();
+        assert!(!windowed.sampled);
+        let expected = full
+            .points
+            .iter()
+            .zip(full.source_cells.as_ref().unwrap())
+            .filter(|(_, cell)| {
+                cell.row_start >= window.row_start && cell.row_end <= window.row_end
+            })
+            .map(|(point, cell)| (point, cell))
+            .collect::<Vec<_>>();
+        assert_eq!(windowed.points.len(), expected.len());
+        for (point, cell) in windowed
+            .points
+            .iter()
+            .zip(windowed.source_cells.as_ref().unwrap())
+        {
+            let (expected_point, expected_cell) = expected
+                .iter()
+                .find(|(_, source)| **source == *cell)
+                .expect("windowed swath cell exists in the full map");
+            assert_eq!(point.latitude, expected_point.latitude);
+            assert_eq!(point.longitude, expected_point.longitude);
+            assert_eq!(point.value, expected_point.value);
+            assert_eq!(point.footprint, expected_point.footprint);
+            assert_eq!(point.scan_direction, expected_point.scan_direction);
+            assert_eq!(cell.row_start, expected_cell.row_start);
+        }
+        assert!(windowed
+            .source_cells
+            .as_ref()
+            .unwrap()
+            .iter()
+            .all(|cell| cell.row_start >= window.row_start
+                && cell.row_end <= window.row_end
+                && cell.column_start >= window.column_start
+                && cell.column_end <= window.column_end));
+
+        let aggregated =
+            load_map_data_with_window(&file, dataset, &shape, &geo, Some(0), 32, 100, window)
+                .unwrap();
+        assert!(aggregated.sampled);
+        assert!(aggregated.aggregated);
+        assert!(!aggregated.points.is_empty());
+        assert!(aggregated
+            .source_cells
+            .as_ref()
+            .unwrap()
+            .iter()
+            .all(|cell| cell.row_start >= window.row_start
+                && cell.row_end <= window.row_end
+                && cell.column_start >= window.column_start
+                && cell.column_end <= window.column_end));
     }
 
     #[test]

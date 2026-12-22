@@ -252,33 +252,24 @@ impl App {
         let rows = slice.rows(shape);
         let columns = slice.columns(shape);
         let native_cells = rows.saturating_mul(columns);
-        let resolution_limit = ResolutionLimit::fixed(
-            native_cells as u128,
-            self.settings.slice_max_cells_limit,
-            "cells",
-            "2D slice",
+        let slice_ceiling = self.settings.slice_max_cells_limit;
+        let adaptive_budget = self.settings.heatmap_max_cells.min(slice_ceiling);
+        let resolution_mode = self.pane.heatmap.resolution.mode;
+        let preferred_percent = self.pane.heatmap.resolution.percent;
+        let resolution_policy = (
+            resolution_mode,
+            match resolution_mode {
+                ResolutionMode::Adaptive => adaptive_budget,
+                ResolutionMode::Fixed => preferred_percent,
+            },
         );
-        self.pane
-            .heatmap
-            .resolution
-            .apply_fixed_limit(resolution_limit.max_percent);
-        let (resolution_mode, max_cells) = match self.pane.heatmap.resolution.mode {
-            ResolutionMode::Adaptive => (
-                ResolutionMode::Adaptive,
-                self.settings
-                    .heatmap_max_cells
-                    .min(self.settings.slice_max_cells_limit),
-            ),
-            ResolutionMode::Fixed => (
-                ResolutionMode::Fixed,
-                fixed_sample_budget(
-                    native_cells,
-                    self.pane.heatmap.resolution.percent,
-                    self.settings.slice_max_cells_limit,
-                ),
-            ),
-        };
-        let resolution_policy = (resolution_mode, max_cells);
+        let (mut resolution_limit, full_budget) = heatmap_view_resolution(
+            resolution_mode,
+            native_cells,
+            adaptive_budget,
+            preferred_percent,
+            slice_ceiling,
+        );
         if self.pane.heatmap.resolution_applied != Some(resolution_policy) {
             if self.pane.heatmap.resolution_applied.is_some() {
                 self.pane.heatmap.cache = None;
@@ -299,7 +290,7 @@ impl App {
             self.pane.heatmap.resolution_applied = Some(resolution_policy);
         }
         let captured = resolution_captures_pointer(ui, &self.pane.heatmap.resolution);
-        let large_plane = native_cells > max_cells;
+        let large_plane = native_cells > full_budget;
         let log_scale = self.pane.heatmap.log_scale;
         let wants_quartiles = self.pane.heatmap.colorbar.wants_quartiles(&self.settings);
         let quantile_ranges = if wants_quartiles {
@@ -377,14 +368,14 @@ impl App {
             return;
         }
         let colormap = registered_data_colormap(&self.settings, plot_ctx);
-        if native_cells > max_cells {
+        if native_cells > full_budget {
             let grid = heatmap_sample_grid(
                 resolution_mode,
                 rows,
                 columns,
                 [plot_width - 75.0, available[1] - 55.0],
                 self.settings.heatmap_cell_size,
-                max_cells,
+                full_budget,
             );
             self.poll_heatmap_overview(selection, shape, &slice, grid);
         }
@@ -520,8 +511,16 @@ impl App {
                     );
                     let visible_count =
                         (visible[1] - visible[0]).saturating_mul(visible[3] - visible[2]);
-                    if large_plane
-                        && visible_count > max_cells
+                    let (view_limit, view_budget) = heatmap_view_resolution(
+                        resolution_mode,
+                        visible_count,
+                        adaptive_budget,
+                        preferred_percent,
+                        slice_ceiling,
+                    );
+                    resolution_limit = view_limit;
+                    let view_large = visible_count > view_budget;
+                    if view_large
                         && visible != [0, rows, 0, columns]
                         && self.pane.heatmap.overview_cache.is_some()
                     {
@@ -531,7 +530,7 @@ impl App {
                             visible[3] - visible[2],
                             [plot_width - 75.0, available[1] - 55.0],
                             self.settings.heatmap_cell_size,
-                            max_cells,
+                            view_budget,
                         );
                         self.poll_heatmap_view_overview(
                             selection,
@@ -563,8 +562,8 @@ impl App {
                                         .flatten()
                                 });
                     }
-                    if visible_count > 0 && visible_count <= max_cells {
-                        let bounds = heatmap_tile_bounds(rows, columns, visible, max_cells);
+                    if visible_count > 0 && !view_large {
+                        let bounds = heatmap_tile_bounds(rows, columns, visible, view_budget);
                         let key = HeatmapKey {
                             version: self.dataset_version(selection.file),
                             file: selection.file,
@@ -676,7 +675,7 @@ impl App {
                                 );
                             }
                         }
-                    } else if visible_count > max_cells {
+                    } else if view_large {
                         match overview_for_visible(
                             &self.pane.heatmap.view_overview_cache,
                             &self.pane.heatmap.overview_cache,
@@ -860,44 +859,27 @@ impl App {
                             &slice,
                             visible,
                         );
-                        let (status, detail) =
-                            if visible_count > max_cells {
-                                overview.map_or(("Loading", "2D overview".to_owned()), |image| {
-                                    (
-                                        "Overview",
-                                        format!("{} × {} samples", image.grid[1], image.grid[0]),
-                                    )
+                        let native_ready = !view_large && {
+                            let bounds = heatmap_tile_bounds(rows, columns, visible, view_budget);
+                            self.pane
+                                .heatmap
+                                .cache
+                                .as_ref()
+                                .is_some_and(|(cached, result)| {
+                                    cached.version == self.dataset_version(selection.file)
+                                        && cached.file == selection.file
+                                        && cached.path == selection.path
+                                        && cached.slice == slice
+                                        && cached.bounds == bounds
+                                        && result.is_ok()
                                 })
-                            } else {
-                                let bounds = heatmap_tile_bounds(rows, columns, visible, max_cells);
-                                let native_ready = self.pane.heatmap.cache.as_ref().is_some_and(
-                                    |(cached, result)| {
-                                        cached.version == self.dataset_version(selection.file)
-                                            && cached.file == selection.file
-                                            && cached.path == selection.path
-                                            && cached.slice == slice
-                                            && cached.bounds == bounds
-                                            && result.is_ok()
-                                    },
-                                );
-                                if native_ready {
-                                    (
-                                        "Native",
-                                        format!(
-                                            "{} × {} cells",
-                                            visible[3] - visible[2],
-                                            visible[1] - visible[0]
-                                        ),
-                                    )
-                                } else if let Some(image) = overview {
-                                    (
-                                        "Refining",
-                                        format!("{} × {} samples", image.grid[1], image.grid[0]),
-                                    )
-                                } else {
-                                    ("Loading", "native detail".to_owned())
-                                }
-                            };
+                        };
+                        let (status, detail) = heatmap_resolution_status(
+                            view_large,
+                            visible,
+                            overview.map(|image| image.grid),
+                            native_ready,
+                        );
                         render_badge = Some((status, detail, figure_min, figure_max));
                     }
 

@@ -3,26 +3,39 @@ use super::*;
 pub(super) const RESOLUTION_MODE_LABELS: [&str; 2] = ["Adaptive", "Fixed"];
 pub(super) const RESOLUTION_MODE_TIPS: [&str; 2] = [
     "Adaptive resolution follows zoom and uses coarse overview data while detailed data loads.",
-    "Fixed resolution uses a chosen percentage of the full native resolution at every zoom level.",
+    "Fixed resolution uses a chosen percentage of native resolution; the percentage stays fixed as you zoom.",
 ];
 const RESOLUTION_PERCENT_LABEL: &str = "Percentage of native resolution";
 const RESOLUTION_PANEL_PADDING: f32 = 10.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ResolutionCapScope {
+    None,
+    CompiledCeiling,
+    CurrentView,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ResolutionLimit {
+    /// Highest preferred percentage the slider may commit.
     pub(super) max_percent: usize,
+    /// Highest percentage the current view can actually honor.
+    effective_max_percent: usize,
     cap: usize,
     unit: &'static str,
     ceiling: &'static str,
+    scope: ResolutionCapScope,
 }
 
 impl ResolutionLimit {
     pub(super) fn unlimited() -> Self {
         Self {
             max_percent: 100,
+            effective_max_percent: 100,
             cap: 0,
             unit: "",
             ceiling: "",
+            scope: ResolutionCapScope::None,
         }
     }
 
@@ -32,27 +45,99 @@ impl ResolutionLimit {
         unit: &'static str,
         ceiling: &'static str,
     ) -> Self {
+        let max_percent = fixed_percent_limit(native, limit);
         Self {
-            max_percent: fixed_percent_limit(native, limit),
+            max_percent,
+            effective_max_percent: max_percent,
             cap: limit,
             unit,
             ceiling,
+            scope: if max_percent < 100 {
+                ResolutionCapScope::CompiledCeiling
+            } else {
+                ResolutionCapScope::None
+            },
         }
     }
 
-    fn cap_note(self) -> Option<String> {
-        if self.max_percent >= 100 {
+    /// A limit whose preferred percentage is retained across temporary view caps.
+    pub(super) fn viewport(
+        visible_native: u128,
+        render_limit: usize,
+        screen_limit: usize,
+        unit: &'static str,
+        ceiling: &'static str,
+    ) -> Self {
+        let limit = render_limit.min(screen_limit);
+        let effective_max_percent = fixed_percent_limit(visible_native, limit);
+        Self {
+            max_percent: 100,
+            effective_max_percent,
+            cap: limit,
+            unit,
+            ceiling,
+            scope: if effective_max_percent < 100 {
+                ResolutionCapScope::CurrentView
+            } else {
+                ResolutionCapScope::None
+            },
+        }
+    }
+
+    pub(super) fn cap(self) -> usize {
+        self.cap
+    }
+
+    pub(super) fn effective_percent(self, preferred: usize) -> usize {
+        if preferred == 0 || self.effective_max_percent == 0 {
+            return 0;
+        }
+        preferred.min(self.effective_max_percent).min(100)
+    }
+
+    fn cap_note(self, state: &ResolutionState) -> Option<String> {
+        if self.effective_max_percent >= 100 {
             return None;
         }
-        let cap = if self.max_percent == 0 {
+        let cap = if self.effective_max_percent == 0 {
             "below 1%".to_owned()
         } else {
-            format!("at {}%", self.max_percent)
+            format!("at {}%", self.effective_max_percent)
         };
-        Some(format!(
-            "Capped {cap} ({} {}). Lift the compiled {} ceiling to allow 100%.",
-            self.cap, self.unit, self.ceiling,
-        ))
+        match self.scope {
+            ResolutionCapScope::None => None,
+            ResolutionCapScope::CompiledCeiling => Some(format!(
+                "Capped {cap} ({} {}). Lift the compiled {} ceiling to allow 100%.",
+                self.cap, self.unit, self.ceiling,
+            )),
+            ResolutionCapScope::CurrentView if state.mode == ResolutionMode::Fixed => {
+                let preferred = state.percent;
+                let effective = self.effective_percent(preferred);
+                if effective >= preferred {
+                    return None;
+                }
+                let effective_label = if effective == 0 {
+                    "below 1%".to_owned()
+                } else {
+                    format!("{}%", effective)
+                };
+                Some(format!(
+                    "Capped at {effective_label} for this view (at most {} {}). Preferred {}% is kept and restores when the view allows it.",
+                    self.cap, self.unit, preferred,
+                ))
+            }
+            ResolutionCapScope::CurrentView => {
+                let limit = if self.effective_max_percent == 0 {
+                    "below 1%".to_owned()
+                } else {
+                    format!("{}%", self.effective_max_percent)
+                };
+                Some(format!(
+                    "This view supports up to {limit} in Fixed mode (at most {} {}).",
+                    self.cap, self.unit,
+                ))
+            }
+        }
     }
 }
 
@@ -65,6 +150,7 @@ pub(super) struct ResolutionState {
     pub(super) panel_rect: Option<[f32; 4]>,
     pub(super) slider_draft: usize,
     pub(super) slider_active: bool,
+    slider_dirty: bool,
 }
 
 impl Default for ResolutionState {
@@ -84,25 +170,32 @@ impl ResolutionState {
             panel_rect: None,
             slider_draft: percent,
             slider_active: false,
+            slider_dirty: false,
         }
     }
 
-    pub(super) fn summary(&self) -> String {
+    pub(super) fn summary(&self, limit: ResolutionLimit) -> String {
         match self.mode {
             ResolutionMode::Adaptive => "Adaptive".to_owned(),
-            ResolutionMode::Fixed if self.percent == 0 => "Fixed <1%".to_owned(),
-            ResolutionMode::Fixed => format!("Fixed {}%", self.percent),
-        }
-    }
-
-    pub(super) fn apply_fixed_limit(&mut self, max_percent: usize) {
-        let max_percent = max_percent.min(100);
-        if max_percent == 0 {
-            self.percent = 0;
-            self.slider_draft = 0;
-        } else {
-            self.percent = self.percent.clamp(1, max_percent);
-            self.slider_draft = self.slider_draft.clamp(1, max_percent);
+            ResolutionMode::Fixed => {
+                let effective = limit.effective_percent(self.percent);
+                let label = |percent: usize| {
+                    if percent == 0 {
+                        "<1%".to_owned()
+                    } else {
+                        format!("{percent}%")
+                    }
+                };
+                if effective == self.percent {
+                    format!("Fixed {}", label(self.percent))
+                } else {
+                    format!(
+                        "Fixed {} (requested {})",
+                        label(effective),
+                        label(self.percent)
+                    )
+                }
+            }
         }
     }
 
@@ -111,6 +204,7 @@ impl ResolutionState {
         self.badge_rect = None;
         self.panel_rect = None;
         self.slider_active = false;
+        self.slider_dirty = false;
     }
 }
 
@@ -192,11 +286,10 @@ pub(super) fn draw_resolution_control(
         state.reset_rects();
         return false;
     }
-    state.apply_fixed_limit(limit.max_percent);
     let figure_width = figure_max[0] - figure_min[0];
     let figure_height = figure_max[1] - figure_min[1];
-    let summary = state.summary();
-    let cap_note = limit.cap_note();
+    let summary = state.summary(limit);
+    let cap_note = limit.cap_note(state);
     let status_size = ui.calc_text_size(status);
     let detail_size = ui.calc_text_size(detail);
     let summary_size = ui.calc_text_size(&summary);
@@ -322,10 +415,14 @@ pub(super) fn draw_resolution_control(
         );
         if limit.max_percent == 0 {
             draw.add_text([panel_left + panel_padding, slider_y], palette.muted, "<1%");
-            state.slider_draft = 0;
             state.slider_active = false;
+            state.slider_dirty = false;
         } else {
             let max_percent = limit.max_percent as i32;
+            if !state.slider_active {
+                state.slider_draft = state.percent.clamp(1, limit.max_percent);
+                state.slider_dirty = false;
+            }
             let mut value = state.slider_draft.clamp(1, limit.max_percent) as i32;
             let slider_modified = {
                 let _disabled = ui.begin_disabled_with_cond(state.mode == ResolutionMode::Adaptive);
@@ -339,8 +436,8 @@ pub(super) fn draw_resolution_control(
             item_tip(
                 ui,
                 tutorial_tips,
-                "Percentage of the full native resolution used by Fixed mode. Higher values load more detail and may take longer.",
-                "Drag to choose a percentage of full native resolution; changes apply when released.",
+                "Percentage of native resolution used by Fixed mode. Higher values load more detail and may take longer.",
+                "Drag to choose a percentage of native resolution; changes apply when released.",
             );
             let active = ui.is_item_active();
             let deactivated = ui.is_item_deactivated() || ui.is_item_deactivated_after_edit();
@@ -348,19 +445,23 @@ pub(super) fn draw_resolution_control(
                 if active || slider_modified {
                     state.slider_draft = value.clamp(1, max_percent) as usize;
                     state.slider_active = true;
+                    state.slider_dirty |= slider_modified;
                 }
                 if deactivated || (state.slider_active && !active) {
                     let committed = value.clamp(1, max_percent) as usize;
                     state.slider_draft = committed;
                     state.slider_active = false;
-                    if committed != state.percent {
+                    if state.slider_dirty && committed != state.percent {
                         state.percent = committed;
                         changed = true;
                     }
+                    state.slider_dirty = false;
+                    state.slider_draft = state.percent.clamp(1, limit.max_percent);
                 }
             } else {
                 state.slider_draft = state.percent.clamp(1, limit.max_percent);
                 state.slider_active = false;
+                state.slider_dirty = false;
             }
         }
         let mut note_y = slider_y + slider_height + note_top_gap;
@@ -409,29 +510,50 @@ mod tests {
     fn fixed_limit_reports_maximum_and_ceiling_note() {
         let limit = ResolutionLimit::fixed(5_000_000, 2_000_000, "voxels", "3D volume");
         assert_eq!(limit.max_percent, 40);
+        let mut state = ResolutionState::new(ResolutionMode::Fixed, 100);
         assert_eq!(
-            limit.cap_note().unwrap(),
+            limit.cap_note(&state).unwrap(),
             "Capped at 40% (2000000 voxels). Lift the compiled 3D volume ceiling to allow 100%."
         );
         let below_one = ResolutionLimit::fixed(500_000_000, 2_000_000, "voxels", "3D volume");
         assert_eq!(below_one.max_percent, 0);
         assert_eq!(
-            below_one.cap_note().unwrap(),
+            below_one.cap_note(&state).unwrap(),
             "Capped below 1% (2000000 voxels). Lift the compiled 3D volume ceiling to allow 100%."
         );
-        assert!(ResolutionLimit::unlimited().cap_note().is_none());
+        assert!(ResolutionLimit::unlimited().cap_note(&state).is_none());
+        state.mode = ResolutionMode::Adaptive;
+        assert!(ResolutionLimit::unlimited().cap_note(&state).is_none());
     }
 
     #[test]
-    fn fixed_percent_is_clamped_to_the_available_limit() {
-        let mut state = ResolutionState::new(ResolutionMode::Fixed, 100);
-        state.apply_fixed_limit(40);
-        assert_eq!(state.percent, 40);
-        assert_eq!(state.summary(), "Fixed 40%");
-        state.apply_fixed_limit(0);
-        assert_eq!(state.percent, 0);
-        assert_eq!(state.summary(), "Fixed <1%");
-        state.apply_fixed_limit(100);
-        assert_eq!(state.percent, 1);
+    fn temporary_view_cap_keeps_the_preferred_percent() {
+        let state = ResolutionState::new(ResolutionMode::Fixed, 100);
+        let view_cap =
+            ResolutionLimit::viewport(1_500_000, 1_000_000, 1_000_000, "points", "map render");
+        assert_eq!(view_cap.max_percent, 100);
+        assert_eq!(view_cap.effective_percent(state.percent), 66);
+        assert_eq!(state.percent, 100);
+        assert_eq!(state.summary(view_cap), "Fixed 66% (requested 100%)");
+        assert_eq!(
+            view_cap.cap_note(&state).unwrap(),
+            "Capped at 66% for this view (at most 1000000 points). Preferred 100% is kept and restores when the view allows it."
+        );
+        let zoomed_in =
+            ResolutionLimit::viewport(400_000, 1_000_000, 1_000_000, "points", "map render");
+        assert_eq!(zoomed_in.effective_percent(state.percent), 100);
+        assert_eq!(state.percent, 100);
+        assert_eq!(state.summary(zoomed_in), "Fixed 100%");
+        assert!(zoomed_in.cap_note(&state).is_none());
+        assert_eq!(state.percent, 100);
+
+        let screen_cap =
+            ResolutionLimit::viewport(1_500_000, 1_000_000, 90_000, "points", "map render");
+        assert_eq!(screen_cap.effective_percent(100), 6);
+        assert_eq!(screen_cap.cap(), 90_000);
+        assert_eq!(
+            screen_cap.cap_note(&state).unwrap(),
+            "Capped at 6% for this view (at most 90000 points). Preferred 100% is kept and restores when the view allows it."
+        );
     }
 }
