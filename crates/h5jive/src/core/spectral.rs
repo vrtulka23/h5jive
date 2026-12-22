@@ -1,7 +1,13 @@
 //! Bounded, collocated channel reads for virtual RGB views.
 use super::*;
 use h5jive_data::{AttributeValue, DerivedRecipe};
+use std::sync::{Arc, Mutex, PoisonError};
 
+pub(crate) type RgbLimits = [(f64, f64); 3];
+
+const RGB_STRETCH_CACHE_ENTRIES: usize = 4;
+
+#[derive(Clone)]
 pub(crate) struct RgbSamples {
     pub(crate) bounds: [usize; 4],
     pub(crate) grid: [usize; 2],
@@ -93,6 +99,185 @@ pub(crate) fn load_rgb_samples(
     })
 }
 
+pub(crate) fn validate_rgb_display(display: RgbDisplay) -> Result<(), String> {
+    let percentiles_valid = (0.0..=100.0).contains(&display.lower_percentile)
+        && (0.0..=100.0).contains(&display.upper_percentile)
+        && display.lower_percentile < display.upper_percentile;
+    let fixed_valid = display.fixed_lower.is_finite()
+        && display.fixed_upper.is_finite()
+        && display.fixed_lower < display.fixed_upper;
+    let gamma_valid = display.gamma.is_finite() && (0.1..=5.0).contains(&display.gamma);
+    if percentiles_valid && fixed_valid && gamma_valid {
+        Ok(())
+    } else {
+        Err("Invalid RGB display settings".into())
+    }
+}
+
+pub(crate) fn rgb_channel_limits(
+    samples: &RgbSamples,
+    display: RgbDisplay,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<RgbLimits, String> {
+    match display.stretch {
+        RgbStretch::Fixed => Ok([(display.fixed_lower, display.fixed_upper); 3]),
+        RgbStretch::PerChannelPercentile => {
+            let mut limits = [(0.0, 0.0); 3];
+            let mut valid = Vec::new();
+            for channel in 0..3 {
+                if cancelled() {
+                    return Err("RGB rendering cancelled".into());
+                }
+                valid.clear();
+                for (values, missing) in samples.values.iter().zip(&samples.missing) {
+                    if !*missing {
+                        valid.push(values[channel]);
+                    }
+                }
+                valid.sort_unstable_by(f64::total_cmp);
+                limits[channel] = (
+                    rgb_quantile(&valid, display.lower_percentile),
+                    rgb_quantile(&valid, display.upper_percentile),
+                );
+            }
+            Ok(limits)
+        }
+        RgbStretch::SharedPercentile => {
+            let mut valid = Vec::with_capacity(samples.values.len() * 3);
+            for (index, (values, missing)) in
+                samples.values.iter().zip(&samples.missing).enumerate()
+            {
+                if index % 65536 == 0 && cancelled() {
+                    return Err("RGB rendering cancelled".into());
+                }
+                if !*missing {
+                    valid.extend_from_slice(values);
+                }
+            }
+            valid.sort_unstable_by(f64::total_cmp);
+            let range = (
+                rgb_quantile(&valid, display.lower_percentile),
+                rgb_quantile(&valid, display.upper_percentile),
+            );
+            Ok([range; 3])
+        }
+    }
+}
+
+fn rgb_quantile(sorted: &[f64], percent: f64) -> f64 {
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    let position = (sorted.len() - 1) as f64 * percent / 100.0;
+    let first = position.floor() as usize;
+    let last = position.ceil() as usize;
+    sorted[first] * (1.0 - position.fract()) + sorted[last] * position.fract()
+}
+
+pub(crate) fn load_rgb_stretch_samples(
+    file: &File,
+    path: &str,
+    max_cells: usize,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<RgbSamples, String> {
+    if cancelled() {
+        return Err("RGB stretch loading cancelled".into());
+    }
+    let shape = file.dataset_info(path).map_err(|e| e.to_string())?.shape;
+    if shape.len() != 3 || shape[0] != 3 {
+        return Err("RGB requires a three-channel recipe".into());
+    }
+    let grid = fixed_sample_grid(shape[1], shape[2], max_cells);
+    if grid.contains(&0) {
+        return Err("RGB stretch sample budget is zero".into());
+    }
+    load_rgb_samples(
+        file,
+        path,
+        [0, shape[1], 0, shape[2]],
+        grid,
+        max_cells,
+        cancelled,
+    )
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct RgbStretchSampleKey {
+    pub(crate) file: usize,
+    pub(crate) version: DatasetVersion,
+    pub(crate) path: String,
+    pub(crate) max_cells: usize,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct RgbStretchSampleCache {
+    entries: Arc<Mutex<Vec<(RgbStretchSampleKey, Arc<RgbSamples>)>>>,
+}
+
+impl RgbStretchSampleCache {
+    pub(crate) fn get(&self, key: &RgbStretchSampleKey) -> Option<Arc<RgbSamples>> {
+        let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        entries
+            .iter()
+            .find(|(cached, _)| cached == key)
+            .map(|(_, samples)| Arc::clone(samples))
+    }
+
+    pub(crate) fn insert(&self, key: RgbStretchSampleKey, samples: Arc<RgbSamples>) {
+        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, cached)) = entries.iter_mut().find(|(cached, _)| cached == &key) {
+            *cached = samples;
+            return;
+        }
+        while entries.len() >= RGB_STRETCH_CACHE_ENTRIES {
+            entries.remove(0);
+        }
+        entries.push((key, samples));
+    }
+
+    pub(crate) fn clear(&self) {
+        self.entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.entries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+    }
+}
+
+pub(crate) fn rgb_stretch_limits(
+    file: &File,
+    display: RgbDisplay,
+    key: RgbStretchSampleKey,
+    cache: &RgbStretchSampleCache,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<RgbLimits, String> {
+    validate_rgb_display(display)?;
+    if display.stretch == RgbStretch::Fixed {
+        return Ok([(display.fixed_lower, display.fixed_upper); 3]);
+    }
+    let samples = match cache.get(&key) {
+        Some(samples) => samples,
+        None => {
+            let samples = Arc::new(load_rgb_stretch_samples(
+                file,
+                &key.path,
+                key.max_cells,
+                cancelled,
+            )?);
+            cache.insert(key, Arc::clone(&samples));
+            samples
+        }
+    };
+    rgb_channel_limits(&samples, display, cancelled)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,6 +335,59 @@ mod tests {
         assert_eq!(samples.missing, [false, true, false, true]);
         assert_eq!(samples.values[3], [-999.0; 3]);
         assert!(load_map_data_with_cancel(&file, &request, &|| true).is_err());
+        drop(file);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn derived_rgb_map_aggregates_across_chunk_boundaries() {
+        let dir =
+            std::env::temp_dir().join(format!("h5jive-derived-rgb-chunks-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("chunks.bsq");
+        std::fs::write(
+            dir.join("chunks.hdr"),
+            "ENVI\nsamples = 2\nlines = 600\nbands = 3\ndata type = 2\ninterleave = bsq\nbyte order = 0\nmap info = {Geographic Lat/Lon, 1, 1, 10, 45, 0.001, 0.001, WGS-84, units=Degrees}\n",
+        )
+        .unwrap();
+        let mut bytes = Vec::with_capacity(600 * 2 * 3 * 2);
+        for band in 0..3_i16 {
+            for row in 0..600_i16 {
+                for column in 0..2_i16 {
+                    let value = band * 10_000 + row * 2 + column + 1;
+                    bytes.extend_from_slice(&value.to_le_bytes());
+                }
+            }
+        }
+        std::fs::write(&path, bytes).unwrap();
+        let mut file = File::open(&path).unwrap();
+        let rgb = file
+            .add_derived_view(DerivedRecipe::rgb("/chunks/data", [0, 1, 2]))
+            .unwrap();
+        let geo = file.geolocation(&rgb).unwrap().unwrap();
+        let shape = file.dataset_info(&rgb).unwrap().shape;
+        let request = MapLoadRequest::new(&rgb, &shape[1..], &geo, 4);
+        let mapped = load_map_data_with_cancel(&file, &request, &|| false).unwrap();
+        assert!(mapped.aggregated);
+        assert_eq!(
+            mapped
+                .points
+                .iter()
+                .map(|point| point.value)
+                .collect::<Vec<_>>(),
+            [300.0, 301.0, 900.0, 901.0]
+        );
+        let samples = mapped.rgb_samples.unwrap();
+        assert_eq!(
+            samples.values,
+            [
+                [300.0, 10_300.0, 20_300.0],
+                [301.0, 10_301.0, 20_301.0],
+                [900.0, 10_900.0, 20_900.0],
+                [901.0, 10_901.0, 20_901.0],
+            ]
+        );
+        assert_eq!(samples.missing, [false; 4]);
         drop(file);
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -274,6 +512,89 @@ mod tests {
         assert_eq!(display.stretch, RgbStretch::Fixed);
         assert_eq!(display.fixed_lower, 0.0);
         assert_eq!(display.fixed_upper, 1.0);
+        drop(file);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn rgb_stretch_limits_sample_the_whole_dataset_and_reuse_the_cache() {
+        let directory =
+            std::env::temp_dir().join(format!("h5jive-rgb-stretch-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("stretch.h5");
+        {
+            let file = hdf5_metno::File::create(&path).unwrap();
+            let row = [10.0_f32, 10.0, 200.0, 200.0];
+            let values: Vec<f32> = row.iter().chain(&row).copied().collect();
+            let mut data = Vec::new();
+            for _ in 0..3 {
+                data.extend_from_slice(&values);
+            }
+            file.new_dataset::<f32>()
+                .shape([3, 2, 4])
+                .create("cube")
+                .unwrap()
+                .write_raw(&data)
+                .unwrap();
+        }
+        let mut file = File::open(&path).unwrap();
+        let rgb = file
+            .add_derived_view(DerivedRecipe::rgb("/cube", [0, 1, 2]))
+            .unwrap();
+        let display = RgbDisplay {
+            stretch: RgbStretch::SharedPercentile,
+            lower_percentile: 2.0,
+            upper_percentile: 98.0,
+            fixed_lower: 0.0,
+            fixed_upper: 1.0,
+            transfer: RgbTransfer::Srgb,
+            gamma: 2.2,
+        };
+        let cache = RgbStretchSampleCache::default();
+        let key = RgbStretchSampleKey {
+            file: 0,
+            version: DatasetVersion::default(),
+            path: rgb.clone(),
+            max_cells: 64,
+        };
+        let limits = rgb_stretch_limits(&file, display, key.clone(), &cache, &|| false).unwrap();
+        assert_eq!(limits, [(10.0, 200.0); 3]);
+        assert_eq!(cache.len(), 1);
+        let cached = rgb_stretch_limits(&file, display, key, &cache, &|| false).unwrap();
+        assert_eq!(cached, limits);
+        assert_eq!(cache.len(), 1);
+
+        let fixed = RgbDisplay {
+            stretch: RgbStretch::Fixed,
+            ..display
+        };
+        let fixed_limits = rgb_stretch_limits(
+            &file,
+            fixed,
+            RgbStretchSampleKey {
+                file: 0,
+                version: DatasetVersion::default(),
+                path: rgb,
+                max_cells: 64,
+            },
+            &RgbStretchSampleCache::default(),
+            &|| true,
+        )
+        .unwrap();
+        assert_eq!(fixed_limits, [(0.0, 1.0); 3]);
+        assert!(rgb_stretch_limits(
+            &file,
+            display,
+            RgbStretchSampleKey {
+                file: 0,
+                version: DatasetVersion::default(),
+                path: "/@h5jive/rgb/cube/0%2C1%2C2".into(),
+                max_cells: 64,
+            },
+            &RgbStretchSampleCache::default(),
+            &|| true,
+        )
+        .is_err());
         drop(file);
         std::fs::remove_dir_all(directory).unwrap();
     }

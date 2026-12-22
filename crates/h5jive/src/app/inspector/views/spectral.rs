@@ -1,7 +1,7 @@
 use super::super::*;
 use crate::app::view_gpu::{ViewGpu, ViewTexture};
 use crate::rendering::{
-    rgb::render_rgb,
+    rgb::render_rgb_with_limits,
     textures::{upload_rgba_texture, RegisteredTexture, RgbaTextureUpload},
 };
 use dear_app::imgui::MouseButton;
@@ -627,6 +627,14 @@ impl App {
         let file_path = self.session.file_paths[selection.file].clone();
         let path = selection.path.clone();
         let preference = self.settings.spectral.rgb_display();
+        let stretch_budget = self.settings.spectral.stretch_sample_values;
+        let stretch_key = RgbStretchSampleKey {
+            file: selection.file,
+            version: self.dataset_version(selection.file),
+            path: path.clone(),
+            max_cells: stretch_budget,
+        };
+        let stretch_cache = self.dataset.rgb_stretch_cache.clone();
         self.pane.spectral.job.start(key, move |cancelled| {
             if cancelled() {
                 return Err("RGB loading cancelled".into());
@@ -634,7 +642,15 @@ impl App {
             let file = open_dataset_reader(&file_path)?;
             let display = resolve_rgb_display(&file, &path, preference);
             let samples = load_rgb_samples(&file, &path, visible, grid, max_cells, cancelled)?;
-            let rgba = render_rgb(&samples, display, fill, cancelled)?;
+            if display.stretch != RgbStretch::Fixed
+                && visible == [0, rows, 0, columns]
+                && grid == fixed_sample_grid(rows, columns, stretch_budget)
+            {
+                stretch_cache.insert(stretch_key.clone(), Arc::new(samples.clone()));
+            }
+            let limits =
+                rgb_stretch_limits(&file, display, stretch_key, &stretch_cache, cancelled)?;
+            let rgba = render_rgb_with_limits(&samples, display, limits, fill, cancelled)?;
             Ok(RgbImage { samples, rgba })
         });
     }
@@ -1061,6 +1077,178 @@ mod tests {
             .clone();
         assert_eq!(reload_key.bounds, zoomed_bounds);
         assert_ne!(reload_key.bounds, initial_key.bounds);
+
+        drop(app);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn virtual_rgb_zoom_keeps_whole_dataset_stretch_limits() {
+        let dir = std::env::temp_dir().join(format!(
+            "h5jive-rgb-stable-stretch-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("scene.bsq");
+        let (rows, columns, bands) = (20, 40, 3);
+        std::fs::write(
+            dir.join("scene.hdr"),
+            "ENVI\nsamples = 40\nlines = 20\nbands = 3\ndata type = 4\nwavelength = {665, 560, 490}\nwavelength units = nm\n",
+        )
+        .unwrap();
+        let mut values = Vec::with_capacity(rows * columns * bands);
+        for _band in 0..bands {
+            for _row in 0..rows {
+                for column in 0..columns {
+                    values.push(if column < columns / 2 {
+                        10.0_f32
+                    } else {
+                        200.0_f32
+                    });
+                }
+            }
+        }
+        std::fs::write(
+            &path,
+            values
+                .into_iter()
+                .flat_map(f32::to_le_bytes)
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
+
+        let mut settings = Settings::for_screenshot("").unwrap();
+        settings.heatmap_max_cells = 65_536;
+        let file = File::open_with_options(
+            &path,
+            OpenOptions {
+                spectral: settings.spectral.options(),
+                ..OpenOptions::default()
+            },
+        )
+        .unwrap();
+        let rgb = file
+            .derived_views()
+            .into_iter()
+            .find(|recipe| recipe.label().starts_with("True Color"))
+            .unwrap();
+        let selection = Selection {
+            file: 0,
+            path: rgb.path(),
+        };
+        let mut app = App {
+            session: SessionState::new(
+                vec![file],
+                &[(path.clone(), None)],
+                Some(selection.clone()),
+            ),
+            workspace: WorkspaceState::new(&settings),
+            dataset: DatasetState::new(),
+            metadata: MetadataState::default(),
+            pane: PaneState::new(&settings, ViewMode::Slice2d),
+            resource_monitor: ResourceMonitor::new(),
+            gpu_initialized: Arc::new(AtomicBool::new(false)),
+            wayland_session: false,
+            forwarded_x11: false,
+            display_backend: None,
+            settings,
+        };
+        let mut context = dear_app::imgui::Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([1200.0, 900.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let plot_context = PlotContext::create(&context);
+
+        let mut initial_key = None;
+        for _ in 0..500 {
+            draw_rgb_test_frame(&mut app, &mut context, &plot_context);
+            if let Some((key, result)) = app
+                .pane
+                .spectral
+                .job
+                .poll("RGB stable stretch worker stopped")
+            {
+                app.pane.spectral.cache = Some((key.clone(), result));
+                if key.bounds == [0, rows, 0, columns] {
+                    initial_key = Some(key);
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let initial_key = initial_key.expect("initial RGB load did not complete");
+        assert_eq!(initial_key.bounds, [0, rows, 0, columns]);
+        let (_, Ok(initial)) = app.pane.spectral.cache.as_ref().unwrap() else {
+            panic!("initial RGB image failed");
+        };
+        assert_eq!(initial.samples.grid, [rows, columns]);
+        assert_eq!(
+            &initial.rgba[..4],
+            &[0, 0, 0, 255],
+            "dark half maps to black"
+        );
+        let bright_index = 5 * columns + columns / 2 + 10;
+        assert_eq!(
+            &initial.rgba[bright_index * 4..bright_index * 4 + 4],
+            &[255, 255, 255, 255],
+            "bright half maps to white"
+        );
+        assert_eq!(app.dataset.rgb_stretch_cache.len(), 1);
+
+        app.pane.spectral.nav_override = Some([0.0, columns as f64 / 2.0, 0.0, rows as f64]);
+        draw_rgb_test_frame(&mut app, &mut context, &plot_context);
+        std::thread::sleep(REFINEMENT_IDLE + Duration::from_millis(30));
+        context.io_mut().add_mouse_wheel_event([0.0, 0.0]);
+        draw_rgb_test_frame(&mut app, &mut context, &plot_context);
+        let zoom_key = app
+            .pane
+            .spectral
+            .job
+            .key()
+            .expect("settled zoom starts one RGB reload")
+            .clone();
+        assert_eq!(zoom_key.bounds, [0, rows, 0, columns / 2]);
+
+        let mut zoomed_key = None;
+        for _ in 0..500 {
+            draw_rgb_test_frame(&mut app, &mut context, &plot_context);
+            if let Some((key, result)) = app
+                .pane
+                .spectral
+                .job
+                .poll("RGB stable stretch worker stopped")
+            {
+                app.pane.spectral.cache = Some((key.clone(), result));
+                if key.bounds == [0, rows, 0, columns / 2] {
+                    zoomed_key = Some(key);
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let zoomed_key = zoomed_key.expect("zoomed RGB load did not complete");
+        let (cached_key, Ok(zoomed)) = app.pane.spectral.cache.as_ref().unwrap() else {
+            panic!("zoomed RGB image failed");
+        };
+        assert_eq!(cached_key, &zoomed_key);
+        assert_eq!(zoomed.samples.grid, [rows, columns / 2]);
+        assert!(
+            zoomed
+                .rgba
+                .chunks_exact(4)
+                .all(|pixel| pixel == [0, 0, 0, 255]),
+            "zooming into the dark half must keep the whole-dataset stretch instead of brightening it"
+        );
+        assert_eq!(app.dataset.rgb_stretch_cache.len(), 1);
 
         drop(app);
         std::fs::remove_dir_all(dir).unwrap();

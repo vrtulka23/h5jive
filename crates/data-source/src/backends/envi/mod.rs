@@ -414,6 +414,22 @@ impl EnviRaster {
         self.read_data_region(start, count)
     }
 
+    pub(crate) fn read_geographic_pair(
+        &self,
+        latitude_path: &str,
+        longitude_path: &str,
+        start: &[usize],
+        count: &[usize],
+    ) -> Option<Result<(Region, Region), DataError>> {
+        self.catalog().read_geographic_pair_region(
+            latitude_path,
+            longitude_path,
+            start,
+            count,
+            |line, sample, corner| self.coordinate_at(line, sample, corner),
+        )
+    }
+
     fn read_data_region(&self, start: &[usize], count: &[usize]) -> Result<Region, DataError> {
         let shape = self.shape();
         if start.len() != shape.len() || count.len() != shape.len() {

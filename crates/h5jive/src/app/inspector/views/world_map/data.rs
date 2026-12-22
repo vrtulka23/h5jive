@@ -745,7 +745,7 @@ mod tests {
                 .unwrap();
         }
 
-        let file = File::open(&path).unwrap();
+        let mut file = File::open(&path).unwrap();
         let mut geo = file
             .geolocation("/reflectance")
             .unwrap()
@@ -787,6 +787,23 @@ mod tests {
             .points
             .iter()
             .all(|point| point.footprint.is_some()));
+
+        let rgb = file
+            .add_derived_view(h5jive_data::DerivedRecipe::rgb("/reflectance", [0, 1, 0]))
+            .unwrap();
+        let rgb_shape = file.dataset_info(&rgb).unwrap().shape;
+        let mut rgb_geo = file.geolocation(&rgb).unwrap().unwrap();
+        rgb_geo.deduce_bounds = true;
+        let rgb_map = load_map_data(&file, &rgb, &rgb_shape, &rgb_geo, Some(0), 0, 2).unwrap();
+        assert!(rgb_map.sampled);
+        assert!(rgb_map.aggregated);
+        assert_eq!(rgb_map.points.len(), 2);
+        assert_eq!(rgb_map.points[0].value, 4.5);
+        assert_eq!(rgb_map.points[1].value, 10.5);
+        let samples = rgb_map.rgb_samples.unwrap();
+        assert_eq!(samples.values, [[4.5, 16.5, 4.5], [10.5, 22.5, 10.5]]);
+        assert_eq!(samples.missing, [false, false]);
+        assert!(rgb_map.points.iter().all(|point| point.footprint.is_some()));
 
         let preview = load_map_preview(&file, "/reflectance", &shape, &geo, Some(0), 0, 2).unwrap();
         assert!(preview.preview);
@@ -1067,6 +1084,93 @@ mod tests {
             "GOME-2 map: {:.2} ms/load",
             start.elapsed().as_secs_f64() * 200.0
         );
+    }
+
+    #[test]
+    #[ignore = "manual performance measurement with local EnMAP fixture"]
+    fn benchmark_enmap_rgb_map_loading() {
+        fn first_data_path(entry: &h5jive_data::Entry) -> Option<String> {
+            if entry.name == "data" {
+                return Some(entry.path.clone());
+            }
+            entry.children.iter().find_map(first_data_path)
+        }
+
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../mock_datasets/ENMAP/Tyrol_Austria_L1C.zip");
+        if !fixture.exists() {
+            return;
+        }
+        let mut file = File::open(&fixture).unwrap();
+        let data = first_data_path(&file.tree).expect("cube data");
+        let rgb = file
+            .add_derived_view(h5jive_data::DerivedRecipe::rgb(data, [0, 10, 20]))
+            .unwrap();
+        let shape = file.dataset_info(&rgb).unwrap().shape;
+        let geo = file.geolocation(&rgb).unwrap().unwrap();
+        let display = crate::core::RgbDisplay {
+            stretch: crate::core::RgbStretch::SharedPercentile,
+            lower_percentile: 2.0,
+            upper_percentile: 98.0,
+            fixed_lower: 0.0,
+            fixed_upper: 1.0,
+            transfer: crate::core::RgbTransfer::Srgb,
+            gamma: 2.2,
+        };
+        let stretch_cache = crate::core::RgbStretchSampleCache::default();
+        let stretch_key = crate::core::RgbStretchSampleKey {
+            file: 0,
+            version: crate::core::DatasetVersion::default(),
+            path: rgb.clone(),
+            max_cells: 65_536,
+        };
+        for label in ["first", "cached"] {
+            let start = std::time::Instant::now();
+            let limits = crate::core::rgb_stretch_limits(
+                &file,
+                display,
+                stretch_key.clone(),
+                &stretch_cache,
+                &|| false,
+            )
+            .unwrap();
+            std::hint::black_box(limits);
+            eprintln!(
+                "EnMAP RGB stretch limits {label}: {:.2} ms",
+                start.elapsed().as_secs_f64() * 1e3,
+            );
+        }
+        for (label, preview, budget) in [("preview", true, 30_000), ("final 1M", false, 1_000_000)]
+        {
+            let request = MapLoadRequest::new(&rgb, &shape, &geo, budget).preview(preview);
+            let start = std::time::Instant::now();
+            let map = crate::core::load_map_data(&file, &request).unwrap();
+            eprintln!(
+                "EnMAP RGB map {label}: {:.2} s, {} points",
+                start.elapsed().as_secs_f64(),
+                map.points.len()
+            );
+            std::hint::black_box(map.ranges);
+        }
+        let rows = shape[1];
+        let columns = shape[2];
+        for grid in [256, 512] {
+            let start = std::time::Instant::now();
+            let samples = crate::core::load_rgb_samples(
+                &file,
+                &rgb,
+                [0, rows, 0, columns],
+                [grid, grid],
+                grid * grid,
+                &|| false,
+            )
+            .unwrap();
+            eprintln!(
+                "EnMAP RGB 2D {grid}x{grid}: {:.2} s, {} samples",
+                start.elapsed().as_secs_f64(),
+                samples.values.len()
+            );
+        }
     }
 
     #[test]

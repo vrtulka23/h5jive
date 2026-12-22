@@ -213,6 +213,14 @@ values or statistics, and it has no DIP tuning controls.
 The backend supplies coordinate provenance: stored HDF5/NetCDF arrays remain
 native even when their parent group is named `derived`.
 
+When virtual latitude/longitude centers or four-corner bounds are requested as
+a pair for the same raster, the backend evaluates the georeference once per
+point or corner and returns both regions from that traversal. Values, shapes,
+validity masks, and fill handling match independent masked reads. Non-paired
+requests, non-raster backends, and mismatched coordinate paths fall back to
+independent reads. This is a read-path optimization only and does not change
+derivation, provenance, or statistics.
+
 ENVI inputs are detected from a `.hdr` sidecar or a matching `.bsq`, `.bil`,
 `.bip`, `.dat`, `.img`, `.raw`, or `.bin` data file with the same stem. The
 header interleave controls BSQ, BIL, or BIP ordering; `byte order` selects
@@ -506,6 +514,15 @@ default) sets the whole-world display budget; `zoom_detail_factor` (4 by default
 controls its growth as zoom doubles. Point-budget totals follow the spatial
 plane of the displayed slice rather than every unselected leading-axis slice.
 Both settings apply to map and globe.
+Derived RGB composites are read jointly across all three channels in bounded
+row chunks rather than in separate channel traversals. Multi-chunk planes are
+assembled channel-major before sampling and aggregation. Display-cell
+selection, footprint handling, channel-collocation checks, and the
+arithmetic-mean aggregation of finite valid samples are unchanged: each channel
+uses the same cell boundaries and valid-sample selection as a scalar display
+cell. Virtual latitude/longitude centers and corner bounds use paired raster
+reads when available. These read-path changes do not alter samples, masks,
+aggregation, or displayed values.
 Each map and globe figure carries a status badge in its upper-right corner.
 Hovering the badge expands a control that switches between **Adaptive** and
 **Fixed** resolution and sets the fixed percentage. Adaptive is the default and
@@ -779,12 +796,14 @@ past its complete row/column range. Zoom and pan navigation is debounced until
 it settles, and keyed RGB loader jobs coalesce replacements to a single active
 worker, so rapid gestures do not accumulate file readers. This is fixed
 presentation behavior with no DIP setting and does not resample or change
-derived samples or statistics. In the World map and Globe, H5Jive
-loads each channel over the display point budget, verifies
-that the three layouts have the same point count, latitude/longitude, and
-special-value masks, and rejects non-collocated channels. Derived map planes
-bypass the on-disk native map-plane cache. Cancellation is honored while
-reading channels and while rendering.
+derived samples or statistics. In the World map and Globe, H5Jive reads all
+three channels jointly in bounded row chunks over the display point budget, so
+the composite has one shared point count and coordinate layout, and checks the
+channel special-value masks for collocation. Chunked planes are assembled
+channel-major so arithmetic-mean aggregation uses the same display cells and
+per-channel valid samples at every chunk boundary. Derived map planes bypass
+the on-disk native map-plane cache. Cancellation is honored while reading and
+while rendering.
 
 The internal planar RGB volume kernel and its picking tests remain in the
 repository for regression coverage, but the kernel is not exposed through the
@@ -807,8 +826,17 @@ maximum contrast but can shift color balance; and `fixed` applies
 `fixed_lower` to `fixed_upper` to all channels.
 
 Percentile stretches use linear-interpolated quantiles over samples valid in
-all three channels (defaults 2% and 98%). Their range can change with zoom or
-sampling region. The default 2%-98% span clips bright cloud, snow, or specular
+all three channels (defaults 2% and 98%). The quantile population is a bounded
+whole-dataset overview grid of up to `viewer.spectral.stretch_sample_values`
+pixels (default 65,536), sampled uniformly across rows and columns. The
+overview samples are cached per dataset version and budget, and the resulting
+limits are reused across zoom levels and 2D, map, globe, and 3D RGB views so
+display colors do not shift while navigating. Changing display percentiles or
+the stretch mode recomputes limits from the cached overview without re-reading
+the source for zoom or region changes; fixed-range stretches use no overview
+sample. The overview grid is a bounded approximation, not the full-resolution
+statistics sample, so changing the sample budget can slightly change quantile
+estimates. The default 2%-98% span clips bright cloud, snow, or specular
 outliers on non-reflectance data; setting `lower_percentile = 0` and
 `upper_percentile = 100` uses the full valid range, which is not the default
 because extreme outliers dominate linear radiance. For a constant channel or
@@ -906,14 +934,14 @@ viewer.spectral.rgb_presets[agriculture].enabled = false
 The remaining `viewer.spectral` settings control discovery and RGB display:
 `enabled` (default `true`), `wavelength_tolerance` (30 nm), `stretch` (`auto`;
 also `shared_percentile`, `per_channel_percentile`, and `fixed`),
-`lower_percentile` (2%), `upper_percentile` (98%), `fixed_lower` (0.0),
-`fixed_upper` (1.0), `transfer` (`srgb`; also `linear` and `gamma`), `gamma`
-(2.2, used only when `transfer = gamma`), and `show_missing` (default `false`,
-initial missing-pixel visibility for RGB image, map, and globe views).
-Wavelengths and tolerance use nm; `gamma` is limited to 0.1-5.0. Automatic
-entries are not created when `enabled` is false. The stretch and transfer are
-implemented in `crates/h5jive/src/core/model.rs`,
-`crates/h5jive/src/core/spectral.rs`, and
+`lower_percentile` (2%), `upper_percentile` (98%), `stretch_sample_values`
+(65,536 whole-dataset overview pixels), `fixed_lower` (0.0), `fixed_upper`
+(1.0), `transfer` (`srgb`; also `linear` and `gamma`), `gamma` (2.2, used only
+when `transfer = gamma`), and `show_missing` (default `false`, initial
+missing-pixel visibility for RGB image, map, and globe views). Wavelengths and
+tolerance use nm; `gamma` is limited to 0.1-5.0. Automatic entries are not
+created when `enabled` is false. The stretch and transfer are implemented in
+`crates/h5jive/src/core/model.rs`, `crates/h5jive/src/core/spectral.rs`, and
 `crates/h5jive/src/rendering/rgb.rs`; `attributes_declare_reflectance` in
 `core/spectral.rs` performs the automatic metadata check.
 
@@ -923,16 +951,18 @@ Virtual, on-the-fly evaluation is the current and default model. It reads only
 the requested region, avoids duplicating large cubes on disk, cannot become
 stale relative to its source, and keeps derived definitions inspectable from
 source metadata. Its cost is repeated computation: each zoom or pan in RGB
-re-reads the visible source region and recomputes quantiles and the stretch
-after navigation settles, with intervening requests coalesced to the latest
-gesture.
+re-reads the visible source region and reapplies the stretch after navigation
+settles, with intervening requests coalesced to the latest gesture. Percentile
+limits come from a cached whole-dataset overview sample, so zooming does not
+recompute quantiles from the visible subset.
 
 Precalculated (materialized) derived datasets could amortize repeated scans or
 support expensive operations that do not fit interactive region reads. They are
 not implemented. If added later, materialization must store physical values
 and validity masks together with the recipe, source identity, and provenance;
 display-stretched RGBA must not be stored as a scientific product because it
-depends on zoom, percentiles, gamma, and the active data fill color. Cache
+depends on sampling resolution, percentiles, gamma, stretch settings, and the
+active data fill color. Cache
 invalidation must follow source changes. Add caching only after profiling shows
 a repeated-read bottleneck.
 
@@ -958,8 +988,12 @@ a repeated-read bottleneck.
   responsiveness. The 2D RGB plot frame preserves the native pixel aspect, so
   equal blank panel margins remain on the unconstrained axis when the panel and
   image aspect ratios differ.
-- RGB display stretches are presentation choices and can change with zoom,
-  region, percentiles, gamma, and the active data color profile. They are not
+- RGB display stretches are presentation choices. Percentile limits use a
+  bounded whole-dataset overview sample (`viewer.spectral.stretch_sample_values`)
+  and stay fixed across zoom and region changes for the same dataset version
+  and display settings; they change with percentiles, transfer, gamma, the
+  active data color profile, or dataset contents, and the overview quantiles
+  are approximate rather than full-resolution statistics. They are not
   scientific values.
 - The registry is a compiled set of built-in handlers. Dynamic plugins or user
   expressions are out of scope. Main implementation:
@@ -1355,9 +1389,9 @@ timing, notices, and file publication in `app/export.rs`.
   atmospheric effects, or calibration differences.
 - Reduced-detail map cells and sampled 3D volumes are display previews. Do not
   use them as substitutes for native-resolution data in quantitative analysis.
-- Virtual RGB composites and their per-channel percentile stretches are
-  presentation outputs, not stored or calibrated scientific products. Use the
-  source bands for quantitative work.
+- Virtual RGB composites and their configured stretches are presentation
+  outputs, not stored or calibrated scientific products. Use the source bands
+  for quantitative work.
 
 ## Implementation map
 
@@ -1369,6 +1403,7 @@ timing, notices, and file publication in `app/export.rs`.
 | Subset-export provenance metadata | `crates/data-source/src/subset/provenance.rs` |
 | Statistics and sampled approximations | `crates/data-source/src/statistics.rs` |
 | Map footprint and reduced-detail aggregation | `crates/h5jive/src/core/geospatial.rs`, `crates/h5jive/src/app/inspector/views/world_map/data.rs` |
+| Paired virtual geographic coordinate reads | `crates/data-source/src/raster/catalog.rs`, `crates/data-source/src/file.rs`, `crates/data-source/src/backends/envi/mod.rs`, `crates/data-source/src/backends/geotiff/mod.rs`, `crates/data-source/src/products/enmap/mod.rs` |
 | Virtual derived recipes, plans, and on-demand reads | `crates/data-source/src/derived/mod.rs` |
 | Spectral wavelength discovery and preset matching | `crates/data-source/src/derived/spectral.rs` |
 | Virtual RGB channel reads, stretch, and 2D view (including resolution bubble, plot styling, centered aspect fitting, right-side zoom controls with full-extent clamping, and coalesced navigation loading) | `crates/h5jive/src/core/spectral.rs`, `crates/h5jive/src/rendering/rgb.rs`, `crates/h5jive/src/app/background_job.rs`, `crates/h5jive/src/app/inspector/views/spectral.rs`, `crates/h5jive/src/app/inspector/views/slice2d/mod.rs`, `crates/h5jive/src/app/inspector/views/slice2d/layout.rs` |

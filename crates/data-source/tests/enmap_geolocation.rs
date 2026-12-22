@@ -262,6 +262,52 @@ fn enmap_cube_exposes_swath_geolocation() {
     assert!(longitude_bounds
         .iter()
         .all(|value| (4.0..8.0).contains(value)));
+    for encoding in [
+        h5jive_data::ValueEncoding::Stored,
+        h5jive_data::ValueEncoding::Physical,
+    ] {
+        let (paired_latitude, paired_longitude) = file
+            .geographic_coordinate_pair(&geo.latitude, &geo.longitude, &[0, 0], &[2, 3], encoding)
+            .unwrap();
+        let latitude = file
+            .masked_region_with_encoding(&geo.latitude, &[0, 0], &[2, 3], encoding)
+            .unwrap();
+        let longitude = file
+            .masked_region_with_encoding(&geo.longitude, &[0, 0], &[2, 3], encoding)
+            .unwrap();
+        assert_eq!(paired_latitude.data, latitude.data);
+        assert_eq!(paired_longitude.data, longitude.data);
+        assert_eq!(paired_latitude.missing, latitude.missing);
+        assert_eq!(paired_longitude.missing, longitude.missing);
+
+        let (paired_latitude_bounds, paired_longitude_bounds) = file
+            .geographic_coordinate_pair(
+                geo.latitude_bounds.as_deref().unwrap(),
+                geo.longitude_bounds.as_deref().unwrap(),
+                &[0, 0, 0],
+                &[2, 3, 4],
+                encoding,
+            )
+            .unwrap();
+        let latitude_bounds = file
+            .masked_region_with_encoding(
+                geo.latitude_bounds.as_deref().unwrap(),
+                &[0, 0, 0],
+                &[2, 3, 4],
+                encoding,
+            )
+            .unwrap();
+        let longitude_bounds = file
+            .masked_region_with_encoding(
+                geo.longitude_bounds.as_deref().unwrap(),
+                &[0, 0, 0],
+                &[2, 3, 4],
+                encoding,
+            )
+            .unwrap();
+        assert_eq!(paired_latitude_bounds.data, latitude_bounds.data);
+        assert_eq!(paired_longitude_bounds.data, longitude_bounds.data);
+    }
 }
 
 #[test]

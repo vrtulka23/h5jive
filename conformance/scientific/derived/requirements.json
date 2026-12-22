@@ -75,18 +75,23 @@
     {
       "id": "H5-DER-004",
       "level": "required",
-      "statement": "RGB display rendering reads physical source samples, including ENVI/EnMAP per-band gain and offset calibration, and applies a configurable two-stage presentation transform: a stretch followed by a display transfer. viewer.spectral.stretch = auto selects a fixed fixed_lower..fixed_upper range (default 0-1) when source metadata declares surface reflectance (units containing reflectance or equal to 1, dimensionless, or unitless; or short_name, standard_name, long_name, data format, or title containing reflectance) and a shared percentile stretch otherwise. Explicit shared_percentile applies one linear-interpolated percentile range over samples jointly valid across all three channels (defaults 2%-98%), per_channel_percentile applies independent channel ranges, and fixed applies fixed_lower..fixed_upper. Constant channels map to the midpoint, finite extremes scale without overflow, stretched values clamp to 0-1, and viewer.spectral.transfer selects exact IEC 61966-2-1 sRGB encoding (default), linear passthrough, or the 1/gamma display exponent. Missing pixels use the caller-selected RGBA (transparent by default in 2D; the active data fill color when enabled), and source samples and statistics remain unchanged.",
+      "statement": "RGB display rendering reads physical source samples, including ENVI/EnMAP per-band gain and offset calibration, and applies a configurable two-stage presentation transform: a stretch followed by a display transfer. viewer.spectral.stretch = auto selects a fixed fixed_lower..fixed_upper range (default 0-1) when source metadata declares surface reflectance (units containing reflectance or equal to 1, dimensionless, or unitless; or short_name, standard_name, long_name, data format, or title containing reflectance) and a shared percentile stretch otherwise. Explicit shared_percentile applies one linear-interpolated percentile range over samples jointly valid across all three channels (defaults 2%-98%), per_channel_percentile applies independent channel ranges, and fixed applies fixed_lower..fixed_upper. Percentile limits are computed from a bounded whole-dataset overview grid of up to viewer.spectral.stretch_sample_values pixels (default 65,536) cached per dataset version and budget, and the same limits are reused across zoom levels and 2D, map, globe, and 3D RGB views so zooming does not recalculate quantiles from the visible subset. Constant channels map to the midpoint, finite extremes scale without overflow, stretched values clamp to 0-1, and viewer.spectral.transfer selects exact IEC 61966-2-1 sRGB encoding (default), linear passthrough, or the 1/gamma display exponent. Missing pixels use the caller-selected RGBA (transparent by default in 2D; the active data fill color when enabled), and source samples and statistics remain unchanged.",
       "status": "implemented",
       "implementation": [
         "crates/h5jive/src/rendering/rgb.rs",
         "crates/h5jive/src/core/model.rs",
         "crates/h5jive/src/core/spectral.rs",
         "crates/h5jive/src/app/settings.rs",
+        "crates/h5jive/src/app/inspector/views/spectral.rs",
+        "crates/h5jive/src/app/inspector/views/geo_figure.rs",
+        "crates/h5jive/src/app/inspector/views/spatial3d/mod.rs",
         "settings/runtime/schemas/spectral.dip",
         "settings/runtime/spectral.dip"
       ],
       "checks": [
         "rgb-stretch",
+        "rgb-stretch-cache",
+        "rgb-stable-stretch",
         "rgb-reflectance-auto",
         "spectral-presets"
       ]
@@ -94,7 +99,7 @@
     {
       "id": "H5-DER-005",
       "level": "required",
-      "statement": "RGB 2D views load bounded channel projections within the configured cell budget and honor cancellation; the 2D slice shares Adaptive/Fixed sampling resolution, the resolution bubble, active-palette plot framing, coordinate-based inversion, and edge-clamped horizontal tick labels with scalar slices, fits the plot frame to the native row/column pixel aspect after accounting for axis insets, centers that fitted frame within the available panel so the unconstrained axis has equal margins, labels the vertical and horizontal axes from the source row and column dimensions instead of the leading RGB channel dimension, defaults missing RGB pixels to transparent with a viewer.spectral.show_missing runtime setting and no missing-pixel checkbox in the 2D view, includes the resolved fill RGBA in raster cache identity without changing valid pixels or statistics, and places zoom reset and zoom-out/zoom-in controls in a right-hand column with wheel and button zoom-out clamped at the full source extent; zoom and pan navigation defers RGB reloads until motion settles and keyed background-job replacement coalesces to one active worker so rapid gestures cannot accumulate open file readers; RGB composites are unavailable in the 1D profile and 3D projection views and selecting one while either view is active switches to the 2D slice, while the internal planar RGB volume kernel remains covered as a non-exposed regression; map and globe keep RGB and scalar visibility choices independent, initialize RGB NaN, infinity, and fill visibility from viewer.spectral.show_missing (false by default), preserve manual visibility choices across repeated frames and view switches, and loading verifies identical point counts, coordinates, and special-value masks across all three channels and propagates cancellation; missing or nonfinite values in any channel mask the whole RGB pixel; switching away from a view cancels active work and clearing the selection drops cached RGB state.",
+      "statement": "RGB 2D views load bounded channel projections within the configured cell budget and honor cancellation; the 2D slice shares Adaptive/Fixed sampling resolution, the resolution bubble, active-palette plot framing, coordinate-based inversion, and edge-clamped horizontal tick labels with scalar slices, fits the plot frame to the native row/column pixel aspect after accounting for axis insets, centers that fitted frame within the available panel so the unconstrained axis has equal margins, labels the vertical and horizontal axes from the source row and column dimensions instead of the leading RGB channel dimension, defaults missing RGB pixels to transparent with a viewer.spectral.show_missing runtime setting and no missing-pixel checkbox in the 2D view, includes the resolved fill RGBA in raster cache identity without changing valid pixels or statistics, and places zoom reset and zoom-out/zoom-in controls in a right-hand column with wheel and button zoom-out clamped at the full source extent; zoom and pan navigation defers RGB reloads until motion settles and keyed background-job replacement coalesces to one active worker so rapid gestures cannot accumulate open file readers; RGB composites are unavailable in the 1D profile and 3D projection views and selecting one while either view is active switches to the 2D slice, while the internal planar RGB volume kernel remains covered as a non-exposed regression; map and globe read derived RGB channels jointly in bounded row chunks over the display point budget, retain one shared point count and coordinate layout, verify channel collocation, assemble multi-chunk planes channel-major, and apply the same display-cell selection and per-channel arithmetic-mean aggregation across chunk boundaries while keeping RGB and scalar visibility choices independent, initializing RGB NaN, infinity, and fill visibility from viewer.spectral.show_missing (false by default), and preserving manual visibility choices across repeated frames and view switches; loading propagates cancellation, missing or nonfinite values in any channel mask the whole RGB pixel, switching away from a view cancels active work, and clearing the selection drops cached RGB state.",
       "status": "implemented",
       "implementation": [
         "crates/h5jive/src/core/spectral.rs",
@@ -119,6 +124,7 @@
       "checks": [
         "rgb-bounded",
         "rgb-map-collocation",
+        "rgb-map-chunk-aggregation",
         "rgb-view",
         "rgb-resolution",
         "rgb-centering",
@@ -284,10 +290,51 @@
         "rendering::rgb::tests::rgb_display_stretch_modes_and_transfers_use_joint_valid_samples",
         "rendering::rgb::tests::rgb_srgb_transfer_matches_iec_61966_2_1",
         "rendering::rgb::tests::rgb_shared_percentile_preserves_ratios_and_fixed_range_clamps",
-        "rendering::rgb::tests::rgb_percentiles_clip_outliers_without_overflowing_finite_extremes"
+        "rendering::rgb::tests::rgb_percentiles_clip_outliers_without_overflowing_finite_extremes",
+        "rendering::rgb::tests::rgb_overview_limits_stay_stable_for_zoomed_subsets"
       ],
       "test_files": [
         "crates/h5jive/src/rendering/rgb.rs"
+      ]
+    },
+    {
+      "id": "rgb-stable-stretch",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectral::tests::virtual_rgb_zoom_keeps_whole_dataset_stretch_limits",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectral::tests::virtual_rgb_zoom_keeps_whole_dataset_stretch_limits"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectral.rs"
+      ]
+    },
+    {
+      "id": "rgb-stretch-cache",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::spectral::tests::rgb_stretch_limits_sample_the_whole_dataset_and_reuse_the_cache",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::spectral::tests::rgb_stretch_limits_sample_the_whole_dataset_and_reuse_the_cache"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/spectral.rs"
       ]
     },
     {
@@ -345,6 +392,26 @@
       ],
       "expected_tests": [
         "core::spectral::tests::derived_rgb_map_preserves_channels_collocation_and_cancellation"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/spectral.rs"
+      ]
+    },
+    {
+      "id": "rgb-map-chunk-aggregation",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::spectral::tests::derived_rgb_map_aggregates_across_chunk_boundaries",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::spectral::tests::derived_rgb_map_aggregates_across_chunk_boundaries"
       ],
       "test_files": [
         "crates/h5jive/src/core/spectral.rs"

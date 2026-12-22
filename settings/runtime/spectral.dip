@@ -9,6 +9,8 @@ lower_percentile float = 2
 
 upper_percentile float = 98
 
+stretch_sample_values int = 65536
+
 fixed_lower float = 0.0
 
 fixed_upper float = 1.0

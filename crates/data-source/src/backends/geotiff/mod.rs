@@ -259,6 +259,22 @@ impl GeoTiffRaster {
         self.pixels.read_region(start, count)
     }
 
+    pub(crate) fn read_geographic_pair(
+        &self,
+        latitude_path: &str,
+        longitude_path: &str,
+        start: &[usize],
+        count: &[usize],
+    ) -> Option<Result<(Region, Region), DataError>> {
+        self.catalog().read_geographic_pair_region(
+            latitude_path,
+            longitude_path,
+            start,
+            count,
+            |line, sample, corner| self.coordinate_at(line, sample, corner),
+        )
+    }
+
     pub(crate) fn values(&self, path: &str, limit: usize) -> Result<Region, DataError> {
         if let Some(dataset) = self.catalog().dataset(path) {
             return dataset.values(limit, |line, sample, corner| {

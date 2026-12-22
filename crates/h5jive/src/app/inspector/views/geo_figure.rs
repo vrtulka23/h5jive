@@ -501,6 +501,17 @@ impl App {
         let generation = GenerationToken::capture(&self.pane.geo.map_load_generation);
         let encoding = key.version.encoding;
         let rgb_preference = source.rgb.then(|| self.settings.spectral.rgb_display());
+        let rgb_stretch = source.rgb.then(|| {
+            (
+                self.dataset.rgb_stretch_cache.clone(),
+                RgbStretchSampleKey {
+                    file: source.selection.file,
+                    version: key.version,
+                    path: path.clone(),
+                    max_cells: self.settings.spectral.stretch_sample_values,
+                },
+            )
+        });
         let rgb_fill = self.settings.data_colors().fill;
         self.pane
             .geo
@@ -512,8 +523,20 @@ impl App {
                         return Err("Map request cancelled".into());
                     }
                     let file = open_dataset_reader(&file_path)?;
-                    let rgb_display = rgb_preference
-                        .map(|preference| resolve_rgb_display(&file, &path, preference));
+                    let rgb_render = match (rgb_preference, rgb_stretch) {
+                        (Some(preference), Some((cache, stretch_key))) => {
+                            let display = resolve_rgb_display(&file, &path, preference);
+                            let limits = rgb_stretch_limits(
+                                &file,
+                                display,
+                                stretch_key,
+                                &cache,
+                                &cancelled,
+                            )?;
+                            Some((display, limits))
+                        }
+                        _ => None,
+                    };
                     let (rows, columns) = if shape.len() >= 3 {
                         (shape[1], shape[2])
                     } else {
@@ -550,10 +573,11 @@ impl App {
                         if let Ok(mut preview) =
                             load_map_data_with_cancel(&file, &request, &cancelled)
                         {
-                            if let Some(display) = rgb_display {
+                            if let Some((display, limits)) = rgb_render {
                                 crate::rendering::rgb::color_rgb_map(
                                     &mut preview,
                                     display,
+                                    limits,
                                     rgb_fill,
                                     &cancelled,
                                 )?;
@@ -594,9 +618,9 @@ impl App {
                     } else {
                         load_map_data_with_cancel(&file, &request, &cancelled)?
                     };
-                    if let Some(display) = rgb_display {
+                    if let Some((display, limits)) = rgb_render {
                         crate::rendering::rgb::color_rgb_map(
-                            &mut data, display, rgb_fill, &cancelled,
+                            &mut data, display, limits, rgb_fill, &cancelled,
                         )?;
                     }
                     Ok((data, plane))

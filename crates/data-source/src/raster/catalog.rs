@@ -43,6 +43,96 @@ impl<'a> RasterCatalog<'a> {
         format!("{}/derived/{name}", self.root)
     }
 
+    /// Read a matching latitude/longitude coordinate pair in one traversal.
+    ///
+    /// Returns `None` when the paths are not the virtual geographic latitude
+    /// and longitude pair of this catalog so callers can fall back to
+    /// independent region reads.
+    pub(crate) fn read_geographic_pair_region(
+        &self,
+        latitude_path: &str,
+        longitude_path: &str,
+        start: &[usize],
+        count: &[usize],
+        mut coordinate: impl FnMut(usize, usize, Option<usize>) -> Option<(f64, f64)>,
+    ) -> Option<Result<(Region, Region), DataError>> {
+        let latitude = self.dataset(latitude_path)?;
+        let longitude = self.dataset(longitude_path)?;
+        let bounds = match (latitude.kind, longitude.kind) {
+            (
+                DatasetKind::Coordinate {
+                    role: CoordinateRole::Latitude,
+                    bounds: latitude_bounds,
+                },
+                DatasetKind::Coordinate {
+                    role: CoordinateRole::Longitude,
+                    bounds: longitude_bounds,
+                },
+            ) if latitude_bounds == longitude_bounds => latitude_bounds,
+            _ => return None,
+        };
+        if latitude.lines != longitude.lines || latitude.samples != longitude.samples {
+            return None;
+        }
+        let shape = if bounds {
+            vec![latitude.lines, latitude.samples, 4]
+        } else {
+            vec![latitude.lines, latitude.samples]
+        };
+        if start.len() != shape.len()
+            || count.len() != shape.len()
+            || count.contains(&0)
+            || start
+                .iter()
+                .zip(count)
+                .zip(&shape)
+                .any(|((&first, &length), &size)| first >= size || length > size - first)
+        {
+            return Some(Err(DataError(
+                "Invalid raster coordinate region bounds".into(),
+            )));
+        }
+        let Some(total) = count
+            .iter()
+            .try_fold(1_usize, |n, &length| n.checked_mul(length))
+            .filter(|&n| n <= REGION_VALUE_LIMIT)
+        else {
+            return Some(Err(DataError(
+                "Raster coordinate region exceeds the compiled region limit".into(),
+            )));
+        };
+        let mut latitude_data = Vec::with_capacity(total);
+        let mut longitude_data = Vec::with_capacity(total);
+        for line in start[0]..start[0] + count[0] {
+            for sample in start[1]..start[1] + count[1] {
+                let corners = if bounds {
+                    start[2]..start[2] + count[2]
+                } else {
+                    0..1
+                };
+                for corner in corners {
+                    let Some((latitude, longitude)) =
+                        coordinate(line, sample, bounds.then_some(corner))
+                    else {
+                        return Some(Err(DataError(
+                            "Raster coordinate is outside the supported geolocation domain".into(),
+                        )));
+                    };
+                    latitude_data.push(latitude);
+                    longitude_data.push(longitude);
+                }
+            }
+        }
+        let shape = count.to_vec();
+        let region = |data| Region {
+            data,
+            shape: shape.clone(),
+            fill_value: None,
+            missing: None,
+        };
+        Some(Ok((region(latitude_data), region(longitude_data))))
+    }
+
     pub(crate) fn dataset(&self, path: &str) -> Option<RasterDataset<'a>> {
         let name = path.strip_prefix(self.root)?.strip_prefix("/derived/")?;
         let kind = match name {

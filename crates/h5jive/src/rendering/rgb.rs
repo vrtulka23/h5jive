@@ -1,14 +1,17 @@
 //! Display-only RGB stretches and display transfer; source samples remain unchanged.
-use crate::core::{RgbDisplay, RgbSamples, RgbStretch, RgbTransfer};
+#[cfg(test)]
+use crate::core::rgb_channel_limits;
+use crate::core::{validate_rgb_display, RgbDisplay, RgbLimits, RgbSamples, RgbTransfer};
 
 pub(crate) fn color_rgb_map(
     data: &mut crate::core::MapData,
     display: RgbDisplay,
+    limits: RgbLimits,
     fill: [f32; 4],
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(), String> {
     if let Some(samples) = &data.rgb_samples {
-        let rgba = render_rgb(samples, display, fill, cancelled)?;
+        let rgba = render_rgb_with_limits(samples, display, limits, fill, cancelled)?;
         for (i, point) in data.points.iter_mut().enumerate() {
             if !samples.missing[i] {
                 point.rgb = Some([rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]]);
@@ -18,14 +21,26 @@ pub(crate) fn color_rgb_map(
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn render_rgb(
     samples: &RgbSamples,
     display: RgbDisplay,
     fill: [f32; 4],
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, String> {
-    validate_display(display)?;
-    let limits = channel_limits(samples, display, cancelled)?;
+    validate_rgb_display(display)?;
+    let limits = rgb_channel_limits(samples, display, cancelled)?;
+    render_rgb_with_limits(samples, display, limits, fill, cancelled)
+}
+
+pub(crate) fn render_rgb_with_limits(
+    samples: &RgbSamples,
+    display: RgbDisplay,
+    limits: RgbLimits,
+    fill: [f32; 4],
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<u8>, String> {
+    validate_rgb_display(display)?;
     let fill = fill.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
     let mut rgba = Vec::with_capacity(samples.values.len() * 4);
     for (i, values) in samples.values.iter().enumerate() {
@@ -43,81 +58,6 @@ pub(crate) fn render_rgb(
         rgba.push(255);
     }
     Ok(rgba)
-}
-
-fn validate_display(display: RgbDisplay) -> Result<(), String> {
-    let percentiles_valid = (0.0..=100.0).contains(&display.lower_percentile)
-        && (0.0..=100.0).contains(&display.upper_percentile)
-        && display.lower_percentile < display.upper_percentile;
-    let fixed_valid = display.fixed_lower.is_finite()
-        && display.fixed_upper.is_finite()
-        && display.fixed_lower < display.fixed_upper;
-    let gamma_valid = display.gamma.is_finite() && (0.1..=5.0).contains(&display.gamma);
-    if percentiles_valid && fixed_valid && gamma_valid {
-        Ok(())
-    } else {
-        Err("Invalid RGB display settings".into())
-    }
-}
-
-fn channel_limits(
-    samples: &RgbSamples,
-    display: RgbDisplay,
-    cancelled: &dyn Fn() -> bool,
-) -> Result<[(f64, f64); 3], String> {
-    match display.stretch {
-        RgbStretch::Fixed => Ok([(display.fixed_lower, display.fixed_upper); 3]),
-        RgbStretch::PerChannelPercentile => {
-            let mut limits = [(0.0, 0.0); 3];
-            let mut valid = Vec::new();
-            for channel in 0..3 {
-                if cancelled() {
-                    return Err("RGB rendering cancelled".into());
-                }
-                valid.clear();
-                for (values, missing) in samples.values.iter().zip(&samples.missing) {
-                    if !*missing {
-                        valid.push(values[channel]);
-                    }
-                }
-                valid.sort_unstable_by(f64::total_cmp);
-                limits[channel] = (
-                    quantile(&valid, display.lower_percentile),
-                    quantile(&valid, display.upper_percentile),
-                );
-            }
-            Ok(limits)
-        }
-        RgbStretch::SharedPercentile => {
-            let mut valid = Vec::with_capacity(samples.values.len() * 3);
-            for (index, (values, missing)) in
-                samples.values.iter().zip(&samples.missing).enumerate()
-            {
-                if index % 65536 == 0 && cancelled() {
-                    return Err("RGB rendering cancelled".into());
-                }
-                if !*missing {
-                    valid.extend_from_slice(values);
-                }
-            }
-            valid.sort_unstable_by(f64::total_cmp);
-            let range = (
-                quantile(&valid, display.lower_percentile),
-                quantile(&valid, display.upper_percentile),
-            );
-            Ok([range; 3])
-        }
-    }
-}
-
-fn quantile(sorted: &[f64], percent: f64) -> f64 {
-    if sorted.is_empty() {
-        return 0.0;
-    }
-    let position = (sorted.len() - 1) as f64 * percent / 100.0;
-    let first = position.floor() as usize;
-    let last = position.ceil() as usize;
-    sorted[first] * (1.0 - position.fract()) + sorted[last] * position.fract()
 }
 
 fn scale_channel(value: f64, (low, high): (f64, f64)) -> f64 {
@@ -155,6 +95,7 @@ fn srgb_encode(linear: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::RgbStretch;
 
     fn display(stretch: RgbStretch, transfer: RgbTransfer) -> RgbDisplay {
         RgbDisplay {
@@ -294,5 +235,43 @@ mod tests {
         let full = display(RgbStretch::PerChannelPercentile, RgbTransfer::Linear);
         let pixels = render_rgb(&extremes, full, [0.0; 4], &|| false).unwrap();
         assert_eq!([pixels[0], pixels[4], pixels[8]], [0, 128, 255]);
+    }
+
+    #[test]
+    fn rgb_overview_limits_stay_stable_for_zoomed_subsets() {
+        let display = RgbDisplay {
+            stretch: RgbStretch::SharedPercentile,
+            lower_percentile: 2.0,
+            upper_percentile: 98.0,
+            fixed_lower: 0.0,
+            fixed_upper: 1.0,
+            transfer: RgbTransfer::Linear,
+            gamma: 1.0,
+        };
+        let mut values = (0..40)
+            .map(|index| [index as f64 / 100.0; 3])
+            .collect::<Vec<_>>();
+        values.extend(std::iter::repeat([1.0; 3]).take(10));
+        let overview = RgbSamples {
+            bounds: [0, 1, 0, values.len()],
+            grid: [1, values.len()],
+            values,
+            missing: vec![false; 50],
+        };
+        let limits = rgb_channel_limits(&overview, display, &|| false).unwrap();
+        let full = render_rgb_with_limits(&overview, display, limits, [0.0; 4], &|| false).unwrap();
+        let dark = RgbSamples {
+            bounds: [0, 1, 0, 40],
+            grid: [1, 40],
+            values: overview.values[..40].to_vec(),
+            missing: vec![false; 40],
+        };
+        let zoomed = render_rgb_with_limits(&dark, display, limits, [0.0; 4], &|| false).unwrap();
+        assert_eq!(&zoomed[..160], &full[..160]);
+        let recomputed = render_rgb(&dark, display, [0.0; 4], &|| false).unwrap();
+        assert_ne!(
+            zoomed, recomputed,
+            "the test must distinguish stable overview limits from zoomed-subset limits"
+        );
     }
 }

@@ -1321,6 +1321,7 @@ pub(super) struct SpectralSettings {
     pub(super) stretch: RgbStretchPreference,
     pub(super) lower: f64,
     pub(super) upper: f64,
+    pub(super) stretch_sample_values: usize,
     pub(super) fixed_lower: f64,
     pub(super) fixed_upper: f64,
     pub(super) transfer: RgbTransfer,
@@ -1393,6 +1394,11 @@ fn read_spectral_settings(
         stretch,
         lower: values.decimal("spectral.lower_percentile")?,
         upper: values.decimal("spectral.upper_percentile")?,
+        stretch_sample_values: bounded_count(
+            values,
+            "spectral.stretch_sample_values",
+            compiled_limits::RESOURCE_LIMITS.slice_max_cells,
+        )?,
         fixed_lower: values.decimal("spectral.fixed_lower")?,
         fixed_upper: values.decimal("spectral.fixed_upper")?,
         transfer,
@@ -2684,11 +2690,12 @@ mod settings_tests {
         );
         assert_eq!(defaults.spectral.transfer, RgbTransfer::Srgb);
         assert_eq!(defaults.spectral.gamma, 2.2);
+        assert_eq!(defaults.spectral.stretch_sample_values, 65_536);
         let visible_fill =
             Settings::for_screenshot("viewer.spectral.show_missing = true\n").unwrap();
         assert!(visible_fill.spectral.show_missing);
         let overridden = Settings::for_screenshot(
-            "viewer.spectral.stretch = \"fixed\"\nviewer.spectral.lower_percentile = 1\nviewer.spectral.upper_percentile = 99\nviewer.spectral.fixed_lower = 0.05\nviewer.spectral.fixed_upper = 0.95\nviewer.spectral.transfer = \"gamma\"\nviewer.spectral.gamma = 1.0\n",
+            "viewer.spectral.stretch = \"fixed\"\nviewer.spectral.lower_percentile = 1\nviewer.spectral.upper_percentile = 99\nviewer.spectral.stretch_sample_values = 1024\nviewer.spectral.fixed_lower = 0.05\nviewer.spectral.fixed_upper = 0.95\nviewer.spectral.transfer = \"gamma\"\nviewer.spectral.gamma = 1.0\n",
         )
         .unwrap();
         assert_eq!(overridden.spectral.stretch, RgbStretchPreference::Fixed);
@@ -2705,6 +2712,8 @@ mod settings_tests {
         );
         assert_eq!(overridden.spectral.transfer, RgbTransfer::Gamma);
         assert_eq!(overridden.spectral.gamma, 1.0);
+        assert_eq!(overridden.spectral.stretch_sample_values, 1024);
+        assert!(Settings::for_screenshot("viewer.spectral.stretch_sample_values = 16").is_err());
         assert_eq!(
             overridden.spectral.rgb_display(),
             RgbDisplayPreference {

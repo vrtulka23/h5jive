@@ -221,6 +221,7 @@ pub(super) struct DatasetState {
     pub(super) statistics_cache:
         HashMap<(Selection, DatasetVersion), Result<DatasetAnalysis, String>>,
     pub(super) statistics_job: BackgroundJob<(Selection, DatasetVersion), DatasetAnalysis>,
+    pub(super) rgb_stretch_cache: RgbStretchSampleCache,
     pub(super) attributes_cache: Option<Result<Vec<AttributeValue>, String>>,
     pub(super) tree_geolocation_cache: HashMap<(usize, String), Option<Geolocation>>,
     pub(super) tree_label_cache: HashMap<(usize, String), Result<DatasetLabelMetadata, String>>,

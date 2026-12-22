@@ -190,7 +190,8 @@ settings change their initial state or advanced behavior.
 | `viewer.spectral.rgb_presets[key]` | five bundled presets | Named RGB target wavelengths; add entries in `settings/user/overrides.dip` without Rust changes |
 | `viewer.spectral.rgb_presets[key].enabled` / `label` | `true` / map key | Enable or disable one preset and set its Derived tree display name; an empty label uses the map key |
 | `viewer.spectral.stretch` | `auto` | RGB stretch mode: automatic (`fixed` 0-1 when surface reflectance is declared, shared percentile otherwise), `shared_percentile`, `per_channel_percentile`, or `fixed` |
-| `viewer.spectral.lower_percentile` / `upper_percentile` | `2 %` / `98 %` | RGB percentile stretch bounds over jointly valid samples for automatic non-reflectance, shared-percentile, and per-channel-percentile modes |
+| `viewer.spectral.lower_percentile` / `upper_percentile` | `2 %` / `98 %` | RGB percentile stretch bounds over jointly valid samples in the whole-dataset overview for automatic non-reflectance, shared-percentile, and per-channel-percentile modes |
+| `viewer.spectral.stretch_sample_values` | `65536` | Whole-dataset RGB pixels sampled on a bounded grid for percentile stretch limits; cached and reused across zoom levels and views so colors stay stable |
 | `viewer.spectral.fixed_lower` / `fixed_upper` | `0.0` / `1.0` | Physical RGB display range for `fixed` and automatic declared-reflectance stretches |
 | `viewer.spectral.transfer` | `srgb` | Display transfer after stretching: exact IEC 61966-2-1 `srgb`, `linear` for already display-encoded RGB, or `gamma` |
 | `viewer.spectral.gamma` | `2.2` | Power-law display exponent (`1/gamma`) used only when `transfer = gamma`; sRGB and linear do not use it |
@@ -257,7 +258,7 @@ local to each view and reset to the automatic **Full** range when the selected
 dataset changes, is reloaded, or is cleared; the saved preferred preset remains
 available from the first button. Dragging colorbar handles is controlled by
 `viewer.views.slice_2d.colorbar_range_drag`. Virtual RGB composites omit the
-scalar colorbar and use the per-channel percentile stretch; their 2D slice
+scalar colorbar and use the configured RGB stretch and transfer; their 2D slice
 shares the Adaptive/Fixed resolution bubble with scalar slices. See
 [Methodologies](methodologies.md).
 

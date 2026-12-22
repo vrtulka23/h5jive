@@ -1218,6 +1218,7 @@ fn rgb_volume_loader_uses_planar_layout_bounded_samples_and_cancellation() {
         },
         [0.2, 0.4, 0.6, 1.0],
     );
+    let limits = [(0.0, 100.0); 3];
     let exact = load_rgb_volume(
         &file,
         &derived,
@@ -1225,6 +1226,7 @@ fn rgb_volume_loader_uses_planar_layout_bounded_samples_and_cancellation() {
         &slice,
         VolumeResolution::adaptive(100),
         &rgb,
+        limits,
         &|| false,
     )
     .unwrap();
@@ -1249,6 +1251,7 @@ fn rgb_volume_loader_uses_planar_layout_bounded_samples_and_cancellation() {
         &slice,
         VolumeResolution::adaptive(2),
         &rgb,
+        limits,
         &|| false,
     )
     .unwrap();
@@ -1266,6 +1269,7 @@ fn rgb_volume_loader_uses_planar_layout_bounded_samples_and_cancellation() {
         &generic,
         VolumeResolution::adaptive(100),
         &rgb,
+        limits,
         &|| false,
     )
     .is_err());
@@ -1276,6 +1280,7 @@ fn rgb_volume_loader_uses_planar_layout_bounded_samples_and_cancellation() {
         &slice,
         VolumeResolution::adaptive(100),
         &rgb,
+        limits,
         &|| true,
     )
     .is_err());

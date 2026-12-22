@@ -20,6 +20,10 @@ upper_percentile float = 98 %
   ?descr "Upper RGB display percentile over jointly valid samples for automatic non-reflectance, shared-percentile, and per-channel-percentile stretches."
   !condition (all_finite({.}) && {.} > {.lower_percentile} && {.} <= 100 %)
 
+stretch_sample_values int = 65536
+  ?descr "Whole-dataset RGB pixels sampled on a bounded grid to estimate percentile stretch limits. The same population is reused across zoom levels and 2D, map, globe, and 3D RGB views so display colors stay stable while navigating; higher values improve quantile accuracy at the cost of initial loading."
+  !condition ({.} >= 256)
+
 fixed_lower float = 0.0
   ?descr "Lower fixed physical RGB display value applied to all channels when stretch is fixed."
   !condition (all_finite({.}) && {.} < {.fixed_upper})

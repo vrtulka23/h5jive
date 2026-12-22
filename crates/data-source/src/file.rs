@@ -869,6 +869,45 @@ impl File {
         Ok(region)
     }
 
+    /// Read matching virtual geographic latitude and longitude raster regions.
+    ///
+    /// The result matches two `masked_region_with_encoding` calls. When both
+    /// paths are the virtual latitude/longitude pair of one raster catalog, the
+    /// backend evaluates the georeference once per pixel or corner and returns
+    /// both arrays from that traversal.
+    pub fn geographic_coordinate_pair(
+        &self,
+        latitude_path: &str,
+        longitude_path: &str,
+        start: &[usize],
+        count: &[usize],
+        encoding: ValueEncoding,
+    ) -> Result<(Region, Region)> {
+        let paired = match self.backend()? {
+            BackendRef::Enmap(archive) => {
+                archive.read_geographic_pair(latitude_path, longitude_path, start, count)
+            }
+            BackendRef::Envi(raster) => {
+                raster.read_geographic_pair(latitude_path, longitude_path, start, count)
+            }
+            BackendRef::GeoTiff(raster) => {
+                raster.read_geographic_pair(latitude_path, longitude_path, start, count)
+            }
+            BackendRef::Hdf5(_) | BackendRef::ClassicNetcdf(_) => None,
+        };
+        if let Some(paired) = paired {
+            let (mut latitude, mut longitude) = paired?;
+            for region in [&mut latitude, &mut longitude] {
+                region.missing = Some(vec![false; region.data.len()]);
+            }
+            return Ok((latitude, longitude));
+        }
+        Ok((
+            self.masked_region_with_encoding(latitude_path, start, count, encoding)?,
+            self.masked_region_with_encoding(longitude_path, start, count, encoding)?,
+        ))
+    }
+
     /// Read only the requested rectangular region; all axes retain their rank.
     pub fn region(&self, path: &str, start: &[usize], count: &[usize]) -> Result<Region> {
         self.region_with_encoding(path, start, count, ValueEncoding::Stored)

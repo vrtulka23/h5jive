@@ -701,6 +701,91 @@ fn sample_bounds_line(
         .map_err(|error| error.to_string())
 }
 
+#[allow(clippy::too_many_arguments)]
+fn sample_bounds_line_pair(
+    file: &File,
+    latitude_path: &str,
+    longitude_path: &str,
+    latitude_shape: &[usize],
+    longitude_shape: &[usize],
+    time: usize,
+    row: usize,
+    width: usize,
+    encoding: h5jive_data::ValueEncoding,
+) -> Result<(Region, Region), String> {
+    if latitude_shape != longitude_shape || !matches!(latitude_shape.len(), 3 | 4) {
+        return Ok((
+            sample_bounds_line(
+                file,
+                latitude_path,
+                latitude_shape,
+                time,
+                row,
+                width,
+                encoding,
+            )?,
+            sample_bounds_line(
+                file,
+                longitude_path,
+                longitude_shape,
+                time,
+                row,
+                width,
+                encoding,
+            )?,
+        ));
+    }
+    let (start, count) = if latitude_shape.len() == 4 {
+        (vec![time, row, 0, 0], vec![1, 1, width, 4])
+    } else {
+        (vec![row, 0, 0], vec![1, width, 4])
+    };
+    file.geographic_coordinate_pair(latitude_path, longitude_path, &start, &count, encoding)
+        .map_err(|error| error.to_string())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sample_bounds_pair(
+    file: &File,
+    latitude_path: &str,
+    longitude_path: &str,
+    latitude_shape: &[usize],
+    longitude_shape: &[usize],
+    time: usize,
+    time_count: usize,
+    rows: usize,
+    width: usize,
+    encoding: h5jive_data::ValueEncoding,
+) -> Result<(Region, Region), String> {
+    let region_bounds = |shape: &[usize]| {
+        if shape.len() == 4 && shape[0] == time_count {
+            (vec![time, 0, 0, 0], vec![1, rows, width, 4])
+        } else {
+            (vec![0, 0, 0], vec![rows, width, 4])
+        }
+    };
+    if latitude_shape == longitude_shape {
+        let (start, count) = region_bounds(latitude_shape);
+        return file
+            .geographic_coordinate_pair(latitude_path, longitude_path, &start, &count, encoding)
+            .map_err(|error| error.to_string());
+    }
+    let (latitude_start, latitude_count) = region_bounds(latitude_shape);
+    let (longitude_start, longitude_count) = region_bounds(longitude_shape);
+    Ok((
+        file.masked_region_with_encoding(latitude_path, &latitude_start, &latitude_count, encoding)
+            .map_err(|error| error.to_string())?,
+        file.masked_region_with_encoding(
+            longitude_path,
+            &longitude_start,
+            &longitude_count,
+            encoding,
+        )
+        .map_err(|error| error.to_string())?,
+    ))
+}
+
+#[cfg(test)]
 fn cell_average(
     values: &Region,
     width: usize,
@@ -833,26 +918,17 @@ fn cached_outer_corner(
     encoding: h5jive_data::ValueEncoding,
 ) -> Result<Option<[f32; 2]>, String> {
     if let std::collections::hash_map::Entry::Vacant(entry) = cache.entry(row) {
-        entry.insert((
-            sample_bounds_line(
-                file,
-                latitude_path,
-                latitude_shape,
-                time,
-                row,
-                width,
-                encoding,
-            )?,
-            sample_bounds_line(
-                file,
-                longitude_path,
-                longitude_shape,
-                time,
-                row,
-                width,
-                encoding,
-            )?,
-        ));
+        entry.insert(sample_bounds_line_pair(
+            file,
+            latitude_path,
+            longitude_path,
+            latitude_shape,
+            longitude_shape,
+            time,
+            row,
+            width,
+            encoding,
+        )?);
     }
     let (latitude_bounds, longitude_bounds) = &cache[&row];
     Ok(outer_pixel_corner(
@@ -946,7 +1022,7 @@ fn sample_line(
     width: usize,
     spectral: usize,
     encoding: h5jive_data::ValueEncoding,
-    component: Option<usize>,
+    mode: MapValueMode,
 ) -> Result<Region, String> {
     let (start, count) = if shape.len() == 4 {
         (vec![time, row, 0, spectral], vec![1, 1, width, 1])
@@ -955,23 +1031,46 @@ fn sample_line(
     } else {
         (vec![row, 0], vec![1, width])
     };
-    read_map_region(file, path, component, &start, &count, encoding)
+    read_map_region(file, path, mode, &start, &count, encoding)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MapValueMode {
+    Scalar,
+    Rgb,
+}
+
+impl MapValueMode {
+    fn channels(self) -> usize {
+        match self {
+            Self::Scalar => 1,
+            Self::Rgb => 3,
+        }
+    }
 }
 
 fn read_map_region(
     file: &File,
     path: &str,
-    component: Option<usize>,
+    mode: MapValueMode,
     start: &[usize],
     count: &[usize],
     encoding: h5jive_data::ValueEncoding,
 ) -> Result<Region, String> {
-    if let Some(component) = component {
-        file.derived_component_region(path, component, start, count)
-            .map_err(|error| error.to_string())
-    } else {
-        file.masked_region_with_encoding(path, start, count, encoding)
-            .map_err(|error| error.to_string())
+    match mode {
+        MapValueMode::Scalar => file
+            .masked_region_with_encoding(path, start, count, encoding)
+            .map_err(|error| error.to_string()),
+        MapValueMode::Rgb => {
+            let mut rgb_start = Vec::with_capacity(start.len() + 1);
+            rgb_start.push(0);
+            rgb_start.extend_from_slice(start);
+            let mut rgb_count = Vec::with_capacity(count.len() + 1);
+            rgb_count.push(3);
+            rgb_count.extend_from_slice(count);
+            file.masked_region_with_encoding(path, &rgb_start, &rgb_count, encoding)
+                .map_err(|error| error.to_string())
+        }
     }
 }
 
@@ -986,7 +1085,17 @@ fn sample_coordinate_line(
     encoding: h5jive_data::ValueEncoding,
 ) -> Result<Region, String> {
     if shape.len() != 1 {
-        return sample_line(file, path, shape, time, row, width, 0, encoding, None);
+        return sample_line(
+            file,
+            path,
+            shape,
+            time,
+            row,
+            width,
+            0,
+            encoding,
+            MapValueMode::Scalar,
+        );
     }
     let (start, count) = if latitude {
         (vec![row], vec![1])
@@ -1025,7 +1134,17 @@ fn sample_coordinate_rows(
     encoding: h5jive_data::ValueEncoding,
 ) -> Result<Region, String> {
     if shape.len() != 1 {
-        return sample_all_rows(file, path, shape, time, rows, width, 0, encoding, None);
+        return sample_all_rows(
+            file,
+            path,
+            shape,
+            time,
+            rows,
+            width,
+            0,
+            encoding,
+            MapValueMode::Scalar,
+        );
     }
     let region = file
         .masked_region_with_encoding(path, &[0], &[shape[0]], encoding)
@@ -1060,8 +1179,249 @@ fn sample_coordinate_plane(
     if shape.len() == 1 {
         sample_coordinate_rows(file, path, shape, time, rows, width, latitude, encoding)
     } else {
-        sample_spatial_plane(file, path, shape, time, rows, width, 0, encoding, None)
+        sample_spatial_plane(
+            file,
+            path,
+            shape,
+            time,
+            rows,
+            width,
+            0,
+            encoding,
+            MapValueMode::Scalar,
+        )
     }
+}
+
+fn coordinate_plane_region_bounds(
+    shape: &[usize],
+    time: usize,
+    first_row: usize,
+    rows: usize,
+    width: usize,
+) -> (Vec<usize>, Vec<usize>) {
+    if shape.len() == 4 {
+        (vec![time, first_row, 0, 0], vec![1, rows, width, 1])
+    } else if shape.len() == 3 {
+        (vec![time, first_row, 0], vec![1, rows, width])
+    } else {
+        (vec![first_row, 0], vec![rows, width])
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sample_coordinate_pair_chunks(
+    file: &File,
+    latitude_path: &str,
+    longitude_path: &str,
+    latitude_shape: &[usize],
+    latitude_time: usize,
+    first_row: usize,
+    row_count: usize,
+    width: usize,
+    encoding: h5jive_data::ValueEncoding,
+) -> Result<(Region, Region), String> {
+    let rows_per_read = (1_000_000 / width.max(1)).clamp(1, 512);
+    let total = row_count.saturating_mul(width);
+    let mut latitude_data = Vec::with_capacity(total);
+    let mut longitude_data = Vec::with_capacity(total);
+    let mut latitude_missing = Vec::with_capacity(total);
+    let mut longitude_missing = Vec::with_capacity(total);
+    let mut latitude_fill = None;
+    let mut longitude_fill = None;
+    for offset in (0..row_count).step_by(rows_per_read) {
+        let count_rows = (row_count - offset).min(rows_per_read);
+        let (start, count) = coordinate_plane_region_bounds(
+            latitude_shape,
+            latitude_time,
+            first_row + offset,
+            count_rows,
+            width,
+        );
+        let (mut latitude, mut longitude) = file
+            .geographic_coordinate_pair(latitude_path, longitude_path, &start, &count, encoding)
+            .map_err(|error| error.to_string())?;
+        latitude_fill = latitude.fill_value;
+        longitude_fill = longitude.fill_value;
+        latitude_missing.extend((0..latitude.data.len()).map(|index| latitude.is_missing(index)));
+        longitude_missing
+            .extend((0..longitude.data.len()).map(|index| longitude.is_missing(index)));
+        latitude_data.append(&mut latitude.data);
+        longitude_data.append(&mut longitude.data);
+    }
+    Ok((
+        Region {
+            data: latitude_data,
+            shape: vec![row_count, width],
+            fill_value: latitude_fill,
+            missing: Some(latitude_missing),
+        },
+        Region {
+            data: longitude_data,
+            shape: vec![row_count, width],
+            fill_value: longitude_fill,
+            missing: Some(longitude_missing),
+        },
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sample_coordinate_plane_pair(
+    file: &File,
+    latitude_path: &str,
+    longitude_path: &str,
+    latitude_shape: &[usize],
+    longitude_shape: &[usize],
+    latitude_time: usize,
+    longitude_time: usize,
+    rows: usize,
+    width: usize,
+    encoding: h5jive_data::ValueEncoding,
+) -> Result<(Region, Region), String> {
+    if latitude_shape.len() < 2
+        || latitude_shape != longitude_shape
+        || latitude_time != longitude_time
+    {
+        return Ok((
+            sample_coordinate_plane(
+                file,
+                latitude_path,
+                latitude_shape,
+                latitude_time,
+                rows,
+                width,
+                true,
+                encoding,
+            )?,
+            sample_coordinate_plane(
+                file,
+                longitude_path,
+                longitude_shape,
+                longitude_time,
+                rows,
+                width,
+                false,
+                encoding,
+            )?,
+        ));
+    }
+    sample_coordinate_pair_chunks(
+        file,
+        latitude_path,
+        longitude_path,
+        latitude_shape,
+        latitude_time,
+        0,
+        rows,
+        width,
+        encoding,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sample_coordinate_rows_pair(
+    file: &File,
+    latitude_path: &str,
+    longitude_path: &str,
+    latitude_shape: &[usize],
+    longitude_shape: &[usize],
+    latitude_time: usize,
+    longitude_time: usize,
+    rows: usize,
+    width: usize,
+    encoding: h5jive_data::ValueEncoding,
+) -> Result<(Region, Region), String> {
+    if latitude_shape.len() < 2
+        || latitude_shape != longitude_shape
+        || latitude_time != longitude_time
+    {
+        return Ok((
+            sample_coordinate_rows(
+                file,
+                latitude_path,
+                latitude_shape,
+                latitude_time,
+                rows,
+                width,
+                true,
+                encoding,
+            )?,
+            sample_coordinate_rows(
+                file,
+                longitude_path,
+                longitude_shape,
+                longitude_time,
+                rows,
+                width,
+                false,
+                encoding,
+            )?,
+        ));
+    }
+    sample_coordinate_pair_chunks(
+        file,
+        latitude_path,
+        longitude_path,
+        latitude_shape,
+        latitude_time,
+        0,
+        rows,
+        width,
+        encoding,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sample_coordinate_line_pair(
+    file: &File,
+    latitude_path: &str,
+    longitude_path: &str,
+    latitude_shape: &[usize],
+    longitude_shape: &[usize],
+    latitude_time: usize,
+    longitude_time: usize,
+    row: usize,
+    width: usize,
+    encoding: h5jive_data::ValueEncoding,
+) -> Result<(Region, Region), String> {
+    if latitude_shape.len() < 2
+        || latitude_shape != longitude_shape
+        || latitude_time != longitude_time
+    {
+        return Ok((
+            sample_coordinate_line(
+                file,
+                latitude_path,
+                latitude_shape,
+                latitude_time,
+                row,
+                width,
+                true,
+                encoding,
+            )?,
+            sample_coordinate_line(
+                file,
+                longitude_path,
+                longitude_shape,
+                longitude_time,
+                row,
+                width,
+                false,
+                encoding,
+            )?,
+        ));
+    }
+    sample_coordinate_pair_chunks(
+        file,
+        latitude_path,
+        longitude_path,
+        latitude_shape,
+        latitude_time,
+        row,
+        1,
+        width,
+        encoding,
+    )
 }
 
 fn sample_all_rows(
@@ -1073,7 +1433,7 @@ fn sample_all_rows(
     width: usize,
     spectral: usize,
     encoding: h5jive_data::ValueEncoding,
-    component: Option<usize>,
+    mode: MapValueMode,
 ) -> Result<Region, String> {
     let (start, count) = if shape.len() == 4 {
         (vec![time, 0, 0, spectral], vec![1, rows, width, 1])
@@ -1082,7 +1442,7 @@ fn sample_all_rows(
     } else {
         (vec![0, 0], vec![rows, width])
     };
-    read_map_region(file, path, component, &start, &count, encoding)
+    read_map_region(file, path, mode, &start, &count, encoding)
 }
 
 fn sample_spatial_plane(
@@ -1094,7 +1454,7 @@ fn sample_spatial_plane(
     width: usize,
     spectral: usize,
     encoding: h5jive_data::ValueEncoding,
-    component: Option<usize>,
+    mode: MapValueMode,
 ) -> Result<Region, String> {
     sample_spatial_plane_with_cancel(
         file,
@@ -1105,7 +1465,7 @@ fn sample_spatial_plane(
         width,
         spectral,
         encoding,
-        component,
+        mode,
         &|| false,
     )
 }
@@ -1119,13 +1479,23 @@ fn sample_spatial_plane_with_cancel(
     width: usize,
     spectral: usize,
     encoding: h5jive_data::ValueEncoding,
-    component: Option<usize>,
+    mode: MapValueMode,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Region, String> {
-    let rows_per_read = (1_000_000 / width).clamp(1, 512);
-    let mut data = Vec::with_capacity(rows * width);
+    let channels = mode.channels();
+    let spatial_total = rows * width;
+    let rows_per_read = ((1_000_000 / channels) / width.max(1)).clamp(1, 512);
+    let mut data = if channels == 1 {
+        Vec::with_capacity(spatial_total)
+    } else {
+        vec![0.0; channels * spatial_total]
+    };
     let mut fill_value = None;
-    let mut missing = Vec::with_capacity(rows * width);
+    let mut missing = if channels == 1 {
+        Vec::with_capacity(spatial_total)
+    } else {
+        vec![false; channels * spatial_total]
+    };
     for first in (0..rows).step_by(rows_per_read) {
         if cancelled() {
             return Err("Map loading cancelled".into());
@@ -1141,14 +1511,32 @@ fn sample_spatial_plane_with_cancel(
         } else {
             (vec![first, 0], vec![count_rows, width])
         };
-        let region = read_map_region(file, path, component, &start, &count, encoding)?;
+        let region = read_map_region(file, path, mode, &start, &count, encoding)?;
         fill_value = region.fill_value;
-        missing.extend((0..region.data.len()).map(|index| region.is_missing(index)));
-        data.extend(region.data);
+        if channels == 1 {
+            missing.extend((0..region.data.len()).map(|index| region.is_missing(index)));
+            data.extend(region.data);
+        } else {
+            let chunk_spatial = region.data.len() / channels;
+            let destination = first * width;
+            for channel in 0..channels {
+                let source = channel * chunk_spatial;
+                let target = channel * spatial_total + destination;
+                data[target..target + chunk_spatial]
+                    .copy_from_slice(&region.data[source..source + chunk_spatial]);
+                for index in 0..chunk_spatial {
+                    missing[target + index] = region.is_missing(source + index);
+                }
+            }
+        }
     }
     Ok(Region {
         data,
-        shape: vec![rows, width],
+        shape: if channels == 1 {
+            vec![rows, width]
+        } else {
+            vec![channels, rows, width]
+        },
         fill_value,
         missing: Some(missing),
     })
@@ -1168,6 +1556,103 @@ fn batch_row(batch: &Region, row: usize, width: usize) -> Region {
     }
 }
 
+#[derive(Clone, Copy)]
+struct MapValueView<'a> {
+    region: &'a Region,
+    channels: usize,
+    offset: usize,
+}
+
+impl<'a> MapValueView<'a> {
+    fn full(region: &'a Region, channels: usize) -> Self {
+        Self {
+            region,
+            channels,
+            offset: 0,
+        }
+    }
+
+    fn row(self, row: usize, width: usize) -> Self {
+        Self {
+            offset: self.offset + row * width,
+            ..self
+        }
+    }
+
+    fn spatial_len(self) -> usize {
+        self.region.data.len() / self.channels
+    }
+
+    fn region_index(self, channel: usize, index: usize) -> usize {
+        channel * self.spatial_len() + self.offset + index
+    }
+
+    fn value(self, channel: usize, index: usize) -> f64 {
+        self.region.data[self.region_index(channel, index)]
+    }
+
+    fn special(self, channel: usize, index: usize) -> Option<SpecialValue> {
+        let region_index = self.region_index(channel, index);
+        SpecialValue::from_value(self.region.data[region_index], None).or_else(|| {
+            self.region
+                .is_missing(region_index)
+                .then_some(SpecialValue::Fill)
+        })
+    }
+
+    fn cell_average(
+        self,
+        channel: usize,
+        width: usize,
+        rows: (usize, usize),
+        columns: (usize, usize),
+    ) -> Option<f64> {
+        let base = channel * self.spatial_len() + self.offset;
+        let mut sum = 0.0;
+        let mut count = 0usize;
+        for row in rows.0..=rows.1 {
+            for column in columns.0..=columns.1 {
+                if let Some(value) = self.region.finite_at(base + row * width + column) {
+                    sum += value;
+                    count += 1;
+                }
+            }
+        }
+        (count > 0).then_some(sum / count as f64)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn map_point_value(
+    sampled: MapValueView<'_>,
+    all_values: Option<MapValueView<'_>>,
+    aggregate_values: bool,
+    width: usize,
+    rows: (usize, usize),
+    columns: (usize, usize),
+    sample_index: usize,
+) -> Result<([f64; 3], Option<SpecialValue>), String> {
+    let mut values = [0.0; 3];
+    let mut specials = [None; 3];
+    for channel in 0..sampled.channels {
+        let averaged = aggregate_values
+            .then(|| all_values.and_then(|all| all.cell_average(channel, width, rows, columns)))
+            .flatten();
+        let (value, special) = averaged.map(|value| (value, None)).unwrap_or_else(|| {
+            (
+                sampled.value(channel, sample_index),
+                sampled.special(channel, sample_index),
+            )
+        });
+        values[channel] = value;
+        specials[channel] = special;
+    }
+    if sampled.channels == 3 && (specials[1] != specials[0] || specials[2] != specials[0]) {
+        return Err("RGB channels are not collocated".into());
+    }
+    Ok((values, specials[0]))
+}
+
 const DEFAULT_MAP_BATCH_LIMIT: usize = 250_000;
 
 /// Inputs and options for loading a geospatial map slice.
@@ -1176,7 +1661,7 @@ pub(crate) struct MapLoadRequest<'a> {
     path: &'a str,
     shape: &'a [usize],
     geolocation: &'a Geolocation,
-    component: Option<usize>,
+    mode: MapValueMode,
     time: Option<usize>,
     spectral: usize,
     max_points: usize,
@@ -1197,7 +1682,7 @@ impl<'a> MapLoadRequest<'a> {
             path,
             shape,
             geolocation,
-            component: None,
+            mode: MapValueMode::Scalar,
             time: None,
             spectral: 0,
             max_points,
@@ -1286,7 +1771,7 @@ pub(crate) fn load_map_data_with_cancel(
     if cancelled() {
         return Err("Map request cancelled".into());
     }
-    if request.component.is_none() {
+    if request.mode == MapValueMode::Scalar {
         if let Some(recipe) = file.derived_recipe(request.path) {
             if recipe.semantics() == Some(h5jive_data::DerivedSemantics::Rgb) {
                 let native = file
@@ -1313,67 +1798,23 @@ pub(crate) fn load_map_data_with_cancel(
                 if channel_count != 3 {
                     return Err("RGB derived datasets require three channels".into());
                 }
-                let mut base: Option<MapData> = None;
-                let mut values = Vec::<[f64; 3]>::new();
-                for channel in 0..channel_count {
-                    if cancelled() {
-                        return Err("RGB map request cancelled".into());
-                    }
-                    let scalar = MapLoadRequest {
-                        path: request.path,
-                        shape: &shape,
-                        geolocation: &geolocation,
-                        component: Some(channel),
-                        time: None,
-                        spectral: 0,
-                        max_points: request.max_points,
-                        batch_limit: request.batch_limit,
-                        radiance: None,
-                        preview: request.preview,
-                        encoding: h5jive_data::ValueEncoding::Physical,
-                    };
-                    let layer = load_map_data_with_cancel(file, &scalar, cancelled)?;
-                    if channel == 0 {
-                        values = layer
-                            .points
-                            .iter()
-                            .map(|point| [point.value, 0.0, 0.0])
-                            .collect();
-                        base = Some(layer);
-                    } else {
-                        let reference = base.as_ref().unwrap();
-                        if layer.points.len() != reference.points.len() {
-                            return Err(
-                                "RGB geographic channels produced different pixel layouts".into()
-                            );
-                        }
-                        for (index, (first, next)) in
-                            reference.points.iter().zip(&layer.points).enumerate()
-                        {
-                            if first.latitude != next.latitude
-                                || first.longitude != next.longitude
-                                || first.special != next.special
-                            {
-                                return Err("RGB channels are not collocated".into());
-                            }
-                            values[index][channel] = next.value;
-                        }
-                    }
+                let rgb = MapLoadRequest {
+                    path: request.path,
+                    shape: &shape,
+                    geolocation: &geolocation,
+                    mode: MapValueMode::Rgb,
+                    time: None,
+                    spectral: 0,
+                    max_points: request.max_points,
+                    batch_limit: request.batch_limit,
+                    radiance: None,
+                    preview: request.preview,
+                    encoding: h5jive_data::ValueEncoding::Physical,
+                };
+                if let Some(projected) = rgb.geolocation.projected.as_ref() {
+                    return load_projected_map_data_inner(file, &rgb, projected);
                 }
-                let mut data = base.unwrap();
-                let count = values.len();
-                let missing = data
-                    .points
-                    .iter()
-                    .map(|point| point.special.is_some())
-                    .collect();
-                data.rgb_samples = Some(RgbSamples {
-                    bounds: [0, 1, 0, count],
-                    grid: [1, count],
-                    values,
-                    missing,
-                });
-                return Ok(data);
+                return load_map_data_inner(file, &rgb);
             }
         }
     }
@@ -1409,7 +1850,7 @@ pub(crate) fn read_map_radiance_plane(
         width,
         spectral,
         encoding,
-        None,
+        MapValueMode::Scalar,
         cancelled,
     )
 }
@@ -1423,7 +1864,7 @@ fn load_projected_map_data_inner(
         path,
         shape,
         geolocation,
-        component,
+        mode,
         time,
         spectral,
         max_points,
@@ -1432,6 +1873,7 @@ fn load_projected_map_data_inner(
         preview,
         encoding,
     } = *request;
+    let channels = mode.channels();
     if shape.iter().any(|&size| size == 0) {
         return Err("Empty dataset".into());
     }
@@ -1505,15 +1947,20 @@ fn load_projected_map_data_inner(
     let column_cells = sample_cell_edges(&columns, nx);
     let batch_rows = rows.len() == ny && ny.saturating_mul(nx) <= batch_limit;
     let mut points = Vec::with_capacity(times.len() * rows.len() * columns.len());
+    let mut rgb_values = (mode == MapValueMode::Rgb).then(|| Vec::with_capacity(points.capacity()));
     let mut ranges = ColorRanges::default();
     for t in times {
         let spectral = spectral.min(shape[shape.len() - 1] - 1);
         let all_values_owned = (aggregate_values && radiance.is_none())
-            .then(|| {
-                sample_spatial_plane(file, path, shape, t, ny, nx, spectral, encoding, component)
-            })
+            .then(|| sample_spatial_plane(file, path, shape, t, ny, nx, spectral, encoding, mode))
             .transpose()?;
-        let all_values = radiance.or(all_values_owned.as_ref());
+        let all_values = radiance
+            .map(|region| MapValueView::full(region, 1))
+            .or_else(|| {
+                all_values_owned
+                    .as_ref()
+                    .map(|region| MapValueView::full(region, channels))
+            });
         let all_scan_values = if grouped {
             geolocation
                 .scan_direction
@@ -1529,7 +1976,7 @@ fn load_projected_map_data_inner(
                         nx,
                         0,
                         encoding,
-                        None,
+                        MapValueMode::Scalar,
                     )
                 })
                 .transpose()?
@@ -1537,7 +1984,7 @@ fn load_projected_map_data_inner(
             None
         };
         let values_batch = (batch_rows && all_values.is_none())
-            .then(|| sample_all_rows(file, path, shape, t, ny, nx, spectral, encoding, component))
+            .then(|| sample_all_rows(file, path, shape, t, ny, nx, spectral, encoding, mode))
             .transpose()?;
         let scan_batch = if batch_rows {
             geolocation
@@ -1554,7 +2001,7 @@ fn load_projected_map_data_inner(
                         nx,
                         0,
                         encoding,
-                        None,
+                        MapValueMode::Scalar,
                     )
                 })
                 .transpose()?
@@ -1562,10 +2009,19 @@ fn load_projected_map_data_inner(
             None
         };
         for (row_index, &y) in rows.iter().enumerate() {
-            let values = if let Some(batch) = all_values.or(values_batch.as_ref()) {
-                batch_row(batch, y, nx)
+            let row_values = if all_values.is_none() && values_batch.is_none() {
+                Some(sample_line(
+                    file, path, shape, t, y, nx, spectral, encoding, mode,
+                )?)
             } else {
-                sample_line(file, path, shape, t, y, nx, spectral, encoding, component)?
+                None
+            };
+            let values = if let Some(all) = all_values {
+                all.row(y, nx)
+            } else if let Some(batch) = values_batch.as_ref() {
+                MapValueView::full(batch, channels).row(y, nx)
+            } else {
+                MapValueView::full(row_values.as_ref().expect("row values"), channels)
             };
             let scan_values = if let Some(batch) = all_scan_values.as_ref().or(scan_batch.as_ref())
             {
@@ -1585,7 +2041,7 @@ fn load_projected_map_data_inner(
                             nx,
                             0,
                             encoding,
-                            None,
+                            MapValueMode::Scalar,
                         )
                     })
                     .transpose()?
@@ -1634,24 +2090,26 @@ fn load_projected_map_data_inner(
                 let Some((longitude, latitude)) = center else {
                     return Err("Projected coordinate lies outside the supported Transverse Mercator domain".into());
                 };
-                let (sample_region, sample_index) = if let Some(all) = all_values {
+                let (sampled, sample_index) = if let Some(all) = all_values {
                     (all, y * nx + x)
                 } else {
-                    (&values, x)
+                    (values, x)
                 };
-                let averaged = aggregate_values
-                    .then(|| {
-                        all_values.and_then(|all| cell_average(all, nx, rows_cell, columns_cell))
-                    })
-                    .flatten();
-                let (value, special) = averaged.map(|value| (value, None)).unwrap_or_else(|| {
-                    (
-                        sample_region.data[sample_index],
-                        SpecialValue::from_region(sample_region, sample_index),
-                    )
-                });
+                let (pixel_values, special) = map_point_value(
+                    sampled,
+                    all_values,
+                    aggregate_values,
+                    nx,
+                    rows_cell,
+                    columns_cell,
+                    sample_index,
+                )?;
+                let value = pixel_values[0];
                 if special.is_none() {
                     ranges.add_finite(value);
+                }
+                if let Some(values) = rgb_values.as_mut() {
+                    values.push(pixel_values);
                 }
                 let footprint = corners.and_then(|(x0, x1, y0, y1)| {
                     let mut polygon = [[0.0; 2]; 4];
@@ -1690,8 +2148,18 @@ fn load_projected_map_data_inner(
             }
         }
     }
+    let rgb_samples = rgb_values.map(|values| {
+        let count = values.len();
+        let missing = points.iter().map(|point| point.special.is_some()).collect();
+        RgbSamples {
+            bounds: [0, 1, 0, count],
+            grid: [1, count],
+            values,
+            missing,
+        }
+    });
     Ok(MapData {
-        rgb_samples: None,
+        rgb_samples,
         points,
         ranges,
         aggregated: grouped,
@@ -1705,7 +2173,7 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
         path,
         shape,
         geolocation,
-        component,
+        mode,
         time,
         spectral,
         max_points,
@@ -1714,6 +2182,7 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
         preview,
         encoding,
     } = *request;
+    let channels = mode.channels();
     if shape.iter().any(|&size| size == 0) {
         return Err("Empty dataset".into());
     }
@@ -1769,43 +2238,37 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
     // Dense, modest swaths are much faster as a few hyperslabs than thousands of tiny reads.
     let batch_rows = rows.len() == ny && ny.saturating_mul(nx) <= batch_limit;
     let mut points = Vec::with_capacity(times.len() * rows.len() * columns.len());
+    let mut rgb_values = (mode == MapValueMode::Rgb).then(|| Vec::with_capacity(points.capacity()));
     let mut ranges = ColorRanges::default();
     for t in times {
         let spectral = spectral.min(shape[shape.len() - 1] - 1);
         let all_values_owned = (aggregate_values && radiance.is_none())
-            .then(|| {
-                sample_spatial_plane(file, path, shape, t, ny, nx, spectral, encoding, component)
-            })
+            .then(|| sample_spatial_plane(file, path, shape, t, ny, nx, spectral, encoding, mode))
             .transpose()?;
-        let all_values = radiance.or(all_values_owned.as_ref());
-        let all_latitudes = aggregate_footprints
-            .then(|| {
-                sample_coordinate_plane(
-                    file,
-                    &geolocation.latitude,
-                    &geo_lat,
-                    if geo_lat.len() == 3 { t } else { 0 },
-                    ny,
-                    nx,
-                    true,
-                    encoding,
-                )
-            })
-            .transpose()?;
-        let all_longitudes = aggregate_footprints
-            .then(|| {
-                sample_coordinate_plane(
-                    file,
-                    &geolocation.longitude,
-                    &geo_lon,
-                    if geo_lon.len() == 3 { t } else { 0 },
-                    ny,
-                    nx,
-                    false,
-                    encoding,
-                )
-            })
-            .transpose()?;
+        let all_values = radiance
+            .map(|region| MapValueView::full(region, 1))
+            .or_else(|| {
+                all_values_owned
+                    .as_ref()
+                    .map(|region| MapValueView::full(region, channels))
+            });
+        let (all_latitudes, all_longitudes) = if aggregate_footprints {
+            let (latitudes, longitudes) = sample_coordinate_plane_pair(
+                file,
+                &geolocation.latitude,
+                &geolocation.longitude,
+                &geo_lat,
+                &geo_lon,
+                if geo_lat.len() == 3 { t } else { 0 },
+                if geo_lon.len() == 3 { t } else { 0 },
+                ny,
+                nx,
+                encoding,
+            )?;
+            (Some(latitudes), Some(longitudes))
+        } else {
+            (None, None)
+        };
         let all_scan_values = if aggregate_footprints {
             geolocation
                 .scan_direction
@@ -1821,7 +2284,7 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
                         nx,
                         0,
                         encoding,
-                        None,
+                        MapValueMode::Scalar,
                     )
                 })
                 .transpose()?
@@ -1829,36 +2292,25 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
             None
         };
         let values_batch = (batch_rows && all_values.is_none())
-            .then(|| sample_all_rows(file, path, shape, t, ny, nx, spectral, encoding, component))
+            .then(|| sample_all_rows(file, path, shape, t, ny, nx, spectral, encoding, mode))
             .transpose()?;
-        let latitudes_batch = batch_rows
-            .then(|| {
-                sample_coordinate_rows(
-                    file,
-                    &geolocation.latitude,
-                    &geo_lat,
-                    if geo_lat.len() == 3 { t } else { 0 },
-                    ny,
-                    nx,
-                    true,
-                    encoding,
-                )
-            })
-            .transpose()?;
-        let longitudes_batch = batch_rows
-            .then(|| {
-                sample_coordinate_rows(
-                    file,
-                    &geolocation.longitude,
-                    &geo_lon,
-                    if geo_lon.len() == 3 { t } else { 0 },
-                    ny,
-                    nx,
-                    false,
-                    encoding,
-                )
-            })
-            .transpose()?;
+        let (latitudes_batch, longitudes_batch) = if batch_rows {
+            let (latitudes, longitudes) = sample_coordinate_rows_pair(
+                file,
+                &geolocation.latitude,
+                &geolocation.longitude,
+                &geo_lat,
+                &geo_lon,
+                if geo_lat.len() == 3 { t } else { 0 },
+                if geo_lon.len() == 3 { t } else { 0 },
+                ny,
+                nx,
+                encoding,
+            )?;
+            (Some(latitudes), Some(longitudes))
+        } else {
+            (None, None)
+        };
         let scan_batch = if batch_rows {
             geolocation
                 .scan_direction
@@ -1874,7 +2326,7 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
                         nx,
                         0,
                         encoding,
-                        None,
+                        MapValueMode::Scalar,
                     )
                 })
                 .transpose()?
@@ -1888,16 +2340,9 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
                 &bounds_lat,
                 &bounds_lon,
             ) {
-                let read = |path: &str, shape: &[usize]| -> Result<Region, String> {
-                    let (start, count) = if shape.len() == 4 && shape[0] == nt {
-                        (vec![t, 0, 0, 0], vec![1, ny, nx, 4])
-                    } else {
-                        (vec![0, 0, 0], vec![ny, nx, 4])
-                    };
-                    file.masked_region_with_encoding(path, &start, &count, encoding)
-                        .map_err(|error| error.to_string())
-                };
-                Some((read(lat_path, lat_shape)?, read(lon_path, lon_shape)?))
+                Some(sample_bounds_pair(
+                    file, lat_path, lon_path, lat_shape, lon_shape, t, nt, ny, nx, encoding,
+                )?)
             } else {
                 None
             }
@@ -1908,41 +2353,39 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
         let mut value_row_cache = HashMap::new();
         for (row_index, &y) in rows.iter().enumerate() {
             // One contiguous row read per variable keeps both HDF5 and NetCDF access bounded.
-            let values = if let Some(batch) = all_values.or(values_batch.as_ref()) {
-                batch_row(batch, y, nx)
+            let row_values = if all_values.is_none() && values_batch.is_none() {
+                Some(sample_line(
+                    file, path, shape, t, y, nx, spectral, encoding, mode,
+                )?)
             } else {
-                sample_line(file, path, shape, t, y, nx, spectral, encoding, component)?
+                None
             };
-            let latitudes = if let Some(batch) = all_latitudes.as_ref().or(latitudes_batch.as_ref())
-            {
-                batch_row(batch, y, nx)
+            let values = if let Some(all) = all_values {
+                all.row(y, nx)
+            } else if let Some(batch) = values_batch.as_ref() {
+                MapValueView::full(batch, channels).row(y, nx)
             } else {
-                sample_coordinate_line(
+                MapValueView::full(row_values.as_ref().expect("row values"), channels)
+            };
+            let (latitudes, longitudes) = if let (Some(latitudes), Some(longitudes)) = (
+                all_latitudes.as_ref().or(latitudes_batch.as_ref()),
+                all_longitudes.as_ref().or(longitudes_batch.as_ref()),
+            ) {
+                (batch_row(latitudes, y, nx), batch_row(longitudes, y, nx))
+            } else {
+                sample_coordinate_line_pair(
                     file,
                     &geolocation.latitude,
+                    &geolocation.longitude,
                     &geo_lat,
+                    &geo_lon,
                     if geo_lat.len() == 3 { t } else { 0 },
+                    if geo_lon.len() == 3 { t } else { 0 },
                     y,
                     nx,
-                    true,
                     encoding,
                 )?
             };
-            let longitudes =
-                if let Some(batch) = all_longitudes.as_ref().or(longitudes_batch.as_ref()) {
-                    batch_row(batch, y, nx)
-                } else {
-                    sample_coordinate_line(
-                        file,
-                        &geolocation.longitude,
-                        &geo_lon,
-                        if geo_lon.len() == 3 { t } else { 0 },
-                        y,
-                        nx,
-                        false,
-                        encoding,
-                    )?
-                };
             let scan_values = if let Some(batch) = all_scan_values.as_ref().or(scan_batch.as_ref())
             {
                 Some(batch_row(batch, y, nx))
@@ -1961,7 +2404,7 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
                             nx,
                             0,
                             encoding,
-                            None,
+                            MapValueMode::Scalar,
                         )
                     })
                     .transpose()?
@@ -1976,9 +2419,9 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
                 &bounds_lat,
                 &bounds_lon,
             ) {
-                let lat = sample_bounds_line(file, lat_path, lat_shape, t, y, nx, encoding)?;
-                let lon = sample_bounds_line(file, lon_path, lon_shape, t, y, nx, encoding)?;
-                Some((lat, lon))
+                Some(sample_bounds_line_pair(
+                    file, lat_path, lon_path, lat_shape, lon_shape, t, y, nx, encoding,
+                )?)
             } else {
                 None
             };
@@ -2025,8 +2468,8 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
                 {
                     continue;
                 }
-                let (sampled_region, sample_index) = if center_row == y {
-                    (&values, x)
+                let (sampled, sample_index) = if center_row == y {
+                    (values, x)
                 } else if let Some(all) = all_values {
                     (all, center_row * nx + x)
                 } else {
@@ -2034,26 +2477,29 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
                         value_row_cache.entry(center_row)
                     {
                         entry.insert(sample_line(
-                            file, path, shape, t, center_row, nx, spectral, encoding, component,
+                            file, path, shape, t, center_row, nx, spectral, encoding, mode,
                         )?);
                     }
-                    (&value_row_cache[&center_row], x)
-                };
-                let averaged = aggregate_values
-                    .then(|| {
-                        all_values.and_then(|all| {
-                            cell_average(all, nx, row_cells[row_index], column_cells[column_index])
-                        })
-                    })
-                    .flatten();
-                let (value, special) = averaged.map(|value| (value, None)).unwrap_or_else(|| {
                     (
-                        sampled_region.data[sample_index],
-                        SpecialValue::from_region(sampled_region, sample_index),
+                        MapValueView::full(&value_row_cache[&center_row], channels),
+                        x,
                     )
-                });
+                };
+                let (pixel_values, special) = map_point_value(
+                    sampled,
+                    all_values,
+                    aggregate_values,
+                    nx,
+                    row_cells[row_index],
+                    column_cells[column_index],
+                    sample_index,
+                )?;
+                let value = pixel_values[0];
                 if special.is_none() {
                     ranges.add_finite(value);
+                }
+                if let Some(values) = rgb_values.as_mut() {
+                    values.push(pixel_values);
                 }
                 let footprint = if let Some(grid) = &regular_bounds {
                     grid.footprint(row_cells[row_index], column_cells[column_index])
@@ -2157,8 +2603,18 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
             }
         }
     }
+    let rgb_samples = rgb_values.map(|values| {
+        let count = values.len();
+        let missing = points.iter().map(|point| point.special.is_some()).collect();
+        RgbSamples {
+            bounds: [0, 1, 0, count],
+            grid: [1, count],
+            values,
+            missing,
+        }
+    });
     Ok(MapData {
-        rgb_samples: None,
+        rgb_samples,
         points,
         ranges,
         aggregated: aggregate_footprints,

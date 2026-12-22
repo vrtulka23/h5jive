@@ -164,12 +164,17 @@
     {
       "id": "H5-CF-COORD-003",
       "level": "required",
-      "statement": "Interpret CF grid_mapping projected CRS metadata for Transverse Mercator and UTM grids, transforming projected x/y coordinates to geographic positions for map and globe views. Preserve spatial dimension identities, prefer declared interval bounds, require opt-in for inferred footprints, retain gaps during display sampling, and validate projection and globe-background geometry against named reference tests.",
+      "statement": "Interpret CF grid_mapping projected CRS metadata for Transverse Mercator and UTM grids, transforming projected x/y coordinates to geographic positions for map and globe views. Preserve spatial dimension identities, prefer declared interval bounds, require opt-in for inferred footprints, retain gaps during display sampling, and validate projection and globe-background geometry against named reference tests. Virtual latitude/longitude center and corner-bound pairs are read together when a raster backend can evaluate both from one geolocation traversal, and produce the same values, shapes, masks, and fill handling as independent masked reads.",
       "status": "implemented",
       "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#grid-mappings-and-projections",
       "implementation": [
         "crates/data-source/src/crs.rs",
         "crates/data-source/src/geolocation.rs",
+        "crates/data-source/src/raster/catalog.rs",
+        "crates/data-source/src/file.rs",
+        "crates/data-source/src/backends/envi/mod.rs",
+        "crates/data-source/src/backends/geotiff/mod.rs",
+        "crates/data-source/src/products/enmap/mod.rs",
         "crates/h5jive/src/core/geospatial.rs",
         "crates/h5jive/src/core/model.rs",
         "crates/h5jive/src/app/inspector/views/globe/mod.rs",
@@ -182,6 +187,7 @@
       "checks": [
         "projected-grid-mapping",
         "projected-map-loading",
+        "paired-geographic-coordinates",
         "projected-crs-rejection",
         "geospatial-dateline-fit",
         "globe-detail-coverage",
@@ -620,6 +626,28 @@
       ],
       "test_files": [
         "crates/h5jive/src/app/inspector/views/world_map/data.rs"
+      ]
+    },
+    {
+      "id": "paired-geographic-coordinates",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "envi",
+        "geographic_coordinate_pair_matches_separate_reads_for_geographic_and_utm_rasters",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "geographic_coordinate_pair_matches_separate_reads_for_geographic_and_utm_rasters"
+      ],
+      "test_files": [
+        "crates/data-source/tests/envi.rs"
       ]
     },
     {

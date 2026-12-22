@@ -202,6 +202,96 @@ fn envi_nv5_wgs84_datum_alias_retains_geolocation() {
 }
 
 #[test]
+fn geographic_coordinate_pair_matches_separate_reads_for_geographic_and_utm_rasters() {
+    use h5jive_data::ValueEncoding;
+
+    let dir = test_dir("paired-geographic-coordinates");
+    let cases = [
+        (
+            "geographic",
+            "Geographic Lat/Lon, 1, 1, -10, 50, 0.1, 0.2, WGS-84, units=Degrees",
+        ),
+        (
+            "utm",
+            "UTM, 1, 1, 315705, 5942535, 30, 30, 32, North, WGS-84, units=Meters",
+        ),
+    ];
+    for (name, map_info) in cases {
+        let header = format!(
+            "ENVI\nsamples = 3\nlines = 2\nbands = 1\ndata type = 1\ninterleave = bsq\nbyte order = 0\nmap info = {{{map_info}}}\n"
+        );
+        let path = write_envi(&dir, name, &header, "bsq", &[1, 2, 3, 4, 5, 6]);
+        let file = File::open(&path).unwrap();
+        let geo = file.geolocation(&format!("/{name}/data")).unwrap().unwrap();
+        let root = geo.latitude.strip_suffix("/derived/latitude").unwrap();
+        let latitude_bounds = format!("{root}/derived/latitude_bounds");
+        let longitude_bounds = format!("{root}/derived/longitude_bounds");
+        let regions = [
+            (&geo.latitude, &geo.longitude, vec![0, 0], vec![2, 3]),
+            (&geo.latitude, &geo.longitude, vec![1, 1], vec![1, 2]),
+            (
+                &latitude_bounds,
+                &longitude_bounds,
+                vec![0, 0, 0],
+                vec![2, 3, 4],
+            ),
+            (
+                &latitude_bounds,
+                &longitude_bounds,
+                vec![1, 0, 1],
+                vec![1, 2, 3],
+            ),
+        ];
+        for (latitude_path, longitude_path, start, count) in regions {
+            for encoding in [ValueEncoding::Stored, ValueEncoding::Physical] {
+                let (paired_latitude, paired_longitude) = file
+                    .geographic_coordinate_pair(
+                        latitude_path,
+                        longitude_path,
+                        &start,
+                        &count,
+                        encoding,
+                    )
+                    .unwrap();
+                let latitude = file
+                    .masked_region_with_encoding(latitude_path, &start, &count, encoding)
+                    .unwrap();
+                let longitude = file
+                    .masked_region_with_encoding(longitude_path, &start, &count, encoding)
+                    .unwrap();
+                for (paired, separate) in
+                    [(paired_latitude, latitude), (paired_longitude, longitude)]
+                {
+                    assert_eq!(paired.data, separate.data, "{name}");
+                    assert_eq!(paired.shape, separate.shape, "{name}");
+                    assert_eq!(paired.fill_value, separate.fill_value, "{name}");
+                    assert_eq!(paired.missing, separate.missing, "{name}");
+                }
+            }
+        }
+
+        let (fallback_latitude, fallback_longitude) = file
+            .geographic_coordinate_pair(
+                &geo.longitude,
+                &geo.latitude,
+                &[0, 0],
+                &[2, 3],
+                ValueEncoding::Stored,
+            )
+            .unwrap();
+        let longitude = file
+            .masked_region_with_encoding(&geo.longitude, &[0, 0], &[2, 3], ValueEncoding::Stored)
+            .unwrap();
+        let latitude = file
+            .masked_region_with_encoding(&geo.latitude, &[0, 0], &[2, 3], ValueEncoding::Stored)
+            .unwrap();
+        assert_eq!(fallback_latitude.data, longitude.data, "{name}");
+        assert_eq!(fallback_longitude.data, latitude.data, "{name}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn envi_wide_integer_fill_masks_precede_float_conversion() {
     use h5jive_data::ValueEncoding;
     let dir = test_dir("wide-fill");

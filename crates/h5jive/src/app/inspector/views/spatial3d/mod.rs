@@ -1,6 +1,6 @@
 use super::super::*;
 use crate::core::{fixed_sample_grid, load_rgb_samples, VolumeRgbKey};
-use crate::rendering::rgb::render_rgb;
+use crate::rendering::rgb::render_rgb_with_limits;
 use crate::rendering::volume::{
     project_rotated, volume_camera_distance, DepthShading, VolumeRotation, VolumeVoxelHit,
 };
@@ -31,6 +31,7 @@ fn load_rgb_volume(
     slice: &VolumeSlice,
     resolution: VolumeResolution,
     rgb: &VolumeRgbKey,
+    limits: RgbLimits,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<ExactVolumeData, String> {
     if shape.len() != 3 || shape[0] != 3 {
@@ -55,7 +56,7 @@ fn load_rgb_volume(
     let bounds = [r0, r1 + 1, c0, c1 + 1];
     let samples = load_rgb_samples(file, path, bounds, grid, budget, cancelled)?;
     let display = resolve_rgb_display(file, path, rgb.display());
-    let rgba = render_rgb(&samples, display, rgb.fill(), cancelled)?;
+    let rgba = render_rgb_with_limits(&samples, display, limits, rgb.fill(), cancelled)?;
     let direct_colors = rgba
         .chunks_exact(4)
         .map(|pixel| [pixel[0], pixel[1], pixel[2], pixel[3]])
@@ -219,6 +220,10 @@ impl App {
             let resolution = load_key.resolution;
             let encoding = load_key.version.encoding;
             let rgb = load_key.rgb.clone();
+            let stretch_file = load_key.file;
+            let stretch_version = load_key.version;
+            let stretch_budget = self.settings.spectral.stretch_sample_values;
+            let stretch_cache = self.dataset.rgb_stretch_cache.clone();
             let generation = GenerationToken::capture(&self.pane.view_load_generation);
             let refinement = GenerationToken::capture(&self.pane.volume.refine_generation);
             let is_overview = load_key == &overview_key;
@@ -236,6 +241,19 @@ impl App {
                     }
                     open_dataset_reader(&path).and_then(|file| {
                         if let Some(rgb) = &rgb {
+                            let display = resolve_rgb_display(&file, &dataset_path, rgb.display());
+                            let limits = rgb_stretch_limits(
+                                &file,
+                                display,
+                                RgbStretchSampleKey {
+                                    file: stretch_file,
+                                    version: stretch_version,
+                                    path: dataset_path.clone(),
+                                    max_cells: stretch_budget,
+                                },
+                                &stretch_cache,
+                                &cancelled,
+                            )?;
                             load_rgb_volume(
                                 &file,
                                 &dataset_path,
@@ -243,6 +261,7 @@ impl App {
                                 &slice,
                                 resolution,
                                 rgb,
+                                limits,
                                 &cancelled,
                             )
                         } else {
