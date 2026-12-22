@@ -181,6 +181,8 @@ settings change their initial state or advanced behavior.
 | `viewer.data.value_encoding` | `physical` | Initial Physical/Stored encoding for packed numeric datasets in inspector views and plugins |
 | `viewer.statistics.sample_values` | schema default | Number of valid values used for exact quartiles; above it quartiles are approximate, while the outlier count still scans every valid value |
 | `viewer.views.profiles_1d.invert_value_axis` | `false` | Draw profile values from top to bottom instead of bottom-left origin |
+| `viewer.views.profiles_1d.hover_tooltip` | `true` | Show shared value and coordinate tooltips near profile lines, using `viewer.labels.hover_tooltip_delay` |
+| `viewer.views.profiles_1d.hover_radius` | `6 px` | Maximum distance to a rendered profile line or sample for hover selection; range 1–32 logical pixels |
 | `viewer.views.slice_2d.invert_row_axis` | `true` | Row 0 at the top; set `false` for a bottom-left origin |
 | `viewer.views.slice_2d.range_mode` | `auto` | Preferred color-range preset: `auto` for Full, `quart` for 2%-98% or Q1-Q3, or `fixed` for saved custom bounds |
 | `viewer.views.slice_2d.quartile_range` | `q1_q3` | Preferred span when `range_mode` is `quart`: `q1_q3` or `p2_p98` |

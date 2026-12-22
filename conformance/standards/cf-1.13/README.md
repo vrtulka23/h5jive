@@ -288,3 +288,13 @@ named `core::profile_view::tests` regressions,
 These check source-window detail and missingness, bounded navigation, actual
 mouse input, cache retention after cancellation, and independence from other
 views' sign filters. Zoom changes display only, not dataset statistics.
+
+Profile value-hover evidence covers the shared value/unit and coordinate layout,
+source-index ranges for envelopes, nearest cached endpoint picking without
+interpolation, logarithmic and inverted axes, missing-bin gaps, dwell-state
+reset during navigation, export suppression, and the runtime defaults. Named
+checks are `gui-profile-hover`, `gui-profile-hover-picking`, and
+`gui-profile-hover-settings`; implementation is in
+[profiles.rs](../../../crates/h5jive/src/app/inspector/views/profiles.rs) and
+[core/profile_view.rs](../../../crates/h5jive/src/core/profile_view.rs).
+See the [central methodology](../../../docs/src/methodologies.md#data-presentation).

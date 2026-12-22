@@ -205,6 +205,7 @@ impl App {
     }
     pub(crate) fn draw_profile_plot(&mut self, ui: &Ui, selection: &Selection, shape: &[usize]) {
         let Some(slice) = self.pane.profile.applied_slice.clone() else {
+            self.pane.hover_tip.reset();
             return;
         };
         let profile_resolution = match self.pane.profile.resolution.mode {
@@ -234,6 +235,7 @@ impl App {
             .or(full)
             .or(cached);
         let Some(data) = displayed.map(Arc::clone) else {
+            self.pane.hover_tip.reset();
             if let Some((_, Err(error))) = &self.pane.profile.cache {
                 inline_error(ui, &self.settings.palette, error);
             }
@@ -285,7 +287,7 @@ impl App {
         let mut log_scale = self.pane.profile.log_scale;
         let mut figure_rect = [0.0; 4];
         let mut figure_legend_rect = None;
-        let (nav, visibility_changed) = draw_profile_plot(
+        let (nav, visibility_changed, hover) = draw_profile_plot(
             ui,
             &data,
             &domain,
@@ -317,8 +319,75 @@ impl App {
         if visibility_changed.changed {
             self.pane.profile.cache = None;
         }
+        let text = hover
+            .sample
+            .map(|sample| self.profile_hover_tooltip(selection, &slice, &data, sample));
+        show_hover_tip(
+            &mut self.pane.hover_tip,
+            ui,
+            hover.inside,
+            text.as_deref(),
+            self.settings.hover_tooltip_delay,
+        );
+        if hover.inside && hover.sample.is_none() {
+            show_plain_tip(ui, "Wheel zoom · drag pan · right-drag box");
+        }
         let _ = nav;
     }
+
+    fn profile_hover_tooltip(
+        &mut self,
+        selection: &Selection,
+        slice: &ProfileSlice,
+        data: &ProfileData,
+        sample: ProfileHoverSample,
+    ) -> String {
+        let line = &data.lines[sample.line];
+        let bin = &line.bins[sample.bin];
+        let [start, end] = data.bin_source_range(sample.bin, line.bins.len());
+        let envelope = end - start > 1;
+        let heading = if envelope {
+            "Profile envelope"
+        } else if data.sample_positions.is_some() {
+            "Sampled profile point"
+        } else {
+            "Profile sample"
+        };
+        let tooltip = self.hover_value_tooltip(heading, sample.value, None);
+        let mut tooltip = if envelope {
+            let tooltip = self.hover_coordinate(tooltip, selection, "X start", slice.x_axis, start);
+            self.hover_coordinate(tooltip, selection, "X end", slice.x_axis, end - 1)
+        } else {
+            self.hover_coordinate(tooltip, selection, "X", slice.x_axis, start)
+        };
+        if let Some(axis) = slice.y_axis {
+            tooltip = self.hover_coordinate(tooltip, selection, "Y", axis, line.index);
+        }
+        for (axis, &index) in slice.pinned.iter().enumerate() {
+            if axis != slice.x_axis && Some(axis) != slice.y_axis {
+                tooltip = self.hover_coordinate(tooltip, selection, "Slice", axis, index);
+            }
+        }
+        if envelope {
+            tooltip = tooltip
+                .detail("Samples", &bin.count.to_string())
+                .detail(
+                    "Minimum",
+                    &format_value(bin.min, self.settings.display_decimals),
+                )
+                .detail(
+                    "Maximum",
+                    &format_value(bin.max, self.settings.display_decimals),
+                );
+        }
+        tooltip.render()
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct ProfileHover {
+    inside: bool,
+    sample: Option<ProfileHoverSample>,
 }
 
 pub(crate) fn draw_profile_plot(
@@ -343,12 +412,13 @@ pub(crate) fn draw_profile_plot(
     exporting: bool,
     figure_rect: &mut [f32; 4],
     figure_legend_rect: &mut Option<[f32; 4]>,
-) -> (PlotNavAction, ValueVisibilityChange) {
+) -> (PlotNavAction, ValueVisibilityChange, ProfileHover) {
+    let mut hover = ProfileHover::default();
     let available = ui.content_region_avail();
     let legend_width = plot_value_panel_width(ui);
     if available[0] < legend_width + PANEL_GAP + 210.0 || available[1] < 160.0 {
         empty_state(ui, palette, "Enlarge this panel to see the profile plot.");
-        return (PlotNavAction::None, ValueVisibilityChange::default());
+        return (PlotNavAction::None, ValueVisibilityChange::default(), hover);
     }
     let plot_width = (available[0] - legend_width - PANEL_GAP).max(1.0);
     let panel_origin = ui.cursor_screen_pos();
@@ -376,6 +446,7 @@ pub(crate) fn draw_profile_plot(
                     resolution,
                     !exporting,
                     figure_rect,
+                    &mut hover,
                 );
             } else if data.sample_positions.is_some() {
                 empty_state(ui, palette, "No finite values in the overview; refining...");
@@ -495,7 +566,10 @@ pub(crate) fn draw_profile_plot(
     if navigation.viewport != before {
         navigation.changed_at = Some(Instant::now());
     }
-    (nav, visibility_changed)
+    if nav != PlotNavAction::None || visibility_changed.changed || *logarithmic != logarithmic_now {
+        hover = ProfileHover::default();
+    }
+    (nav, visibility_changed, hover)
 }
 pub(crate) fn profile_line_color(palette: &Palette, index: usize) -> [f32; 4] {
     palette.series[index % palette.series.len()]
@@ -530,6 +604,7 @@ pub(crate) fn draw_profile_canvas(
     resolution: &mut ResolutionState,
     show_render_badge: bool,
     figure_rect: &mut [f32; 4],
+    hover: &mut ProfileHover,
 ) {
     let available = ui.content_region_avail();
     let size = [available[0] - 2.0, available[1] - 2.0];
@@ -615,14 +690,6 @@ pub(crate) fn draw_profile_canvas(
                 InvisibleButtonMouseButtons::LEFT | InvisibleButtonMouseButtons::RIGHT,
             ),
         );
-        if !captured {
-            item_tip(
-                ui,
-                settings.tutorial_tips,
-                "Wheel zoom · drag pan · right-drag box",
-                "",
-            );
-        }
         let mouse = ui.io().mouse_pos();
         let screen_fraction = [
             ((mouse[0] - x0) / (x1 - x0)).clamp(0., 1.) as f64,
@@ -702,6 +769,13 @@ pub(crate) fn draw_profile_canvas(
         if navigation.viewport != before {
             navigation.changed_at = Some(Instant::now());
         }
+        hover.inside = settings.profile_hover_tooltip
+            && !captured
+            && ui.is_item_hovered()
+            && ui.io().mouse_wheel() == 0.0
+            && !ui.is_mouse_down(MouseButton::Left)
+            && !ui.is_mouse_down(MouseButton::Right)
+            && navigation.box_start.is_none();
         ui.set_cursor_screen_pos([origin[0], origin[1] + size[1]]);
     }
     minimum = interpolate(navigation.viewport.y[0]);
@@ -807,6 +881,11 @@ pub(crate) fn draw_profile_canvas(
         format!("{} index", axis_name(axis_names, slice.x_axis)),
     );
     let clip = draw.push_clip_rect([x0, y0], [x1, y1], true);
+    let mut picker = ProfileHoverPicker::new(
+        ui.io().mouse_pos(),
+        [x0, y0, x1, y1],
+        settings.profile_hover_radius,
+    );
     for (line_number, line) in data.lines.iter().enumerate() {
         let color = profile_line_color(palette, line_number);
         let mut previous = None;
@@ -816,28 +895,44 @@ pub(crate) fn draw_profile_canvas(
                 continue;
             }
             let x = x_position(bin_index, line.bins.len());
+            let sample = |value| ProfileHoverSample {
+                line: line_number,
+                bin: bin_index,
+                value,
+            };
             let first_y = y_position(bin.first);
             if let Some(y) = first_y.filter(|_| previous.is_none() || line.bins.len() <= 256) {
                 draw.add_circle([x, y], 2.0, color).filled(true).build();
+                if hover.inside {
+                    picker.point([x, y], sample(bin.first));
+                }
             }
             if bin.count > 1 {
                 if let (Some(min_y), Some(max_y)) = (y_position(bin.min), y_position(bin.max)) {
                     draw.add_line([x, min_y], [x, max_y], color)
                         .thickness(1.5)
                         .build();
+                    if hover.inside {
+                        picker.segment([x, min_y], [x, max_y], sample(bin.min), sample(bin.max));
+                    }
                 }
             }
-            if let (Some((old_x, old_value)), Some(y)) = (previous, first_y) {
+            if let (Some((old_x, old_value, old_sample)), Some(y)) = (previous, first_y) {
                 if let Some(old_y) = y_position(old_value) {
                     draw.add_line([old_x, old_y], [x, y], color)
                         .thickness(1.8)
                         .build();
+                    if hover.inside {
+                        picker.segment([old_x, old_y], [x, y], old_sample, sample(bin.first));
+                    }
                 }
             }
-            previous = first_y.and_then(|_| y_position(bin.last).map(|_| (x, bin.last)));
+            previous =
+                first_y.and_then(|_| y_position(bin.last).map(|_| (x, bin.last, sample(bin.last))));
         }
     }
     drop(clip);
+    hover.sample = picker.sample;
     let sample_count = data.sample_positions.as_ref().map_or_else(
         || data.lines.first().map_or(0, |line| line.bins.len()),
         Vec::len,
@@ -876,7 +971,348 @@ pub(crate) fn draw_profile_canvas(
 
 #[cfg(test)]
 mod tests {
-    use super::plot_fraction;
+    use super::*;
+
+    #[test]
+    fn profile_hover_tooltip_uses_shared_units_coordinates_and_envelope_ranges() {
+        let settings = Settings::for_screenshot("").unwrap();
+        let mut app = App {
+            session: SessionState::new(Vec::new(), &[], None),
+            workspace: WorkspaceState::new(&settings),
+            dataset: DatasetState::new(),
+            metadata: MetadataState::default(),
+            pane: PaneState::new(&settings, ViewMode::Profiles1d),
+            resource_monitor: ResourceMonitor::new(),
+            gpu_initialized: Arc::new(AtomicBool::new(false)),
+            wayland_session: false,
+            forwarded_x11: false,
+            display_backend: None,
+            settings,
+        };
+        app.pane.label_metadata.units = Some("K".into());
+        app.pane.coordinates_cache = Some(Ok(vec![
+            CoordinateAxis {
+                name: "time".into(),
+                length: 5,
+                variable: None,
+                units: Some("s".into()),
+                first: None,
+                last: None,
+            },
+            CoordinateAxis {
+                name: "distance".into(),
+                length: 20,
+                variable: None,
+                units: Some("m".into()),
+                first: None,
+                last: None,
+            },
+            CoordinateAxis {
+                name: "slice".into(),
+                length: 2,
+                variable: None,
+                units: None,
+                first: None,
+                last: None,
+            },
+        ]));
+        app.pane
+            .coordinate_value_cache
+            .insert((1, 2), Some("9.5".into()));
+        app.pane
+            .coordinate_value_cache
+            .insert((0, 4), Some("44".into()));
+        let mut slice = ProfileSlice::new(&[5, 4, 2], false, PinnedDefault::Start);
+        slice.x_axis = 1;
+        slice.y_axis = Some(0);
+        slice.pinned[2] = 1;
+        let bin = ProfileBin {
+            first: 12.5,
+            last: 12.5,
+            min: 10.0,
+            max: 15.0,
+            count: 1,
+        };
+        let mut data = ProfileData {
+            source_range: [0, 4],
+            x_len: 20,
+            sample_positions: None,
+            min: 10.0,
+            max: 15.0,
+            log_range: Some((10.0, 15.0)),
+            lines: vec![ProfileLine {
+                index: 4,
+                bins: vec![bin; 4],
+            }],
+        };
+        let selection = Selection {
+            file: 0,
+            path: "/values".into(),
+        };
+        let sample = ProfileHoverSample {
+            line: 0,
+            bin: 2,
+            value: 12.5,
+        };
+        assert_eq!(app.profile_hover_tooltip(&selection, &slice, &data, sample),
+            "Profile sample\nValue: 12.5\nUnit: K\nX: Dimension 1 2 (9.5 m)\nY: Dimension 0 4 (44 s)\nSlice: Dimension 2 1");
+        data.source_range = [10, 20];
+        data.lines[0].bins.truncate(2);
+        data.lines[0].bins[0].count = 3;
+        let envelope = app.profile_hover_tooltip(
+            &selection,
+            &slice,
+            &data,
+            ProfileHoverSample { bin: 0, ..sample },
+        );
+        assert!(envelope.starts_with("Profile envelope\nValue: 12.5\nUnit: K\nX start: Dimension 1 10\nX end: Dimension 1 14"));
+        assert!(envelope.ends_with("Samples: 3\nMinimum: 10\nMaximum: 15"));
+        data.sample_positions = Some(vec![11, 18]);
+        let preview = app.profile_hover_tooltip(
+            &selection,
+            &slice,
+            &data,
+            ProfileHoverSample { bin: 1, ..sample },
+        );
+        assert!(
+            preview.starts_with("Sampled profile point\nValue: 12.5\nUnit: K\nX: Dimension 1 18")
+        );
+        assert!(!preview.contains("Samples:"));
+        app.settings.show_value_units = false;
+        app.settings.show_axis_units = false;
+        data.sample_positions = None;
+        data.source_range = [0, 2];
+        let no_units = app.profile_hover_tooltip(
+            &selection,
+            &slice,
+            &data,
+            ProfileHoverSample { bin: 0, ..sample },
+        );
+        assert!(!no_units.contains("Unit:") && !no_units.contains("44 s"));
+    }
+
+    #[test]
+    fn profile_hover_follows_rendered_lines_gaps_and_navigation_suppression() {
+        use dear_app::imgui::{Condition, Context};
+        let mut context = Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([1000.0, 800.0]);
+        context.io_mut().set_delta_time(1.0 / 60.0);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let mut settings = Settings::for_screenshot("").unwrap();
+        let bin = ProfileBin {
+            first: 1.0,
+            last: 1.0,
+            min: 1.0,
+            max: 1.0,
+            count: 1,
+        };
+        let data = ProfileData {
+            source_range: [0, 3],
+            x_len: 3,
+            sample_positions: None,
+            min: 1.0,
+            max: 1.0,
+            log_range: Some((1.0, 1.0)),
+            lines: vec![ProfileLine {
+                index: 0,
+                bins: vec![bin.clone(), ProfileBin::default(), bin],
+            }],
+        };
+        let slice = ProfileSlice::new(&[3], false, PinnedDefault::Start);
+        let mut navigation = ProfileNavigation::default();
+        let mut resolution = ResolutionState::default();
+        let mut hover_tip = HoverTooltipState::default();
+        let render = |context: &mut Context,
+                      navigation: &mut ProfileNavigation,
+                      resolution: &mut ResolutionState,
+                      state: &mut HoverTooltipState,
+                      settings: &Settings,
+                      inverted: bool,
+                      logarithmic: bool,
+                      exporting: bool| {
+            let ui = context.frame();
+            let mut hover = ProfileHover::default();
+            let mut rect = [0.0; 4];
+            let top = (ui.text_line_height_with_spacing() + 8.0).max(28.0);
+            let bottom = (ui.text_line_height() * 3.0 + 24.0).max(64.0);
+            ui.window("Profile hover interaction")
+                .position([0.0, 0.0], Condition::Always)
+                .size([900.0, 700.0], Condition::Always)
+                .build(|| {
+                    hover = draw_profile_plot(
+                        &ui,
+                        &data,
+                        &data,
+                        &slice,
+                        &["Index".into()],
+                        "Value",
+                        &settings.palette,
+                        &HashMap::new(),
+                        &["Value".into()],
+                        3,
+                        navigation,
+                        inverted,
+                        inverted,
+                        &mut ValueVisibility::default(),
+                        &mut logarithmic.clone(),
+                        settings,
+                        false,
+                        resolution,
+                        exporting,
+                        &mut rect,
+                        &mut None,
+                    )
+                    .2;
+                    show_hover_tip(
+                        state,
+                        &ui,
+                        hover.inside,
+                        hover.sample.map(|_| "Value: 1"),
+                        Duration::from_secs(3600),
+                    );
+                });
+            context.end_frame();
+            (
+                hover,
+                [
+                    rect[0] + 68.0,
+                    rect[1] + top,
+                    rect[0] + rect[2] - 16.0,
+                    rect[1] + rect[3] - bottom,
+                ],
+            )
+        };
+        for logarithmic in [false, true] {
+            for inverted in [false, true] {
+                let (_, rect) = render(
+                    &mut context,
+                    &mut navigation,
+                    &mut resolution,
+                    &mut hover_tip,
+                    &settings,
+                    inverted,
+                    logarithmic,
+                    false,
+                );
+                let x = if inverted {
+                    rect[2] - (rect[2] - rect[0]) / 6.0
+                } else {
+                    rect[0] + (rect[2] - rect[0]) / 6.0
+                };
+                let y = (rect[1] + rect[3]) / 2.0;
+                context.io_mut().add_mouse_pos_event([x, y]);
+                // Dear ImGui learns child-window hover order from the previous frame.
+                render(
+                    &mut context,
+                    &mut navigation,
+                    &mut resolution,
+                    &mut hover_tip,
+                    &settings,
+                    inverted,
+                    logarithmic,
+                    false,
+                );
+                let (hover, _) = render(
+                    &mut context,
+                    &mut navigation,
+                    &mut resolution,
+                    &mut hover_tip,
+                    &settings,
+                    inverted,
+                    logarithmic,
+                    false,
+                );
+                assert_eq!(
+                    hover.sample,
+                    Some(ProfileHoverSample {
+                        line: 0,
+                        bin: 0,
+                        value: 1.0
+                    })
+                );
+                let deadline = hover_tip.deadline(Duration::from_secs(3600)).unwrap();
+                context
+                    .io_mut()
+                    .add_mouse_pos_event([(rect[0] + rect[2]) / 2.0, y]);
+                let (gap, _) = render(
+                    &mut context,
+                    &mut navigation,
+                    &mut resolution,
+                    &mut hover_tip,
+                    &settings,
+                    inverted,
+                    logarithmic,
+                    false,
+                );
+                assert!(
+                    gap.inside && gap.sample.is_none(),
+                    "missing bins must break hoverable line segments"
+                );
+                assert_eq!(
+                    hover_tip.deadline(Duration::from_secs(3600)),
+                    Some(deadline)
+                );
+                context.io_mut().add_mouse_wheel_event([0.0, -1.0]);
+                let (wheel, _) = render(
+                    &mut context,
+                    &mut navigation,
+                    &mut resolution,
+                    &mut hover_tip,
+                    &settings,
+                    inverted,
+                    logarithmic,
+                    false,
+                );
+                assert!(!wheel.inside && wheel.sample.is_none());
+                assert!(hover_tip.deadline(Duration::from_secs(3600)).is_none());
+            }
+        }
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, true);
+        let (drag, _) = render(
+            &mut context,
+            &mut navigation,
+            &mut resolution,
+            &mut hover_tip,
+            &settings,
+            false,
+            false,
+            false,
+        );
+        assert!(!drag.inside);
+        context
+            .io_mut()
+            .add_mouse_button_event(MouseButton::Left, false);
+        let (export, _) = render(
+            &mut context,
+            &mut navigation,
+            &mut resolution,
+            &mut hover_tip,
+            &settings,
+            false,
+            false,
+            true,
+        );
+        assert!(!export.inside && export.sample.is_none());
+        settings.profile_hover_tooltip = false;
+        let (disabled, _) = render(
+            &mut context,
+            &mut navigation,
+            &mut resolution,
+            &mut hover_tip,
+            &settings,
+            false,
+            false,
+            false,
+        );
+        assert!(!disabled.inside && disabled.sample.is_none());
+    }
 
     #[test]
     fn inverted_value_axis_starts_at_top() {

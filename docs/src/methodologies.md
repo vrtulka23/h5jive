@@ -1161,7 +1161,7 @@ Labels are cached per dataset and pane and refreshed on file replacement,
 metadata writes, and explicit reload. Long value names and units wrap without
 ellipses inside the value bubble; exported figures retain the bubble, name, and
 units. Log mode does not add a suffix to the value label.
-Numeric data-value hover tooltips across table cells, 2D slices (including
+Numeric data-value hover tooltips across table cells, 1D profiles, 2D slices (including
 sampled and native tiles), 3D voxels, maps, globes, and the Dataset value
 comparison plugin use one structured layout owned by `HoverValueTooltip` in
 `app/inspector/labels.rs`. The first line is an optional short heading naming
@@ -1197,7 +1197,7 @@ The canonical formatter is `app/inspector/labels.rs`; tooltip chrome,
 suppression, and dwell timing remain in `app/shell/tutorial_tips.rs`; inspector
 coordinate composition is in `app/inspector/data_toolkit.rs`.
 
-Figure data-value tooltips in 2D slices, 3D volumes, the world map, globe, and
+Figure data-value tooltips in 1D profiles, 2D slices, 3D volumes, the world map, globe, and
 the value comparison plugin wait for `viewer.labels.hover_tooltip_delay`
 (default 250 ms, schema range 0–2000; `0` is immediate) after the pointer enters
 the figure. Moving within the same figure updates a visible tooltip without
@@ -1256,6 +1256,23 @@ masks, and derived statistics are unchanged. Implementation:
   source positions across the selected lines. The complete scan preserves
   first, last, minimum, and maximum values in each display bin, rather than
   averaging; **Envelope** identifies binned display, **Settled** native samples.
+  Hovering within `viewer.views.profiles_1d.hover_radius` (default `6 px`,
+  selectable 1–32 logical pixels) selects the nearest rendered sample, line
+  connection, or extrema segment across the visible profiles. Picking uses the
+  same projected geometry and viewport clipping as drawing, including Log and
+  inverted axes, and does not bridge empty bins or invisible Log values.
+  Connections report their nearest cached endpoint value rather than an
+  interpolated measurement. Native and sampled-preview points show their
+  actual source index and cached coordinate value; envelope values show the
+  exact source-index interval assigned to their bin, finite valid-sample count,
+  minimum, and maximum without claiming an exact index for an extremum.
+  Comparison-axis and pinned slice coordinates identify the selected line.
+  The shared tooltip includes dataset units and respects label preferences and
+  `viewer.labels.hover_tooltip_delay` (250 ms by default). It is enabled by
+  `viewer.views.profiles_1d.hover_tooltip` (default `true`) and suppressed during
+  wheel/drag/box navigation, over the resolution control, and in exports.
+  Hover reads cached profile values; coordinate annotations reuse the shared
+  asynchronous coordinate cache. It changes no samples, bins, or statistics.
   The plot badge expands on hover to switch between **Adaptive** (default) and
   **Fixed** resolution. Fixed requests
   `viewer.views.profiles_1d.fixed_resolution` (1–100 %, default 100 %) of

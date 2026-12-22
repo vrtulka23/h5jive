@@ -52,7 +52,7 @@ python3 conformance/verify.py geotiff-1
 python3 conformance/verify.py envi-raster-1
 ```
 
-`verify.py cf-1.13` executes 96 Rust checks (145 distinct named tests) plus the `ioos-json`
+`verify.py cf-1.13` executes 99 Rust checks (150 distinct named tests) plus the `ioos-json`
 adapter over 14 generated exports. The adapter invokes the pinned IOOS
 compliance-checker at `ioos/compliance-checker@d07d07732` with its latest
 available suite, `cf:1.12`; no `cf:1.13` checker suite exists. It parses the

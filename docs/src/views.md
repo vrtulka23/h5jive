@@ -301,6 +301,15 @@ graph to zoom at the pointer, drag left to pan, or drag right to select a zoom
 rectangle. Both axes stay inside the full domain; **Zoom reset** restores it.
 After navigation stops, the visible region reloads at finer detail.
 
+Hover near a line to see its value, units, source index, and available coordinate
+values in the shared value tooltip. The closest line is selected when multiple
+profiles are visible. Sampled overview points are labeled; envelope tooltips
+show the source-index range, valid-sample count, minimum, and maximum. Visual
+connections report a stored endpoint value, never an interpolated measurement.
+Tooltips pause during navigation and are omitted from exports. Configure them
+with `viewer.views.profiles_1d.hover_tooltip` (default `true`), `hover_radius`
+(default `6 px`), and the shared `viewer.labels.hover_tooltip_delay`.
+
 Profiles always include valid finite values, independently of the value filters
 in other views. See the [methodology](methodologies.md#data-presentation) for
 sampling and limits. The **Linear** / **Log** selector above the line legend

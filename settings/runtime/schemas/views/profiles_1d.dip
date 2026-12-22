@@ -53,3 +53,10 @@ box_zoom_min float = 4.0 px
 refinement_delay int = 150 ms
   ?descr "Quiet time after profile navigation before reading finer source detail."
   !condition ({.} >= 0 ms && {.} <= 2000 ms)
+
+hover_tooltip bool = true
+  ?descr "Show the shared value tooltip near profile lines, with source coordinates or envelope ranges. Uses viewer.labels.hover_tooltip_delay."
+
+hover_radius float = 6.0 px
+  ?descr "Maximum pointer distance from a rendered profile line or sample for a value tooltip, in logical pixels."
+  !condition ({.} >= 1 px && {.} <= 32 px)

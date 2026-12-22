@@ -1503,6 +1503,8 @@ pub(super) struct Settings {
     pub(super) profile_zoom_factor: f64,
     pub(super) profile_max_bins: usize,
     pub(super) profile_box_zoom_min: f32,
+    pub(super) profile_hover_tooltip: bool,
+    pub(super) profile_hover_radius: f32,
     pub(super) profile_refinement_delay: Duration,
     pub(super) volume_hover_tooltip: bool,
     pub(super) volume_axis_label_gap: f32,
@@ -2144,6 +2146,8 @@ impl Settings {
             profile_zoom_factor: f64::from(values.fraction("views.profiles_1d.zoom_factor")?),
             profile_max_bins: values.count("views.profiles_1d.max_bins")?,
             profile_box_zoom_min: values.fraction("views.profiles_1d.box_zoom_min")?,
+            profile_hover_tooltip: values.boolean("views.profiles_1d.hover_tooltip")?,
+            profile_hover_radius: values.fraction("views.profiles_1d.hover_radius")?,
             profile_refinement_delay: Duration::from_millis(
                 values.count("views.profiles_1d.refinement_delay")? as u64,
             ),
@@ -2397,6 +2401,13 @@ mod settings_tests {
     fn hover_tooltip_delay_defaults_to_250_ms() {
         let settings = Settings::load().unwrap();
         assert_eq!(settings.hover_tooltip_delay, Duration::from_millis(250));
+    }
+
+    #[test]
+    fn profile_hover_defaults_load_from_dipl() {
+        let settings = Settings::for_screenshot("").unwrap();
+        assert!(settings.profile_hover_tooltip);
+        assert_eq!(settings.profile_hover_radius, 6.0);
     }
 
     #[test]

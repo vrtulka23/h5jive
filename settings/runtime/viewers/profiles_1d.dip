@@ -22,3 +22,7 @@ fixed_resolution int = 100
 box_zoom_min float = 4.0
 
 refinement_delay int = 150
+
+hover_tooltip bool = true
+
+hover_radius float = 6.0
