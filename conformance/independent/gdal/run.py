@@ -37,6 +37,7 @@ FIXTURES = [
     "geotiff_no_crs",
 ]
 TOOLS = ("gdalinfo", "gdal_translate", "tiffinfo", "tiffdump")
+MINIMUM_GDAL_VERSION = (3, 6, 0)
 
 ENVI_BAND_1 = [10.0, 11.0, 12.0, 20.0, 21.0, 22.0]
 ENVI_BAND_2 = [30.0, 31.0, 32.0, 40.0, 41.0, 42.0]
@@ -297,12 +298,33 @@ def first_line(*parts):
     return ""
 
 
+def parse_gdal_version(version_text):
+    match = re.search(r"\bGDAL\s+(\d+)\.(\d+)(?:\.(\d+))?", version_text)
+    if not match:
+        return None
+    return tuple(int(part or 0) for part in match.groups())
+
+
+def require_supported_gdal(version_text):
+    version = parse_gdal_version(version_text)
+    if version is None:
+        raise RuntimeError(f"Unable to parse GDAL version: {version_text}")
+    if version < MINIMUM_GDAL_VERSION:
+        minimum = ".".join(str(part) for part in MINIMUM_GDAL_VERSION)
+        raise RuntimeError(
+            "Independent ENVI verification requires GDAL "
+            f"{minimum} or newer for band scale/offset support; found {version_text}"
+        )
+    return version
+
+
 def identify_tools(report_dir):
     paths = {name: find_tool(name) for name in TOOLS}
     code, stdout, stderr = invoke([paths["gdalinfo"], "--version"])
     gdal_version = first_line(stdout, stderr)
     if code != 0 or not gdal_version:
         raise RuntimeError("Unable to read gdalinfo --version")
+    require_supported_gdal(gdal_version)
     code, stdout, stderr = invoke([paths["gdal_translate"], "--version"])
     translate_version = first_line(stdout, stderr)
     if code != 0 or not translate_version:

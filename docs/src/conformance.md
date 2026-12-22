@@ -12,8 +12,8 @@ failed checks and incomplete coverage.
 | CF 1.13 interpretation | Existing H5Jive workflows; 17 implemented requirements and 105 registered checks, with explicit capability limits | [Supported / partial / unsupported coverage and exact tests](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/cf-1.13) |
 | HDF5 backend 1 | 11 scoped requirements for groups, links, supported datatypes, layouts/filters, typed attributes, guarded mutations, dimension scales, and copy safety | [HDF5 coverage, exact tests, and independent tool check](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/hdf5-backend-1) |
 | NetCDF model 1 | 8 scoped requirements for classic/offset/CDF-5/NetCDF-4 containers, classic and enhanced model reads, user-defined type boundaries, metadata edits, fill/packing, and copy guard | [NetCDF coverage, exact tests, and independent tool check](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/netcdf-model-1) |
-| GeoTIFF and TIFF 1 | 9 scoped requirements for read-only detection, sample decoding, affine/GeoKey georeferencing, WGS 84 geographic/UTM/Transverse Mercator, virtual `Derived` coordinate arrays, nodata, no-CRS fallback, and edit rejection | [GeoTIFF coverage, exact tests, and independent GDAL/libtiff check](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/geotiff-1) |
-| ENVI raster 1 | 9 scoped requirements for standalone BSQ/BIL/BIP headers, sample types, offsets, ignore values, map-info/coordinate-string georeferencing, virtual `Derived` coordinate/spectral arrays, Arbitrary fallback, and read-only edits | [ENVI coverage, exact tests, and independent GDAL check](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/envi-raster-1) |
+| GeoTIFF and TIFF 1 | 10 scoped requirements for read-only detection, sample decoding, affine/GeoKey georeferencing, WGS 84 geographic/UTM/Transverse Mercator, virtual `Derived` coordinate arrays, nodata, no-CRS fallback, and edit rejection | [GeoTIFF coverage, exact tests, and independent GDAL/libtiff check](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/geotiff-1) |
+| ENVI raster 1 | 11 scoped requirements for standalone BSQ/BIL/BIP headers, sample types, offsets, ignore values, per-band gain/offset calibration, map-info/coordinate-string georeferencing, virtual `Derived` coordinate/spectral arrays, Arbitrary fallback, and read-only edits | [ENVI coverage, exact tests, and independent GDAL check](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/envi-raster-1) |
 | Scientific numeric contract 1 | Seven implemented requirements for stored-space validity, exact integer masks, default fills, and physical export encoding | [Numeric contract and exact tests](https://github.com/vrtulka23/h5jive/tree/main/conformance/scientific/numeric) |
 | Virtual derived-dataset contract | Seven implemented requirements for canonical single- and multi-source recipes, compatible-cube grouping and root product entries, on-demand physical reads, RGB stretch and 2D/map/globe rendering with 1D/3D view restrictions, product-agnostic spectral matching with configurable product-level RGB presets, and geolocation transformations | [Derived-dataset contract and exact tests](https://github.com/vrtulka23/h5jive/tree/main/conformance/scientific/derived) |
 | Native spectrum viewer contract | Five scoped requirements for original-cube pixel/area spectra, physical masks, exact counts, native geographic picking, cancellable pane jobs, and CSV publication | [Spectrum methods and named regressions](https://github.com/vrtulka23/h5jive/tree/main/conformance/scientific/spectrum) |
@@ -86,8 +86,9 @@ The HDF5, NetCDF, raster, and real-product catalogs also require the
 independent command-line tools on `PATH`: HDF Group `h5dump`, `h5ls`, `h5diff`,
 `h5repack`; Unidata `ncdump`, `nccopy`, `nc-config` with NetCDF-4 and CDF-5
 support; and GDAL/libtiff `gdalinfo`, `gdal_translate`, `tiffinfo`, and
-`tiffdump`. Linux CI installs them from `hdf5-tools`, `netcdf-bin`, `gdal-bin`,
-and `libtiff-tools`.
+`tiffdump`. GDAL 3.6 or newer is required for ENVI band scale/offset
+verification. Linux CI installs them on Ubuntu 24.04 from `hdf5-tools`,
+`netcdf-bin`, `gdal-bin`, and `libtiff-tools`.
 
 The verifier runs the exact named tests, checks source links and pinned source
 hashes, and writes JSON reports, check logs, and raw independent-checker output
@@ -101,13 +102,13 @@ including XML inspection, link checks, layout/filter properties, and
 `h5repack`/`h5diff` round trips. The NetCDF adapter validates nine generated
 fixtures with Unidata tools, including container kinds, headers, data, missing
 markers, NetCDF-4 special metadata, mutation results, copy-guard integrity, and
-`nccopy` round trips. The raster adapter validates thirteen generated fixtures:
+`nccopy` round trips. The raster adapter validates fourteen generated fixtures:
 five GeoTIFFs with `gdalinfo`, `gdal_translate`, `tiffinfo`, and `tiffdump` for
 dimensions, sample types, band values, coordinates, CRS, nodata, pixel area or
-point metadata, and raw tags; and eight ENVI rasters with GDAL for dimensions,
-sample types, values, coordinates, CRS, and nodata. All adapters reject
-zero-point runs, unexpected failures, failed assertions, missing tool
-identities, and unreasoned limitations or skipped checks. Their scope is
+point metadata, and raw tags; and nine ENVI rasters with GDAL for dimensions,
+sample types, values, per-band scale/offset, coordinates, CRS, and nodata. All
+adapters reject zero-point runs, unexpected failures, failed assertions, missing
+tool identities, and unreasoned limitations or skipped checks. Their scope is
 H5Jive's backend workflows, not universal file validation.
 
 The real-product adapter validates seven fixtures over the committed ERA5,

@@ -121,7 +121,8 @@ checks them with GDAL and libtiff command-line tools. For this catalog it uses
 driver recognition, dimensions, band types, band values, pixel-center
 coordinates, geotransforms, CRS text, `AREA_OR_POINT`, nodata, and raw GeoTIFF
 tag IDs. The adapter requires all four tools on `PATH`; on Linux CI they come
-from `gdal-bin` and `libtiff-tools`.
+from `gdal-bin` and `libtiff-tools`. GDAL 3.6 or newer is required because the
+shared adapter also verifies ENVI per-band scale/offset support.
 
 ```sh
 python3 conformance/verify.py geotiff-1
@@ -130,7 +131,7 @@ python3 conformance/verify.py geotiff-1
 This runs twenty-one named Rust checks plus the `gdal-json` adapter over five
 GeoTIFF fixtures: `geotiff_geographic`, `geotiff_utm_multiband`,
 `geotiff_transform`, `geotiff_transverse_mercator`, and `geotiff_no_crs`.
-The same adapter run also covers the eight ENVI fixtures in the
+The same adapter run also covers the nine ENVI fixtures in the
 [ENVI catalog](../envi-raster-1/README.md). Raw tool output and `summary.json`
 are written under `conformance/results/independent-gdal/`. The verifier rejects
 zero-point runs, unexpected failures, failed assertions, missing checker or

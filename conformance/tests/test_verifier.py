@@ -243,6 +243,23 @@ class GdalAdapterTests(unittest.TestCase):
             with self.subTest(wkt=wkt):
                 self.assertFalse(self.runner.crs_matches(wkt, expected))
 
+    def test_gdal_version_requires_envi_gain_offset_support(self):
+        self.assertEqual(
+            self.runner.parse_gdal_version("GDAL 3.4.1, released 2021/12/27"),
+            (3, 4, 1),
+        )
+        self.assertEqual(
+            self.runner.parse_gdal_version("GDAL 3.6, released 2022/12/14"),
+            (3, 6, 0),
+        )
+        self.assertIsNone(self.runner.parse_gdal_version("not a GDAL version"))
+        with self.assertRaisesRegex(RuntimeError, "3.6.0 or newer"):
+            self.runner.require_supported_gdal("GDAL 3.4.1, released 2021/12/27")
+        self.assertEqual(
+            self.runner.require_supported_gdal("GDAL 3.8.4, released 2024/02/08"),
+            (3, 8, 4),
+        )
+
 
 BACKEND_TOOLS = {
     "hdf5-json": ("h5dump", "h5ls", "h5diff", "h5repack"),
@@ -287,6 +304,7 @@ BACKEND_FIXTURES = {
         "envi_geographic",
         "envi_utm",
         "envi_offset_big_endian",
+        "envi_gain_offset",
         "envi_arbitrary",
         "envi_crs_string",
         "geotiff_geographic",

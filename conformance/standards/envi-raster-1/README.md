@@ -135,16 +135,17 @@ below; it does not certify every ENVI header, projection, or file variant.
 deterministic fixtures through the `raster_conformance_fixtures` example and
 checks them with GDAL and libtiff command-line tools. For this catalog it uses
 `gdalinfo -json` and `gdal_translate -of XYZ` to verify driver recognition,
-dimensions, band types, band values, nodata, geotransforms, CRS text, and
-pixel-center coordinates. The adapter requires `gdalinfo`, `gdal_translate`,
-`tiffinfo`, and `tiffdump` on `PATH`; on Linux CI they come from `gdal-bin` and
-`libtiff-tools`.
+dimensions, band types, band values, per-band scale/offset through
+`gdal_translate -unscale`, nodata, geotransforms, CRS text, and pixel-center
+coordinates. The adapter requires GDAL 3.6 or newer for ENVI gain/offset
+support, plus `gdalinfo`, `gdal_translate`, `tiffinfo`, and `tiffdump` on
+`PATH`; on Linux CI they come from `gdal-bin` and `libtiff-tools`.
 
 ```sh
 python3 conformance/verify.py envi-raster-1
 ```
 
-This runs eighteen named Rust checks plus the `gdal-json` adapter over nine ENVI
+This runs nineteen named Rust checks plus the `gdal-json` adapter over nine ENVI
 fixtures: `envi_bsq`, `envi_bil`, `envi_bip`, `envi_geographic`, `envi_utm`,
 `envi_offset_big_endian`, `envi_gain_offset`, `envi_arbitrary`, and
 `envi_crs_string`. The same
