@@ -256,8 +256,23 @@ exact 64-bit integer marker classification before conversion to f64. Archives
 retain the leading band dimension even for single-band cubes. Wavelengths with
 no declared unit keep the format-specific defaults: nm for EnMAP headers and
 micrometres for standalone ENVI headers. `metadata.xml` supplies wavelength/FWHM
-vectors and product units;
-a four-point product bounding polygon is used as a geographic fallback when a
+vectors and product units. Recognized image quantity declarations and processing
+levels supply descriptive `long_name` metadata: **TOA radiance (L1B)**,
+**Geometrically corrected TOA radiance (L1C)**, and **Surface reflectance (L2A)**.
+The original dataset name and `/.../data` object path remain unchanged.
+Prepared descriptions label the tree entries and feed figure labels
+and tree metadata tooltips. `viewer.labels.show_long_name` (default `true`)
+controls descriptions in the tree and value labels; `show_value_units` and
+`tree_metadata_tooltips` retain their existing roles. Unrecognized quantities
+stay generic, and a conflicting level does not qualify the declared quantity.
+The explicit XML phrase `absolute value of surface reflectance` supplies unity
+units (`1`); this is a dimensionless ratio, and shared labels omit the unity unit.
+Explicit units such as `%` remain as declared. This metadata correction does
+not rescale samples, reapply calibration, alter masks or statistics, or perform
+atmospheric correction. Calibration still uses header gains and offsets; an
+XML-only gain/offset fallback is not implemented. Reference:
+[EnMAP product specification, issue 1.9, Table 4-1](https://www.enmap.org/data/doc/EN-PCV-ICD-2009-2_HSI_Product_Specification_Level1_Level2.pdf).
+A four-point product bounding polygon is used as a geographic fallback when a
 cube has no supported `map info`. This is an approximate, bilinearly reconstructed
 preview footprint, not per-detector geolocation or orthorectification. Its
 provenance is exposed in the cube's `geolocation_method` attribute. A shared

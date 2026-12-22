@@ -298,3 +298,10 @@ checks are `gui-profile-hover`, `gui-profile-hover-picking`, and
 [profiles.rs](../../../crates/h5jive/src/app/inspector/views/profiles.rs) and
 [core/profile_view.rs](../../../crates/h5jive/src/core/profile_view.rs).
 See the [central methodology](../../../docs/src/methodologies.md#data-presentation).
+
+EnMAP quantity labels are covered by `gui-enmap-quantity-labels`: prepared
+descriptions identify radiance and reflectance in the tree and shared value
+labels, preserve original object names and paths, obey the long-name preference,
+and treat absolute-reflectance unity units as absent in displayed unit lines.
+The data-source `enmap-quantity-metadata` check in the ENVI catalog independently
+covers levels, explicit units, calibration and masks.

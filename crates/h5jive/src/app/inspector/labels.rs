@@ -904,6 +904,7 @@ mod tests {
                         &mut labels,
                         &mut notices,
                         show_metadata,
+                        settings.show_long_name,
                         &settings.dataset_rules,
                         true,
                         false,

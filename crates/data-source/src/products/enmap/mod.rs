@@ -21,6 +21,7 @@ struct EnmapCube {
     bounding_polygon: Option<BoundingPolygon>,
     data_format: Option<String>,
     data_unit: Option<String>,
+    processing_level: Option<String>,
     projected_axes: Option<ProjectedAxisValues>,
     mmap: Option<memmap2::Mmap>,
 }
@@ -46,6 +47,13 @@ impl EnmapLayer {
 }
 
 impl EnmapCube {
+    fn quantity_label(&self) -> Option<String> {
+        metadata::quantity_label(
+            self.data_format.as_deref(),
+            self.processing_level.as_deref(),
+        )
+    }
+
     fn catalog(&self) -> RasterCatalog<'_> {
         RasterCatalog {
             root: &self.path,
@@ -123,6 +131,12 @@ impl EnmapCube {
             attributes.push(attribute("_FillValue", fill.text.clone()));
         }
         attributes.extend(calibration_attributes(&self.header));
+        if let Some(name) = self.quantity_label() {
+            attributes.push(attribute("long_name", name));
+        }
+        if let Some(level) = &self.processing_level {
+            attributes.push(attribute("processing_level", level.clone()));
+        }
         if let Some(format) = &self.data_format {
             attributes.push(attribute("data format", format.clone()));
         }
@@ -279,6 +293,13 @@ impl Drop for EnmapArchive {
 }
 
 impl EnmapArchive {
+    pub(crate) fn dataset_display_name(&self, path: &str) -> Option<String> {
+        self.cubes
+            .iter()
+            .find(|cube| cube.data_path() == path)?
+            .quantity_label()
+    }
+
     pub(crate) fn is_derived_coordinate(&self, path: &str) -> bool {
         self.cubes
             .iter()

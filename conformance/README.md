@@ -12,7 +12,7 @@ The [guide](../docs/src/conformance.md) gives a shorter overview.
 | [HDF5 backend 1](standards/hdf5-backend-1/README.md) | Groups, links, supported datatypes, layouts/filters, typed attributes, guarded mutations, dimension scales, and copy safety | 11 scoped requirements with 16 named Rust checks and a 7-fixture independent HDF Group tool check. Not universal HDF5 validation |
 | [NetCDF model 1](standards/netcdf-model-1/README.md) | Classic/64-bit offset/CDF-5/NetCDF-4 containers, classic and enhanced model reads, user-defined type boundaries, metadata edits, fill/packing, and copy guard | 8 scoped requirements with 8 named Rust checks and a 9-fixture independent Unidata tool check. Not general NetCDF validation |
 | [GeoTIFF and TIFF 1](standards/geotiff-1/README.md) | Read-only detection, sample decoding, affine/GeoKey georeferencing, WGS 84 geographic/UTM/Transverse Mercator, virtual `Derived` coordinate arrays, nodata, and no-CRS fallback | 9 scoped requirements with 13 named Rust checks and a 5-fixture independent GDAL/libtiff check. Not a general TIFF/GeoTIFF validator |
-| [ENVI raster 1](standards/envi-raster-1/README.md) | Standalone ENVI BSQ/BIL/BIP headers, sample types, offsets, ignore values, map-info/coordinate-string georeferencing, virtual `Derived` coordinate/spectral arrays, and read-only edits | 9 scoped requirements with 14 named Rust checks and an 8-fixture independent GDAL check. ENVI has no formal standard and is covered as a de facto reference scope |
+| [ENVI raster 1](standards/envi-raster-1/README.md) | Standalone ENVI BSQ/BIL/BIP headers, sample types, offsets, ignore values, map-info/coordinate-string georeferencing, virtual `Derived` coordinate/spectral arrays, and read-only edits | 11 scoped requirements with 19 named Rust checks and an 8-fixture independent GDAL check. ENVI has no formal standard and is covered as a de facto reference scope |
 | [Scientific numeric contract 1](scientific/numeric/README.md) | Missing markers, validity, exact integer masks, default fills, and physical export encoding | Implemented within the stated scope; execute checks to verify a revision |
 | [Virtual derived-dataset contract](scientific/derived/README.md) | Registry-backed recipes, physical-value reads, RGB stretch, planar 3D rendering, and collocation, product-agnostic spectral matching with configurable named RGB presets, and geolocation transformations | 7 scoped requirements with 35 named Rust checks covering the data-source, settings, rendering, and view layers. Not a general spectral-index or dynamic-plugin contract |
 | [Reproducible export provenance](scientific/reproducibility/README.md) | H5Jive subset-export version, revision, timestamp, selection, source hashes, and mode-specific settings | 5 scoped requirements with named Rust checks and an independent real-product provenance check. Not arbitrary source-metadata validation |
@@ -52,7 +52,7 @@ python3 conformance/verify.py geotiff-1
 python3 conformance/verify.py envi-raster-1
 ```
 
-`verify.py cf-1.13` executes 99 Rust checks (150 distinct named tests) plus the `ioos-json`
+`verify.py cf-1.13` executes 100 Rust checks (151 distinct named tests) plus the `ioos-json`
 adapter over 14 generated exports. The adapter invokes the pinned IOOS
 compliance-checker at `ioos/compliance-checker@d07d07732` with its latest
 available suite, `cf:1.12`; no `cf:1.13` checker suite exists. It parses the
@@ -80,7 +80,7 @@ is written under `independent-netcdf/` in the report directory.
 
 `verify.py geotiff-1` executes thirteen named Rust checks plus the `gdal-json`
 adapter over five generated GeoTIFF fixtures. `verify.py envi-raster-1`
-executes fourteen named Rust checks plus the same adapter over eight generated ENVI
+executes nineteen named Rust checks plus the same adapter over eight generated ENVI
 fixtures. The adapter uses `gdalinfo`, `gdal_translate`, `tiffinfo`, and
 `tiffdump` to verify driver recognition, dimensions, band types and values,
 pixel-center coordinates, geotransforms, CRS text, nodata, pixel-is-area/point

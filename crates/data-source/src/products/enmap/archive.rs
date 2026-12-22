@@ -1,6 +1,8 @@
 //! ZIP member discovery, workspace-owned extraction, and product assembly.
 use super::footprint::parse_bounding_polygon;
-use super::metadata::{parse_band_ids, parse_data_unit, parse_product_formats};
+use super::metadata::{
+    parse_band_ids, parse_data_unit, parse_processing_level, parse_product_formats,
+};
 use super::{absolute_zip_path, EnmapArchive, EnmapCube, EnmapLayer};
 use crate::{
     backends::{envi::parse_header_with_default_units, geotiff::TiffPixels},
@@ -112,6 +114,7 @@ impl EnmapArchive {
         let mut fwhm = Vec::new();
         let mut bounding_polygon = None;
         let mut product_formats = Vec::new();
+        let mut processing_level = None;
         for xml_name in xml_names {
             let mut text = String::new();
             {
@@ -123,6 +126,9 @@ impl EnmapArchive {
                     .map_err(|error| DataError(format!("Could not read {xml_name}: {error}")))?;
             }
             let parsed = parse_band_ids(&text);
+            if processing_level.is_none() {
+                processing_level = parse_processing_level(&text);
+            }
             if parsed.len() > wavelengths.len() {
                 wavelengths = parsed.iter().map(|(center, _)| *center).collect();
                 fwhm = parsed.iter().map(|(_, width)| *width).collect();
@@ -136,6 +142,7 @@ impl EnmapArchive {
             }
         }
         for cube in &mut cubes {
+            cube.processing_level = processing_level.clone();
             if cube.header.wavelengths.len() != cube.header.bands
                 && wavelengths.len() == cube.header.bands
             {
@@ -221,6 +228,7 @@ fn parse_hdr(name: &str, text: &str) -> Result<EnmapCube, DataError> {
         bounding_polygon: None,
         data_format: None,
         data_unit: None,
+        processing_level: None,
         projected_axes,
         mmap: None,
     })

@@ -4,7 +4,7 @@
   "title": "ENVI raster interpretation for H5Jive raster workflows",
   "category": "engineering",
   "target": "ENVI .hdr labelled raster conventions (de facto GDAL and NV5 reference scope)",
-  "scope": "Detection and read-only opening of standalone ENVI rasters with .hdr sidecars; BSQ, BIL, and BIP interleave decoding for [line, sample] and [band, line, sample] shapes; ENVI data types 1, 2, 3, 4, 5, 12, 13, 14, and 15 with little- and big-endian byte order; header offset, data ignore value, geographic and WGS 84 UTM map info with one-based reference pixels; supported Transverse Mercator WKT fallback through coordinate system string; non-geographic Arbitrary map info; virtual Derived-group arrays reconstructed from raster metadata (coordinates, bounds, axis-aligned projected axes, and wavelength/FWHM vectors); and read-only editing boundaries. ENVI has no single formal OGC or ISO standard, so GDAL and NV5 Geospatial documentation are treated as de facto references. This is not a complete ENVI header validator, writer, rotated-map implementation, or arbitrary-CRS engine. Boundaries are documented in README.md.",
+  "scope": "Detection and read-only opening of standalone ENVI rasters with .hdr sidecars; BSQ, BIL, and BIP interleave decoding for [line, sample] and [band, line, sample] shapes; ENVI data types 1, 2, 3, 4, 5, 12, 13, 14, and 15 with little- and big-endian byte order; header offset, data ignore value, geographic and WGS 84 UTM map info with one-based reference pixels; supported Transverse Mercator WKT fallback through coordinate system string; non-geographic Arbitrary map info; virtual Derived-group arrays reconstructed from raster metadata (coordinates, bounds, axis-aligned projected axes, and wavelength/FWHM vectors); and read-only editing boundaries. ENVI has no single formal OGC or ISO standard, so GDAL and NV5 Geospatial documentation are treated as de facto references. This is not a complete ENVI header validator, writer, rotated-map implementation, or arbitrary-CRS engine. Boundaries are documented in README.md. Scoped EnMAP ENVI archive quantity metadata includes product-level labels and explicit absolute-reflectance unity units, without changing numeric calibration or supporting additional image layouts.",
   "inventory_reviewed": true,
   "inventory_note": "Reviewed product scope: the standalone ENVI raster behaviors H5Jive exposes through its backend. The de facto references describe broader legacy functionality, including writing, arbitrary projections, and many header fields that H5Jive neither parses nor claims. Unsupported behavior remains explicit in README.md.",
   "sources": [
@@ -28,6 +28,13 @@
       "sha256": "e859f5db1951ef17f9024541de853c509e3d60f35543db88a00d085493bc09ec",
       "retrieved": "2026-12-20",
       "version": "NV5 Geospatial ENVI Image Files documentation"
+    },
+    {
+      "path": "conformance/standards/envi-raster-1/source/enmap-product-quantities.md",
+      "url": "https://www.enmap.org/data/doc/EN-PCV-ICD-2009-2_HSI_Product_Specification_Level1_Level2.pdf",
+      "sha256": "69f2c0bf791de6f8e2eb6a29bffd82fc2c4c61d73582cc2951f71692d954c7e5",
+      "retrieved": "2026-12-22",
+      "version": "EN-PCV-ICD-2009-2 issue 1.9 (2024-10-04), section 4 Table 4-1 and bandCharacterisation; scoped reference excerpt"
     }
   ],
   "requirements": [
@@ -214,6 +221,23 @@
         "envi-gain-offset",
         "enmap-gain-offset",
         "independent-gdal"
+      ]
+    },
+    {
+      "id": "ENVI-011",
+      "level": "required",
+      "statement": "For EnMAP ENVI cube members, expose descriptive long_name and processing_level metadata from recognized XML image quantities and known processing levels (L1B TOA radiance, L1C geometrically corrected TOA radiance, L2A surface reflectance). Preserve original cube names and object paths. Map the explicit absolute surface-reflectance declaration to unity (1) units without rescaling data; preserve other declared units. Do not infer quantity from level alone or append a conflicting level to a declared quantity. Metadata labeling leaves Stored DN, per-band Physical gain/offset decoding, and stored-space missing masks unchanged.",
+      "status": "implemented",
+      "source": "https://www.enmap.org/data/doc/EN-PCV-ICD-2009-2_HSI_Product_Specification_Level1_Level2.pdf",
+      "implementation": [
+        "crates/data-source/src/products/enmap/metadata.rs",
+        "crates/data-source/src/products/enmap/archive.rs",
+        "crates/data-source/src/products/enmap/mod.rs",
+        "crates/data-source/src/file.rs"
+      ],
+      "checks": [
+        "enmap-quantity-metadata",
+        "enmap-gain-offset"
       ]
     }
   ],
@@ -630,6 +654,27 @@
         "enmap_zip_per_band_gain_and_offset_apply_to_physical_reads"
       ],
       "test_files": [
+        "crates/data-source/tests/enmap_geolocation.rs"
+      ]
+    },
+    {
+      "id": "enmap-quantity-metadata",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "enmap_quantity_metadata",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "products::enmap::metadata::tests::enmap_quantity_metadata_preserves_declared_units_and_unknown_quantities",
+        "enmap_quantity_metadata_labels_levels_and_preserves_calibrated_samples"
+      ],
+      "test_files": [
+        "crates/data-source/src/products/enmap/metadata.rs",
         "crates/data-source/tests/enmap_geolocation.rs"
       ]
     }

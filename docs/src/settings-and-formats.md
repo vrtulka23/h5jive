@@ -133,6 +133,9 @@ viewer.labels.tree_metadata_tooltips = true
 viewer.labels.hover_tooltip_delay = 250 ms
 ```
 
+`show_long_name` also controls descriptive file-tree labels prepared by source adapters,
+such as EnMAP radiance and reflectance quantities; original dataset paths are preserved.
+
 `hover_tooltip_delay` is the wait before a figure data-value hover tooltip
 appears; `0 ms` shows it immediately and the schema accepts values from 0 to
 2000 ms. Moving within the same figure updates a visible tooltip without

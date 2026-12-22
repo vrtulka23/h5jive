@@ -76,6 +76,7 @@ pub(crate) fn draw_entry(
     label_cache: &mut HashMap<(usize, String), Result<DatasetLabelMetadata, String>>,
     notices: &mut NoticeCenter,
     show_metadata: bool,
+    show_long_name: bool,
     dataset_rules: &[GeolocationRule],
     show_shape: bool,
     tutorial_tips: bool,
@@ -98,15 +99,20 @@ pub(crate) fn draw_entry(
     };
     let row_x = ui.cursor_screen_pos()[0];
     let dataset_prefix = tree_label_prefix(ui, row_x, has_parent);
+    let name = tree_dataset_name(entry, source, show_long_name);
     let visible_label = match &entry.kind {
         Kind::Group => format!("      {}", entry.name),
         Kind::Dataset { shape, .. } if show_shape => {
-            format!("{dataset_prefix}{}  {:?}", entry.name, shape)
+            format!("{dataset_prefix}{name}  {:?}", shape)
         }
-        Kind::Dataset { .. } => format!("{dataset_prefix}{}", entry.name),
+        Kind::Dataset { .. } => format!("{dataset_prefix}{name}"),
         Kind::Other => format!("      {}", entry.name),
     };
-    let label = format!("{visible_label}##{}", entry.path);
+    let label = if matches!(entry.kind, Kind::Dataset { .. }) {
+        format!("{visible_label}###{}", entry.path)
+    } else {
+        format!("{visible_label}##{}", entry.path)
+    };
     if matches!(entry.kind, Kind::Group) {
         let row_x = ui.cursor_screen_pos()[0];
         let is_selected = selected
@@ -159,6 +165,7 @@ pub(crate) fn draw_entry(
                     label_cache,
                     notices,
                     show_metadata,
+                    show_long_name,
                     dataset_rules,
                     show_shape,
                     tutorial_tips,
@@ -255,6 +262,15 @@ pub(crate) fn draw_entry(
         );
         reload_requested
     }
+}
+
+fn tree_dataset_name(entry: &Entry, source: &File, show_long_name: bool) -> String {
+    if show_long_name && matches!(entry.kind, Kind::Dataset { .. }) {
+        if let Some(name) = source.dataset_display_name(&entry.path) {
+            return name;
+        }
+    }
+    entry.name.clone()
 }
 
 fn draw_selected_tree_row(ui: &Ui, palette: &Palette) {
@@ -457,6 +473,62 @@ pub(crate) fn tree_icon_x(ui: &Ui, row_x: f32, group: bool, has_parent: bool) ->
 mod tests {
     use super::*;
     use dear_app::imgui::{Condition, Context};
+
+    #[test]
+    fn enmap_quantity_labels_reach_tree_figures_and_tooltips_without_renaming_paths() {
+        use std::io::Write;
+        use zip::write::{FileOptions, ZipWriter};
+        let workspace = h5jive_data::TempWorkspace::new("enmap-display-labels").unwrap();
+        for (level, quantity, name, units) in [
+            (
+                "L1C",
+                "at-sensor-radiance in W/m^2/sr/nm",
+                "Geometrically corrected TOA radiance (L1C)",
+                Some("W/m^2/sr/nm"),
+            ),
+            (
+                "L2A",
+                "absolute value of surface reflectance",
+                "Surface reflectance (L2A)",
+                None,
+            ),
+        ] {
+            let path = workspace.path().join(format!("{level}.zip"));
+            let mut writer = ZipWriter::new(std::fs::File::create(&path).unwrap());
+            writer
+                .start_file("scene.hdr", FileOptions::<()>::default())
+                .unwrap();
+            writer
+                .write_all(b"ENVI\nsamples = 2\nlines = 1\nbands = 1\ndata type = 12\n")
+                .unwrap();
+            writer
+                .start_file("metadata.xml", FileOptions::<()>::default())
+                .unwrap();
+            writer.write_all(format!("<metadata><processingLevel>{level}</processingLevel><product><image><name>scene.bsq</name><format>binary, unit: {quantity}</format></image></product></metadata>").as_bytes()).unwrap();
+            writer.finish().unwrap();
+            let file = File::open(&path).unwrap();
+            let entry = find_entry(&file.tree, "/scene/data").unwrap();
+            assert_eq!(tree_dataset_name(entry, &file, true), name);
+            assert_eq!(tree_dataset_name(entry, &file, false), "data");
+            assert_eq!(entry.name, "data");
+            assert_eq!(entry.path, "/scene/data");
+            let metadata = DatasetLabelMetadata::read(&file, &entry.path).unwrap();
+            let mut settings = Settings::for_screenshot("").unwrap();
+            assert_eq!(metadata.value_name(&settings), name);
+            assert_eq!(metadata.display_units(&settings), units);
+            let tooltip = metadata
+                .hover_value("Pixel", "0.25", None, &settings)
+                .render();
+            assert!(tooltip.starts_with("Pixel\nValue: 0.25"));
+            assert_eq!(tooltip.contains("Unit:"), units.is_some());
+            settings.show_long_name = false;
+            assert_eq!(metadata.value_name(&settings), "Data values");
+            assert_eq!(
+                crate::core::attributes_declare_reflectance(&file.attributes(&entry.path).unwrap()),
+                level == "L2A"
+            );
+        }
+    }
 
     fn accent_icon_vertices(icon: TreeEntryIcon, palette: &Palette) -> Vec<[f32; 2]> {
         let mut context = Context::create();

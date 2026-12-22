@@ -175,7 +175,7 @@ labels
     !setup
 
   show_long_name bool = true
-    ?descr "Use the dataset long_name attribute for value labels; otherwise use Data values."
+    ?descr "Use the dataset long_name attribute for value labels and show descriptive dataset names prepared by a source adapter in the file tree; otherwise use Data values and original tree names."
     !setup
 
   tree_metadata_tooltips bool = true

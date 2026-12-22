@@ -25,8 +25,20 @@ below; it does not certify every ENVI header, projection, or file variant.
 | ENVI-008 | Read-only file API with explicit rejection of cell edits |
 | ENVI-009 | Virtual `Derived` group for reconstructed coordinates, bounds, projected axes, and spectral vectors |
 | ENVI-010 | Per-band `data gain values` / `data offset values` calibration in physical reads, with stored fill preserved |
+| ENVI-011 | EnMAP archive cube quantity/level labels, explicit absolute-reflectance unity units, unchanged paths and calibration |
 
 ## Supported
+
+- **EnMAP quantity metadata.** For ENVI cube members in EnMAP ZIP products,
+  recognized XML quantity declarations and levels label L1B TOA radiance, L1C
+  geometrically corrected TOA radiance, and L2A surface reflectance. Absolute
+  reflectance receives unity (`1`) units; explicit units remain unchanged.
+  Unknown quantities remain generic. Labels preserve object paths, stored
+  values, per-band calibration and masks. The pinned EnMAP product reference
+  supplements the ENVI header references for this scoped behavior; it does not
+  extend support to every EnMAP image layout or XML-only calibration.
+  `enmap-quantity-metadata` checks all three levels and conservative fallbacks.
+  See the [central methodology](../../../docs/src/methodologies.md).
 
 - **Detection and opening.** ENVI rasters open from a `.hdr` sidecar or from a
   matching `.bsq`, `.bil`, or `.bip` file, and from `.dat`, `.img`, `.raw`, or

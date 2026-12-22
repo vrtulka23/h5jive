@@ -839,6 +839,7 @@ impl App {
                                             &mut self.dataset.tree_label_cache,
                                             &mut self.session.notices,
                                             self.settings.tree_metadata_tooltips,
+                                            self.settings.show_long_name,
                                             &self.settings.dataset_rules,
                                             self.settings.show_dataset_shape,
                                             self.settings.tutorial_tips,

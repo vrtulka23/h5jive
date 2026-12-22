@@ -20,6 +20,15 @@ enum BackendRef<'a> {
 }
 
 impl File {
+    /// Optional descriptive name prepared by the source adapter at open time.
+    /// This performs no metadata or data reads and preserves the dataset path.
+    pub fn dataset_display_name(&self, path: &str) -> Option<String> {
+        match &self.inner {
+            Backend::Enmap(archive) => archive.dataset_display_name(path),
+            _ => None,
+        }
+    }
+
     /// Product-wide approximate bounds cannot establish pixel registration
     /// between independently sampled source cubes.
     pub(crate) fn spatial_grid_allows_collocation(&self, path: &str) -> bool {

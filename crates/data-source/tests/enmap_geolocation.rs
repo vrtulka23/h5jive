@@ -3,6 +3,139 @@ use std::io::Write as _;
 use zip::write::{FileOptions, ZipWriter};
 
 #[test]
+fn enmap_quantity_metadata_labels_levels_and_preserves_calibrated_samples() {
+    use h5jive_data::ValueEncoding;
+    let workspace = TempWorkspace::new("enmap-quantity-labels").unwrap();
+    for (level, format, name, unit, data_type, marker, gain, offset, expected) in [
+        (
+            "L1B",
+            "at-sensor-radiance in W/m^2/sr/nm",
+            "TOA radiance (L1B)",
+            "W/m^2/sr/nm",
+            12,
+            0,
+            "0.5, 2, 0.25",
+            "10, -1, 100",
+            vec![0.0, 15.0, 0.0, 39.0, 0.0, 107.5],
+        ),
+        (
+            "L1C",
+            "at-sensor-radiance in W/m^2/sr/nm",
+            "Geometrically corrected TOA radiance (L1C)",
+            "W/m^2/sr/nm",
+            12,
+            0,
+            "0.5, 2, 0.25",
+            "10, -1, 100",
+            vec![0.0, 15.0, 0.0, 39.0, 0.0, 107.5],
+        ),
+        (
+            "L2A",
+            "absolute value of surface reflectance",
+            "Surface reflectance (L2A)",
+            "1",
+            2,
+            -32768,
+            "0.0001, 0.0001, 0.0001",
+            "0, 0, 0",
+            vec![-32768.0, 0.001, -32768.0, 0.002, -32768.0, 0.003],
+        ),
+    ] {
+        let path = workspace.path().join(format!("{level}.zip"));
+        let mut writer = ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let header = format!("ENVI\nsamples = 2\nlines = 1\nbands = 3\ndata type = {data_type}\ninterleave = bsq\nbyte order = 0\ndata ignore value = {marker}\ndata gain values = {{{gain}}}\ndata offset values = {{{offset}}}\n");
+        writer
+            .start_file("scene.hdr", FileOptions::<()>::default())
+            .unwrap();
+        writer.write_all(header.as_bytes()).unwrap();
+        writer
+            .start_file("scene.bsq", FileOptions::<()>::default())
+            .unwrap();
+        for value in [marker, 10, marker, 20, marker, 30] {
+            writer.write_all(&(value as i16).to_le_bytes()).unwrap();
+        }
+        writer
+            .start_file("metadata.xml", FileOptions::<()>::default())
+            .unwrap();
+        writer.write_all(format!("<metadata><processingLevel>{level}</processingLevel><product><image><name>scene.bsq</name><format>binary, unit: {format}</format></image></product></metadata>").as_bytes()).unwrap();
+        // A processing level alone does not make an unrelated cube radiance.
+        writer
+            .start_file("quality.hdr", FileOptions::<()>::default())
+            .unwrap();
+        writer
+            .write_all(b"ENVI\nsamples = 2\nlines = 1\nbands = 1\ndata type = 1\n")
+            .unwrap();
+        writer.finish().unwrap();
+        let file = File::open(&path).unwrap();
+        assert_eq!(
+            file.dataset_display_name("/scene/data").as_deref(),
+            Some(name)
+        );
+        assert_eq!(file.dataset_display_name("/quality/data"), None);
+        assert_eq!(file.dataset_display_name("/scene/derived/wavelength"), None);
+        let attributes = file.attributes("/scene/data").unwrap();
+        for (key, value) in [
+            ("long_name", name),
+            ("units", unit),
+            ("processing_level", level),
+        ] {
+            assert!(
+                attributes.iter().any(|a| a.name == key && a.value == value),
+                "{level}: {key}"
+            );
+        }
+        let stored = file
+            .masked_region_with_encoding(
+                "/scene/data",
+                &[0, 0, 0],
+                &[3, 1, 2],
+                ValueEncoding::Stored,
+            )
+            .unwrap();
+        assert_eq!(
+            stored.data,
+            [
+                marker as f64,
+                10.0,
+                marker as f64,
+                20.0,
+                marker as f64,
+                30.0
+            ]
+        );
+        let physical = file
+            .masked_region_with_encoding(
+                "/scene/data",
+                &[0, 0, 0],
+                &[3, 1, 2],
+                ValueEncoding::Physical,
+            )
+            .unwrap();
+        for (actual, expected) in physical.data.iter().zip(expected) {
+            assert!(
+                (actual - expected).abs() <= 1e-14,
+                "{level}: {actual} != {expected}"
+            );
+        }
+        assert_eq!(
+            physical.missing,
+            Some(vec![true, false, true, false, true, false])
+        );
+        assert_eq!(physical.missing, stored.missing);
+        let cube = file
+            .tree
+            .children
+            .iter()
+            .find(|e| e.name == "scene")
+            .unwrap();
+        assert!(cube
+            .children
+            .iter()
+            .any(|e| e.name == "data" && e.path == "/scene/data"));
+    }
+}
+
+#[test]
 fn enmap_zip_preserves_envi_nodata_masks_and_statistics() {
     use h5jive_data::{DerivedRecipe, ValueEncoding};
 
