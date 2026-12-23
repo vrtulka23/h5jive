@@ -2,6 +2,7 @@
 ?rationale "Applies to any numeric spectral cube with a leading wavelength coordinate, independent of the active viewer."
 enabled bool = true
   ?descr "Automatically add read-only derived entries for supported spectral cubes when opening a file."
+  !setup
 
 wavelength_tolerance float = 30 nm
   ?descr "Maximum difference between a preset wavelength and an available band center."
@@ -11,6 +12,7 @@ stretch str = "auto"
   ?descr "Choose the RGB stretch applied before display transfer. Automatic uses a fixed 0-1 range when the source dataset declares surface reflectance and a shared percentile stretch otherwise. Shared percentile applies one range to all three channels, preserving channel ratios. Per-channel percentile stretches each channel independently for maximum contrast but can shift color balance. Fixed applies fixed_lower and fixed_upper to all channels."
   !options ["auto", "shared_percentile", "per_channel_percentile", "fixed"]
   !labels ["Automatic", "Shared percentile", "Per-channel percentile", "Fixed range"]
+  !setup
 
 lower_percentile float = 2 %
   ?descr "Lower RGB display percentile over jointly valid samples for automatic non-reflectance, shared-percentile, and per-channel-percentile stretches."
@@ -36,6 +38,7 @@ transfer str = "srgb"
   ?descr "Display transfer applied after the RGB stretch. sRGB is the IEC 61966-2-1 encoding for linear reflectance or radiance. Linear passes stretched values through for already display-encoded RGB. Gamma applies the display exponent 1/gamma."
   !options ["srgb", "linear", "gamma"]
   !labels ["sRGB", "Linear", "Gamma"]
+  !setup
 
 gamma float = 2.2
   ?descr "Power-law RGB display exponent uses 1/gamma when transfer is gamma. The sRGB transfer does not use this value."

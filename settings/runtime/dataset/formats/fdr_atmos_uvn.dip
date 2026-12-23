@@ -32,8 +32,8 @@ dataset_formats[fdr_atmos_uvn] : dataset_format
 
     variable = "scan_direction"
 
-    forward_values = "1"
+    forward_values = [1]
 
-    backward_values = "2"
+    backward_values = [2]
 
     default_filter = "forward"

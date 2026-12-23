@@ -141,6 +141,23 @@ coordinates with arbitrary names and explicit coordinate relationships. DIPL
 provides fallback mappings for nonstandard layouts and supplies product-specific
 scan rules and preview defaults; it does not replace valid generic coordinates.
 CF time metadata also takes precedence over a configured fallback name.
+Format `layouts` collections inherit the `dataset_layout` schema, including
+the existing latitude/longitude defaults, optional bounds and time names,
+`deduce_bounds = false`, and `default_time = 0`. Scan-mode ancestor groups use
+string arrays; pixel flag codes use optional nonempty integer arrays and are
+required when a flag variable is named. Forward and backward classes remain
+disjoint. These settings change representation and validation, with the same
+coordinate mappings, filtering, footprint inference, and derived statistics
+for the same configured values. Implementation is in
+`settings/runtime/schemas/dataset_format.dip`, `dataset_layout.dip`, and
+`crates/h5jive/src/app/settings.rs`.
+
+Calibration-site schemas require nonempty per-item `?url` metadata so the
+displayed catalog attribution is available before loading sites. The citation
+constraint does not alter site coordinates, search regions, or sampled data;
+its schemas are `settings/runtime/schemas/pics.dip`, `pics_catalog.dip`, and
+`calibration_site.dip`.
+
 All CF latitude/longitude unit aliases are recognized. Rotated geographic and
 projected axis standard names are excluded from ordinary geographic axes.
 Projected grids are geolocated when a CF `grid_mapping` variable supplies a

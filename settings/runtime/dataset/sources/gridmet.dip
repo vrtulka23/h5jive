@@ -7,7 +7,7 @@ dataset_sources[gridmet] : dataset_source
 
   format link = {?dataset_formats[gridmet]}
 
-  tags = "gridmet, climate, meteorology, cf, grid"
+  tags = ["gridmet", "climate", "meteorology", "cf", "grid"]
 
   path_fields = "auto"
 

@@ -6,7 +6,7 @@ dataset_sources[viirs_dark_target_l2] : dataset_source
 
   format link = {?dataset_formats[viirs_dark_target_l2]}
 
-  tags = "nasa, viirs, aerosol, dark-target, l2"
+  tags = ["nasa", "viirs", "aerosol", "dark-target", "l2"]
 
   path_fields = "auto"
 

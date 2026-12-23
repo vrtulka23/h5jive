@@ -184,8 +184,10 @@ pub(crate) fn read_dataset_sources(
         };
         let format = field("format.name")?;
         let version = field("version")?;
-        let tags = field("tags")?
-            .split(',')
+        let tags = dip
+            .node(&format!("dataset_sources[{id}].tags"))?
+            .as_string_array()?
+            .into_iter()
             .map(|tag| tag.trim().to_ascii_lowercase())
             .filter(|tag| !tag.is_empty())
             .collect();
@@ -614,6 +616,17 @@ mod tests {
         })();
         fs::remove_dir_all(user).unwrap();
         result
+    }
+
+    #[test]
+    fn dataset_tags_are_typed_arrays_and_preserve_commas_inside_items() {
+        let sources =
+            sources_with_override("dataset_sources[gome].tags = [\" Ocean,Color \", \" UVN \"]\n")
+                .unwrap();
+        let source = sources.iter().find(|source| source.id == "gome").unwrap();
+        assert_eq!(source.tags, ["ocean,color", "uvn"]);
+        assert!(sources_with_override("dataset_sources[gome].tags = \"uvn,local\"\n").is_err());
+        assert!(sources_with_override("dataset_sources[gome].tags = [[\"nested\"]]\n").is_err());
     }
 
     #[test]

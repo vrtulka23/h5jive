@@ -3,17 +3,21 @@ name str
 
 enabled bool = true
   ?descr "Include this source in the Dataset Browser and dataset selectors."
+  !setup
 
 root str
   ?descr "Repository root relative to the runtime settings directory by default; set the host path in settings/user/overrides.dip."
+  ?example "/data/products"
+  !setup
 
 version str = ""
   ?descr "Optional product version shown in the Dataset Browser source summary."
 
 format
 
-tags str
-  ?descr "Comma-separated tags for dataset grouping and search."
+tags str[:] = []
+  ?descr "Tags for dataset grouping and search; the browser normalizes case and surrounding whitespace."
+  ?example "[\"climate\", \"cf\"]"
 
 product_regex str
   ?descr "Regex matched against the relative path; named captures year/month/day, hour/minute/second, orbit, and index supply product metadata."

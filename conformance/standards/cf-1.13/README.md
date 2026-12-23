@@ -137,6 +137,14 @@ invocation and raw-report locations.
 
 ## Export and discovery boundaries
 
+The `gui-format-config-contracts` check covers DIPL fallback-rule validation:
+layout items inherit the registered schema without per-item annotations, scan
+codes use nonempty integer arrays when a flag variable is named, and legacy
+CSV overrides preserve the same rule values after migration. This is evidence
+for H5Jive's configuration of supported discovery workflows, not an additional
+CF file-format requirement. Scientific coordinate and filtering methods remain
+those in the [central methodology](../../../docs/src/methodologies.md#geolocation).
+
 Common-grid dependencies are automatically included in native and series
 exports. Scalar CRS definitions are retained, and a unit-length dimensioned
 CRS or grid-mapping container is written as a scalar output so its references

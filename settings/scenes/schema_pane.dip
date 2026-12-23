@@ -10,8 +10,9 @@ column_axis int = 2
   ?descr "Data-table and 2D-slice column dimension."
   !condition ({.} >= 0 && {.} <= 3 && {.} != {.row_axis})
 
-pinned str = ""
-  ?descr "Comma-separated index for every dataset dimension, including displayed dimensions; empty keeps viewer defaults."
+pinned int[:] = []
+  ?descr "One nonnegative index for every dataset dimension, including displayed dimensions; an empty array keeps viewer defaults."
+  !condition (~has_negative({.}))
 
 scroll_row int = 0
   ?descr "First table row to bring into view."

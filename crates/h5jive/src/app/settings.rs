@@ -896,11 +896,12 @@ fn read_dataset_rules(dip: &Project) -> Result<Vec<GeolocationRule>, Box<dyn std
         };
         let scan_variable = field("scan_direction.variable")?;
         let groups = |name: &str| -> Result<Vec<String>, Box<dyn std::error::Error>> {
-            Ok(field(name)?
-                .split(',')
-                .map(str::trim)
+            Ok(dip
+                .node(&format!("dataset_formats[{id}].{name}"))?
+                .as_string_array()?
+                .into_iter()
+                .map(|name| name.trim().to_owned())
                 .filter(|name| !name.is_empty())
-                .map(str::to_owned)
                 .collect())
         };
         let forward_groups = groups("scan_direction.forward_groups")?;
@@ -918,12 +919,12 @@ fn read_dataset_rules(dip: &Project) -> Result<Vec<GeolocationRule>, Box<dyn std
             None
         } else {
             let values = |name: &str| -> Result<Vec<i64>, Box<dyn std::error::Error>> {
-                Ok(field(name)?
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(str::parse)
-                    .collect::<Result<Vec<_>, _>>()?)
+                let node = dip.node(&format!("dataset_formats[{id}].{name}"))?;
+                Ok(if node.has_value()? {
+                    node.as_i64_array()?
+                } else {
+                    Vec::new()
+                })
             };
             let forward_values = values("scan_direction.forward_values")?;
             let backward_values = values("scan_direction.backward_values")?;
@@ -1899,6 +1900,49 @@ struct OverrideScope {
     has_child: bool,
 }
 
+fn migrate_override_array_value(path: &str, tail: &str) -> String {
+    let numeric = path.starts_with("dataset_formats[")
+        && (path.ends_with(".scan_direction.forward_values")
+            || path.ends_with(".scan_direction.backward_values"));
+    let strings = path.starts_with("dataset_sources[") && path.ends_with(".tags")
+        || path.starts_with("dataset_formats[")
+            && (path.ends_with(".scan_direction.forward_groups")
+                || path.ends_with(".scan_direction.backward_groups"));
+    if !numeric && !strings {
+        return tail.to_owned();
+    }
+    let Some((left, right)) = tail.split_once('=') else {
+        return tail.to_owned();
+    };
+    let value = right.trim_start();
+    let mut stream = serde_json::Deserializer::from_str(value).into_iter::<String>();
+    let Some(Ok(csv)) = stream.next() else {
+        return tail.to_owned();
+    };
+    let items = csv
+        .split(',')
+        .map(str::trim)
+        .filter(|item| !item.is_empty());
+    let replacement = if numeric {
+        let Ok(items) = items.map(str::parse::<i64>).collect::<Result<Vec<_>, _>>() else {
+            return tail.to_owned();
+        };
+        if items.is_empty() {
+            "none".to_owned()
+        } else {
+            serde_json::to_string(&items).expect("integer arrays serialize")
+        }
+    } else {
+        serde_json::to_string(&items.collect::<Vec<_>>()).expect("string arrays serialize")
+    };
+    format!(
+        "{left}={}{}{}",
+        &right[..right.len() - value.len()],
+        replacement,
+        &value[stream.byte_offset()..]
+    )
+}
+
 fn close_override_scope(scopes: &mut Vec<OverrideScope>, lines: &mut [Option<String>]) {
     let scope = scopes.pop().expect("an open override scope");
     if scope.group && !scope.has_child {
@@ -1971,7 +2015,10 @@ fn migrate_override_source(source: &str) -> String {
             } else {
                 " ".repeat(output_indent)
             };
-            emitted = format!("{padding}{output_key}{}", &trimmed[end..]);
+            emitted = format!(
+                "{padding}{output_key}{}",
+                migrate_override_array_value(&migrated, &trimmed[end..])
+            );
             original_scopes.push((indent, path));
             let tail = trimmed[end..].trim_start();
             emitted_scopes.push(OverrideScope {
@@ -3262,6 +3309,138 @@ mod settings_tests {
             "viewer.rgb.show_missing = true",
         )));
         assert_eq!(migrate_override_source(&migrated), migrated);
+    }
+
+    #[test]
+    fn legacy_csv_overrides_migrate_to_typed_arrays_and_preserve_rules() {
+        let legacy = concat!(
+            "dataset_formats[gome2_l1b].scan_direction\n",
+            "  forward_values = \"1, 3\" # forward codes\n",
+            "  backward_values = \"2, 4\"\n",
+            "dataset_formats[gome_l1b].scan_direction.forward_groups = \"MODE_NADIR, CUSTOM\"\n",
+            "dataset_sources[gome2].tags = \" Satellite, UVN \"\n",
+        );
+        let migrated = migrate_override_source(legacy);
+        assert!(migrated.contains("forward_values = [1,3] # forward codes"));
+        let settings = Settings::for_screenshot(&migrated).unwrap();
+        let scan = settings
+            .dataset_rules
+            .iter()
+            .find(|rule| rule.sensor == "GOME-2")
+            .unwrap()
+            .scan_direction
+            .as_ref()
+            .unwrap();
+        assert_eq!(scan.forward_values, [1, 3]);
+        assert_eq!(scan.backward_values, [2, 4]);
+        let source = settings
+            .dataset_sources
+            .iter()
+            .find(|source| source.id == "gome2")
+            .unwrap();
+        assert_eq!(source.tags, ["satellite", "uvn"]);
+        assert_eq!(migrate_override_source(&migrated), migrated);
+        let disabled = migrate_override_source(
+            "dataset_formats[gome2_l1b].scan_direction.variable = \"\"\ndataset_formats[gome2_l1b].scan_direction.forward_values = \"\"\ndataset_formats[gome2_l1b].scan_direction.backward_values = \"\"\n"
+        );
+        assert!(Settings::for_screenshot(&disabled).is_ok());
+        assert_eq!(
+            migrate_override_source("dataset_sources[gome2].tags = [\"ocean,color\"]"),
+            "dataset_sources[gome2].tags = [\"ocean,color\"]"
+        );
+    }
+
+    #[test]
+    fn typed_scan_arrays_validate_missing_flags_and_overlapping_codes() {
+        for value in ["[]", "none", "[\"wrong\"]", "\"1,3\""] {
+            let overrides =
+                format!("dataset_formats[gome2_l1b].scan_direction.forward_values = {value}\n");
+            assert!(
+                Settings::for_screenshot(&overrides).is_err(),
+                "accepted {value}"
+            );
+        }
+        assert!(Settings::for_screenshot(
+            "dataset_formats[gome2_l1b].scan_direction.forward_values = [1,2]\n"
+        )
+        .is_err());
+        let settings = Settings::for_screenshot(
+            "dataset_formats[gome2_l1b].scan_direction.forward_values = [-1,0,3]\n",
+        )
+        .unwrap();
+        let scan = settings
+            .dataset_rules
+            .iter()
+            .find(|rule| rule.sensor == "GOME-2")
+            .unwrap()
+            .scan_direction
+            .as_ref()
+            .unwrap();
+        assert_eq!(scan.forward_values, [-1, 0, 3]);
+    }
+
+    #[test]
+    fn format_layout_items_inherit_schema_defaults_and_constraints() {
+        let layout = concat!(
+            "dataset_formats[s5p_tropomi].layouts[]\n",
+            "  file_glob = \"CUSTOM_*.nc\"\n",
+            "  observation_group = \"SCIENCE\"\n",
+            "  coordinate_group = \"NAVIGATION\"\n",
+        );
+        let settings = Settings::for_screenshot(layout).unwrap();
+        let rule = settings
+            .dataset_rules
+            .iter()
+            .find(|rule| rule.file_glob == "CUSTOM_*.nc")
+            .unwrap();
+        assert_eq!(rule.latitude, "latitude");
+        assert_eq!(rule.longitude, "longitude");
+        assert_eq!(rule.time_coordinate, "time");
+        assert_eq!(rule.default_time, 0);
+        assert!(Settings::for_screenshot(&format!("{layout}  default_time = -1\n")).is_err());
+        assert!(Settings::for_screenshot(
+            &layout.replace("  observation_group = \"SCIENCE\"\n", "")
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn calibration_catalogs_require_nonempty_url_metadata() {
+        let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile");
+        for annotation in [
+            "",
+            "  ?url \"\"\n",
+            "  ?url \"   \"\n",
+            "  ?url \"https://example.org/site\"\n",
+        ] {
+            let mut dip = Project::new().unwrap();
+            dip.add_project(&runtime).unwrap();
+            dip.add_source(&format!(
+                "pics[audit_site] : calibration_site\n{annotation}  name = \"Example site\"\n  country = \"Example\"\n  category = \"Desert PICS\"\n  center_latitude = 0 deg\n  center_longitude = 0 deg\n  roi_name = \"Example ROI\"\n  roi_south = -1 deg\n  roi_north = 1 deg\n  roi_west = -1 deg\n  roi_east = 1 deg\n  status = \"Reference\"\n  notes = \"\"\n"
+            )).unwrap();
+            assert_eq!(
+                dip.parse().is_ok(),
+                annotation.contains("https://example.org")
+            );
+        }
+    }
+
+    #[test]
+    fn registered_custom_gui_theme_can_be_selected_and_unknown_theme_is_rejected() {
+        let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile");
+        let custom = include_str!("../../../../settings/runtime/themes/h5jive.dip")
+            .replace("themes[h5jive]", "themes[custom]");
+        let mut dip = Project::new().unwrap();
+        dip.add_project(&runtime).unwrap();
+        dip.add_source(&custom).unwrap();
+        dip.add_override("viewer.appearance.profile = \"custom\"\n")
+            .unwrap();
+        dip.parse().unwrap();
+        let settings = Settings::from_project(dip, runtime, false).unwrap();
+        assert_eq!(settings.profiles[settings.active_profile].name, "custom");
+        assert!(
+            Settings::for_screenshot("viewer.appearance.profile = \"missing_theme\"\n").is_err()
+        );
     }
 
     #[test]

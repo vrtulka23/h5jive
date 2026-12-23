@@ -15,7 +15,7 @@ dataset_sources[my_data] : dataset_source
   name = "My data"
   root = "/data/my_data"
   format link = {?dataset_formats[era5_single_levels]}
-  tags = "local, example"
+  tags = ["local", "example"]
   path_fields = "date,time,index"
   product_regex = (
     "^"

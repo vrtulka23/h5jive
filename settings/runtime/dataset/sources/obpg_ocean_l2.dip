@@ -6,7 +6,7 @@ dataset_sources[obpg_ocean_l2] : dataset_source
 
   format link = {?dataset_formats[obpg_ocean_l2]}
 
-  tags = "nasa, obdaac, ocean-color, modis, viirs, l2"
+  tags = ["nasa", "obdaac", "ocean-color", "modis", "viirs", "l2"]
 
   path_fields = "auto"
 

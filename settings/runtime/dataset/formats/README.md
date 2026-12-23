@@ -5,6 +5,8 @@ A format describes observation and coordinate layout, bounds, optional
 `time_coordinate`, scan direction flags or group names, and an optional
 `satellite` mapping for Globe swath animation. A class with more than one group
 arrangement can declare `layouts[]` entries, each selected by a filename glob.
+The collection applies `dataset_layout` to every item, so items inherit its
+defaults and constraints without repeating `: dataset_layout`.
 The schema is
 [`schemas/dataset_format.dip`](../../schemas/dataset_format.dip).
 
@@ -30,6 +32,13 @@ record their axes and time names for the Dataset Browser and subset selection.
 The GOME Level-1B rule also describes forward and backward scans by ancestor
 group name; any format may use the same schema fields or a pixel flag in a
 sibling group.
+
+Use string arrays for scan-mode group names and integer arrays for pixel flag
+codes. For example, `forward_groups = ["MODE_NADIR", "MODE_STATIC_VIEW"]`
+or `forward_values = [1, 3]`. Pixel flag arrays default to `none` and must
+contain at least one integer when `scan_direction.variable` is nonempty.
+Forward and backward classifications must remain disjoint. These are native
+DIPL values, not comma-separated strings inside quotes.
 
 The bundled GOME-2 rule also maps `delta_time` from `OBSERVATIONS` and
 sub-satellite latitude/longitude, altitude, scanner angle, and solar and

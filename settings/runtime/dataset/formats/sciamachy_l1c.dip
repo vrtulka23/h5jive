@@ -30,8 +30,8 @@ dataset_formats[sciamachy_l1c] : dataset_format
 
     variable = "backscan_flag"
 
-    forward_values = "0"
+    forward_values = [0]
 
-    backward_values = "1"
+    backward_values = [1]
 
     default_filter = "forward"

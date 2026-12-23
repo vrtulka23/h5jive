@@ -31,7 +31,7 @@ file. Its `root` is the directory to scan, `format` links to a
 root. Several sources may use the same format or point to the same directory
 with different product rules.
 
-- `tags` is a comma-separated list used by the tag picker and tag search.
+- `tags` is a DIPL string array used by the tag picker and tag search.
 - Name/path search is always available.
 - Metadata search fields and table columns follow the source's `path_fields` setting.
 - Set `version` when products share a release version that should appear in the source summary.
@@ -81,7 +81,7 @@ dataset_sources[my_data] : dataset_source
   name = "My data"
   root = "/data/my_data"
   format link = {?dataset_formats[era5_single_levels]}
-  tags = "local, example"
+  tags = ["local", "example"]
   path_fields = "date,time,index"
   product_regex = (
     "^"
@@ -306,7 +306,9 @@ coordinate values.
 Formats can also define a `scan_direction` subnode for a per-pixel flag. Set
 `group` to `coordinate`, `observation`, or another sibling group path. Set
 `variable` to the flag name, and `forward_values` and `backward_values` to
-comma-separated integer codes. The `default_filter` setting chooses the initial
+integer arrays such as `[1, 3]` and `[2, 4]`. A named flag variable requires
+both arrays to be nonempty; use `none` when no flag variable is configured.
+The `default_filter` setting chooses the initial
 map/globe selection (`forward`, `backward`, or `both`); bundled GOME-2 and
 SCIAMACHY formats start on `forward`. The flag must share the observation's
 spatial dimensions. GOME-2 uses `GEODATA/scan_direction` (1 forward,
@@ -341,8 +343,9 @@ TROPOMI rule maps scanline-level `delta_time`, `satellite_latitude`,
 and viewing angles.
 
 When direction is encoded by the surrounding group instead of a pixel flag,
-list its ancestor names in `forward_groups` and `backward_groups`. GOME-1 uses
-this layout for separate scan-mode groups. The same fields can describe other
+list its ancestor names in `forward_groups` and `backward_groups` as string
+arrays such as `forward_groups = ["MODE_NADIR", "MODE_STATIC_VIEW"]`.
+GOME-1 uses this layout for separate scan-mode groups. The same fields can describe other
 products that divide forward and backward observations into groups.
 
 Geolocated three- and four-dimensional datasets open on one spatial plane. For

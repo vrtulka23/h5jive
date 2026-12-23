@@ -136,7 +136,7 @@
     {
       "id": "H5-CF-COORD-001",
       "level": "required",
-      "statement": "Resolve explicit and nearest-ancestor coordinate references in supported group layouts, discover geographic or projected spatial row/column dimensions and use them as initial table and 2D-slice axes ahead of leading-time or leading-dimension fallbacks, and list native and derived auxiliary coordinates with their source, role, shape, units, bounds, and CRS in the Coordinates tab. Source provenance is provided by the backend: a native file group named derived does not make its stored coordinate arrays virtual.",
+      "statement": "Resolve explicit and nearest-ancestor coordinate references in supported group layouts, discover geographic or projected spatial row/column dimensions and use them as initial table and 2D-slice axes ahead of leading-time or leading-dimension fallbacks, and list native and derived auxiliary coordinates with their source, role, shape, units, bounds, and CRS in the Coordinates tab. Source provenance is provided by the backend: a native file group named derived does not make its stored coordinate arrays virtual. DIPL fallback format-layout items inherit the dataset_layout schema; flag-variable mappings require nonempty integer code arrays, while ancestor scan groups use string arrays.",
       "status": "implemented",
       "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#groups",
       "implementation": [
@@ -146,7 +146,9 @@
         "crates/data-source/src/model.rs",
         "crates/h5jive/src/core/model.rs",
         "crates/h5jive/src/app/inspector/jobs.rs",
-        "crates/h5jive/src/app/inspector/details/coordinates.rs"
+        "crates/h5jive/src/app/inspector/details/coordinates.rs",
+        "settings/runtime/schemas/dataset_format.dip",
+        "settings/runtime/schemas/dataset_layout.dip"
       ],
       "checks": [
         "references",
@@ -156,7 +158,8 @@
         "enmap-spatial-axis-discovery",
         "gui-spatial-axis-defaults",
         "gui-coordinate-auxiliary",
-        "native-coordinate-provenance"
+        "native-coordinate-provenance",
+        "gui-format-config-contracts"
       ]
     },
     {
@@ -2731,6 +2734,27 @@
       ],
       "test_files": [
         "crates/h5jive/src/core/spectrum.rs"
+      ]
+    },
+    {
+      "id": "gui-format-config-contracts",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::settings::settings_tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::settings::settings_tests::format_layout_items_inherit_schema_defaults_and_constraints",
+        "app::settings::settings_tests::typed_scan_arrays_validate_missing_flags_and_overlapping_codes",
+        "app::settings::settings_tests::legacy_csv_overrides_migrate_to_typed_arrays_and_preserve_rules"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/settings.rs"
       ]
     }
   ]

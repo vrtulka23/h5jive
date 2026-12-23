@@ -34,7 +34,12 @@ controls, canvas `width`/`height`, `gui_scale`, and an output path. `pane_a`
 and `pane_b` configure single or mirrored inspector views. See the schema files
 for the full set of options and ranges.
 
-`settings_file` accepts a comma-separated list of DIPL files applied in order.
+`settings_file` accepts a DIPL string array of files applied in order, for example
+`settings_file = ["viewer.dip", "statistics_wide.dip"]`.
+`variables` and `expanded_paths` are string arrays; pane `pinned` values are
+nonnegative integer arrays such as `[0, 0, 0, 32]`. Empty arrays keep the
+corresponding default or empty selection. Commas inside quoted paths remain
+part of that single path.
 For example, `feature-color-range` loads `viewer.dip, quart_color_range.dip` so
 the shared appearance remains consistent while the colorbar starts in Quart
 mode. Figure panes can set `show_fill = true` when a capture should start with

@@ -51,6 +51,22 @@ includes fully qualified paths and indented blocks, including the older
 `viewer.views.slice_2d.spectral` hierarchy. Mixed blocks are split between
 their new parents while retaining values and comments.
 
+Collection-valued settings use DIPL arrays: dataset-source `tags`, scan-direction
+`forward_groups`/`backward_groups`, and screenshot path and index selections.
+Pixel scan codes use optional nonempty integer arrays, for example
+`forward_values = [1, 3]` and `backward_values = [2, 4]`. When no flag variable
+is configured, leave the code arrays as `none`. Naming a flag variable requires
+both code arrays. Normal startup migrates legacy double-quoted CSV values in
+`overrides.dip` for source tags, scan groups, and scan codes. Custom resources
+registered through `code[]` and standalone screenshot scenes must use the new
+array declarations; edit those source files when upgrading from CSV values.
+
+The guided `snt dip setup settings/runtime/DIPfile` command uses `!setup`
+annotations to offer dataset-source visibility and roots, GUI appearance,
+and RGB discovery, stretch, and transfer choices alongside the existing viewer
+controls. Deprecated slice-colormap controls are excluded from guided setup.
+Use the resulting override values in `settings/user/overrides.dip`.
+
 ## Application and file behavior
 
 **Tutorial tips** are on by default for new installations. They add short
@@ -161,6 +177,9 @@ backgrounds, sage text, and orange/copper accents. It is the startup default;
 other profiles remain available from **Appearance > GUI colors**. GUI appearance
 profiles own interface colors only, so changing one never changes how data
 values are rendered.
+`viewer.appearance.profile` accepts the key of any registered GUI theme,
+including a local theme loaded through `settings/user/DIPfile`; unknown keys
+produce an application settings error.
 
 **Appearance > Data colors** selects an independent data color profile. Each
 profile bundles one continuous colormap with the four special-value colors for

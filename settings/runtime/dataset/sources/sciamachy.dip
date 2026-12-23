@@ -5,7 +5,7 @@ dataset_sources[sciamachy] : dataset_source
 
   format link = {?dataset_formats[sciamachy_l1c]}
 
-  tags = "sciamachy, envisat, uvn, l1c"
+  tags = ["sciamachy", "envisat", "uvn", "l1c"]
 
   path_fields = "auto"
 

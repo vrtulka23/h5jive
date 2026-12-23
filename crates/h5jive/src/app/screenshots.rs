@@ -119,15 +119,6 @@ fn scene_path(root: &Path, value: &str) -> PathBuf {
     canonical_path(&root.join(value))
 }
 
-fn scene_csv(value: &str) -> Vec<String> {
-    value
-        .split(',')
-        .map(str::trim)
-        .filter(|item| !item.is_empty())
-        .map(str::to_owned)
-        .collect()
-}
-
 pub(super) fn load_scenes(path: &Path) -> Result<Vec<ScreenshotScene>, AnyError> {
     let path = canonical_path(path);
     let project_path = if path.is_dir() {
@@ -175,16 +166,16 @@ pub(super) fn load_scenes(path: &Path) -> Result<Vec<ScreenshotScene>, AnyError>
         let boolean = |field: &str| -> Result<bool, AnyError> {
             Ok(dip.node(&format!("{prefix}.{field}"))?.as_bool()?)
         };
+        let strings = |field: &str| -> Result<Vec<String>, AnyError> {
+            Ok(dip.node(&format!("{prefix}.{field}"))?.as_string_array()?)
+        };
         let pane = |key: &str| -> Result<ScreenshotPane, AnyError> {
-            let pinned = string(&format!("{key}.pinned"))?;
-            let pinned = if pinned.trim().is_empty() {
-                Vec::new()
-            } else {
-                pinned
-                    .split(',')
-                    .map(|value| value.trim().parse::<usize>())
-                    .collect::<Result<Vec<_>, _>>()?
-            };
+            let pinned = dip
+                .node(&format!("{prefix}.{key}.pinned"))?
+                .as_i64_array()?
+                .into_iter()
+                .map(usize::try_from)
+                .collect::<Result<Vec<_>, _>>()?;
             let boolean = |field: &str| -> Result<bool, AnyError> {
                 Ok(dip.node(&format!("{prefix}.{key}.{field}"))?.as_bool()?)
             };
@@ -231,15 +222,15 @@ pub(super) fn load_scenes(path: &Path) -> Result<Vec<ScreenshotScene>, AnyError>
         let source = string("source")?;
         let from_date = string("from_date")?;
         let through_date = string("through_date")?;
-        let variables = scene_csv(&string("variables")?);
-        let expanded_paths = scene_csv(&string("expanded_paths")?);
+        let variables = strings("variables")?;
+        let expanded_paths = strings("expanded_paths")?;
         let bounds = [
             number("west")?,
             number("south")?,
             number("east")?,
             number("north")?,
         ];
-        let settings_files = scene_csv(&string("settings_file")?)
+        let settings_files = strings("settings_file")?
             .into_iter()
             .map(|value| scene_path(root, &value))
             .collect();
@@ -1905,6 +1896,33 @@ mod tests {
         let result = load_scenes(&path);
         let _ = std::fs::remove_file(&path);
         result
+    }
+
+    #[test]
+    fn screenshot_array_fields_preserve_commas_order_and_nonnegative_indices() {
+        let source = concat!(
+            "scenes[arrays] : screenshot_scene\n",
+            "  welcome = true\n",
+            "  output = \"arrays.png\"\n",
+            "  variables = [\"temperature,quality\", \"radiance\"]\n",
+            "  expanded_paths = [\"/observations/a,b\"]\n",
+            "  settings_file = [\"wide, contrast.dip\", \"second.dip\"]\n",
+            "  pane_a\n",
+            "    pinned = [0, 3, 5]\n",
+        );
+        let scenes = load_scene_text("arrays", source).unwrap();
+        let scene = &scenes[0];
+        assert_eq!(scene.variables, ["temperature,quality", "radiance"]);
+        assert_eq!(scene.expanded_paths, ["/observations/a,b"]);
+        assert_eq!(scene.panes[0].pinned, [0, 3, 5]);
+        assert_eq!(
+            scene.settings_files[0].file_name().unwrap(),
+            "wide, contrast.dip"
+        );
+        assert_eq!(scene.settings_files[1].file_name().unwrap(), "second.dip");
+        for invalid in ["[-1]", "\"0,3,5\"", "[\"wrong\"]"] {
+            assert!(load_scene_text("bad-arrays", &source.replace("[0, 3, 5]", invalid)).is_err());
+        }
     }
 
     #[test]

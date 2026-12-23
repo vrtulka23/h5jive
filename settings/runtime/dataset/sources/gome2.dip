@@ -5,7 +5,7 @@ dataset_sources[gome2] : dataset_source
 
   format link = {?dataset_formats[gome2_l1b]}
 
-  tags = "gome2, metop, uvn, l1b"
+  tags = ["gome2", "metop", "uvn", "l1b"]
 
   path_fields = "auto"
 

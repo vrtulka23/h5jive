@@ -1,4 +1,5 @@
 ?descr "One CEOS reference pseudo-invariant calibration site, with USGS CEOS and CNES ROIs"
+!metadata url nonempty
 name str
 
 country str

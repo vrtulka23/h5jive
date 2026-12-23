@@ -6,7 +6,7 @@ dataset_sources[obpg_ocean_l3_smi] : dataset_source
 
   format link = {?dataset_formats[obpg_ocean_l3_smi]}
 
-  tags = "nasa, obdaac, ocean-color, gridded, l3"
+  tags = ["nasa", "obdaac", "ocean-color", "gridded", "l3"]
 
   path_fields = "auto"
 

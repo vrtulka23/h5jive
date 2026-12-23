@@ -43,7 +43,7 @@ overpass_group_depth int = 0
   ?descr "Leading geolocation path components identifying independent platforms within one product; 0 groups by product."
   !condition ({.} >= 0 && {.} <= 4)
 
-layouts list
+layouts list : dataset_layout
   ?descr "Optional alternative observation/geolocation layouts within one mission class. Each entry may narrow the filename glob."
 
 scan_direction
@@ -51,25 +51,23 @@ scan_direction
   group str = "coordinate"
     ?descr "Flag location: coordinate, observation, or another sibling group path."
 
-  forward_groups str = ""
-    ?descr "Comma-separated ancestor group names whose observations are forward scans."
+  forward_groups str[:] = []
+    ?descr "Ancestor group names whose observations are forward scans."
 
-  backward_groups str = ""
-    ?descr "Comma-separated ancestor group names whose observations are backward scans."
+  backward_groups str[:] = []
+    ?descr "Ancestor group names whose observations are backward scans."
 
   variable str = ""
 
-  forward_values str = ""
-    ?descr "Comma-separated integer flag values for forward pixels."
-    ?example "1, 3"
-    !format "^$|^-?[0-9]+( *, *-?[0-9]+)*$"
-    !condition ({.variable} == "" || {.} != "")
+  forward_values int[1:] = none
+    ?descr "Integer flag values for forward pixels; required when variable is nonempty. Use none when no flag variable is configured."
+    ?example "[1, 3]"
+    !condition ({.variable} == "" || def( {.} ))
 
-  backward_values str = ""
-    ?descr "Comma-separated integer flag values for backward pixels."
-    ?example "2, 4"
-    !format "^$|^-?[0-9]+( *, *-?[0-9]+)*$"
-    !condition ({.variable} == "" || {.} != "")
+  backward_values int[1:] = none
+    ?descr "Integer flag values for backward pixels; required when variable is nonempty. Use none when no flag variable is configured."
+    ?example "[2, 4]"
+    !condition ({.variable} == "" || def( {.} ))
 
   default_filter str = "forward"
     ?descr "Initial map/globe pixel selection: forward, backward, or both."

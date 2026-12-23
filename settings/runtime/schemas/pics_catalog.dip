@@ -1,4 +1,5 @@
 ?descr "USGS PICS catalog site with published CNES and SDSU regions; its catalog center may lie outside either region."
+!metadata url nonempty
 name str
 
 country str

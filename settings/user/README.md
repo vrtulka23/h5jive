@@ -13,6 +13,9 @@ Existing override files and edited switches are preserved across upgrades.
   dataset roots, source visibility, appearance choices, and file shortcuts.
   Unit-suffixed runtime parameter names from older versions are migrated to
   the current unitless names automatically when the file is loaded.
+  Legacy double-quoted CSV source tags and scan-direction lists are also
+  migrated to typed arrays (or `none` for unused scan-code lists). New local
+  source and format files registered under `code[]` must use arrays directly.
   The Appearance menu updates `viewer.appearance.profile` and
   `viewer.data_colors.profile` here automatically. GUI colors and data colors
   are independent selections. The high-resolution Earth background download

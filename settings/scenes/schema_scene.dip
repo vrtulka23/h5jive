@@ -23,11 +23,11 @@ source str = ""
 
 from_date str = ""
 through_date str = ""
-variables str = ""
-  ?descr "Comma-separated subset variable paths to select."
+variables str[:] = []
+  ?descr "Subset variable paths to select."
 
-expanded_paths str = ""
-  ?descr "Comma-separated object paths to expand in Plugin Lab path comparison or DIPL data pattern previews. Empty leaves rows collapsed."
+expanded_paths str[:] = []
+  ?descr "Object paths to expand in Plugin Lab path comparison or DIPL data pattern previews. An empty array leaves rows collapsed."
 
 west float = -180.0 deg
 south float = -90.0 deg
@@ -40,8 +40,8 @@ dataset str = ""
 output str = ""
   ?descr "PNG destination. Existing images are replaced only after a successful capture."
 
-settings_file str = ""
-  ?descr "Optional comma-separated DIPL viewer override files, applied in order over runtime defaults without user preferences."
+settings_file str[:] = []
+  ?descr "Optional DIPL viewer override files, applied in array order over runtime defaults without user preferences."
 
 width int = 2560 px
   ?descr "Canvas width at 100% GUI scale. PNG width is this value times pixel_ratio."

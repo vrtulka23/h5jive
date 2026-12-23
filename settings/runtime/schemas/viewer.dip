@@ -69,9 +69,8 @@ graphics
 
 appearance
   profile str = "h5jive"
-    ?descr "Appearance profile applied at startup"
-    !options ["dark", "light", "high_contrast", "soft_slate", "h5jive"]
-    !labels ["Dark", "Light", "High contrast", "Soft slate", "H5Jive"]
+    ?descr "Name of a registered GUI appearance profile applied at startup, including user-defined themes. The application validates it against the loaded themes catalog."
+    ?example "h5jive"
     !setup
 
 data_colors

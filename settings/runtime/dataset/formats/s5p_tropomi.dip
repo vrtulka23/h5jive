@@ -47,7 +47,7 @@ dataset_formats[s5p_tropomi] : dataset_format
 
     satellite_azimuth_angle = "viewing_azimuth_angle"
 
-  layouts[] : dataset_layout
+  layouts[]
     file_glob = "S5P_*_L1B_RA_BD?_*.nc"
 
     observation_group = "OBSERVATIONS"
@@ -58,7 +58,7 @@ dataset_formats[s5p_tropomi] : dataset_format
 
     longitude_bounds = "longitude_bounds"
 
-  layouts[] : dataset_layout
+  layouts[]
     file_glob = "S5P_*_L2__*.nc"
 
     observation_group = "PRODUCT"

@@ -7,3 +7,7 @@ registers each catalog, and `app/settings.rs` reads the resulting site entries.
 
 Site geometry, metadata, and source URLs belong with the individual catalog
 entry so generated documentation can attribute them correctly.
+All three site schemas require nonempty per-item `?url` metadata. Put the
+citation beneath the `pics[...]` item; source-file metadata does not satisfy
+the item-level requirement. Empty or whitespace-only citations fail DIPL
+validation before the catalog is consumed by the application.

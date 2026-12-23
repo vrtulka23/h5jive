@@ -1,4 +1,5 @@
 ?descr "Sourced calibration or reference location with one overpass search region; a regional search window does not define calibration pixels."
+!metadata url nonempty
 name str
 
 country str

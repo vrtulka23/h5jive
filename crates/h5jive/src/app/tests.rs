@@ -623,10 +623,11 @@ fn dataset_format_schema_rejects_invalid_scan_values_and_depth() {
             "default_filter = \"sideways\"",
         ),
         (
-            "forward_values = \"1\"",
-            "forward_values = \"not-a-number\"",
+            "forward_values = [1]",
+            "forward_values = [\"not-a-number\"]",
         ),
-        ("forward_values = \"1\"", "forward_values = \"\""),
+        ("forward_values = [1]", "forward_values = []"),
+        ("forward_values = [1]", "forward_values = none"),
     ] {
         assert!(original.contains(valid));
         std::fs::write(&format_file, original.replacen(valid, invalid, 1)).unwrap();

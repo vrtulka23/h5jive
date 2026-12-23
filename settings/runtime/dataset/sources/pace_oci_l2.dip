@@ -6,7 +6,7 @@ dataset_sources[pace_oci_l2] : dataset_source
 
   format link = {?dataset_formats[obpg_ocean_l2]}
 
-  tags = "nasa, pace, oci, ocean-color, l2"
+  tags = ["nasa", "pace", "oci", "ocean-color", "l2"]
 
   path_fields = "auto"
 

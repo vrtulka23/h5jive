@@ -4,8 +4,6 @@ colormap str = "viridis"
   ?descr "Deprecated compatibility setting; select the active data colormap from Appearance > Data colors."
   !options ["theme", "viridis", "grayscale"]
   !labels ["Theme colors", "Viridis", "Grayscale"]
-  ?recommended_range "theme, viridis, grayscale"
-  !setup
 
 default_log_scale bool = false
   ?descr "Start the 2D color scale in logarithmic mode using positive finite values."
