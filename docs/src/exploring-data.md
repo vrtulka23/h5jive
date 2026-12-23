@@ -19,7 +19,7 @@ data.
 Numeric `[band, row, column]` cubes with a leading wavelength coordinate also
 get session-only virtual `Derived` entries for named RGB composites. The
 bundled RGB presets are configurable under
-`viewer.spectral`, and matching works for any spectral product without
+`viewer.rgb`, and matching works for any spectral product without
 product-specific rules. Cubes with compatible spatial grids are grouped, so
 channels can come from sibling cubes such as VNIR and SWIR; multi-cube product
 entries appear together in a root-level
@@ -75,12 +75,17 @@ backend has not been selected; this does not establish whether it would work.
 
 ## Data table
 
-The data table inspects values by row and column. Choose row and column axes,
-reorder axes, and pin the remaining dimensions to selected indexes. When the
-first dimension is time, the table initially shows the next two dimensions and
-pins the time index. If only one dimension remains, it appears as a single
-column. The table reads cells for its visible region as you scroll or page
-through a large dataset.
+The data table inspects values by row and column. On opening a numeric dataset,
+H5Jive first discovers the latitude/longitude or projected northing/easting
+dimensions from geolocation and coordinate metadata and uses those as the
+initial row and column axes. This keeps a `[band, row, column]` cube on its
+spatial grid instead of showing wavelength or time against a spatial axis. If
+no spatial pair is discovered and the first dimension is time, the table
+initially shows the next two dimensions and pins the time index. If only one
+dimension remains, it appears as a single column. Choose row and column axes,
+reorder axes, and pin the remaining dimensions to selected indexes to override
+the initial choice. The table reads cells for its visible region as you scroll
+or page through a large dataset.
 
 The value buttons in the figure views filter positive, zero, negative, NaN,
 infinite, and fill values. The data table always shows all values. The colored

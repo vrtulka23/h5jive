@@ -1,9 +1,10 @@
-//! Process-wide weak sharing of immutable prepared sources.
+//! Process-wide sharing of immutable prepared sources and bounded artifacts.
 //!
-//! Only backends whose prepared state is immutable opt in here. Cached entries
-//! are held weakly, so closing the last owner releases the backend and any
-//! temporary workspace it owns. Source metadata is part of the key so a changed
-//! source is prepared again instead of reusing stale state.
+//! Only backends whose prepared state is immutable opt in here. Prepared
+//! sources are held weakly, so closing the last owner releases the backend and
+//! any temporary workspace it owns. Derived artifacts are bounded in number
+//! and held strongly until evicted. Source metadata is part of every key so a
+//! changed source is prepared again instead of reusing stale state.
 
 use crate::{canonical_path, DataError};
 use std::{
@@ -85,6 +86,91 @@ impl SourceIdentity {
 }
 
 type ErasedPrepared = dyn Any + Send + Sync;
+
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+struct ArtifactKey {
+    namespace: &'static str,
+    type_id: TypeId,
+    source: SourceIdentity,
+    key: String,
+}
+
+#[derive(Default)]
+struct ArtifactCacheState {
+    entries: Vec<(ArtifactKey, Arc<ErasedPrepared>)>,
+    locks: HashMap<ArtifactKey, Weak<Mutex<()>>>,
+}
+
+#[derive(Default)]
+struct ArtifactCache {
+    state: Mutex<ArtifactCacheState>,
+}
+
+impl ArtifactCache {
+    const MAX_ENTRIES: usize = 8;
+    const PRUNE_THRESHOLD: usize = 64;
+
+    fn global() -> &'static Self {
+        static CACHE: OnceLock<ArtifactCache> = OnceLock::new();
+        CACHE.get_or_init(Self::default)
+    }
+
+    fn lookup<T>(&self, key: &ArtifactKey) -> Option<Arc<T>>
+    where
+        T: Any + Send + Sync,
+    {
+        let state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        let (_, value) = state.entries.iter().find(|(cached, _)| cached == key)?;
+        Arc::clone(value).downcast::<T>().ok()
+    }
+
+    fn key_lock(&self, key: &ArtifactKey) -> Arc<Mutex<()>> {
+        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        if state.locks.len() >= Self::PRUNE_THRESHOLD {
+            state.locks.retain(|_, lock| lock.strong_count() > 0);
+        }
+        if let Some(lock) = state.locks.get(key).and_then(Weak::upgrade) {
+            return lock;
+        }
+        let lock = Arc::new(Mutex::new(()));
+        state.locks.insert(key.clone(), Arc::downgrade(&lock));
+        lock
+    }
+
+    fn store<T>(&self, key: ArtifactKey, value: &Arc<T>)
+    where
+        T: Any + Send + Sync,
+    {
+        let erased: Arc<ErasedPrepared> = value.clone();
+        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some((_, cached)) = state.entries.iter_mut().find(|(cached, _)| cached == &key) {
+            *cached = erased;
+            return;
+        }
+        while state.entries.len() >= Self::MAX_ENTRIES {
+            state.entries.remove(0);
+        }
+        state.entries.push((key, erased));
+    }
+
+    fn get_or_load<T, F>(&self, key: ArtifactKey, load: F) -> Result<Arc<T>, DataError>
+    where
+        T: Any + Send + Sync,
+        F: FnOnce() -> Result<T, DataError>,
+    {
+        if let Some(value) = self.lookup::<T>(&key) {
+            return Ok(value);
+        }
+        let lock = self.key_lock(&key);
+        let _guard = lock.lock().unwrap_or_else(|error| error.into_inner());
+        if let Some(value) = self.lookup::<T>(&key) {
+            return Ok(value);
+        }
+        let value = Arc::new(load()?);
+        self.store(key, &value);
+        Ok(value)
+    }
+}
 
 #[derive(Default)]
 struct CacheState {
@@ -175,6 +261,28 @@ where
         return prepare().map(Arc::new);
     };
     PreparedSourceCache::global().get_or_prepare(key, prepare)
+}
+
+pub(crate) fn shared_file_artifact<T, F>(
+    paths: &[PathBuf],
+    namespace: &'static str,
+    key: String,
+    prepare: F,
+) -> Result<Arc<T>, DataError>
+where
+    T: Any + Send + Sync,
+    F: FnOnce() -> Result<T, DataError>,
+{
+    let Some(source) = SourceIdentity::from_paths(paths) else {
+        return prepare().map(Arc::new);
+    };
+    let key = ArtifactKey {
+        namespace,
+        type_id: TypeId::of::<T>(),
+        source,
+        key,
+    };
+    ArtifactCache::global().get_or_load(key, prepare)
 }
 
 #[cfg(test)]

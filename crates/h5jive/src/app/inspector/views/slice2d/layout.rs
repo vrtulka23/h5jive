@@ -1,6 +1,5 @@
 use super::super::super::axis_ticks;
-use crate::app::resolution::ResolutionLimit;
-use crate::core::{fixed_sample_budget, fixed_sample_grid, ResolutionMode};
+use crate::core::{fixed_sample_grid, ResolutionMode};
 use dear_implot::AxisFlags;
 
 pub(crate) fn plot_axis_flags(invert: bool, locked: bool) -> AxisFlags {
@@ -121,32 +120,6 @@ pub(crate) fn heatmap_sample_grid(
     }
 }
 
-/// Resolve the resolution limit and sample budget for the visible 2D window.
-///
-/// Fixed mode is relative to the native cells in the visible row/column
-/// window, matching map and globe behavior: the preferred percentage is kept,
-/// while the compiled ceiling can temporarily cap the effective percentage
-/// for a large visible window.
-pub(crate) fn heatmap_view_resolution(
-    mode: ResolutionMode,
-    visible_cells: usize,
-    adaptive_max_cells: usize,
-    preferred_percent: usize,
-    limit: usize,
-) -> (ResolutionLimit, usize) {
-    let resolution_limit =
-        ResolutionLimit::viewport(visible_cells as u128, limit, limit, "cells", "2D slice");
-    let budget = match mode {
-        ResolutionMode::Adaptive => adaptive_max_cells.min(limit),
-        ResolutionMode::Fixed => fixed_sample_budget(
-            visible_cells,
-            resolution_limit.effective_percent(preferred_percent),
-            limit,
-        ),
-    };
-    (resolution_limit, budget)
-}
-
 pub(crate) fn heatmap_resolution_status(
     view_large: bool,
     visible: [usize; 4],
@@ -198,10 +171,10 @@ pub(crate) fn heatmap_zoom_limits(current: [f64; 4], full: [f64; 4], factor: f64
 mod tests {
     use super::{
         aspect_fitted_plot_rect, aspect_fitted_plot_size, clamped_tick_label_x, edge_x_tick_slot,
-        heatmap_resolution_status, heatmap_sample_grid, heatmap_view_resolution, plot_axis_flags,
+        heatmap_resolution_status, heatmap_sample_grid, plot_axis_flags,
     };
     use crate::app::resolution::ResolutionState;
-    use crate::core::ResolutionMode;
+    use crate::core::{heatmap_view_resolution, ResolutionMode};
     use dear_implot::AxisFlags;
 
     #[test]

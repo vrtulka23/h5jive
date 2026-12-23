@@ -1,11 +1,9 @@
 //! Bounded, collocated channel reads for virtual RGB views.
 use super::*;
-use h5jive_data::{AttributeValue, DerivedRecipe};
-use std::sync::{Arc, Mutex, PoisonError};
+use h5jive_data::{percentile, AttributeValue, DerivedRecipe};
+use std::sync::Arc;
 
 pub(crate) type RgbLimits = [(f64, f64); 3];
-
-const RGB_STRETCH_CACHE_ENTRIES: usize = 4;
 
 #[derive(Clone)]
 pub(crate) struct RgbSamples {
@@ -136,8 +134,8 @@ pub(crate) fn rgb_channel_limits(
                 }
                 valid.sort_unstable_by(f64::total_cmp);
                 limits[channel] = (
-                    rgb_quantile(&valid, display.lower_percentile),
-                    rgb_quantile(&valid, display.upper_percentile),
+                    percentile(&valid, display.lower_percentile / 100.0),
+                    percentile(&valid, display.upper_percentile / 100.0),
                 );
             }
             Ok(limits)
@@ -156,22 +154,12 @@ pub(crate) fn rgb_channel_limits(
             }
             valid.sort_unstable_by(f64::total_cmp);
             let range = (
-                rgb_quantile(&valid, display.lower_percentile),
-                rgb_quantile(&valid, display.upper_percentile),
+                percentile(&valid, display.lower_percentile / 100.0),
+                percentile(&valid, display.upper_percentile / 100.0),
             );
             Ok([range; 3])
         }
     }
-}
-
-fn rgb_quantile(sorted: &[f64], percent: f64) -> f64 {
-    if sorted.is_empty() {
-        return 0.0;
-    }
-    let position = (sorted.len() - 1) as f64 * percent / 100.0;
-    let first = position.floor() as usize;
-    let last = position.ceil() as usize;
-    sorted[first] * (1.0 - position.fract()) + sorted[last] * position.fract()
 }
 
 pub(crate) fn load_rgb_stretch_samples(
@@ -203,78 +191,52 @@ pub(crate) fn load_rgb_stretch_samples(
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct RgbStretchSampleKey {
-    pub(crate) file: usize,
     pub(crate) version: DatasetVersion,
     pub(crate) path: String,
     pub(crate) max_cells: usize,
 }
 
-#[derive(Clone, Default)]
-pub(crate) struct RgbStretchSampleCache {
-    entries: Arc<Mutex<Vec<(RgbStretchSampleKey, Arc<RgbSamples>)>>>,
+impl RgbStretchSampleKey {
+    fn cache_key(&self) -> String {
+        format!(
+            "{}\0{}\0{:?}\0{}",
+            self.path, self.version.revision, self.version.encoding, self.max_cells
+        )
+    }
 }
 
-impl RgbStretchSampleCache {
-    pub(crate) fn get(&self, key: &RgbStretchSampleKey) -> Option<Arc<RgbSamples>> {
-        let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        entries
-            .iter()
-            .find(|(cached, _)| cached == key)
-            .map(|(_, samples)| Arc::clone(samples))
-    }
+fn rgb_stretch_samples(
+    file: &File,
+    key: &RgbStretchSampleKey,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Arc<RgbSamples>, String> {
+    file.shared_artifact("rgb-stretch", key.cache_key(), || {
+        load_rgb_stretch_samples(file, &key.path, key.max_cells, cancelled)
+            .map_err(h5jive_data::DataError)
+    })
+    .map_err(|error| error.to_string())
+}
 
-    pub(crate) fn insert(&self, key: RgbStretchSampleKey, samples: Arc<RgbSamples>) {
-        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, cached)) = entries.iter_mut().find(|(cached, _)| cached == &key) {
-            *cached = samples;
-            return;
-        }
-        while entries.len() >= RGB_STRETCH_CACHE_ENTRIES {
-            entries.remove(0);
-        }
-        entries.push((key, samples));
-    }
-
-    pub(crate) fn clear(&self) {
-        self.entries
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn len(&self) -> usize {
-        self.entries
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .len()
-    }
+pub(crate) fn cache_rgb_stretch_samples(
+    file: &File,
+    key: &RgbStretchSampleKey,
+    samples: &RgbSamples,
+) -> Result<Arc<RgbSamples>, String> {
+    file.shared_artifact("rgb-stretch", key.cache_key(), || Ok(samples.clone()))
+        .map_err(|error| error.to_string())
 }
 
 pub(crate) fn rgb_stretch_limits(
     file: &File,
     display: RgbDisplay,
     key: RgbStretchSampleKey,
-    cache: &RgbStretchSampleCache,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<RgbLimits, String> {
     validate_rgb_display(display)?;
     if display.stretch == RgbStretch::Fixed {
         return Ok([(display.fixed_lower, display.fixed_upper); 3]);
     }
-    let samples = match cache.get(&key) {
-        Some(samples) => samples,
-        None => {
-            let samples = Arc::new(load_rgb_stretch_samples(
-                file,
-                &key.path,
-                key.max_cells,
-                cancelled,
-            )?);
-            cache.insert(key, Arc::clone(&samples));
-            samples
-        }
-    };
+    let samples = rgb_stretch_samples(file, &key, cancelled)?;
     rgb_channel_limits(&samples, display, cancelled)
 }
 
@@ -550,19 +512,22 @@ mod tests {
             transfer: RgbTransfer::Srgb,
             gamma: 2.2,
         };
-        let cache = RgbStretchSampleCache::default();
         let key = RgbStretchSampleKey {
-            file: 0,
             version: DatasetVersion::default(),
             path: rgb.clone(),
             max_cells: 64,
         };
-        let limits = rgb_stretch_limits(&file, display, key.clone(), &cache, &|| false).unwrap();
+        let first_samples = rgb_stretch_samples(&file, &key, &|| false).unwrap();
+        let limits = rgb_stretch_limits(&file, display, key.clone(), &|| false).unwrap();
         assert_eq!(limits, [(10.0, 200.0); 3]);
-        assert_eq!(cache.len(), 1);
-        let cached = rgb_stretch_limits(&file, display, key, &cache, &|| false).unwrap();
+        let cached = rgb_stretch_limits(&file, display, key.clone(), &|| false).unwrap();
         assert_eq!(cached, limits);
-        assert_eq!(cache.len(), 1);
+        let second_file = File::open(&path).unwrap();
+        let second_samples = rgb_stretch_samples(&second_file, &key, &|| false).unwrap();
+        assert!(
+            Arc::ptr_eq(&first_samples, &second_samples),
+            "stretch samples must be shared across file opens"
+        );
 
         let fixed = RgbDisplay {
             stretch: RgbStretch::Fixed,
@@ -572,12 +537,10 @@ mod tests {
             &file,
             fixed,
             RgbStretchSampleKey {
-                file: 0,
                 version: DatasetVersion::default(),
                 path: rgb,
                 max_cells: 64,
             },
-            &RgbStretchSampleCache::default(),
             &|| true,
         )
         .unwrap();
@@ -586,12 +549,10 @@ mod tests {
             &file,
             display,
             RgbStretchSampleKey {
-                file: 0,
                 version: DatasetVersion::default(),
                 path: "/@h5jive/rgb/cube/0%2C1%2C2".into(),
                 max_cells: 64,
             },
-            &RgbStretchSampleCache::default(),
             &|| true,
         )
         .is_err());

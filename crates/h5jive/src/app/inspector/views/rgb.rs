@@ -1,6 +1,6 @@
 use super::super::*;
-use super::slice2d::heatmap_view_resolution;
 use crate::app::view_gpu::{ViewGpu, ViewTexture};
+use crate::core::heatmap_view_resolution;
 use crate::rendering::{
     rgb::render_rgb_with_limits,
     textures::{upload_rgba_texture, RegisteredTexture, RgbaTextureUpload},
@@ -20,7 +20,7 @@ pub(in crate::app) struct RgbImage {
     samples: RgbSamples,
     rgba: Vec<u8>,
 }
-pub(in crate::app) struct SpectralState {
+pub(in crate::app) struct RgbState {
     pub(in crate::app) job: BackgroundJob<RgbKey, RgbImage>,
     cache: Option<(RgbKey, Result<RgbImage, String>)>,
     texture: Option<(RgbKey, RegisteredTexture<ViewTexture>)>,
@@ -33,7 +33,7 @@ pub(in crate::app) struct SpectralState {
     zoom_nav_rect: Option<[f32; 4]>,
     dimension_limit: usize,
 }
-impl SpectralState {
+impl RgbState {
     pub(in crate::app) fn new(_settings: &Settings) -> Self {
         Self {
             job: BackgroundJob::default(),
@@ -114,37 +114,22 @@ impl SpectralState {
 }
 impl App {
     pub(in crate::app) fn poll_rgb_raster(&mut self, gpu: &mut impl ViewGpu) {
-        self.pane.spectral.dimension_limit =
-            gpu.device().limits().max_texture_dimension_2d as usize;
-        if let Some((key, result)) = self
-            .pane
-            .spectral
-            .job
-            .poll("RGB worker stopped unexpectedly")
-        {
+        self.pane.rgb.dimension_limit = gpu.device().limits().max_texture_dimension_2d as usize;
+        if let Some((key, result)) = self.pane.rgb.job.poll("RGB worker stopped unexpectedly") {
             if let Err(error) = &result {
                 self.show_notice(NoticeKind::Error, format!("Could not render RGB: {error}"));
             }
-            self.pane.spectral.cache = Some((key, result));
+            self.pane.rgb.cache = Some((key, result));
         }
-        let needs_upload = self
-            .pane
-            .spectral
-            .cache
-            .as_ref()
-            .is_some_and(|(key, value)| {
+        let needs_upload =
+            self.pane.rgb.cache.as_ref().is_some_and(|(key, value)| {
                 value.is_ok()
-                    && self
-                        .pane
-                        .spectral
-                        .texture
-                        .as_ref()
-                        .is_none_or(|(cached, t)| {
-                            cached != key || t.generation() != gpu.generation()
-                        })
+                    && self.pane.rgb.texture.as_ref().is_none_or(|(cached, t)| {
+                        cached != key || t.generation() != gpu.generation()
+                    })
             });
         if needs_upload {
-            let (key, result) = self.pane.spectral.cache.as_ref().unwrap();
+            let (key, result) = self.pane.rgb.cache.as_ref().unwrap();
             let image = result.as_ref().unwrap();
             let uploaded = upload_rgba_texture(
                 gpu,
@@ -157,11 +142,11 @@ impl App {
                 },
             );
             match uploaded {
-                Ok(texture) => self.pane.spectral.texture = Some((key.clone(), texture)),
+                Ok(texture) => self.pane.rgb.texture = Some((key.clone(), texture)),
                 Err(error) => {
                     let key = key.clone();
                     let message = format!("Could not upload RGB texture: {error:?}");
-                    self.pane.spectral.cache = Some((key, Err(message.clone())));
+                    self.pane.rgb.cache = Some((key, Err(message.clone())));
                     self.show_notice(NoticeKind::Error, message);
                 }
             }
@@ -182,12 +167,13 @@ impl App {
         let preferred_percent = self.pane.heatmap.resolution.percent;
         let captured = resolution_captures_pointer(ui, &self.pane.heatmap.resolution)
             || self.pane.spectrum.captures_pointer(ui);
-        let available = ui.content_region_avail();
-        let legend_width = plot_value_panel_width(ui);
-        let plot_width = (available[0] - legend_width - PANEL_GAP).max(1.0);
+        let layout = ImageFigureLayout::for_ui(ui, true);
+        let available = layout.available;
+        let legend_width = layout.legend_width;
+        let plot_width = layout.plot_width;
         if plot_width < 180.0 || available[1] < 150.0 {
             self.pane.hover_tip.reset();
-            self.pane.spectral.zoom_nav_rect = None;
+            self.pane.rgb.zoom_nav_rect = None;
             empty_state(
                 ui,
                 &self.settings.palette,
@@ -196,29 +182,20 @@ impl App {
             return;
         }
         let image_aspect = columns as f32 / rows.max(1) as f32;
-        let origin = ui.cursor_screen_pos();
-        let figure_panel_bounds = [
-            origin[0],
-            origin[1],
-            origin[0] + plot_width,
-            origin[1] + available[1],
-        ];
-        let spectrum_rail =
-            super::spectrum::SpectrumRailLayout::beside(origin, plot_width, legend_width, true);
-        let spectrum_badge = spectrum_rail.badge_rect();
-        let figure_rect = aspect_fitted_plot_rect(
-            origin,
-            [plot_width, available[1]],
+        let figure_panel_bounds = layout.figure_bounds(available[1]);
+        let spectrum_badge = layout.spectrum_badge_rect();
+        let figure_rect = layout.aspect_fitted_rect(
+            available[1],
             image_aspect,
-            self.pane.spectral.plot_insets.unwrap_or([0.0; 2]),
+            self.pane.rgb.plot_insets.unwrap_or([0.0; 2]),
         );
         let size = [figure_rect[2], figure_rect[3]];
         ui.set_cursor_screen_pos([figure_rect[0], figure_rect[1]]);
         self.pane.figure_rect = figure_rect;
-        let reset = self.pane.spectral.bounds.is_none();
-        let nav_override = self.pane.spectral.nav_override.take();
+        let reset = self.pane.rgb.bounds.is_none();
+        let nav_override = self.pane.rgb.nav_override.take();
         let full_limits = [0.0, columns as f64, 0.0, rows as f64];
-        let mut visible = self.pane.spectral.bounds.unwrap_or([0, rows, 0, columns]);
+        let mut visible = self.pane.rgb.bounds.unwrap_or([0, rows, 0, columns]);
         let requested_bounds = visible;
         let idle_plot_bg = self.settings.palette.background;
         let axis_hover = self.settings.palette.view_selected;
@@ -312,14 +289,14 @@ impl App {
                     reset_requested = hovered && ui.is_mouse_double_clicked(MouseButton::Left);
                     let limits = plot.plot_limits_axes(XAxis::X1, YAxis::Y1);
                     let raw_limits = [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max];
-                    let navigated = self.pane.spectral.view_limits.is_some_and(|previous| {
+                    let navigated = self.pane.rgb.view_limits.is_some_and(|previous| {
                         previous
                             .iter()
                             .zip(raw_limits)
                             .any(|(&old, new)| (old - new).abs() > 1e-6)
                     });
                     if navigated {
-                        self.pane.spectral.note_navigation();
+                        self.pane.rgb.note_navigation();
                     }
                     let current_limits = heatmap_zoom_limits(raw_limits, full_limits, 1.0);
                     if current_limits
@@ -327,9 +304,9 @@ impl App {
                         .zip(raw_limits)
                         .any(|(&clamped, raw)| (clamped - raw).abs() > 1e-6)
                     {
-                        self.pane.spectral.nav_override = Some(current_limits);
+                        self.pane.rgb.nav_override = Some(current_limits);
                     }
-                    self.pane.spectral.view_limits = Some(current_limits);
+                    self.pane.rgb.view_limits = Some(current_limits);
                     plot_limits = Some(current_limits);
                     visible = heatmap_visible_bounds(rows, columns, current_limits);
                     let project =
@@ -365,7 +342,7 @@ impl App {
                             [rows, columns],
                         ));
                     }
-                    self.pane.spectral.image_rect = [
+                    self.pane.rgb.image_rect = [
                         figure_min[0],
                         figure_min[1],
                         figure_max[0] - figure_min[0],
@@ -374,7 +351,7 @@ impl App {
                     let plot_pos = plot.plot_pos();
                     let plot_size = plot.plot_size();
                     plot_extent = Some(plot_size);
-                    self.pane.spectral.plot_insets = Some([
+                    self.pane.rgb.plot_insets = Some([
                         (size[0] - plot_size[0]).max(0.0),
                         (size[1] - plot_size[1]).max(0.0),
                     ]);
@@ -393,7 +370,7 @@ impl App {
                         [a[0].max(b[0]), a[1].max(b[1])],
                         true,
                     );
-                    if let Some((key, texture)) = &self.pane.spectral.texture {
+                    if let Some((key, texture)) = &self.pane.rgb.texture {
                         if key.selection == *selection
                             && key.version == self.dataset_version(selection.file)
                         {
@@ -417,7 +394,7 @@ impl App {
                         }
                     }
                     if hovered {
-                        if let Some((key, Ok(image))) = &self.pane.spectral.cache {
+                        if let Some((key, Ok(image))) = &self.pane.rgb.cache {
                             if key.selection == *selection
                                 && key.version == self.dataset_version(selection.file)
                             {
@@ -517,9 +494,9 @@ impl App {
             self.settings.hover_tooltip_delay,
         );
         let exporting = self.session.pending_export.is_some();
-        let nav_origin = spectrum_rail.navigation_origin();
-        self.pane.spectral.zoom_nav_rect = None;
-        if let Some(limits) = plot_limits.or(self.pane.spectral.view_limits) {
+        let nav_origin = layout.navigation_origin();
+        self.pane.rgb.zoom_nav_rect = None;
+        if let Some(limits) = plot_limits.or(self.pane.rgb.view_limits) {
             let zoom = if !exporting {
                 let x_span = (limits[1] - limits[0]).max(1.0);
                 let y_span = (limits[3] - limits[2]).max(1.0);
@@ -537,7 +514,7 @@ impl App {
                     self.settings.tutorial_tips,
                     None,
                 );
-                self.pane.spectral.zoom_nav_rect = Some([
+                self.pane.rgb.zoom_nav_rect = Some([
                     nav_origin[0],
                     nav_origin[1],
                     legend_width,
@@ -550,11 +527,11 @@ impl App {
                     PlotNavAction::None | PlotNavAction::Center => None,
                 };
                 if let Some(next) = next {
-                    self.pane.spectral.nav_override = Some(next);
+                    self.pane.rgb.nav_override = Some(next);
                 }
             }
         }
-        self.pane.spectral.bounds = if reset_requested { None } else { Some(visible) };
+        self.pane.rgb.bounds = if reset_requested { None } else { Some(visible) };
         if visible[0] >= visible[1] || visible[2] >= visible[3] {
             return;
         }
@@ -576,8 +553,8 @@ impl App {
             self.settings.heatmap_cell_size,
             view_budget,
         )
-        .map(|d| d.min(self.pane.spectral.dimension_limit));
-        let fill = if self.settings.spectral.show_missing {
+        .map(|d| d.min(self.pane.rgb.dimension_limit));
+        let fill = if self.settings.rgb.show_missing {
             self.settings.data_colors().fill
         } else {
             [0.0; 4]
@@ -587,10 +564,10 @@ impl App {
             version: self.dataset_version(selection.file),
             bounds: visible,
             grid,
-            display: self.settings.spectral.rgb_display(),
+            display: self.settings.rgb.rgb_display(),
             fill: fill.map(f32::to_bits),
         };
-        let (status, detail) = match self.pane.spectral.cache.as_ref() {
+        let (status, detail) = match self.pane.rgb.cache.as_ref() {
             Some((cached, Ok(image))) if cached == &key => {
                 if image.samples.grid == [visible[1] - visible[0], visible[3] - visible[2]] {
                     (
@@ -634,30 +611,28 @@ impl App {
         }
         if self
             .pane
-            .spectral
+            .rgb
             .cache
             .as_ref()
             .is_some_and(|(cached, _)| cached == &key)
-            || self.pane.spectral.job.key() == Some(&key)
-            || self.pane.spectral.job.is_cancelled_for(&key)
+            || self.pane.rgb.job.key() == Some(&key)
+            || self.pane.rgb.job.is_cancelled_for(&key)
         {
             return;
         }
-        if !Self::refinement_settled(self.pane.spectral.navigation_at()) {
+        if !Self::refinement_settled(self.pane.rgb.navigation_at()) {
             return;
         }
         let file_path = self.session.file_paths[selection.file].clone();
         let path = selection.path.clone();
-        let preference = self.settings.spectral.rgb_display();
-        let stretch_budget = self.settings.spectral.stretch_sample_values;
+        let preference = self.settings.rgb.rgb_display();
+        let stretch_budget = self.settings.rgb.stretch_sample_values;
         let stretch_key = RgbStretchSampleKey {
-            file: selection.file,
             version: self.dataset_version(selection.file),
             path: path.clone(),
             max_cells: stretch_budget,
         };
-        let stretch_cache = self.dataset.rgb_stretch_cache.clone();
-        self.pane.spectral.job.start(key, move |cancelled| {
+        self.pane.rgb.job.start(key, move |cancelled| {
             if cancelled() {
                 return Err("RGB loading cancelled".into());
             }
@@ -668,10 +643,9 @@ impl App {
                 && visible == [0, rows, 0, columns]
                 && grid == fixed_sample_grid(rows, columns, stretch_budget)
             {
-                stretch_cache.insert(stretch_key.clone(), Arc::new(samples.clone()));
+                let _ = cache_rgb_stretch_samples(&file, &stretch_key, &samples);
             }
-            let limits =
-                rgb_stretch_limits(&file, display, stretch_key, &stretch_cache, cancelled)?;
+            let limits = rgb_stretch_limits(&file, display, stretch_key, cancelled)?;
             let rgba = render_rgb_with_limits(&samples, display, limits, fill, cancelled)?;
             Ok(RgbImage { samples, rgba })
         });
@@ -700,8 +674,8 @@ mod tests {
         let mut settings = Settings::for_screenshot("").unwrap();
         assert_eq!(
             settings
-                .spectral
-                .rgb_presets
+                .rgb
+                .presets
                 .iter()
                 .map(h5jive_data::RgbPreset::label)
                 .collect::<Vec<_>>(),
@@ -713,15 +687,12 @@ mod tests {
                 "Moisture False Color"
             ]
         );
-        assert_eq!(
-            (settings.spectral.lower, settings.spectral.upper),
-            (2.0, 98.0)
-        );
+        assert_eq!((settings.rgb.lower, settings.rgb.upper), (2.0, 98.0));
         settings.heatmap_max_cells = 2;
         let file = File::open_with_options(
             &path,
             OpenOptions {
-                spectral: settings.spectral.options(),
+                spectral: settings.rgb.options(),
                 ..OpenOptions::default()
             },
         )
@@ -778,30 +749,25 @@ mod tests {
                 .size([1100.0, 800.0], Condition::Always)
                 .build(|| app.draw_data_view(ui, &plot, &plot_context));
             context.end_frame();
-            if let Some((key, result)) = app.pane.spectral.job.poll("RGB test worker stopped") {
-                app.pane.spectral.cache = Some((key, result));
+            if let Some((key, result)) = app.pane.rgb.job.poll("RGB test worker stopped") {
+                app.pane.rgb.cache = Some((key, result));
             }
-            if app.pane.spectral.cache.is_some() {
+            if app.pane.rgb.cache.is_some() {
                 break;
             }
             std::thread::sleep(Duration::from_millis(2));
         }
-        let (_, result) = app
-            .pane
-            .spectral
-            .cache
-            .as_ref()
-            .expect("RGB worker completed");
+        let (_, result) = app.pane.rgb.cache.as_ref().expect("RGB worker completed");
         let image = result.as_ref().unwrap();
         assert!(image.samples.values.len() <= 2);
         assert_eq!(image.rgba.len(), image.samples.values.len() * 4);
-        assert!(!app.settings.spectral.show_missing);
+        assert!(!app.settings.rgb.show_missing);
         app.settings.heatmap_max_cells = 4;
-        app.pane.spectral.invalidate();
+        app.pane.rgb.invalidate();
         let mut hidden_pixels = None;
         let mut previous_key = None;
         for show_missing in [false, true, false] {
-            app.settings.spectral.show_missing = show_missing;
+            app.settings.rgb.show_missing = show_missing;
             let fill = if show_missing {
                 app.settings.data_colors().fill
             } else {
@@ -811,12 +777,10 @@ mod tests {
             let mut completed = false;
             for _ in 0..200 {
                 draw_rgb_test_frame(&mut app, &mut context, &plot_context);
-                if let Some((key, result)) =
-                    app.pane.spectral.job.poll("RGB fill test worker stopped")
-                {
-                    app.pane.spectral.cache = Some((key, result));
+                if let Some((key, result)) = app.pane.rgb.job.poll("RGB fill test worker stopped") {
+                    app.pane.rgb.cache = Some((key, result));
                 }
-                if app.pane.spectral.cache.as_ref().is_some_and(|(key, _)| {
+                if app.pane.rgb.cache.as_ref().is_some_and(|(key, _)| {
                     key.grid == [2, 2] && key.fill == fill.map(f32::to_bits)
                 }) {
                     completed = true;
@@ -827,10 +791,10 @@ mod tests {
             assert!(
                 completed,
                 "RGB missing-pixel visibility update completed: cached {:?}, running {:?}",
-                app.pane.spectral.cache.as_ref().map(|(key, _)| key),
-                app.pane.spectral.job.key(),
+                app.pane.rgb.cache.as_ref().map(|(key, _)| key),
+                app.pane.rgb.job.key(),
             );
-            let (key, result) = app.pane.spectral.cache.as_ref().unwrap();
+            let (key, result) = app.pane.rgb.cache.as_ref().unwrap();
             if let Some(previous_key) = previous_key.replace(key.clone()) {
                 assert_ne!(
                     previous_key, *key,
@@ -855,15 +819,15 @@ mod tests {
                 hidden_pixels = Some(image.rgba[4..12].to_vec());
             }
         }
-        let key = app.pane.spectral.cache.as_ref().unwrap().0.clone();
+        let key = app.pane.rgb.cache.as_ref().unwrap().0.clone();
         app.pane
-            .spectral
+            .rgb
             .job
             .start(key, |_| Err("cancelled test job".into()));
         app.switch_view(ViewMode::Data);
-        assert!(!app.pane.spectral.job.is_busy());
+        assert!(!app.pane.rgb.job.is_busy());
         app.clear_selected_dataset_views();
-        assert!(app.pane.spectral.cache.is_none());
+        assert!(app.pane.rgb.cache.is_none());
         drop(app);
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -919,7 +883,7 @@ mod tests {
         let file = File::open_with_options(
             &path,
             OpenOptions {
-                spectral: settings.spectral.options(),
+                spectral: settings.rgb.options(),
                 ..OpenOptions::default()
             },
         )
@@ -964,9 +928,8 @@ mod tests {
         let mut initial_key = None;
         for _ in 0..500 {
             draw_rgb_test_frame(&mut app, &mut context, &plot_context);
-            if let Some((key, result)) = app.pane.spectral.job.poll("RGB zoom test worker stopped")
-            {
-                app.pane.spectral.cache = Some((key.clone(), result));
+            if let Some((key, result)) = app.pane.rgb.job.poll("RGB zoom test worker stopped") {
+                app.pane.rgb.cache = Some((key.clone(), result));
                 if key.grid == [rows, columns] {
                     initial_key = Some(key);
                     break;
@@ -977,7 +940,7 @@ mod tests {
         let initial_key = initial_key.expect("initial RGB load did not complete");
         assert_eq!(initial_key.bounds, [0, rows, 0, columns]);
 
-        let [image_x, image_y, image_width, image_height] = app.pane.spectral.image_rect;
+        let [image_x, image_y, image_width, image_height] = app.pane.rgb.image_rect;
         let center = [image_x + image_width * 0.5, image_y + image_height * 0.5];
         context.io_mut().add_mouse_pos_event(center);
         draw_rgb_test_frame(&mut app, &mut context, &plot_context);
@@ -989,7 +952,7 @@ mod tests {
         }
         assert_eq!(
             app.pane
-                .spectral
+                .rgb
                 .view_limits
                 .expect("initial RGB view limits are captured"),
             [0.0, columns as f64, 0.0, rows as f64],
@@ -998,7 +961,7 @@ mod tests {
 
         let nav = app
             .pane
-            .spectral
+            .rgb
             .zoom_nav_rect
             .expect("RGB zoom navigation rect is recorded");
         assert!(
@@ -1024,7 +987,7 @@ mod tests {
         click(&mut app, &mut context, zoom_in);
         let zoomed_limits = app
             .pane
-            .spectral
+            .rgb
             .view_limits
             .expect("RGB view limits after the zoom-in button");
         assert!(
@@ -1035,7 +998,7 @@ mod tests {
         click(&mut app, &mut context, zoom_out);
         assert_eq!(
             app.pane
-                .spectral
+                .rgb
                 .view_limits
                 .expect("RGB view limits after the zoom-out buttons"),
             [0.0, columns as f64, 0.0, rows as f64],
@@ -1047,11 +1010,7 @@ mod tests {
             context.io_mut().add_mouse_wheel_event([0.0, wheel]);
             draw_rgb_test_frame(&mut app, &mut context, &plot_context);
         }
-        let zoomed_bounds = app
-            .pane
-            .spectral
-            .bounds
-            .expect("zoomed RGB bounds are retained");
+        let zoomed_bounds = app.pane.rgb.bounds.expect("zoomed RGB bounds are retained");
         assert_ne!(zoomed_bounds, initial_key.bounds);
 
         for _ in 0..12 {
@@ -1061,7 +1020,7 @@ mod tests {
         }
         assert_eq!(
             app.pane
-                .spectral
+                .rgb
                 .view_limits
                 .expect("RGB view limits are captured"),
             [0.0, columns as f64, 0.0, rows as f64],
@@ -1074,16 +1033,16 @@ mod tests {
         }
         let zoomed_bounds = app
             .pane
-            .spectral
+            .rgb
             .bounds
             .expect("zoomed RGB bounds are retained after further zooming");
         assert_ne!(zoomed_bounds, initial_key.bounds);
         assert!(
-            app.pane.spectral.navigation_at().is_some(),
+            app.pane.rgb.navigation_at().is_some(),
             "zooming should arm the RGB navigation deadline"
         );
         assert!(
-            app.pane.spectral.job.key().is_none(),
+            app.pane.rgb.job.key().is_none(),
             "RGB reload must wait until navigation settles"
         );
 
@@ -1092,7 +1051,7 @@ mod tests {
         draw_rgb_test_frame(&mut app, &mut context, &plot_context);
         let reload_key = app
             .pane
-            .spectral
+            .rgb
             .job
             .key()
             .expect("settled zoom starts one RGB reload")
@@ -1148,7 +1107,7 @@ mod tests {
         let file = File::open_with_options(
             &path,
             OpenOptions {
-                spectral: settings.spectral.options(),
+                spectral: settings.rgb.options(),
                 ..OpenOptions::default()
             },
         )
@@ -1193,13 +1152,9 @@ mod tests {
         let mut initial_key = None;
         for _ in 0..500 {
             draw_rgb_test_frame(&mut app, &mut context, &plot_context);
-            if let Some((key, result)) = app
-                .pane
-                .spectral
-                .job
-                .poll("RGB stable stretch worker stopped")
+            if let Some((key, result)) = app.pane.rgb.job.poll("RGB stable stretch worker stopped")
             {
-                app.pane.spectral.cache = Some((key.clone(), result));
+                app.pane.rgb.cache = Some((key.clone(), result));
                 if key.bounds == [0, rows, 0, columns] {
                     initial_key = Some(key);
                     break;
@@ -1209,7 +1164,7 @@ mod tests {
         }
         let initial_key = initial_key.expect("initial RGB load did not complete");
         assert_eq!(initial_key.bounds, [0, rows, 0, columns]);
-        let (_, Ok(initial)) = app.pane.spectral.cache.as_ref().unwrap() else {
+        let (_, Ok(initial)) = app.pane.rgb.cache.as_ref().unwrap() else {
             panic!("initial RGB image failed");
         };
         assert_eq!(initial.samples.grid, [rows, columns]);
@@ -1224,16 +1179,14 @@ mod tests {
             &[255, 255, 255, 255],
             "bright half maps to white"
         );
-        assert_eq!(app.dataset.rgb_stretch_cache.len(), 1);
-
-        app.pane.spectral.nav_override = Some([0.0, columns as f64 / 2.0, 0.0, rows as f64]);
+        app.pane.rgb.nav_override = Some([0.0, columns as f64 / 2.0, 0.0, rows as f64]);
         draw_rgb_test_frame(&mut app, &mut context, &plot_context);
         std::thread::sleep(REFINEMENT_IDLE + Duration::from_millis(30));
         context.io_mut().add_mouse_wheel_event([0.0, 0.0]);
         draw_rgb_test_frame(&mut app, &mut context, &plot_context);
         let zoom_key = app
             .pane
-            .spectral
+            .rgb
             .job
             .key()
             .expect("settled zoom starts one RGB reload")
@@ -1243,13 +1196,9 @@ mod tests {
         let mut zoomed_key = None;
         for _ in 0..500 {
             draw_rgb_test_frame(&mut app, &mut context, &plot_context);
-            if let Some((key, result)) = app
-                .pane
-                .spectral
-                .job
-                .poll("RGB stable stretch worker stopped")
+            if let Some((key, result)) = app.pane.rgb.job.poll("RGB stable stretch worker stopped")
             {
-                app.pane.spectral.cache = Some((key.clone(), result));
+                app.pane.rgb.cache = Some((key.clone(), result));
                 if key.bounds == [0, rows, 0, columns / 2] {
                     zoomed_key = Some(key);
                     break;
@@ -1258,7 +1207,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(2));
         }
         let zoomed_key = zoomed_key.expect("zoomed RGB load did not complete");
-        let (cached_key, Ok(zoomed)) = app.pane.spectral.cache.as_ref().unwrap() else {
+        let (cached_key, Ok(zoomed)) = app.pane.rgb.cache.as_ref().unwrap() else {
             panic!("zoomed RGB image failed");
         };
         assert_eq!(cached_key, &zoomed_key);
@@ -1270,8 +1219,6 @@ mod tests {
                 .all(|pixel| pixel == [0, 0, 0, 255]),
             "zooming into the dark half must keep the whole-dataset stretch instead of brightening it"
         );
-        assert_eq!(app.dataset.rgb_stretch_cache.len(), 1);
-
         drop(app);
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -1307,7 +1254,7 @@ mod tests {
         let file = File::open_with_options(
             &path,
             OpenOptions {
-                spectral: settings.spectral.options(),
+                spectral: settings.rgb.options(),
                 ..OpenOptions::default()
             },
         )
@@ -1366,7 +1313,7 @@ mod tests {
                 origin,
                 available,
                 app.pane.figure_rect,
-                app.pane.spectral.zoom_nav_rect,
+                app.pane.rgb.zoom_nav_rect,
             )
         };
 
@@ -1393,12 +1340,12 @@ mod tests {
         assert!(figure[0] + figure[2] <= nav[0]);
 
         for _ in 0..1000 {
-            if !app.pane.spectral.job.is_busy() {
+            if !app.pane.rgb.job.is_busy() {
                 break;
             }
             if app
                 .pane
-                .spectral
+                .rgb
                 .job
                 .poll("RGB centering test worker stopped")
                 .is_some()
@@ -1440,7 +1387,7 @@ mod tests {
         let file = File::open_with_options(
             &path,
             OpenOptions {
-                spectral: settings.spectral.options(),
+                spectral: settings.rgb.options(),
                 ..OpenOptions::default()
             },
         )
@@ -1488,7 +1435,7 @@ mod tests {
             scroll_max_y, 0.0,
             "the RGB view should not introduce an outer scrollbar"
         );
-        let [image_x, image_y, image_width, image_height] = app.pane.spectral.image_rect;
+        let [image_x, image_y, image_width, image_height] = app.pane.rgb.image_rect;
         assert!(image_width > 0.0 && image_height > 0.0);
         let rendered_aspect = image_width / image_height;
         let expected_aspect = columns as f32 / rows as f32;
@@ -1512,15 +1459,11 @@ mod tests {
 
         let mut adaptive_key = None;
         for _ in 0..500 {
-            if let Some((key, result)) = app
-                .pane
-                .spectral
-                .job
-                .poll("RGB resolution test worker stopped")
+            if let Some((key, result)) = app.pane.rgb.job.poll("RGB resolution test worker stopped")
             {
-                app.pane.spectral.cache = Some((key, result));
+                app.pane.rgb.cache = Some((key, result));
             }
-            if let Some((key, result)) = app.pane.spectral.cache.as_ref() {
+            if let Some((key, result)) = app.pane.rgb.cache.as_ref() {
                 assert!(
                     result.is_ok(),
                     "adaptive RGB load failed: {:?}",
@@ -1597,7 +1540,7 @@ mod tests {
         draw_rgb_test_frame(&mut app, &mut context, &plot_context);
         let fixed_key = app
             .pane
-            .spectral
+            .rgb
             .job
             .key()
             .expect("fixed mode starts a new RGB load")
@@ -1606,17 +1549,13 @@ mod tests {
         assert!(fixed_key.grid.iter().product::<usize>() <= 1000);
 
         for _ in 0..500 {
-            if let Some((key, result)) = app
-                .pane
-                .spectral
-                .job
-                .poll("RGB resolution test worker stopped")
+            if let Some((key, result)) = app.pane.rgb.job.poll("RGB resolution test worker stopped")
             {
-                app.pane.spectral.cache = Some((key, result));
+                app.pane.rgb.cache = Some((key, result));
             }
             if app
                 .pane
-                .spectral
+                .rgb
                 .cache
                 .as_ref()
                 .is_some_and(|(key, result)| key == &fixed_key && result.is_ok())
@@ -1627,19 +1566,19 @@ mod tests {
         }
         assert!(app
             .pane
-            .spectral
+            .rgb
             .cache
             .as_ref()
             .is_some_and(|(key, result)| key == &fixed_key && result.is_ok()));
 
-        app.pane.spectral.nav_override = Some([0.0, 50.0, 0.0, 20.0]);
+        app.pane.rgb.nav_override = Some([0.0, 50.0, 0.0, 20.0]);
         app.pane.heatmap.resolution.percent = 100;
         draw_rgb_test_frame(&mut app, &mut context, &plot_context);
         std::thread::sleep(REFINEMENT_IDLE + Duration::from_millis(30));
         draw_rgb_test_frame(&mut app, &mut context, &plot_context);
         let native_view_key = app
             .pane
-            .spectral
+            .rgb
             .job
             .key()
             .expect("fixed 100% starts a visible-window RGB load")
@@ -1651,7 +1590,7 @@ mod tests {
         draw_rgb_test_frame(&mut app, &mut context, &plot_context);
         let partial_view_key = app
             .pane
-            .spectral
+            .rgb
             .job
             .key()
             .expect("fixed 36% starts a sampled visible-window RGB load")

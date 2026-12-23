@@ -141,39 +141,6 @@ struct ProfileKey {
     resolution: ProfileResolution,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct ProfileResolution {
-    mode: ResolutionMode,
-    budget: usize,
-}
-
-impl ProfileResolution {
-    fn adaptive(max_bins: usize) -> Self {
-        Self {
-            mode: ResolutionMode::Adaptive,
-            budget: max_bins.max(1),
-        }
-    }
-
-    fn fixed(budget: usize) -> Self {
-        Self {
-            mode: ResolutionMode::Fixed,
-            budget: budget.max(1),
-        }
-    }
-
-    fn budget(self) -> usize {
-        self.budget
-    }
-
-    fn preview_total(self) -> usize {
-        match self.mode {
-            ResolutionMode::Adaptive => PROFILE_OVERVIEW_SAMPLE_BUDGET,
-            ResolutionMode::Fixed => self.budget.min(PROFILE_OVERVIEW_SAMPLE_BUDGET),
-        }
-    }
-}
-
 struct App {
     session: SessionState,
     workspace: WorkspaceState,
@@ -348,7 +315,7 @@ impl Application for App {
                 .find_replace_dialog
                 .as_ref()
                 .is_some_and(|dialog| dialog.search_job.is_busy())
-            || self.pane.spectral.job.is_busy()
+            || self.pane.rgb.job.is_busy()
             || self.pane.spectrum.job.is_busy()
             || self.pane.spectrum.export_job.is_busy()
             || self.pane.spectrum.availability_busy()
@@ -389,7 +356,7 @@ impl Application for App {
         .into_iter()
         .flatten();
         for deadline in [
-            self.pane.spectral.navigation_at(),
+            self.pane.rgb.navigation_at(),
             self.pane.heatmap.navigation_at,
             self.pane.volume.navigation_at,
         ]
@@ -541,7 +508,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             File::open_with_options(
                 path,
                 OpenOptions {
-                    spectral: settings.spectral.options(),
+                    spectral: settings.rgb.options(),
                     max_depth: settings.tree_max_depth,
                     max_objects: settings.tree_max_objects,
                 },

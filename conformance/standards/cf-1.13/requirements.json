@@ -136,7 +136,7 @@
     {
       "id": "H5-CF-COORD-001",
       "level": "required",
-      "statement": "Resolve explicit and nearest-ancestor coordinate references in supported group layouts, and list native and derived auxiliary coordinates with their source, role, shape, units, bounds, and CRS in the Coordinates tab. Source provenance is provided by the backend: a native file group named derived does not make its stored coordinate arrays virtual.",
+      "statement": "Resolve explicit and nearest-ancestor coordinate references in supported group layouts, discover geographic or projected spatial row/column dimensions and use them as initial table and 2D-slice axes ahead of leading-time or leading-dimension fallbacks, and list native and derived auxiliary coordinates with their source, role, shape, units, bounds, and CRS in the Coordinates tab. Source provenance is provided by the backend: a native file group named derived does not make its stored coordinate arrays virtual.",
       "status": "implemented",
       "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#groups",
       "implementation": [
@@ -144,12 +144,17 @@
         "crates/data-source/src/geolocation.rs",
         "crates/data-source/src/file.rs",
         "crates/data-source/src/model.rs",
+        "crates/h5jive/src/core/model.rs",
+        "crates/h5jive/src/app/inspector/jobs.rs",
         "crates/h5jive/src/app/inspector/details/coordinates.rs"
       ],
       "checks": [
         "references",
         "generic-discovery",
         "auxiliary-coordinates",
+        "spatial-axis-discovery",
+        "enmap-spatial-axis-discovery",
+        "gui-spatial-axis-defaults",
         "gui-coordinate-auxiliary",
         "native-coordinate-provenance"
       ]
@@ -657,16 +662,16 @@
         "--locked",
         "-p",
         "h5jive",
-        "app::inspector::views::world_map::data::tests::projected_utm_grid_geolocates_derives_footprints_and_aggregates_on_map",
+        "app::inspector::views::world_map::tests::projected_utm_grid_geolocates_derives_footprints_and_aggregates_on_map",
         "--",
         "--exact",
         "--test-threads=1"
       ],
       "expected_tests": [
-        "app::inspector::views::world_map::data::tests::projected_utm_grid_geolocates_derives_footprints_and_aggregates_on_map"
+        "app::inspector::views::world_map::tests::projected_utm_grid_geolocates_derives_footprints_and_aggregates_on_map"
       ],
       "test_files": [
-        "crates/h5jive/src/app/inspector/views/world_map/data.rs"
+        "crates/h5jive/src/app/inspector/views/world_map/tests.rs"
       ]
     },
     {
@@ -1578,17 +1583,17 @@
         "--locked",
         "-p",
         "h5jive",
-        "app::inspector::views::world_map::data::tests::projected_",
+        "app::inspector::views::world_map::tests::projected_",
         "--",
         "--test-threads=1"
       ],
       "expected_tests": [
-        "app::inspector::views::world_map::data::tests::projected_spatial_orders_and_explicit_gapped_bounds_preserve_locations",
-        "app::inspector::views::world_map::data::tests::projected_footprint_deduction_requires_explicit_opt_in",
-        "app::inspector::views::world_map::data::tests::projected_utm_grid_geolocates_derives_footprints_and_aggregates_on_map"
+        "app::inspector::views::world_map::tests::projected_spatial_orders_and_explicit_gapped_bounds_preserve_locations",
+        "app::inspector::views::world_map::tests::projected_footprint_deduction_requires_explicit_opt_in",
+        "app::inspector::views::world_map::tests::projected_utm_grid_geolocates_derives_footprints_and_aggregates_on_map"
       ],
       "test_files": [
-        "crates/h5jive/src/app/inspector/views/world_map/data.rs"
+        "crates/h5jive/src/app/inspector/views/world_map/tests.rs"
       ]
     },
     {
@@ -2179,6 +2184,70 @@
       ]
     },
     {
+      "id": "spatial-axis-discovery",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "geolocation",
+        "spatial_axes_follow_discovered_latitude_and_longitude_dimensions",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "spatial_axes_follow_discovered_latitude_and_longitude_dimensions"
+      ],
+      "test_files": [
+        "crates/data-source/tests/geolocation.rs"
+      ]
+    },
+    {
+      "id": "enmap-spatial-axis-discovery",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "enmap_geolocation",
+        "enmap_cube_exposes_swath_geolocation",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "enmap_cube_exposes_swath_geolocation"
+      ],
+      "test_files": [
+        "crates/data-source/tests/enmap_geolocation.rs"
+      ]
+    },
+    {
+      "id": "gui-spatial-axis-defaults",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::tests::table_and_2d_slice_open_on_discovered_spatial_axes",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::tests::table_and_2d_slice_open_on_discovered_spatial_axes"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/tests.rs"
+      ]
+    },
+    {
       "id": "gui-coordinate-auxiliary",
       "command": [
         "cargo",
@@ -2291,17 +2360,17 @@
         "--locked",
         "-p",
         "h5jive",
-        "app::inspector::views::world_map::data::tests::projected_window",
+        "app::inspector::views::world_map::tests::projected_window",
         "--",
         "--test-threads=1"
       ],
       "expected_tests": [
-        "app::inspector::views::world_map::data::tests::projected_window_matches_full_native_loading_and_aggregation",
-        "app::inspector::views::world_map::data::tests::projected_windowed_rgb_keeps_channels_aligned",
-        "app::inspector::views::world_map::data::tests::projected_window_budget_bounds_all_times_without_temporal_averaging"
+        "app::inspector::views::world_map::tests::projected_window_matches_full_native_loading_and_aggregation",
+        "app::inspector::views::world_map::tests::projected_windowed_rgb_keeps_channels_aligned",
+        "app::inspector::views::world_map::tests::projected_window_budget_bounds_all_times_without_temporal_averaging"
       ],
       "test_files": [
-        "crates/h5jive/src/app/inspector/views/world_map/data.rs"
+        "crates/h5jive/src/app/inspector/views/world_map/tests.rs"
       ]
     },
     {
@@ -2312,17 +2381,17 @@
         "--locked",
         "-p",
         "h5jive",
-        "app::inspector::views::world_map::data::tests::geographic_window_",
+        "app::inspector::views::world_map::tests::geographic_window_",
         "--",
         "--test-threads=1"
       ],
       "expected_tests": [
-        "app::inspector::views::world_map::data::tests::geographic_window_reads_absolute_cells_and_aggregates_window_values",
-        "app::inspector::views::world_map::data::tests::geographic_window_small_budget_covers_cells_and_preserves_means",
-        "app::inspector::views::world_map::data::tests::geographic_window_sampled_points_retain_visible_source"
+        "app::inspector::views::world_map::tests::geographic_window_reads_absolute_cells_and_aggregates_window_values",
+        "app::inspector::views::world_map::tests::geographic_window_small_budget_covers_cells_and_preserves_means",
+        "app::inspector::views::world_map::tests::geographic_window_sampled_points_retain_visible_source"
       ],
       "test_files": [
-        "crates/h5jive/src/app/inspector/views/world_map/data.rs"
+        "crates/h5jive/src/app/inspector/views/world_map/tests.rs"
       ]
     },
     {
@@ -2333,16 +2402,16 @@
         "--locked",
         "-p",
         "h5jive",
-        "app::inspector::views::world_map::data::tests::swath_window_matches_full_loading_and_keeps_bounds_absolute",
+        "app::inspector::views::world_map::tests::swath_window_matches_full_loading_and_keeps_bounds_absolute",
         "--",
         "--exact",
         "--test-threads=1"
       ],
       "expected_tests": [
-        "app::inspector::views::world_map::data::tests::swath_window_matches_full_loading_and_keeps_bounds_absolute"
+        "app::inspector::views::world_map::tests::swath_window_matches_full_loading_and_keeps_bounds_absolute"
       ],
       "test_files": [
-        "crates/h5jive/src/app/inspector/views/world_map/data.rs"
+        "crates/h5jive/src/app/inspector/views/world_map/tests.rs"
       ]
     },
     {

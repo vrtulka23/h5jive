@@ -1,0 +1,14 @@
+# Pane-local native spectrum viewer settings shared by every data view.
+width float = 480
+
+height float = 340
+
+opacity float = 0.96
+
+max_cells int = 1000000
+
+max_bands int = 8192
+
+pick_radius float = 12
+
+hover_radius float = 6.0

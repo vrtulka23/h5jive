@@ -1,4 +1,5 @@
 //! Resolution modes and fixed sample budgeting for graphical views.
+use super::model::{MapSourceWindow, VolumeResolution, PROFILE_OVERVIEW_SAMPLE_BUDGET};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum ResolutionMode {
@@ -22,6 +23,271 @@ impl ResolutionMode {
             Self::Adaptive => "adaptive",
             Self::Fixed => "fixed",
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ResolutionCapScope {
+    None,
+    CompiledCeiling,
+    CurrentView,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ResolutionLimit {
+    /// Highest preferred percentage the slider may commit.
+    pub(crate) max_percent: usize,
+    /// Highest percentage the current view can actually honor.
+    pub(crate) effective_max_percent: usize,
+    pub(crate) cap: usize,
+    native: u128,
+    pub(crate) unit: &'static str,
+    pub(crate) ceiling: &'static str,
+    pub(crate) scope: ResolutionCapScope,
+}
+
+impl ResolutionLimit {
+    pub(crate) fn unlimited() -> Self {
+        Self {
+            max_percent: 100,
+            effective_max_percent: 100,
+            cap: 0,
+            native: 0,
+            unit: "",
+            ceiling: "",
+            scope: ResolutionCapScope::None,
+        }
+    }
+
+    pub(crate) fn fixed(
+        native: u128,
+        limit: usize,
+        unit: &'static str,
+        ceiling: &'static str,
+    ) -> Self {
+        let max_percent = fixed_percent_limit(native, limit);
+        Self {
+            max_percent,
+            effective_max_percent: max_percent,
+            cap: limit,
+            native,
+            unit,
+            ceiling,
+            scope: if max_percent < 100 {
+                ResolutionCapScope::CompiledCeiling
+            } else {
+                ResolutionCapScope::None
+            },
+        }
+    }
+
+    /// A limit whose preferred percentage is retained across temporary view caps.
+    pub(crate) fn viewport(
+        visible_native: u128,
+        render_limit: usize,
+        screen_limit: usize,
+        unit: &'static str,
+        ceiling: &'static str,
+    ) -> Self {
+        let limit = render_limit.min(screen_limit);
+        let effective_max_percent = fixed_percent_limit(visible_native, limit);
+        Self {
+            max_percent: 100,
+            effective_max_percent,
+            cap: limit,
+            native: visible_native,
+            unit,
+            ceiling,
+            scope: if effective_max_percent < 100 {
+                ResolutionCapScope::CurrentView
+            } else {
+                ResolutionCapScope::None
+            },
+        }
+    }
+
+    pub(crate) fn cap(self) -> usize {
+        self.cap
+    }
+
+    pub(crate) fn effective_percent(self, preferred: usize) -> usize {
+        if preferred == 0 || self.effective_max_percent == 0 {
+            return 0;
+        }
+        preferred.min(self.effective_max_percent).min(100)
+    }
+
+    /// Fixed-mode sample budget for this limit's visible native population.
+    pub(crate) fn fixed_budget(self, preferred_percent: usize) -> usize {
+        fixed_sample_budget_u128(
+            self.native,
+            self.effective_percent(preferred_percent),
+            self.cap,
+        )
+    }
+}
+
+/// Resolve the resolution limit and sample budget for the visible 2D window.
+///
+/// Fixed mode is relative to the native cells in the visible row/column
+/// window, matching map and globe behavior: the preferred percentage is kept,
+/// while the compiled ceiling can temporarily cap the effective percentage
+/// for a large visible window.
+pub(crate) fn heatmap_view_resolution(
+    mode: ResolutionMode,
+    visible_cells: usize,
+    adaptive_max_cells: usize,
+    preferred_percent: usize,
+    limit: usize,
+) -> (ResolutionLimit, usize) {
+    let resolution_limit =
+        ResolutionLimit::viewport(visible_cells as u128, limit, limit, "cells", "2D slice");
+    let budget = match mode {
+        ResolutionMode::Adaptive => adaptive_max_cells.min(limit),
+        ResolutionMode::Fixed => resolution_limit.fixed_budget(preferred_percent),
+    };
+    (resolution_limit, budget)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ProfileResolution {
+    mode: ResolutionMode,
+    budget: usize,
+}
+
+impl ProfileResolution {
+    pub(crate) fn adaptive(max_bins: usize) -> Self {
+        Self {
+            mode: ResolutionMode::Adaptive,
+            budget: max_bins.max(1),
+        }
+    }
+
+    pub(crate) fn fixed(budget: usize) -> Self {
+        Self {
+            mode: ResolutionMode::Fixed,
+            budget: budget.max(1),
+        }
+    }
+
+    pub(crate) fn for_view(
+        mode: ResolutionMode,
+        native: usize,
+        preferred_percent: usize,
+        max_bins: usize,
+        limit: usize,
+    ) -> Self {
+        match mode {
+            ResolutionMode::Adaptive => Self::adaptive(max_bins),
+            ResolutionMode::Fixed => {
+                Self::fixed(fixed_sample_budget(native, preferred_percent, limit))
+            }
+        }
+    }
+
+    pub(crate) fn budget(self) -> usize {
+        self.budget
+    }
+
+    pub(crate) fn preview_total(self) -> usize {
+        match self.mode {
+            ResolutionMode::Adaptive => PROFILE_OVERVIEW_SAMPLE_BUDGET,
+            ResolutionMode::Fixed => self.budget.min(PROFILE_OVERVIEW_SAMPLE_BUDGET),
+        }
+    }
+}
+
+pub(crate) fn volume_view_resolution(
+    mode: ResolutionMode,
+    native_total: u128,
+    preferred_percent: usize,
+    preview_limit: usize,
+    limit: usize,
+) -> VolumeResolution {
+    match mode {
+        ResolutionMode::Adaptive => VolumeResolution::adaptive(preview_limit),
+        ResolutionMode::Fixed => VolumeResolution::Fixed {
+            budget: fixed_sample_budget_u128(native_total, preferred_percent, limit),
+            native_total,
+        },
+    }
+}
+
+pub(crate) fn geospatial_point_budget(
+    base: usize,
+    zoom_factor: f32,
+    zoom: f32,
+    total: usize,
+    limit: usize,
+) -> usize {
+    let level = zoom.log2().floor().max(0.0) as i32;
+    ((base as f64 * (zoom_factor as f64).powi(level)) as usize)
+        .min(total)
+        .min(limit)
+}
+
+pub(crate) fn geospatial_fixed_point_budget(
+    native_points: usize,
+    preferred_percent: usize,
+    limit: ResolutionLimit,
+) -> usize {
+    if preferred_percent == 0 || native_points == 0 || limit.cap() == 0 {
+        return 0;
+    }
+    let budget = fixed_sample_budget(
+        native_points,
+        limit.effective_percent(preferred_percent),
+        limit.cap(),
+    );
+    if budget == 0 {
+        limit.cap().min(native_points).max(1)
+    } else {
+        budget
+    }
+}
+
+pub(crate) fn geospatial_source_points(shape: &[usize], time: Option<usize>) -> usize {
+    let plane = match shape {
+        [rows, columns] => rows.saturating_mul(*columns),
+        [_, rows, columns] | [_, rows, columns, _] => rows.saturating_mul(*columns),
+        _ => return 0,
+    };
+    let slices = if shape.len() >= 3 && time.is_none() {
+        shape[0]
+    } else {
+        1
+    };
+    plane.saturating_mul(slices)
+}
+
+pub(crate) fn geospatial_window_points(
+    shape: &[usize],
+    time: Option<usize>,
+    window: MapSourceWindow,
+) -> usize {
+    let slices = if shape.len() >= 3 && time.is_none() {
+        shape[0]
+    } else {
+        1
+    };
+    window.cells().saturating_mul(slices)
+}
+
+pub(crate) fn screen_sample_budget(
+    screen_pixels: f64,
+    samples_per_pixel: usize,
+    render_limit: usize,
+) -> usize {
+    if !screen_pixels.is_finite() || screen_pixels <= 0.0 || render_limit == 0 {
+        return render_limit;
+    }
+    let samples = (screen_pixels * samples_per_pixel.max(1) as f64).ceil();
+    if samples >= render_limit as f64 {
+        render_limit
+    } else {
+        (samples.max(1.0) as usize)
+            .next_power_of_two()
+            .min(render_limit)
     }
 }
 

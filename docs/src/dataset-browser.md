@@ -248,7 +248,7 @@ per-pixel geographic coordinates.
 Numeric `[band, row, column]` cubes with a leading spectral wavelength
 coordinate can also receive automatic virtual `Derived` RGB entries. RGB
 entries come from the named presets in
-`viewer.spectral.rgb_presets` when all three target wavelengths match within the
+`viewer.rgb.presets` when all three target wavelengths match within the
 configured tolerance (30 nm by default); the five bundled presets are True
 Color, False Color Vegetation, Agriculture, SWIR Geology, and Moisture False
 Color. Matching depends only on the leading wavelength axis, so it is

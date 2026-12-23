@@ -238,6 +238,36 @@ mod tests {
     }
 
     #[test]
+    fn rgb_interpolated_percentiles_keep_finite_extremes_and_display_contrast() {
+        let samples = RgbSamples {
+            bounds: [0, 1, 0, 2],
+            grid: [1, 2],
+            values: vec![[-f64::MAX; 3], [f64::MAX; 3]],
+            missing: vec![false; 2],
+        };
+        // Two samples force both default percentiles to interpolate across
+        // endpoints whose difference overflows. Also exercise a shared range
+        // whose middle percentiles interpolate across that same gap.
+        for (stretch, lower, upper) in [
+            (RgbStretch::PerChannelPercentile, 2.0, 98.0),
+            (RgbStretch::SharedPercentile, 45.0, 55.0),
+        ] {
+            let display = RgbDisplay {
+                lower_percentile: lower,
+                upper_percentile: upper,
+                ..display(stretch, RgbTransfer::Linear)
+            };
+            let limits = rgb_channel_limits(&samples, display, &|| false).unwrap();
+            for (low, high) in limits {
+                assert!(low.is_finite() && high.is_finite());
+                assert!(low < 0.0 && high > 0.0);
+            }
+            let pixels = render_rgb(&samples, display, [0.0; 4], &|| false).unwrap();
+            assert_eq!(pixels, [0, 0, 0, 255, 255, 255, 255, 255]);
+        }
+    }
+
+    #[test]
     fn rgb_overview_limits_stay_stable_for_zoomed_subsets() {
         let display = RgbDisplay {
             stretch: RgbStretch::SharedPercentile,

@@ -24,9 +24,9 @@ The data-source checks are named integration tests in
 settings checks are named unit tests in
 [settings.rs](../../../crates/h5jive/src/app/settings.rs), and the rendering
 checks are named unit tests in
-[core/spectral.rs](../../../crates/h5jive/src/core/spectral.rs),
+[core/rgb.rs](../../../crates/h5jive/src/core/rgb.rs),
 [rendering/rgb.rs](../../../crates/h5jive/src/rendering/rgb.rs), and
-[app/inspector/views/spectral.rs](../../../crates/h5jive/src/app/inspector/views/spectral.rs).
+[app/inspector/views/rgb.rs](../../../crates/h5jive/src/app/inspector/views/rgb.rs).
 Additional regressions cover native root-group collisions (`native-root-namespace`),
 joint RGB masks and retained fill/NaN/infinity classes across region/component/statistics
 reads (`rgb-joint-mask-reads`), fill propagation with valid physical marker collisions
@@ -60,7 +60,7 @@ The retained internal planar RGB kernel checks are in
 [app/inspector/views/spatial3d/tests.rs](../../../crates/h5jive/src/app/inspector/views/spatial3d/tests.rs).
 
 The five bundled RGB preset combinations are product configuration in
-`settings/runtime/spectral.dip`, not a standard-prescribed list. H5Jive's exact
+`settings/runtime/rgb.dip`, not a standard-prescribed list. H5Jive's exact
 percentile interpolation, automatic reflectance detection, stretch selection,
 display-transfer encoding, fill color, masks, preset list, and tolerance
 settings are product choices defined here. Automatic stretch uses a fixed 0-1
@@ -70,6 +70,16 @@ encoding; `linear` is available for already display-encoded RGB, and `gamma`
 applies 1/gamma for explicit power-law compatibility.
 
 ## Supported
+
+RGB percentile evidence includes
+`rendering::rgb::tests::rgb_interpolated_percentiles_keep_finite_extremes_and_display_contrast`,
+which forces interpolation across the full finite `f64` range in per-channel
+and shared stretches and checks both finite limits and rendered contrast.
+`app::settings::settings_tests::legacy_spectral_blocks_migrate_and_load_rgb_and_spectrum_settings`
+loads migrated dotted and nested legacy overrides through DIPL, checks both
+new settings groups and preset values, and verifies migration is idempotent.
+The companion preservation regression keeps comments, metadata, multiline
+strings, array values, and unrelated paths intact.
 
 - Numeric `[band, row, column]` cubes with a leading spectral coordinate in nm
   or micrometres and shared spatial coordinates, independent of product or file
@@ -94,7 +104,7 @@ applies 1/gamma for explicit power-law compatibility.
   range over samples jointly valid across all channels and preserves channel
   ratios, while per-channel stretching maximizes contrast and can shift color
   balance. Percentile limits use a bounded whole-dataset overview grid
-  (`viewer.spectral.stretch_sample_values`, default 65,536 pixels) cached per
+  (`viewer.rgb.stretch_sample_values`, default 65,536 pixels) cached per
   dataset version and budget, so zoom and region changes keep the same stretch
   across 2D, map, globe, and 3D views. The display transfer is exact IEC
   61966-2-1 sRGB by default, linear passthrough, or 1/gamma. ENMAP L1C is
@@ -106,7 +116,7 @@ applies 1/gamma for explicit power-law compatibility.
   styling, and edge-clamped horizontal ticks with scalar slices, fits the plot
   frame to the native image aspect, centers it within the available panel, and
   labels the axes with the source row and column dimensions. Missing pixels are
-  transparent by default; `viewer.spectral.show_missing = true` shows the active
+  transparent by default; `viewer.rgb.show_missing = true` shows the active
   data fill color in 2D without adding a figure checkbox. World map and Globe
   RGB loads read all three channels jointly in bounded row chunks, assemble
   chunked planes channel-major, verify channel collocation, and use the same
@@ -114,12 +124,12 @@ applies 1/gamma for explicit power-law compatibility.
   chunk boundaries. Map and globe RGB views hide NaN, infinities, and fill by
   default, with independent special-value switches; scalar filter choices are
   preserved.
-  `viewer.spectral.show_missing` changes the initial RGB visibility default. The
+  `viewer.rgb.show_missing` changes the initial RGB visibility default. The
   bounded RGB view regression checks hidden/visible/hidden raster cache changes
   and unchanged valid pixels. This display choice does not affect statistics.
   Zoom and pan reloads wait for navigation to settle and coalesce replacements
   so rapid gestures cannot accumulate open file readers.
-- Automatic named RGB entries from product-level `viewer.spectral` DIPL
+- Automatic named RGB entries from product-level `viewer.rgb` DIPL
   settings, with five bundled RGB presets, user-extensible `rgb_presets`
   entries, and the three-band ENVI/GeoTIFF RGB fallback.
 

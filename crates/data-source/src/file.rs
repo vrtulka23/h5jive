@@ -29,6 +29,20 @@ impl File {
         }
     }
 
+    /// Share a bounded, process-wide typed artifact for this file's current source identity.
+    pub fn shared_artifact<T, F>(
+        &self,
+        namespace: &'static str,
+        key: String,
+        prepare: F,
+    ) -> Result<Arc<T>>
+    where
+        T: std::any::Any + Send + Sync,
+        F: FnOnce() -> Result<T>,
+    {
+        crate::prepared::shared_file_artifact(&self.source_paths, namespace, key, prepare)
+    }
+
     /// Product-wide approximate bounds cannot establish pixel registration
     /// between independently sampled source cubes.
     pub(crate) fn spatial_grid_allows_collocation(&self, path: &str) -> bool {
@@ -1050,31 +1064,42 @@ impl File {
         // Keep enough decoded chunks for repeated slices through multi-time products.
         let mut hdf5_builder = H5File::with_options();
         hdf5_builder.with_fapl(|fapl| fapl.chunk_cache(521, 16 * 1024 * 1024, 0.75));
-        let (inner, netcdf_metadata, format, children) = if path
+        let (inner, netcdf_metadata, format, children, source_paths) = if path
             .extension()
             .and_then(|extension| extension.to_str())
             .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
         {
-            let archive = shared_prepared_source(std::slice::from_ref(&source_path), || {
-                EnmapArchive::open(path)
-            })?;
+            let source_paths = vec![source_path.clone()];
+            let archive = shared_prepared_source(&source_paths, || EnmapArchive::open(path))?;
             let children = archive.tree_children();
-            (Backend::Enmap(archive), None, FileFormat::Enmap, children)
+            (
+                Backend::Enmap(archive),
+                None,
+                FileFormat::Enmap,
+                children,
+                source_paths,
+            )
         } else if envi::is_envi_path(path) {
             let source_paths = envi::source_paths(path)?;
             let raster = shared_prepared_source(&source_paths, || EnviRaster::open(path))?;
             let children = raster.tree_children();
-            (Backend::Envi(raster), None, FileFormat::Envi, children)
+            (
+                Backend::Envi(raster),
+                None,
+                FileFormat::Envi,
+                children,
+                source_paths,
+            )
         } else if geotiff::looks_like_geotiff(path) {
-            let raster = shared_prepared_source(std::slice::from_ref(&source_path), || {
-                GeoTiffRaster::open(path)
-            })?;
+            let source_paths = vec![source_path.clone()];
+            let raster = shared_prepared_source(&source_paths, || GeoTiffRaster::open(path))?;
             let children = raster.tree_children();
             (
                 Backend::GeoTiff(raster),
                 None,
                 FileFormat::GeoTiff,
                 children,
+                source_paths,
             )
         } else if let Ok(hdf5) = hdf5_builder.open(path) {
             let root = hdf5.group("/").map_err(error)?;
@@ -1088,7 +1113,13 @@ impl File {
             });
             let mut count = 0;
             let children = children(&root, "/", 0, &mut count, &options)?;
-            (Backend::Hdf5(hdf5), netcdf_metadata, format, children)
+            (
+                Backend::Hdf5(hdf5),
+                netcdf_metadata,
+                format,
+                children,
+                vec![source_path.clone()],
+            )
         } else {
             let nc = NcFile::open(path).map_err(error)?;
             let format = file_format_from_netcdf(nc.format());
@@ -1119,13 +1150,20 @@ impl File {
                     .cmp(&group_rank(b))
                     .then_with(|| a.name.cmp(&b.name))
             });
-            (Backend::ClassicNetcdf(nc), None, format, entries)
+            (
+                Backend::ClassicNetcdf(nc),
+                None,
+                format,
+                entries,
+                vec![source_path.clone()],
+            )
         };
         let mut file = Self {
             derived: Vec::new(),
             derived_groups: Default::default(),
             inner,
             source_path,
+            source_paths,
             region_datasets: RefCell::new(Vec::new()),
             spatial_signatures: RefCell::new(HashMap::new()),
             spatial_compatibility: RefCell::new(HashMap::new()),

@@ -1,6 +1,5 @@
 use super::super::*;
-use super::figure_layout::FigureLegendGeometry;
-use super::spectrum::SpectrumRailLayout;
+use super::figure_layout::{FigureLegendGeometry, ImageFigureLayout};
 
 pub(crate) struct GeoSource {
     pub(crate) rgb: bool,
@@ -35,64 +34,6 @@ pub(super) fn regular_grid_axes(file: &File, shape: &[usize], geolocation: &Geol
             .dataset_info(&geolocation.longitude)
             .ok()
             .is_some_and(|info| info.numeric && info.shape == [columns])
-}
-
-pub(super) fn geospatial_point_budget(
-    base: usize,
-    zoom_factor: f32,
-    zoom: f32,
-    total: usize,
-    limit: usize,
-) -> usize {
-    let level = zoom.log2().floor().max(0.0) as i32;
-    ((base as f64 * (zoom_factor as f64).powi(level)) as usize)
-        .min(total)
-        .min(limit)
-}
-
-pub(super) fn geospatial_source_points(shape: &[usize], time: Option<usize>) -> usize {
-    let plane = match shape {
-        [rows, columns] => rows.saturating_mul(*columns),
-        [_, rows, columns] | [_, rows, columns, _] => rows.saturating_mul(*columns),
-        _ => return 0,
-    };
-    let slices = if shape.len() >= 3 && time.is_none() {
-        shape[0]
-    } else {
-        1
-    };
-    plane.saturating_mul(slices)
-}
-
-pub(super) fn geospatial_window_points(
-    shape: &[usize],
-    time: Option<usize>,
-    window: MapSourceWindow,
-) -> usize {
-    let slices = if shape.len() >= 3 && time.is_none() {
-        shape[0]
-    } else {
-        1
-    };
-    window.cells().saturating_mul(slices)
-}
-
-pub(super) fn screen_sample_budget(
-    screen_pixels: f64,
-    samples_per_pixel: usize,
-    render_limit: usize,
-) -> usize {
-    if !screen_pixels.is_finite() || screen_pixels <= 0.0 || render_limit == 0 {
-        return render_limit;
-    }
-    let samples = (screen_pixels * samples_per_pixel.max(1) as f64).ceil();
-    if samples >= render_limit as f64 {
-        render_limit
-    } else {
-        (samples.max(1.0) as usize)
-            .next_power_of_two()
-            .min(render_limit)
-    }
 }
 
 fn clip_polygon_edge(
@@ -270,7 +211,7 @@ pub(super) struct GeoFigureLayout {
     pub(super) content_start_y: f32,
     pub(super) area: [f32; 2],
     pub(super) cursor: [f32; 2],
-    spectrum_rail: SpectrumRailLayout,
+    figure: ImageFigureLayout,
 }
 
 /// Data selected for a map or globe frame.
@@ -419,23 +360,20 @@ impl GeoFigureLayout {
         encoding_supported: bool,
         exporting: bool,
     ) -> FigureLegendGeometry {
-        FigureLegendGeometry::beside(
-            self.cursor,
-            self.cursor[0] + self.area[0] + PANEL_GAP,
-            self.legend_width,
+        self.figure.legend_geometry(
             self.area[1],
             self.cursor[1] + self.area[1],
-            plot_nav_height(encoding_supported, true) + self.spectrum_rail.offset(),
+            plot_nav_height(encoding_supported, true) + self.figure.spectrum_rail.offset(),
             exporting,
         )
     }
 
     pub(super) fn navigation_origin(&self) -> [f32; 2] {
-        self.spectrum_rail.navigation_origin()
+        self.figure.navigation_origin()
     }
 
     pub(super) fn spectrum_badge_rect(&self) -> [f32; 4] {
-        self.spectrum_rail.badge_rect()
+        self.figure.spectrum_badge_rect()
     }
 
     pub(super) fn footer_height(&self, ui: &Ui) -> f32 {
@@ -467,24 +405,23 @@ pub(super) fn geo_figure_layout(
         )
     };
     let content_start_y = ui.cursor_pos_y();
-    let area = [
-        (available[0] - legend_width - PANEL_GAP).max(1.0),
-        (available[1] - controls_height).max(1.0),
-    ];
+    let plot_width = (available[0] - legend_width - PANEL_GAP).max(1.0);
+    let area = [plot_width, (available[1] - controls_height).max(1.0)];
     let cursor = ui.cursor_screen_pos();
-    let spectrum_rail = SpectrumRailLayout::beside(
-        cursor,
-        area[0],
+    let figure = ImageFigureLayout::new(
+        available,
         legend_width,
+        plot_width,
+        cursor,
         source.is_some_and(GeoSource::spectrum_canvas_eligible),
     );
     Some(GeoFigureLayout {
-        available,
-        legend_width,
+        available: figure.available,
+        legend_width: figure.legend_width,
         content_start_y,
         area,
-        cursor,
-        spectrum_rail,
+        cursor: figure.panel_origin,
+        figure,
     })
 }
 
@@ -606,22 +543,11 @@ impl App {
                 native_points,
                 limit.cap(),
             ),
-            ResolutionMode::Fixed => {
-                let percent = self.pane.geo.resolution.percent;
-                if percent == 0 || native_points == 0 || limit.cap() == 0 {
-                    return 0;
-                }
-                let budget = fixed_sample_budget(
-                    native_points,
-                    limit.effective_percent(percent),
-                    limit.cap(),
-                );
-                if budget == 0 {
-                    limit.cap().min(native_points).max(1)
-                } else {
-                    budget
-                }
-            }
+            ResolutionMode::Fixed => geospatial_fixed_point_budget(
+                native_points,
+                self.pane.geo.resolution.percent,
+                limit,
+            ),
         }
     }
 
@@ -732,7 +658,7 @@ impl App {
             time: options.time,
             spectral: options.pinned,
             max_points,
-            rgb_display: source.rgb.then(|| self.settings.spectral.rgb_display()),
+            rgb_display: source.rgb.then(|| self.settings.rgb.rgb_display()),
             window,
         }
     }
@@ -845,7 +771,7 @@ impl App {
                     && key.path == source.selection.path
                     && key.time == options.time
                     && key.spectral == options.pinned
-                    && key.rgb_display == source.rgb.then(|| self.settings.spectral.rgb_display())
+                    && key.rgb_display == source.rgb.then(|| self.settings.rgb.rgb_display())
             };
             let fallback_key = self
                 .pane
@@ -956,17 +882,11 @@ impl App {
             .map(|(_, plane)| Arc::clone(plane));
         let generation = GenerationToken::capture(&self.pane.geo.map_load_generation);
         let encoding = key.version.encoding;
-        let rgb_preference = source.rgb.then(|| self.settings.spectral.rgb_display());
-        let rgb_stretch = source.rgb.then(|| {
-            (
-                self.dataset.rgb_stretch_cache.clone(),
-                RgbStretchSampleKey {
-                    file: source.selection.file,
-                    version: key.version,
-                    path: path.clone(),
-                    max_cells: self.settings.spectral.stretch_sample_values,
-                },
-            )
+        let rgb_preference = source.rgb.then(|| self.settings.rgb.rgb_display());
+        let rgb_stretch_key = source.rgb.then(|| RgbStretchSampleKey {
+            version: key.version,
+            path: path.clone(),
+            max_cells: self.settings.rgb.stretch_sample_values,
         });
         let rgb_fill = self.settings.data_colors().fill;
         self.pane
@@ -979,16 +899,11 @@ impl App {
                         return Err("Map request cancelled".into());
                     }
                     let file = open_dataset_reader(&file_path)?;
-                    let rgb_render = match (rgb_preference, rgb_stretch) {
-                        (Some(preference), Some((cache, stretch_key))) => {
+                    let rgb_render = match (rgb_preference, rgb_stretch_key) {
+                        (Some(preference), Some(stretch_key)) => {
                             let display = resolve_rgb_display(&file, &path, preference);
-                            let limits = rgb_stretch_limits(
-                                &file,
-                                display,
-                                stretch_key,
-                                &cache,
-                                &cancelled,
-                            )?;
+                            let limits =
+                                rgb_stretch_limits(&file, display, stretch_key, &cancelled)?;
                             Some((display, limits))
                         }
                         _ => None,

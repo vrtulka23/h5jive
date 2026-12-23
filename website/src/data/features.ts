@@ -145,7 +145,7 @@ export const featurePages = [
     image: 'feature-update-notice.png',
     imageWidth: 924,
     imageHeight: 230,
-    imageAlt: 'H5Jive update notice reading H5Jive v0.3.2 is available, with a Release notes on GitHub link and an Update now button',
+    imageAlt: 'H5Jive update notice showing an available release, with a Release notes on GitHub link and an Update now button',
     link: '../guide/getting-started.html#update-a-native-installation',
     linkLabel: 'Update H5Jive',
   },

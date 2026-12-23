@@ -4,7 +4,7 @@
   "title": "Scientific numeric interpretation invariants",
   "category": "scientific",
   "target": "H5Jive numeric contract 1",
-  "scope": "Backend CF region API, statistics, NetCDF default-fill interpretation, and physical numeric encoding in native/time-series/mosaic exports. This is not a claim about all scientific methods, all export metadata, or all GUI renderers.",
+  "scope": "Backend CF region API, statistics, NetCDF default-fill interpretation, and physical numeric encoding in native/time-series/mosaic exports. This is not a claim about all scientific methods, all export metadata, or all GUI renderers. Shared finite percentile interpolation used by statistics and display is covered directly.",
   "inventory_reviewed": true,
   "sources": [
     {
@@ -112,6 +112,20 @@
       ],
       "checks": [
         "lossless-export"
+      ]
+    },
+    {
+      "id": "SCI-NUM-008",
+      "level": "required",
+      "statement": "Statistics and display percentiles linearly interpolate adjacent sorted finite samples without overflowing when endpoints span the full f64 range. Fractions below zero or above one clamp to the endpoint values.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/statistics.rs",
+        "crates/h5jive/src/core/rgb.rs",
+        "crates/h5jive/src/plugins/value_comparison.rs"
+      ],
+      "checks": [
+        "finite-percentiles"
       ]
     }
   ],
@@ -310,6 +324,27 @@
       ],
       "test_files": [
         "crates/h5jive/src/app/inspector/table_reads.rs"
+      ]
+    },
+    {
+      "id": "finite-percentiles",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--lib",
+        "statistics::tests::percentile_",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "statistics::tests::percentile_interpolates_and_clamps_fractions",
+        "statistics::tests::percentile_interpolates_finite_extremes_without_overflow"
+      ],
+      "test_files": [
+        "crates/data-source/src/statistics.rs"
       ]
     }
   ]

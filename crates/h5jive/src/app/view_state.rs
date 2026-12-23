@@ -221,7 +221,6 @@ pub(super) struct DatasetState {
     pub(super) statistics_cache:
         HashMap<(Selection, DatasetVersion), Result<DatasetAnalysis, String>>,
     pub(super) statistics_job: BackgroundJob<(Selection, DatasetVersion), DatasetAnalysis>,
-    pub(super) rgb_stretch_cache: RgbStretchSampleCache,
     pub(super) attributes_cache: Option<Result<Vec<AttributeValue>, String>>,
     pub(super) tree_geolocation_cache: HashMap<(usize, String), Option<Geolocation>>,
     pub(super) tree_label_cache: HashMap<(usize, String), Result<DatasetLabelMetadata, String>>,
@@ -572,10 +571,10 @@ impl GeoState {
             },
             other_visibility: ValueVisibility {
                 encoding: settings.value_encoding,
-                nan: settings.spectral.show_missing,
-                positive_inf: settings.spectral.show_missing,
-                negative_inf: settings.spectral.show_missing,
-                fill: settings.spectral.show_missing,
+                nan: settings.rgb.show_missing,
+                positive_inf: settings.rgb.show_missing,
+                negative_inf: settings.rgb.show_missing,
+                fill: settings.rgb.show_missing,
                 ..ValueVisibility::default()
             },
             visibility_is_rgb: false,
@@ -629,7 +628,7 @@ impl GeoState {
 /// and swaps it in for its render pass, keeping the two panes independent.
 pub(super) struct PaneState {
     pub(super) spectrum: super::inspector::views::spectrum::SpectrumState,
-    pub(super) spectral: super::inspector::views::spectral::SpectralState,
+    pub(super) rgb: super::inspector::views::rgb::RgbState,
     pub(super) view: ViewMode,
     pub(super) view_rect: [f32; 4],
     pub(super) figure_rect: [f32; 4],
@@ -663,7 +662,7 @@ pub(super) struct PaneState {
 impl PaneState {
     pub(super) fn new(settings: &Settings, view: ViewMode) -> Self {
         Self {
-            spectral: super::inspector::views::spectral::SpectralState::new(settings),
+            rgb: super::inspector::views::rgb::RgbState::new(settings),
             spectrum: super::inspector::views::spectrum::SpectrumState::default(),
             view,
             view_rect: [0.0; 4],
@@ -729,7 +728,7 @@ impl PaneViewState {
     }
 
     pub(super) fn jobs_busy(&self) -> bool {
-        self.spectral_busy()
+        self.rgb_busy()
             || self.pane.spectrum.job.is_busy()
             || self.pane.spectrum.export_job.is_busy()
             || self.pane.spectrum.availability_busy()
@@ -747,8 +746,8 @@ impl PaneViewState {
         self.pane.table_reads.is_busy()
     }
 
-    pub(super) fn spectral_busy(&self) -> bool {
-        self.pane.spectral.job.is_busy()
+    pub(super) fn rgb_busy(&self) -> bool {
+        self.pane.rgb.job.is_busy()
     }
 
     pub(super) fn spectrum_export_busy(&self) -> bool {
@@ -791,7 +790,7 @@ impl PaneViewState {
         profile_delay: Duration,
     ) -> impl Iterator<Item = Instant> {
         [
-            self.pane.spectral.navigation_at(),
+            self.pane.rgb.navigation_at(),
             self.pane.heatmap.navigation_at,
             self.pane.volume.navigation_at,
         ]
@@ -873,7 +872,7 @@ mod tests {
         geo.select_rgb_visibility(false);
         assert!(!geo.visibility.positive);
 
-        let settings = Settings::for_screenshot("viewer.spectral.show_missing = true\n").unwrap();
+        let settings = Settings::for_screenshot("viewer.rgb.show_missing = true\n").unwrap();
         let mut geo = GeoState::new(&settings);
         geo.select_rgb_visibility(true);
         assert!(geo.visibility.all_enabled());

@@ -1102,7 +1102,7 @@ impl App {
 
     fn screenshot_pane_ready(&self) -> bool {
         let busy = self.dataset.statistics_job.is_busy()
-            || self.pane.spectral.job.is_busy()
+            || self.pane.rgb.job.is_busy()
             || self.metadata.load_job.is_busy()
             || self.pane.table_reads.is_busy()
             || self.pane.heatmap.tile_job.is_busy()
@@ -1160,7 +1160,7 @@ impl App {
                 .is_some_and(|(_, data)| data.is_ok()),
             ViewMode::Slice2d => {
                 if rgb {
-                    self.pane.spectral.has_ready_image()
+                    self.pane.rgb.has_ready_image()
                 } else {
                     self.pane
                         .heatmap
@@ -2071,11 +2071,11 @@ mod tests {
         let update = find("feature-update-notice");
         assert!(update.welcome);
         assert_eq!(update.region, "update_banner");
-        assert_eq!(update.update_tag, "v0.3.2");
-        assert_eq!(update.update_version, "0.3.2");
+        assert_eq!(update.update_tag, "vX.Y.Z");
+        assert_eq!(update.update_version, "X.Y.Z");
         assert_eq!(
             update.update_url,
-            "https://github.com/vrtulka23/h5jive/releases/tag/v0.3.2"
+            "https://github.com/vrtulka23/h5jive/releases/tag/vX.Y.Z"
         );
         let mut app = scene_app(update);
         app.configure_screenshot(update.clone()).unwrap();
@@ -2182,7 +2182,7 @@ mod tests {
         let file = File::open_with_options(
             &path,
             OpenOptions {
-                spectral: settings.spectral.options(),
+                spectral: settings.rgb.options(),
                 ..OpenOptions::default()
             },
         )
@@ -2211,7 +2211,7 @@ mod tests {
         };
 
         assert!(!app.screenshot_pane_ready());
-        app.pane.spectral.set_ready_image_for_test(true);
+        app.pane.rgb.set_ready_image_for_test(true);
         assert!(app.screenshot_pane_ready());
         drop(app);
         std::fs::remove_dir_all(directory).unwrap();
@@ -2246,7 +2246,7 @@ mod tests {
         let file = File::open_with_options(
             &path,
             OpenOptions {
-                spectral: settings.spectral.options(),
+                spectral: settings.rgb.options(),
                 ..OpenOptions::default()
             },
         )

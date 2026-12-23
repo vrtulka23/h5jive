@@ -587,13 +587,5 @@ mod tests {
         common.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
         println!("most common colors: {:?}", &common[..common.len().min(8)]);
         assert!(distinct.len() > 16);
-        image::save_buffer(
-            "/private/tmp/h5jive-gome2-exact-volume.png",
-            &rgba,
-            480,
-            360,
-            image::ColorType::Rgba8,
-        )
-        .unwrap();
     }
 }

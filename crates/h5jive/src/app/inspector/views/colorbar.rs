@@ -34,32 +34,6 @@ struct ColorbarDrag {
     moved: bool,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct QuantileRanges {
-    pub(in crate::app) quartiles: Option<(f64, f64)>,
-    pub(in crate::app) percentiles: Option<(f64, f64)>,
-}
-
-impl QuantileRanges {
-    pub(crate) fn for_quartile_preference(
-        self,
-        preference: QuartileRangePreference,
-    ) -> Option<(f64, f64)> {
-        match preference {
-            QuartileRangePreference::Quartiles => self.quartiles,
-            QuartileRangePreference::Percentiles2To98 => self.percentiles,
-        }
-    }
-
-    pub(crate) fn for_preferred_range(self, preference: PreferredColorRange) -> Option<(f64, f64)> {
-        match preference {
-            PreferredColorRange::Full => None,
-            PreferredColorRange::Percentiles2To98 => self.percentiles,
-            PreferredColorRange::Quartiles => self.quartiles,
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ResolvedColorRange {
     pub(in crate::app) range: Option<(f64, f64)>,

@@ -74,7 +74,7 @@ pub use find_replace::{
 pub use geolocation::{
     geographic_coordinate_role, select_geographic_axes, CoordinateCandidate, CoordinateRole,
     GeographicAxes, Geolocation, GeolocationRule, ProjectedGeolocation, ScanDirection,
-    ScanDirectionClass, ScanDirectionRule, ScanFilter,
+    ScanDirectionClass, ScanDirectionRule, ScanFilter, SpatialAxes,
 };
 pub use metadata::{
     apply_metadata_delete, apply_metadata_edit, attribute_copy_restriction,
@@ -88,7 +88,7 @@ pub use satellite::{
     read_satellite_track, SatelliteGeometry, SatelliteRule, SatelliteSample, SatelliteTrack,
 };
 pub use spectrum_export::{export_spectrum_csv, SpectrumCsvRow};
-pub use statistics::{DatasetAnalysis, DatasetDistribution, DatasetStatistics};
+pub use statistics::{percentile, DatasetAnalysis, DatasetDistribution, DatasetStatistics};
 pub use subset::{
     export_subset, export_subset_with_limits, export_subset_with_options, inspect_subset_product,
     inspect_subset_product_with_rules, preview_subset_coverage,
@@ -247,6 +247,7 @@ pub struct File {
     derived_groups: std::collections::HashSet<String>,
     inner: Backend,
     source_path: PathBuf,
+    source_paths: Vec<PathBuf>,
     region_datasets: RefCell<Vec<(String, H5Dataset)>>,
     spatial_signatures: RefCell<HashMap<String, derived::SpatialSignature>>,
     spatial_compatibility: RefCell<HashMap<(String, String), bool>>,

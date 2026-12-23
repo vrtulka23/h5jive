@@ -208,14 +208,13 @@ impl App {
             self.pane.hover_tip.reset();
             return;
         };
-        let profile_resolution = match self.pane.profile.resolution.mode {
-            ResolutionMode::Adaptive => ProfileResolution::adaptive(self.settings.profile_max_bins),
-            ResolutionMode::Fixed => ProfileResolution::fixed(fixed_sample_budget(
-                shape[slice.x_axis],
-                self.pane.profile.resolution.percent,
-                PROFILE_MAX_BINS_LIMIT,
-            )),
-        };
+        let profile_resolution = ProfileResolution::for_view(
+            self.pane.profile.resolution.mode,
+            shape[slice.x_axis],
+            self.pane.profile.resolution.percent,
+            self.settings.profile_max_bins,
+            PROFILE_MAX_BINS_LIMIT,
+        );
         self.poll_profile(selection, shape, &slice, profile_resolution);
         let wanted = self
             .pane

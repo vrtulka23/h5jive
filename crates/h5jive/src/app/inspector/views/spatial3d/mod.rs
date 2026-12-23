@@ -97,7 +97,7 @@ impl App {
     fn selected_volume_rgb_key(&self, is_rgb: bool) -> Option<VolumeRgbKey> {
         is_rgb.then(|| {
             VolumeRgbKey::new(
-                self.settings.spectral.rgb_display(),
+                self.settings.rgb.rgb_display(),
                 self.settings.data_colors().fill,
             )
         })
@@ -220,10 +220,8 @@ impl App {
             let resolution = load_key.resolution;
             let encoding = load_key.version.encoding;
             let rgb = load_key.rgb.clone();
-            let stretch_file = load_key.file;
             let stretch_version = load_key.version;
-            let stretch_budget = self.settings.spectral.stretch_sample_values;
-            let stretch_cache = self.dataset.rgb_stretch_cache.clone();
+            let stretch_budget = self.settings.rgb.stretch_sample_values;
             let generation = GenerationToken::capture(&self.pane.view_load_generation);
             let refinement = GenerationToken::capture(&self.pane.volume.refine_generation);
             let is_overview = load_key == &overview_key;
@@ -246,12 +244,10 @@ impl App {
                                 &file,
                                 display,
                                 RgbStretchSampleKey {
-                                    file: stretch_file,
                                     version: stretch_version,
                                     path: dataset_path.clone(),
                                     max_cells: stretch_budget,
                                 },
-                                &stretch_cache,
                                 &cancelled,
                             )?;
                             load_rgb_volume(
@@ -523,19 +519,13 @@ impl App {
                 self.pane.volume.rotation,
             )
         };
-        let resolution = match self.pane.volume.resolution.mode {
-            ResolutionMode::Adaptive => {
-                VolumeResolution::adaptive(self.settings.volume_preview_max_voxels)
-            }
-            ResolutionMode::Fixed => VolumeResolution::Fixed {
-                budget: fixed_sample_budget_u128(
-                    native_total,
-                    self.pane.volume.resolution.percent,
-                    self.settings.volume_preview_max_voxels_limit,
-                ),
-                native_total,
-            },
-        };
+        let resolution = volume_view_resolution(
+            self.pane.volume.resolution.mode,
+            native_total,
+            self.pane.volume.resolution.percent,
+            self.settings.volume_preview_max_voxels,
+            self.settings.volume_preview_max_voxels_limit,
+        );
         let key = VolumeKey {
             version: self.dataset_version(selection.file),
             file: selection.file,

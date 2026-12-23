@@ -313,14 +313,28 @@ fn estimate_outliers(sample_outliers: usize, sample_len: usize, valid: u128) -> 
     (valid as f64 * sample_outliers as f64 / sample_len as f64).round() as u128
 }
 
-fn percentile(sorted: &[f64], fraction: f64) -> f64 {
-    let position = fraction * (sorted.len() - 1) as f64;
+/// Linearly interpolated percentile of sorted values.
+///
+/// `fraction` is clamped to `0.0..=1.0`; an empty slice returns `0.0`.
+pub fn percentile(sorted: &[f64], fraction: f64) -> f64 {
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    let position = fraction.clamp(0.0, 1.0) * (sorted.len() - 1) as f64;
     let lower = position.floor() as usize;
     let upper = position.ceil() as usize;
     if lower == upper {
         sorted[lower]
     } else {
-        sorted[lower] + (sorted[upper] - sorted[lower]) * (position - lower as f64)
+        let weight = position - lower as f64;
+        let (low, high) = (sorted[lower], sorted[upper]);
+        if low <= 0.0 && high >= 0.0 {
+            // Opposite-sign endpoints can have an infinite difference even
+            // though every interpolated percentile is finite.
+            low * (1.0 - weight) + high * weight
+        } else {
+            low + (high - low) * weight
+        }
     }
 }
 
@@ -387,6 +401,36 @@ fn for_each_value(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn percentile_interpolates_and_clamps_fractions() {
+        let values = [1.0, 2.0, 4.0, 8.0];
+        assert_eq!(percentile(&values, 0.0), 1.0);
+        assert_eq!(percentile(&values, 1.0), 8.0);
+        assert_eq!(percentile(&values, -1.0), 1.0);
+        assert_eq!(percentile(&values, 2.0), 8.0);
+        assert!((percentile(&values, 0.5) - 3.0).abs() < 1e-12);
+        assert_eq!(percentile(&[], 0.5), 0.0);
+    }
+
+    #[test]
+    fn percentile_interpolates_finite_extremes_without_overflow() {
+        let extremes = [-f64::MAX, f64::MAX];
+        for fraction in [0.0, 0.02, 0.25, 0.5, 0.75, 0.98, 1.0] {
+            let actual = percentile(&extremes, fraction);
+            assert!(actual.is_finite(), "nonfinite percentile at {fraction}");
+            let expected = 2.0 * fraction - 1.0;
+            assert!((actual / f64::MAX - expected).abs() <= f64::EPSILON);
+        }
+        // Same-sign interpolation must also stay within its finite endpoints.
+        for values in [[f64::MAX * 0.5, f64::MAX], [-f64::MAX, -f64::MAX * 0.5]] {
+            for fraction in [0.02, 0.5, 0.98] {
+                let actual = percentile(&values, fraction);
+                assert!(actual.is_finite());
+                assert!((values[0]..=values[1]).contains(&actual));
+            }
+        }
+    }
 
     #[test]
     fn outlier_estimate_scales_the_sample_proportion() {

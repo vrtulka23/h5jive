@@ -7,17 +7,18 @@ use super::{
     parse_profile_indexes, parse_startup_args, present_mode_for_display, profile_needs_preview,
     redraw_interval_for_display, redraw_mode_for_display, resolve_startup_selection,
     scan_heatmap_range, scan_heatmap_ranges, settings_help, uses_parent_console,
-    validate_data_color_profile, AppNotice, AttributeValue, ColormapPreset, File, GeoViewControls,
-    MapLoadRequest, MapViewport, NoticeCenter, NoticeKind, PinnedDefault, ProfileBin, ProfileData,
-    ProfileLine, ProfileSlice, ScanFilter, Selection, Settings, SpecialValue, TableSlice,
-    ThemeColors, ValueVisibility, ViewMode, VolumeSlice, WorkspaceMode, NOTICE_DISPLAY,
+    validate_data_color_profile, App, AppNotice, AttributeValue, ColormapPreset, DatasetState,
+    File, GeoViewControls, MapLoadRequest, MapViewport, MetadataState, NoticeCenter, NoticeKind,
+    PaneState, PinnedDefault, ProfileBin, ProfileData, ProfileLine, ProfileSlice, ResourceMonitor,
+    ScanFilter, Selection, SessionState, Settings, SpecialValue, TableSlice, ThemeColors,
+    ValueVisibility, ViewMode, VolumeSlice, WorkspaceMode, WorkspaceState, NOTICE_DISPLAY,
 };
 use dear_app::{wgpu, RedrawMode};
 use h5jive_data::ScanDirectionClass;
 use scinumtools3::Project;
 use std::{
     path::Path,
-    sync::OnceLock,
+    sync::{atomic::AtomicBool, Arc, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -1474,6 +1475,89 @@ fn table_and_heatmap_default_to_axes_after_leading_time() {
         (cube_heatmap.row_axis, cube_heatmap.column_axis),
         (Some(1), 2)
     );
+}
+
+#[test]
+fn table_and_heatmap_prefer_discovered_spatial_axes() {
+    let shape = [8, 32, 48];
+    let spatial = Some(h5jive_data::SpatialAxes {
+        row_axis: 1,
+        column_axis: 2,
+    });
+    let table = TableSlice::with_default_axes(&shape, true, spatial, PinnedDefault::Middle);
+    assert_eq!((table.row_axis, table.column_axis), (Some(1), 2));
+    assert_eq!(table.pinned, [4, 16, 24]);
+    let swapped = Some(h5jive_data::SpatialAxes {
+        row_axis: 2,
+        column_axis: 1,
+    });
+    let table = TableSlice::with_default_axes(&shape, false, swapped, PinnedDefault::Start);
+    assert_eq!((table.row_axis, table.column_axis), (Some(2), 1));
+    let heatmap = TableSlice::for_heatmap_with_axes(&shape, true, spatial, PinnedDefault::Start);
+    assert_eq!((heatmap.row_axis, heatmap.column_axis), (Some(1), 2));
+
+    for invalid in [
+        h5jive_data::SpatialAxes {
+            row_axis: 0,
+            column_axis: 0,
+        },
+        h5jive_data::SpatialAxes {
+            row_axis: 1,
+            column_axis: 3,
+        },
+    ] {
+        let fallback =
+            TableSlice::with_default_axes(&shape, true, Some(invalid), PinnedDefault::Start);
+        assert_eq!((fallback.row_axis, fallback.column_axis), (Some(1), 2));
+    }
+    let time_only = [8, 32];
+    let fallback = TableSlice::with_default_axes(&time_only, true, spatial, PinnedDefault::Start);
+    assert_eq!((fallback.row_axis, fallback.column_axis), (None, 1));
+    let fallback_heatmap =
+        TableSlice::for_heatmap_with_axes(&time_only, true, spatial, PinnedDefault::Start);
+    assert_eq!(
+        (fallback_heatmap.row_axis, fallback_heatmap.column_axis),
+        (Some(0), 1)
+    );
+}
+
+#[test]
+fn table_and_2d_slice_open_on_discovered_spatial_axes() {
+    let source =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/rasters/envi_geographic.bsq");
+    let selection = Selection {
+        file: 0,
+        path: "/envi_geographic/data".into(),
+    };
+    let file = File::open(&source).unwrap();
+    assert_eq!(
+        file.spatial_axes(&selection.path).unwrap(),
+        Some(h5jive_data::SpatialAxes {
+            row_axis: 1,
+            column_axis: 2,
+        })
+    );
+    let settings = Settings::for_screenshot("").unwrap();
+    let mut app = App {
+        session: SessionState::new(vec![file], &[(source, None)], Some(selection)),
+        workspace: WorkspaceState::new(&settings),
+        dataset: DatasetState::new(),
+        metadata: MetadataState::default(),
+        pane: PaneState::new(&settings, ViewMode::Data),
+        resource_monitor: ResourceMonitor::new(),
+        gpu_initialized: Arc::new(AtomicBool::new(false)),
+        wayland_session: false,
+        forwarded_x11: false,
+        display_backend: None,
+        settings,
+    };
+    app.refresh_selected_view();
+    let table = app.pane.draft_table.as_ref().expect("table defaults");
+    assert_eq!((table.row_axis, table.column_axis), (Some(1), 2));
+    assert_eq!(app.pane.applied_table.as_ref(), Some(table));
+    let slice = app.pane.heatmap.draft_slice.as_ref().expect("2D defaults");
+    assert_eq!((slice.row_axis, slice.column_axis), (Some(1), 2));
+    assert_eq!(app.pane.heatmap.applied_slice.as_ref(), Some(slice));
 }
 
 #[test]

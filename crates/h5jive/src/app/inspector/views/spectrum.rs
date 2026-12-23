@@ -4,48 +4,6 @@ use dear_app::imgui::MouseButton;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(in crate::app) struct SpectrumRailLayout {
-    badge: [f32; 4],
-    offset: f32,
-}
-
-impl SpectrumRailLayout {
-    pub(in crate::app) fn beside(
-        figure_origin: [f32; 2],
-        figure_width: f32,
-        legend_width: f32,
-        reserved: bool,
-    ) -> Self {
-        let rail_x = figure_origin[0] + figure_width + PANEL_GAP;
-        Self {
-            badge: [
-                rail_x,
-                figure_origin[1],
-                rail_x + legend_width,
-                figure_origin[1] + PLOT_BUTTON_HEIGHT,
-            ],
-            offset: if reserved {
-                PLOT_BUTTON_HEIGHT + PLOT_CONTROL_GAP
-            } else {
-                0.0
-            },
-        }
-    }
-
-    pub(in crate::app) fn badge_rect(&self) -> [f32; 4] {
-        self.badge
-    }
-
-    pub(in crate::app) fn offset(&self) -> f32 {
-        self.offset
-    }
-
-    pub(in crate::app) fn navigation_origin(&self) -> [f32; 2] {
-        [self.badge[0], self.badge[1] + self.offset]
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::app) struct SpectrumCanvasFrame {
     rect: [f32; 4],
     bounds: [f32; 4],
@@ -605,11 +563,7 @@ impl App {
             version: self.dataset_version(selection.file),
             selection,
             view: self.pane.view,
-            max_bands: self
-                .settings
-                .spectral
-                .spectrum_max_bands
-                .min(SPECTRUM_BAND_CEILING),
+            max_bands: self.settings.spectrum.max_bands.min(SPECTRUM_BAND_CEILING),
         };
         if let Some((cached, availability)) = &self.pane.spectrum.availability {
             if cached == &key {
@@ -779,7 +733,7 @@ impl App {
                         start,
                         end,
                         self.pane.spectrum.area,
-                        self.settings.spectral.spectrum_pick_radius,
+                        self.settings.spectrum.pick_radius,
                     );
                     if let (Some(pick), Some(selection)) = (pick, self.session.selection.as_ref()) {
                         self.request_spectrum(SpectrumRequest {
@@ -790,8 +744,8 @@ impl App {
                             } else {
                                 h5jive_data::ValueEncoding::Stored
                             },
-                            max_bands: self.settings.spectral.spectrum_max_bands,
-                            max_cells: self.settings.spectral.spectrum_max_cells,
+                            max_bands: self.settings.spectrum.max_bands,
+                            max_cells: self.settings.spectrum.max_cells,
                         });
                     }
                 }
@@ -816,8 +770,8 @@ impl App {
     ) {
         let max_size = [bounds[2] - bounds[0] - 8.0, bounds[3] - bounds[1] - 8.0];
         let desired = [
-            self.settings.spectral.spectrum_width.min(max_size[0]),
-            self.settings.spectral.spectrum_height.min(max_size[1]),
+            self.settings.spectrum.width.min(max_size[0]),
+            self.settings.spectrum.height.min(max_size[1]),
         ];
         let resize = std::mem::take(&mut self.pane.spectrum.resize);
         let size = self
@@ -860,10 +814,8 @@ impl App {
         let mut browse = false;
         let title = format!("##spectrum_panel_{}", self.pane.spectrum.id);
         let _padding = dialog_padding(ui);
-        let background = spectrum_surface_color(
-            self.settings.palette.panel,
-            self.settings.spectral.spectrum_opacity,
-        );
+        let background =
+            spectrum_surface_color(self.settings.palette.panel, self.settings.spectrum.opacity);
         ui.set_cursor_screen_pos(pos);
         ui.child_window(&title)
             .size(size)
@@ -1221,7 +1173,7 @@ impl App {
                                     if inside {
                                         let distance =
                                             (point[0] - mouse[0]).hypot(point[1] - mouse[1]);
-                                        if distance <= self.settings.spectral.spectrum_pick_radius
+                                        if distance <= self.settings.spectrum.hover_radius
                                             && distance < best
                                         {
                                             best = distance;
@@ -1296,6 +1248,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::inspector::views::figure_layout::SpectrumRailLayout;
     use h5jive_data::TempWorkspace;
     use std::sync::atomic::AtomicBool;
 
@@ -1587,7 +1540,7 @@ mod tests {
         let panel = app.pane.spectrum.panel.expect("enabled bubble panel");
         let expected = dear_app::imgui::Color::from_array(spectrum_surface_color(
             app.settings.palette.panel,
-            app.settings.spectral.spectrum_opacity,
+            app.settings.spectrum.opacity,
         ))
         .to_imgui_u32();
         let frame = ctx.render_legacy();
@@ -2047,7 +2000,7 @@ mod tests {
         assert_eq!(spectrum_surface_color(base, -1.0)[3], 0.0);
 
         let (_workspace, mut app) = app();
-        app.settings.spectral.spectrum_opacity = 0.45;
+        app.settings.spectrum.opacity = 0.45;
         app.pane.spectrum.enabled = true;
         let mut ctx = context();
         let plot = PlotContext::create(&ctx);
@@ -2083,7 +2036,7 @@ mod tests {
         let panel = app.pane.spectrum.panel.expect("enabled bubble panel");
         let expected = dear_app::imgui::Color::from_array(spectrum_surface_color(
             app.settings.palette.panel,
-            app.settings.spectral.spectrum_opacity,
+            app.settings.spectrum.opacity,
         ))
         .to_imgui_u32();
         assert!(
@@ -2131,7 +2084,7 @@ mod tests {
         let panel = app.pane.spectrum.panel.expect("enabled bubble panel");
         let expected = dear_app::imgui::Color::from_array(spectrum_surface_color(
             app.settings.palette.panel,
-            app.settings.spectral.spectrum_opacity,
+            app.settings.spectrum.opacity,
         ))
         .to_imgui_u32();
         let frame = ctx.render_legacy();
@@ -2173,7 +2126,7 @@ mod tests {
         let file = File::open_with_options(
             &path,
             OpenOptions {
-                spectral: settings.spectral.options(),
+                spectral: settings.rgb.options(),
                 ..OpenOptions::default()
             },
         )
@@ -2380,7 +2333,7 @@ mod tests {
         render(&mut ctx, &plot, &mut app);
         assert!(Arc::ptr_eq(&data, app.pane.spectrum.data.as_ref().unwrap()));
         let expanded = app.pane.spectrum.panel.unwrap();
-        assert!((expanded[3] - expanded[1] - app.settings.spectral.spectrum_height).abs() <= 1.0);
+        assert!((expanded[3] - expanded[1] - app.settings.spectrum.height).abs() <= 1.0);
         assert!(!app.pane.spectrum.job.is_busy());
     }
 
@@ -2557,16 +2510,22 @@ mod tests {
     #[test]
     fn spectrum_runtime_settings_have_valid_units_and_limits() {
         let settings = Settings::for_screenshot("").unwrap();
-        assert!(settings.spectral.spectrum_width >= 260.);
-        assert!(settings.spectral.spectrum_height >= 220.);
-        assert!((settings.spectral.spectrum_opacity - 0.96).abs() < 1e-6);
-        assert!((1..=SPECTRUM_CELL_CEILING).contains(&settings.spectral.spectrum_max_cells));
-        assert!((1..=SPECTRUM_BAND_CEILING).contains(&settings.spectral.spectrum_max_bands));
-        let schema = include_str!("../../../../../../settings/runtime/schemas/spectral.dip");
-        assert!(schema.contains("spectrum_width float = 480 px"));
-        assert!(schema.contains("spectrum_height float = 340 px"));
-        assert!(schema.contains("spectrum_opacity float = 0.96"));
-        assert!(schema.contains("spectrum_pick_radius float = 12 px"));
+        assert!(settings.spectrum.width >= 260.);
+        assert!(settings.spectrum.height >= 220.);
+        assert!((settings.spectrum.opacity - 0.96).abs() < 1e-6);
+        assert!((1..=SPECTRUM_CELL_CEILING).contains(&settings.spectrum.max_cells));
+        assert!((1..=SPECTRUM_BAND_CEILING).contains(&settings.spectrum.max_bands));
+        assert!((settings.spectrum.pick_radius - 12.0).abs() < 1e-6);
+        assert!((settings.spectrum.hover_radius - 6.0).abs() < 1e-6);
+        let schema = include_str!("../../../../../../settings/runtime/schemas/spectrum.dip");
+        assert!(schema.contains("width float = 480 px"));
+        assert!(schema.contains("height float = 340 px"));
+        assert!(schema.contains("opacity float = 0.96"));
+        assert!(schema.contains("pick_radius float = 12 px"));
+        assert!(schema.contains("hover_radius float = 6.0 px"));
+        let rgb_schema = include_str!("../../../../../../settings/runtime/schemas/rgb.dip");
+        assert!(rgb_schema.contains("stretch_sample_values int = 65536"));
+        assert!(rgb_schema.contains("presets map : rgb_preset"));
     }
 
     #[test]

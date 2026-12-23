@@ -72,6 +72,23 @@ pub struct GeographicAxes {
     pub regular_grid: bool,
 }
 
+/// Dataset dimension indexes for the spatial grid: latitude/northing rows and
+/// longitude/easting columns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SpatialAxes {
+    pub row_axis: usize,
+    pub column_axis: usize,
+}
+
+impl SpatialAxes {
+    fn new(row_axis: usize, column_axis: usize) -> Option<Self> {
+        (row_axis != column_axis).then_some(Self {
+            row_axis,
+            column_axis,
+        })
+    }
+}
+
 /// Classify a coordinate using CF metadata and common variable names.
 pub fn geographic_coordinate_role(
     name: &str,
@@ -490,6 +507,24 @@ impl File {
             }));
         }
         self.projected_geolocation(path, &shape, &attributes)
+    }
+
+    /// Discover the spatial row and column dimensions from projected or
+    /// geographic coordinate metadata. This is presentation metadata used to
+    /// choose initial table and 2D-slice axes; it does not alter stored data.
+    pub fn spatial_axes(&self, path: &str) -> Result<Option<SpatialAxes>> {
+        let shape = self.dataset_info(path)?.shape;
+        if shape.len() < 2 {
+            return Ok(None);
+        }
+        let axes = self.coordinate_axes(path)?;
+        let geolocation = self.geolocation(path)?;
+        Ok(discover_spatial_axes(
+            self,
+            &shape,
+            &axes,
+            geolocation.as_ref(),
+        ))
     }
 
     /// Discover coordinate variables associated with a dataset in addition to
@@ -1168,6 +1203,283 @@ fn projected_coordinate_role(path: &str, attributes: &[AttributeValue]) -> Optio
         }
         _ => None,
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SpatialAxisRole {
+    Row,
+    Column,
+}
+
+impl From<CoordinateRole> for SpatialAxisRole {
+    fn from(role: CoordinateRole) -> Self {
+        match role {
+            CoordinateRole::Latitude => Self::Row,
+            CoordinateRole::Longitude => Self::Column,
+        }
+    }
+}
+
+impl From<ProjectedAxis> for SpatialAxisRole {
+    fn from(role: ProjectedAxis) -> Self {
+        match role {
+            ProjectedAxis::Y => Self::Row,
+            ProjectedAxis::X => Self::Column,
+        }
+    }
+}
+
+fn discover_spatial_axes(
+    file: &File,
+    shape: &[usize],
+    axes: &[CoordinateAxis],
+    geolocation: Option<&Geolocation>,
+) -> Option<SpatialAxes> {
+    if let Some(geolocation) = geolocation {
+        if let Some(projected) = &geolocation.projected {
+            if let Some(spatial) = SpatialAxes::new(projected.y_axis, projected.x_axis)
+                .and_then(|spatial| spatial_axes_in_bounds(shape.len(), spatial))
+            {
+                return Some(spatial);
+            }
+        }
+        if let (Some(latitude), Some(longitude)) = (
+            normalized_coordinate_path(&geolocation.latitude),
+            normalized_coordinate_path(&geolocation.longitude),
+        ) {
+            let row = axes.iter().position(|axis| {
+                axis.variable
+                    .as_deref()
+                    .and_then(normalized_coordinate_path)
+                    == Some(latitude)
+            });
+            let column = axes.iter().position(|axis| {
+                axis.variable
+                    .as_deref()
+                    .and_then(normalized_coordinate_path)
+                    == Some(longitude)
+            });
+            if let Some(spatial) = row
+                .zip(column)
+                .and_then(|(row, column)| SpatialAxes::new(row, column))
+                .and_then(|spatial| spatial_axes_in_bounds(shape.len(), spatial))
+            {
+                return Some(spatial);
+            }
+        }
+    }
+    if let Some(spatial) =
+        spatial_axes_from_axis_metadata(file, axes, shape.len(), geolocation.is_some())
+    {
+        return Some(spatial);
+    }
+    geolocation
+        .and_then(|geolocation| spatial_axes_from_geographic_shapes(file, axes, shape, geolocation))
+}
+
+fn normalized_coordinate_path(path: &str) -> Option<&str> {
+    let path = path.trim().trim_start_matches('/');
+    (!path.is_empty()).then_some(path)
+}
+
+fn spatial_axes_in_bounds(rank: usize, axes: SpatialAxes) -> Option<SpatialAxes> {
+    (axes.row_axis < rank && axes.column_axis < rank).then_some(axes)
+}
+
+fn spatial_axes_from_axis_metadata(
+    file: &File,
+    axes: &[CoordinateAxis],
+    rank: usize,
+    allow_generic_xy: bool,
+) -> Option<SpatialAxes> {
+    let mut row: Option<(usize, u8)> = None;
+    let mut column: Option<(usize, u8)> = None;
+    for (index, axis) in axes.iter().enumerate().take(rank) {
+        let attributes = axis
+            .variable
+            .as_deref()
+            .and_then(|variable| file.attributes(variable).ok())
+            .unwrap_or_default();
+        let Some((role, priority)) = spatial_axis_role(axis, &attributes, allow_generic_xy) else {
+            continue;
+        };
+        let slot = match role {
+            SpatialAxisRole::Row => &mut row,
+            SpatialAxisRole::Column => &mut column,
+        };
+        if slot.is_none_or(|(_, current)| priority < current) {
+            *slot = Some((index, priority));
+        }
+    }
+    row.zip(column)
+        .and_then(|((row, _), (column, _))| SpatialAxes::new(row, column))
+        .and_then(|spatial| spatial_axes_in_bounds(rank, spatial))
+}
+
+fn spatial_axis_role(
+    axis: &CoordinateAxis,
+    attributes: &[AttributeValue],
+    allow_generic_xy: bool,
+) -> Option<(SpatialAxisRole, u8)> {
+    let standard_name = attribute_text(attributes, &["standard_name"]).unwrap_or("");
+    let units = attribute_text(attributes, &["units"])
+        .or(axis.units.as_deref())
+        .unwrap_or("");
+    let mut best: Option<(SpatialAxisRole, u8)> = None;
+    let mut consider = |role: SpatialAxisRole, priority: u8| {
+        if best.is_none_or(|(_, current)| priority < current) {
+            best = Some((role, priority));
+        }
+    };
+    if let Some(variable) = axis.variable.as_deref() {
+        if let Some(role) = geographic_coordinate_role(variable, standard_name, units) {
+            consider(role.into(), 0);
+        }
+        if let Some(role) = projected_axis_from_metadata(variable, attributes) {
+            consider(role.into(), 1);
+        }
+        if let Some((role, priority)) = projected_axis_from_name(variable, allow_generic_xy) {
+            consider(role.into(), priority);
+        }
+    }
+    if let Some(role) = geographic_coordinate_role(&axis.name, "", units) {
+        consider(role.into(), 0);
+    }
+    if let Some((role, priority)) = projected_axis_from_name(&axis.name, allow_generic_xy) {
+        consider(role.into(), priority);
+    }
+    best
+}
+
+fn projected_axis_from_metadata(
+    path: &str,
+    attributes: &[AttributeValue],
+) -> Option<ProjectedAxis> {
+    let standard_name = attribute_text(attributes, &["standard_name"])
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let axis = attribute_text(attributes, &["axis"])
+        .unwrap_or("")
+        .trim()
+        .to_ascii_uppercase();
+    let explicit_metadata = matches!(
+        standard_name.as_str(),
+        "projection_x_coordinate"
+            | "x_coordinate"
+            | "easting"
+            | "projection_y_coordinate"
+            | "y_coordinate"
+            | "northing"
+    ) || matches!(axis.as_str(), "X" | "Y");
+    if explicit_metadata {
+        return projected_coordinate_role(path, attributes);
+    }
+    let basename = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    match basename.as_str() {
+        "easting" | "eastings" | "x_coordinate" | "projection_x" | "proj_x" => {
+            Some(ProjectedAxis::X)
+        }
+        "northing" | "northings" | "y_coordinate" | "projection_y" | "proj_y" => {
+            Some(ProjectedAxis::Y)
+        }
+        _ => None,
+    }
+}
+
+fn projected_axis_from_name(path: &str, allow_generic_xy: bool) -> Option<(ProjectedAxis, u8)> {
+    let basename = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    match basename.as_str() {
+        "easting" | "eastings" | "x_coordinate" | "projection_x" | "proj_x" => {
+            Some((ProjectedAxis::X, 1))
+        }
+        "northing" | "northings" | "y_coordinate" | "projection_y" | "proj_y" => {
+            Some((ProjectedAxis::Y, 1))
+        }
+        "x" if allow_generic_xy => Some((ProjectedAxis::X, 2)),
+        "y" if allow_generic_xy => Some((ProjectedAxis::Y, 2)),
+        _ => None,
+    }
+}
+
+fn spatial_axes_from_geographic_shapes(
+    file: &File,
+    axes: &[CoordinateAxis],
+    shape: &[usize],
+    geolocation: &Geolocation,
+) -> Option<SpatialAxes> {
+    let latitude_shape = file
+        .dataset_info(&geolocation.latitude)
+        .ok()
+        .map(|info| info.shape)?;
+    let longitude_shape = file
+        .dataset_info(&geolocation.longitude)
+        .ok()
+        .map(|info| info.shape)?;
+    let preferred = default_spatial_pair(shape.len());
+    let latitude_pair = spatial_pair_for_coordinate(shape, &latitude_shape, preferred);
+    let longitude_pair = spatial_pair_for_coordinate(shape, &longitude_shape, preferred);
+    let spatial = match (latitude_pair, longitude_pair) {
+        (Some(latitude), Some(longitude)) => (latitude == longitude).then_some(latitude),
+        (Some(latitude), None) => Some(latitude),
+        (None, Some(longitude)) => Some(longitude),
+        (None, None) => None,
+    };
+    if let Some((row, column)) = spatial {
+        return SpatialAxes::new(row, column)
+            .and_then(|spatial| spatial_axes_in_bounds(shape.len(), spatial));
+    }
+    let row = one_dimensional_coordinate_axis(axes, &latitude_shape)?;
+    let column = one_dimensional_coordinate_axis(axes, &longitude_shape)?;
+    SpatialAxes::new(row, column).and_then(|spatial| spatial_axes_in_bounds(shape.len(), spatial))
+}
+
+fn default_spatial_pair(rank: usize) -> Option<(usize, usize)> {
+    match rank {
+        2 => Some((0, 1)),
+        3 | 4 => Some((1, 2)),
+        _ => None,
+    }
+}
+
+fn spatial_pair_for_coordinate(
+    shape: &[usize],
+    coordinate_shape: &[usize],
+    preferred: Option<(usize, usize)>,
+) -> Option<(usize, usize)> {
+    if coordinate_shape.len() < 2 || coordinate_shape.len() > shape.len() {
+        return None;
+    }
+    let candidates: Vec<(usize, usize)> = shape
+        .windows(coordinate_shape.len())
+        .enumerate()
+        .filter(|(_, window)| *window == coordinate_shape)
+        .map(|(start, _)| {
+            (
+                start + coordinate_shape.len() - 2,
+                start + coordinate_shape.len() - 1,
+            )
+        })
+        .collect();
+    if let Some(preferred) = preferred.filter(|preferred| candidates.contains(preferred)) {
+        return Some(preferred);
+    }
+    (candidates.len() == 1).then_some(candidates[0])
+}
+
+fn one_dimensional_coordinate_axis(
+    axes: &[CoordinateAxis],
+    coordinate_shape: &[usize],
+) -> Option<usize> {
+    let [length] = coordinate_shape else {
+        return None;
+    };
+    let mut matches = axes
+        .iter()
+        .enumerate()
+        .filter(|(_, axis)| axis.length == *length)
+        .map(|(index, _)| index);
+    let first = matches.next()?;
+    matches.next().is_none().then_some(first)
 }
 
 fn projected_crs_from_attributes(

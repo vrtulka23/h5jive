@@ -179,6 +179,29 @@ impl PreferredColorRange {
     }
 }
 
+impl QuantileRanges {
+    pub(in crate::app) fn for_quartile_preference(
+        self,
+        preference: QuartileRangePreference,
+    ) -> Option<(f64, f64)> {
+        match preference {
+            QuartileRangePreference::Quartiles => self.quartiles,
+            QuartileRangePreference::Percentiles2To98 => self.percentiles,
+        }
+    }
+
+    pub(in crate::app) fn for_preferred_range(
+        self,
+        preference: PreferredColorRange,
+    ) -> Option<(f64, f64)> {
+        match preference {
+            PreferredColorRange::Full => None,
+            PreferredColorRange::Percentiles2To98 => self.percentiles,
+            PreferredColorRange::Quartiles => self.quartiles,
+        }
+    }
+}
+
 impl ViewMode {
     pub(super) const ALL: [Self; 7] = [
         Self::Spatial3d,
@@ -1314,15 +1337,9 @@ impl ViewerValues<'_> {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct SpectralSettings {
-    pub(super) spectrum_width: f32,
-    pub(super) spectrum_height: f32,
-    pub(super) spectrum_opacity: f32,
-    pub(super) spectrum_max_cells: usize,
-    pub(super) spectrum_max_bands: usize,
-    pub(super) spectrum_pick_radius: f32,
+pub(super) struct RgbSettings {
     pub(super) enabled: bool,
-    pub(super) rgb_presets: Vec<h5jive_data::RgbPreset>,
+    pub(super) presets: Vec<h5jive_data::RgbPreset>,
     pub(super) tolerance: f64,
     pub(super) stretch: RgbStretchPreference,
     pub(super) lower: f64,
@@ -1335,10 +1352,10 @@ pub(super) struct SpectralSettings {
     pub(super) show_missing: bool,
 }
 
-impl SpectralSettings {
+impl RgbSettings {
     pub(super) fn options(&self) -> Option<h5jive_data::SpectralDefaults> {
         self.enabled.then_some(h5jive_data::SpectralDefaults {
-            rgb_presets: self.rgb_presets.clone(),
+            rgb_presets: self.presets.clone(),
             tolerance: self.tolerance,
         })
     }
@@ -1356,14 +1373,25 @@ impl SpectralSettings {
     }
 }
 
-fn read_spectral_settings(
+#[derive(Clone, Debug)]
+pub(super) struct SpectrumSettings {
+    pub(super) width: f32,
+    pub(super) height: f32,
+    pub(super) opacity: f32,
+    pub(super) max_cells: usize,
+    pub(super) max_bands: usize,
+    pub(super) pick_radius: f32,
+    pub(super) hover_radius: f32,
+}
+
+fn read_rgb_settings(
     dip: &Project,
     values: &ViewerValues<'_>,
-) -> Result<SpectralSettings, Box<dyn std::error::Error>> {
+) -> Result<RgbSettings, Box<dyn std::error::Error>> {
     let mut rgb_presets = Vec::new();
     let mut labels: Vec<String> = Vec::new();
-    for (id, _) in dip.node("viewer.spectral.rgb_presets")?.entries()? {
-        let prefix = format!("viewer.spectral.rgb_presets[{id}]");
+    for (id, _) in dip.node("viewer.rgb.presets")?.entries()? {
+        let prefix = format!("viewer.rgb.presets[{id}]");
         if !dip.node(&format!("{prefix}.enabled"))?.as_bool()? {
             continue;
         }
@@ -1389,38 +1417,47 @@ fn read_spectral_settings(
         labels.push(preset.label().to_owned());
         rgb_presets.push(preset);
     }
-    let stretch = RgbStretchPreference::from_key(&values.string("spectral.stretch")?)
-        .expect("DIPL validates viewer.spectral.stretch");
-    let transfer = RgbTransfer::from_key(&values.string("spectral.transfer")?)
-        .expect("DIPL validates viewer.spectral.transfer");
-    Ok(SpectralSettings {
-        spectrum_width: values.fraction("spectral.spectrum_width")?,
-        spectrum_height: values.fraction("spectral.spectrum_height")?,
-        spectrum_opacity: values.fraction("spectral.spectrum_opacity")?,
-        spectrum_max_cells: values.count("spectral.spectrum_max_cells")?,
-        spectrum_max_bands: values.count("spectral.spectrum_max_bands")?,
-        spectrum_pick_radius: values.fraction("spectral.spectrum_pick_radius")?,
-        enabled: values.boolean("spectral.enabled")?,
-        rgb_presets,
-        tolerance: values.decimal("spectral.wavelength_tolerance")?,
+    let stretch = RgbStretchPreference::from_key(&values.string("rgb.stretch")?)
+        .expect("DIPL validates viewer.rgb.stretch");
+    let transfer = RgbTransfer::from_key(&values.string("rgb.transfer")?)
+        .expect("DIPL validates viewer.rgb.transfer");
+    Ok(RgbSettings {
+        enabled: values.boolean("rgb.enabled")?,
+        presets: rgb_presets,
+        tolerance: values.decimal("rgb.wavelength_tolerance")?,
         stretch,
-        lower: values.decimal("spectral.lower_percentile")?,
-        upper: values.decimal("spectral.upper_percentile")?,
+        lower: values.decimal("rgb.lower_percentile")?,
+        upper: values.decimal("rgb.upper_percentile")?,
         stretch_sample_values: bounded_count(
             values,
-            "spectral.stretch_sample_values",
+            "rgb.stretch_sample_values",
             compiled_limits::RESOURCE_LIMITS.slice_max_cells,
         )?,
-        fixed_lower: values.decimal("spectral.fixed_lower")?,
-        fixed_upper: values.decimal("spectral.fixed_upper")?,
+        fixed_lower: values.decimal("rgb.fixed_lower")?,
+        fixed_upper: values.decimal("rgb.fixed_upper")?,
         transfer,
-        gamma: values.decimal("spectral.gamma")?,
-        show_missing: values.boolean("spectral.show_missing")?,
+        gamma: values.decimal("rgb.gamma")?,
+        show_missing: values.boolean("rgb.show_missing")?,
+    })
+}
+
+fn read_spectrum_settings(
+    values: &ViewerValues<'_>,
+) -> Result<SpectrumSettings, Box<dyn std::error::Error>> {
+    Ok(SpectrumSettings {
+        width: values.fraction("spectrum.width")?,
+        height: values.fraction("spectrum.height")?,
+        opacity: values.fraction("spectrum.opacity")?,
+        max_cells: values.count("spectrum.max_cells")?,
+        max_bands: values.count("spectrum.max_bands")?,
+        pick_radius: values.fraction("spectrum.pick_radius")?,
+        hover_radius: values.fraction("spectrum.hover_radius")?,
     })
 }
 
 pub(super) struct Settings {
-    pub(super) spectral: SpectralSettings,
+    pub(super) rgb: RgbSettings,
+    pub(super) spectrum: SpectrumSettings,
     pub(super) tutorial_tips: bool,
     pub(super) show_hidden_files: bool,
     pub(super) update_check_on_startup: bool,
@@ -1673,13 +1710,33 @@ const RENAMED_OVERRIDE_PATHS: &[(&str, &str)] = &[
     ),
     (
         "viewer.views.slice_2d.spectral.green_wavelength",
-        "viewer.spectral.rgb_presets[true_color].green_wavelength",
+        "viewer.rgb.presets[true_color].green_wavelength",
     ),
     (
         "viewer.views.slice_2d.spectral.blue_wavelength",
-        "viewer.spectral.rgb_presets[true_color].blue_wavelength",
+        "viewer.rgb.presets[true_color].blue_wavelength",
     ),
     ("viewer.views.slice_2d.spectral", "viewer.spectral"),
+    ("viewer.spectral.rgb_presets", "viewer.rgb.presets"),
+    ("viewer.spectral.spectrum_width", "viewer.spectrum.width"),
+    ("viewer.spectral.spectrum_height", "viewer.spectrum.height"),
+    (
+        "viewer.spectral.spectrum_opacity",
+        "viewer.spectrum.opacity",
+    ),
+    (
+        "viewer.spectral.spectrum_max_cells",
+        "viewer.spectrum.max_cells",
+    ),
+    (
+        "viewer.spectral.spectrum_max_bands",
+        "viewer.spectrum.max_bands",
+    ),
+    (
+        "viewer.spectral.spectrum_pick_radius",
+        "viewer.spectrum.pick_radius",
+    ),
+    ("viewer.spectral", "viewer.rgb"),
     ("usable_km_1", "usable_width"),
     ("usable_km_2", "usable_height"),
     ("altitude_m", "altitude"),
@@ -1753,35 +1810,197 @@ fn migrate_renamed_override_paths(user_directory: &std::path::Path) -> std::io::
         return Ok(());
     }
     let original = std::fs::read_to_string(&path)?;
-    let migrated = original
-        .lines()
-        .map(migrate_override_line)
-        .collect::<Vec<_>>()
-        .join("\n")
-        + if original.ends_with('\n') { "\n" } else { "" };
+    let migrated = migrate_override_source(&original);
     if migrated != original {
         std::fs::write(path, migrated)?;
     }
     Ok(())
 }
 
-fn migrate_override_line(line: &str) -> String {
-    let trimmed = line.trim_start();
-    if trimmed.is_empty() || trimmed.starts_with('#') {
-        return line.to_owned();
-    }
-    let (left, right) = match line.split_once('=') {
-        Some((left, right)) => (left, Some(right)),
-        None => (line, None),
-    };
-    let mut migrated = left.to_owned();
+fn migrate_override_path(path: &str) -> String {
+    let mut migrated = path.to_owned();
     for (old, new) in RENAMED_OVERRIDE_PATHS {
-        migrated = migrated.replace(old, new);
+        if old.starts_with("viewer.") {
+            if let Some(suffix) = migrated.strip_prefix(old) {
+                if suffix.is_empty() || suffix.starts_with(['.', '[']) {
+                    migrated = format!("{new}{suffix}");
+                }
+            }
+        } else {
+            migrated = migrated
+                .split('.')
+                .map(|part| if part == *old { *new } else { part })
+                .collect::<Vec<_>>()
+                .join(".");
+        }
     }
-    match right {
-        Some(right) => format!("{migrated}={right}"),
-        None => migrated,
+    migrated
+}
+
+/// Keep value continuations opaque while resolving indented declaration paths.
+#[derive(Default)]
+struct OverrideValueSyntax {
+    triple: bool,
+    quote: Option<u8>,
+    depth: usize,
+}
+
+impl OverrideValueSyntax {
+    fn continuing(&self) -> bool {
+        self.triple || self.quote.is_some() || self.depth > 0
     }
+
+    fn scan(&mut self, line: &str) {
+        if self.triple {
+            if line.contains("\"\"\"") {
+                self.triple = false;
+            }
+            return;
+        }
+        let bytes = line.as_bytes();
+        let mut index = 0;
+        while let Some(&byte) = bytes.get(index) {
+            if let Some(quote) = self.quote {
+                if byte == b'\\' {
+                    index += 2;
+                    continue;
+                }
+                if byte == quote {
+                    self.quote = None;
+                }
+            } else if bytes[index..].starts_with(b"\"\"\"") {
+                let rest = &line[index + 3..];
+                if let Some(end) = rest.find("\"\"\"") {
+                    index += 3 + end + 3;
+                    continue;
+                }
+                self.triple = true;
+                return;
+            } else {
+                match byte {
+                    b'#' => return,
+                    b'\'' | b'"' => self.quote = Some(byte),
+                    b'[' | b'{' | b'(' => self.depth += 1,
+                    b']' | b'}' | b')' => self.depth = self.depth.saturating_sub(1),
+                    _ => {}
+                }
+            }
+            index += 1;
+        }
+    }
+}
+
+struct OverrideScope {
+    original_indent: usize,
+    output_indent: usize,
+    path: String,
+    line: usize,
+    group: bool,
+    has_child: bool,
+}
+
+fn close_override_scope(scopes: &mut Vec<OverrideScope>, lines: &mut [Option<String>]) {
+    let scope = scopes.pop().expect("an open override scope");
+    if scope.group && !scope.has_child {
+        // DIPL overrides reject empty path groups. Relocating their last child
+        // can empty several ancestors, so prune them from the inside out.
+        lines[scope.line] = lines[scope.line].as_ref().and_then(|line| {
+            line.split_once('#')
+                .map(|(_, comment)| format!("{}#{comment}", " ".repeat(scope.output_indent)))
+        });
+    } else if let Some(parent) = scopes.last_mut() {
+        parent.has_child = true;
+    }
+}
+
+fn migrate_override_source(source: &str) -> String {
+    let mut original_scopes: Vec<(usize, String)> = Vec::new();
+    let mut emitted_scopes: Vec<OverrideScope> = Vec::new();
+    let mut syntax = OverrideValueSyntax::default();
+    let mut lines = Vec::new();
+    for line in source.lines() {
+        let trimmed = line.trim_start();
+        let indent = line.len() - trimmed.len();
+        let end = trimmed
+            .find(|c: char| c.is_whitespace() || matches!(c, '=' | ':' | '#'))
+            .unwrap_or(trimmed.len());
+        let key = &trimmed[..end];
+        let declaration = !syntax.continuing()
+            && key.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+            && key
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '[' | ']' | '-'));
+        let mut emitted = line.to_owned();
+        if declaration {
+            while original_scopes
+                .last()
+                .is_some_and(|(level, _)| *level >= indent)
+            {
+                original_scopes.pop();
+            }
+            let step = original_scopes
+                .last()
+                .map_or(indent, |(level, _)| indent - level);
+            let path = original_scopes
+                .last()
+                .map_or_else(|| key.to_owned(), |(_, parent)| format!("{parent}.{key}"));
+            let migrated = migrate_override_path(&path);
+            // A spectrum child may move outside its former RGB parent. Close
+            // scopes until its new parent is representable, then emit the
+            // remaining dotted path at that level. Subsequent siblings use
+            // the same rule, so no setting is left under a closed old block.
+            while emitted_scopes.last().is_some_and(|scope| {
+                scope.original_indent >= indent
+                    || !migrated
+                        .strip_prefix(&scope.path)
+                        .is_some_and(|tail| tail.starts_with('.'))
+            }) {
+                close_override_scope(&mut emitted_scopes, &mut lines);
+            }
+            let (output_indent, output_key) =
+                emitted_scopes
+                    .last()
+                    .map_or((0, migrated.as_str()), |scope| {
+                        (
+                            scope.output_indent + step,
+                            &migrated[scope.path.len() + 1..],
+                        )
+                    });
+            let padding = if output_indent == indent {
+                line[..indent].to_owned()
+            } else {
+                " ".repeat(output_indent)
+            };
+            emitted = format!("{padding}{output_key}{}", &trimmed[end..]);
+            original_scopes.push((indent, path));
+            let tail = trimmed[end..].trim_start();
+            emitted_scopes.push(OverrideScope {
+                original_indent: indent,
+                output_indent,
+                path: migrated,
+                line: lines.len(),
+                group: !key.ends_with(']') && (tail.is_empty() || tail.starts_with('#')),
+                has_child: false,
+            });
+        } else if !syntax.continuing() && trimmed.starts_with(['?', '!']) {
+            if let (Some((level, _)), Some(scope)) = (original_scopes.last(), emitted_scopes.last())
+            {
+                if indent > *level && *level != scope.output_indent {
+                    emitted = format!(
+                        "{}{trimmed}",
+                        " ".repeat(scope.output_indent + indent - level)
+                    );
+                }
+            }
+        }
+        syntax.scan(line);
+        lines.push(Some(emitted));
+    }
+    while !emitted_scopes.is_empty() {
+        close_override_scope(&mut emitted_scopes, &mut lines);
+    }
+    lines.into_iter().flatten().collect::<Vec<_>>().join("\n")
+        + if source.ends_with('\n') { "\n" } else { "" }
 }
 
 fn migrate_legacy_user_state(
@@ -2136,7 +2355,8 @@ impl Settings {
             table_value_column_width: values.pixels("views.data.table.value_column_width")?,
             table_scrollbar_padding: values.pixels("views.data.table.scrollbar_padding")?,
             heatmap_cell_size: values.pixels("views.slice_2d.cell_size")?,
-            spectral: read_spectral_settings(&dip, &values)?,
+            rgb: read_rgb_settings(&dip, &values)?,
+            spectrum: read_spectrum_settings(&values)?,
             heatmap_range_preference,
             heatmap_quartile_preference,
             heatmap_value_min,
@@ -2391,10 +2611,11 @@ impl Settings {
 mod settings_tests {
     use super::{
         default_wgpu_backends, ensure_user_project, forwarded_x11_from_env, initial_user_overrides,
-        load_project_with_user_resources, read_example_files, read_example_pairs,
-        read_file_shortcuts, read_recent_files_cache, recent_files_cache_path,
-        remember_recent_file, resolve_configured_file, resolve_export_directory,
-        user_settings_directory, write_recent_files_cache, ResolutionMode, Settings, ViewerValues,
+        load_project_with_user_resources, migrate_override_source, migrate_renamed_override_paths,
+        read_example_files, read_example_pairs, read_file_shortcuts, read_recent_files_cache,
+        recent_files_cache_path, remember_recent_file, resolve_configured_file,
+        resolve_export_directory, user_settings_directory, write_recent_files_cache,
+        ResolutionMode, Settings, ViewerValues,
     };
     use crate::core::{RgbDisplayPreference, RgbStretchPreference, RgbTransfer};
     use dear_app::wgpu;
@@ -2701,46 +2922,36 @@ mod settings_tests {
     }
 
     #[test]
-    fn spectral_rgb_presets_are_loaded_from_the_dipl_collection() {
+    fn rgb_presets_are_loaded_from_the_dipl_collection() {
         let defaults = Settings::for_screenshot("").unwrap();
-        assert!(!defaults.spectral.show_missing);
-        assert_eq!(defaults.spectral.stretch, RgbStretchPreference::Auto);
+        assert!(!defaults.rgb.show_missing);
+        assert_eq!(defaults.rgb.stretch, RgbStretchPreference::Auto);
+        assert_eq!((defaults.rgb.lower, defaults.rgb.upper), (2.0, 98.0));
         assert_eq!(
-            (defaults.spectral.lower, defaults.spectral.upper),
-            (2.0, 98.0)
-        );
-        assert_eq!(
-            (defaults.spectral.fixed_lower, defaults.spectral.fixed_upper),
+            (defaults.rgb.fixed_lower, defaults.rgb.fixed_upper),
             (0.0, 1.0)
         );
-        assert_eq!(defaults.spectral.transfer, RgbTransfer::Srgb);
-        assert_eq!(defaults.spectral.gamma, 2.2);
-        assert_eq!(defaults.spectral.stretch_sample_values, 65_536);
-        let visible_fill =
-            Settings::for_screenshot("viewer.spectral.show_missing = true\n").unwrap();
-        assert!(visible_fill.spectral.show_missing);
+        assert_eq!(defaults.rgb.transfer, RgbTransfer::Srgb);
+        assert_eq!(defaults.rgb.gamma, 2.2);
+        assert_eq!(defaults.rgb.stretch_sample_values, 65_536);
+        let visible_fill = Settings::for_screenshot("viewer.rgb.show_missing = true\n").unwrap();
+        assert!(visible_fill.rgb.show_missing);
         let overridden = Settings::for_screenshot(
-            "viewer.spectral.stretch = \"fixed\"\nviewer.spectral.lower_percentile = 1\nviewer.spectral.upper_percentile = 99\nviewer.spectral.stretch_sample_values = 1024\nviewer.spectral.fixed_lower = 0.05\nviewer.spectral.fixed_upper = 0.95\nviewer.spectral.transfer = \"gamma\"\nviewer.spectral.gamma = 1.0\n",
+            "viewer.rgb.stretch = \"fixed\"\nviewer.rgb.lower_percentile = 1\nviewer.rgb.upper_percentile = 99\nviewer.rgb.stretch_sample_values = 1024\nviewer.rgb.fixed_lower = 0.05\nviewer.rgb.fixed_upper = 0.95\nviewer.rgb.transfer = \"gamma\"\nviewer.rgb.gamma = 1.0\n",
         )
         .unwrap();
-        assert_eq!(overridden.spectral.stretch, RgbStretchPreference::Fixed);
+        assert_eq!(overridden.rgb.stretch, RgbStretchPreference::Fixed);
+        assert_eq!((overridden.rgb.lower, overridden.rgb.upper), (1.0, 99.0));
         assert_eq!(
-            (overridden.spectral.lower, overridden.spectral.upper),
-            (1.0, 99.0)
-        );
-        assert_eq!(
-            (
-                overridden.spectral.fixed_lower,
-                overridden.spectral.fixed_upper
-            ),
+            (overridden.rgb.fixed_lower, overridden.rgb.fixed_upper),
             (0.05, 0.95)
         );
-        assert_eq!(overridden.spectral.transfer, RgbTransfer::Gamma);
-        assert_eq!(overridden.spectral.gamma, 1.0);
-        assert_eq!(overridden.spectral.stretch_sample_values, 1024);
-        assert!(Settings::for_screenshot("viewer.spectral.stretch_sample_values = 16").is_err());
+        assert_eq!(overridden.rgb.transfer, RgbTransfer::Gamma);
+        assert_eq!(overridden.rgb.gamma, 1.0);
+        assert_eq!(overridden.rgb.stretch_sample_values, 1024);
+        assert!(Settings::for_screenshot("viewer.rgb.stretch_sample_values = 16").is_err());
         assert_eq!(
-            overridden.spectral.rgb_display(),
+            overridden.rgb.rgb_display(),
             RgbDisplayPreference {
                 stretch: RgbStretchPreference::Fixed,
                 lower_percentile: 1.0,
@@ -2751,7 +2962,7 @@ mod settings_tests {
                 gamma: 1.0,
             }
         );
-        let presets = &defaults.spectral.rgb_presets;
+        let presets = &defaults.rgb.presets;
         assert_eq!(
             presets
                 .iter()
@@ -2772,17 +2983,17 @@ mod settings_tests {
         assert_eq!(presets[4].wavelengths(), [1600.0, 842.0, 665.0]);
 
         let custom = Settings::for_screenshot(
-            "viewer.spectral.rgb_presets[agriculture].enabled = false\n\nviewer.spectral.rgb_presets[true_color].red_wavelength = 0.7 um\n\nviewer.spectral.rgb_presets[red_edge]\n  label = \"Red Edge\"\n  red_wavelength = 842 nm\n  green_wavelength = 665 nm\n  blue_wavelength = 560 nm\n",
+            "viewer.rgb.presets[agriculture].enabled = false\n\nviewer.rgb.presets[true_color].red_wavelength = 0.7 um\n\nviewer.rgb.presets[red_edge]\n  label = \"Red Edge\"\n  red_wavelength = 842 nm\n  green_wavelength = 665 nm\n  blue_wavelength = 560 nm\n",
         )
         .unwrap();
         assert!(!custom
-            .spectral
-            .rgb_presets
+            .rgb
+            .presets
             .iter()
             .any(|preset| preset.label() == "Agriculture"));
         let overridden = custom
-            .spectral
-            .rgb_presets
+            .rgb
+            .presets
             .iter()
             .find(|preset| preset.label() == "True Color")
             .unwrap()
@@ -2790,31 +3001,31 @@ mod settings_tests {
         assert!((overridden[0] - 700.0).abs() < 1e-9);
         assert_eq!([overridden[1], overridden[2]], [560.0, 490.0]);
         let red_edge = custom
-            .spectral
-            .rgb_presets
+            .rgb
+            .presets
             .iter()
             .find(|preset| preset.label() == "Red Edge")
             .unwrap();
         assert_eq!(red_edge.wavelengths(), [842.0, 665.0, 560.0]);
 
         let fallback = Settings::for_screenshot(
-            "viewer.spectral.rgb_presets[unlabeled]\n  red_wavelength = 900 nm\n  green_wavelength = 800 nm\n  blue_wavelength = 700 nm\n",
+            "viewer.rgb.presets[unlabeled]\n  red_wavelength = 900 nm\n  green_wavelength = 800 nm\n  blue_wavelength = 700 nm\n",
         )
         .unwrap();
         assert!(fallback
-            .spectral
-            .rgb_presets
+            .rgb
+            .presets
             .iter()
             .any(|preset| preset.label() == "unlabeled"
                 && preset.wavelengths() == [900.0, 800.0, 700.0]));
 
         assert!(Settings::for_screenshot(
-            "viewer.spectral.rgb_presets[duplicate]\n  label = \"True Color\"\n  red_wavelength = 900 nm\n  green_wavelength = 800 nm\n  blue_wavelength = 700 nm\n",
+            "viewer.rgb.presets[duplicate]\n  label = \"True Color\"\n  red_wavelength = 900 nm\n  green_wavelength = 800 nm\n  blue_wavelength = 700 nm\n",
         )
         .is_err());
-        assert!(Settings::for_screenshot("viewer.spectral.enabled = false")
+        assert!(Settings::for_screenshot("viewer.rgb.enabled = false")
             .unwrap()
-            .spectral
+            .rgb
             .options()
             .is_none());
     }
@@ -2908,6 +3119,8 @@ mod settings_tests {
                 "viewer.views.slice_2d.spectral.green_wavelength = 550\n",
                 "viewer.views.slice_2d.spectral.blue_wavelength = 470\n",
                 "viewer.views.slice_2d.spectral.gamma = 1.2\n",
+                "viewer.spectral.spectrum_opacity = 0.85\n",
+                "viewer.spectral.show_missing = true\n",
                 "pics[algeria_3].usable_km_1 = 100\n",
                 "pics[algeria_3].altitude_m = 245\n",
                 "viewer.application.file_shortcuts[example].path = \"/data/altitude_m\"\n",
@@ -2926,9 +3139,11 @@ mod settings_tests {
                 "viewer.labels.hover_tooltip_delay = 500\n",
                 "viewer.views.world_map.fixed_resolution = 50\n",
                 "viewer.views.profiles_1d.box_zoom_min = 8\n",
-                "viewer.spectral.rgb_presets[true_color].green_wavelength = 550\n",
-                "viewer.spectral.rgb_presets[true_color].blue_wavelength = 470\n",
-                "viewer.spectral.gamma = 1.2\n",
+                "viewer.rgb.presets[true_color].green_wavelength = 550\n",
+                "viewer.rgb.presets[true_color].blue_wavelength = 470\n",
+                "viewer.rgb.gamma = 1.2\n",
+                "viewer.spectrum.opacity = 0.85\n",
+                "viewer.rgb.show_missing = true\n",
                 "pics[algeria_3].usable_width = 100\n",
                 "pics[algeria_3].altitude = 245\n",
                 "viewer.application.file_shortcuts[example].path = \"/data/altitude_m\"\n",
@@ -2936,6 +3151,117 @@ mod settings_tests {
             )
         );
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn legacy_spectral_blocks_migrate_and_load_rgb_and_spectrum_settings() {
+        let workspace = h5jive_data::TempWorkspace::new("spectral-override-migration").unwrap();
+        let overrides = workspace.path().join("overrides.dip");
+        for (header, indent, sibling) in [
+            (
+                "viewer.spectral",
+                0,
+                "viewer.application.tutorial_tips = false\n",
+            ),
+            (
+                "viewer\n  spectral",
+                2,
+                "  application\n    tutorial_tips = false\n",
+            ),
+            (
+                "viewer\n  views\n    slice_2d\n      spectral",
+                6,
+                "      invert_row_axis = false\n  application\n    tutorial_tips = false\n",
+            ),
+        ] {
+            let children = concat!(
+                "show_missing = true\n",
+                "spectrum_width = 600 px\n",
+                "spectrum_opacity = 0.8\n",
+                "gamma = 1.4\n",
+                "rgb_presets[true_color]\n",
+                "  red_wavelength = 700 nm\n",
+            );
+            let source = format!(
+                "{header}\n{}{sibling}",
+                children
+                    .lines()
+                    .map(|line| format!("{}{line}\n", " ".repeat(indent + 2)))
+                    .collect::<String>()
+            );
+            std::fs::write(&overrides, &source).unwrap();
+            migrate_renamed_override_paths(workspace.path()).unwrap();
+            let migrated = std::fs::read_to_string(&overrides).unwrap();
+            let settings = Settings::for_screenshot(&migrated).unwrap_or_else(|error| {
+                panic!("Could not load migrated overrides: {error}\n{migrated}")
+            });
+            assert!(settings.rgb.show_missing);
+            assert_eq!(settings.spectrum.width, 600.0);
+            assert!((settings.spectrum.opacity - 0.8).abs() < 1e-6);
+            assert_eq!(settings.rgb.gamma, 1.4);
+            let preset = settings
+                .rgb
+                .presets
+                .iter()
+                .find(|preset| preset.label() == "True Color")
+                .unwrap();
+            assert_eq!(preset.wavelengths()[0], 700.0);
+            assert!(!settings.tutorial_tips);
+            if indent == 6 {
+                assert!(!settings.heatmap_invert_row_axis);
+            }
+            migrate_renamed_override_paths(workspace.path()).unwrap();
+            assert_eq!(
+                std::fs::read_to_string(&overrides).unwrap(),
+                migrated,
+                "migration must be idempotent"
+            );
+        }
+        // A block containing only spectrum controls must not leave an empty
+        // RGB prefix, which DIPL rejects even when the moved values are valid.
+        std::fs::write(
+            &overrides,
+            "viewer.spectral # Spectrum sizing\n  spectrum_width = 700 px\n  spectrum_height = 400 px\n",
+        )
+        .unwrap();
+        migrate_renamed_override_paths(workspace.path()).unwrap();
+        let migrated = std::fs::read_to_string(&overrides).unwrap();
+        assert_eq!(
+            migrated,
+            "# Spectrum sizing\nviewer.spectrum.width = 700 px\nviewer.spectrum.height = 400 px\n"
+        );
+        let settings = Settings::for_screenshot(&migrated).unwrap();
+        assert_eq!(settings.spectrum.width, 700.0);
+        assert_eq!(settings.spectrum.height, 400.0);
+    }
+
+    #[test]
+    fn override_migration_preserves_comments_multiline_values_and_unrelated_paths() {
+        let source = concat!(
+            "# viewer.spectral.show_missing = false\n",
+            "viewer.spectral_custom.name = \"viewer.spectral.gamma\"\n",
+            "notes str = \"\"\"\n",
+            "viewer.spectral\n",
+            "  spectrum_width = 700 px\n",
+            "\"\"\"\n",
+            "names str[] = [\n",
+            "  \"viewer.spectral.gamma\",\n",
+            "  'viewer.spectral.spectrum_width'\n",
+            "]\n",
+            "viewer.spectral\n",
+            "  spectrum_width = 600 px # keep this comment\n",
+            "    ?descr \"viewer.spectral.spectrum_width\"\n",
+            "  show_missing = true",
+        );
+        let migrated = migrate_override_source(source);
+        let (unchanged, _) = source.rsplit_once("viewer.spectral\n").unwrap();
+        assert!(migrated.starts_with(unchanged));
+        assert!(migrated.ends_with(concat!(
+            "viewer.spectrum.width = 600 px # keep this comment\n",
+            "  ?descr \"viewer.spectral.spectrum_width\"\n",
+            "viewer.rgb.show_missing = true",
+        )));
+        assert_eq!(migrate_override_source(&migrated), migrated);
     }
 
     #[test]

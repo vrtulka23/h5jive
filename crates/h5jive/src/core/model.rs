@@ -605,29 +605,56 @@ impl TableSlice {
             pinned: pinned_indices(shape, pinned_default),
         }
     }
-    pub(crate) fn with_leading_time(
+    pub(crate) fn with_default_axes(
         shape: &[usize],
         first_is_time: bool,
+        spatial_axes: Option<h5jive_data::SpatialAxes>,
         pinned_default: PinnedDefault,
     ) -> Self {
         let mut slice = Self::new(shape, pinned_default);
+        if let Some(spatial) = spatial_axes.filter(|spatial| {
+            spatial.row_axis < shape.len()
+                && spatial.column_axis < shape.len()
+                && spatial.row_axis != spatial.column_axis
+        }) {
+            slice.row_axis = Some(spatial.row_axis);
+            slice.column_axis = spatial.column_axis;
+            return slice;
+        }
         if first_is_time && shape.len() >= 2 {
             slice.row_axis = (shape.len() >= 3).then_some(1);
             slice.column_axis = if shape.len() >= 3 { 2 } else { 1 };
         }
         slice
     }
-    pub(crate) fn for_heatmap(
+    #[cfg(test)]
+    pub(crate) fn with_leading_time(
         shape: &[usize],
         first_is_time: bool,
         pinned_default: PinnedDefault,
     ) -> Self {
-        let mut slice = Self::with_leading_time(shape, first_is_time, pinned_default);
+        Self::with_default_axes(shape, first_is_time, None, pinned_default)
+    }
+    pub(crate) fn for_heatmap_with_axes(
+        shape: &[usize],
+        first_is_time: bool,
+        spatial_axes: Option<h5jive_data::SpatialAxes>,
+        pinned_default: PinnedDefault,
+    ) -> Self {
+        let mut slice = Self::with_default_axes(shape, first_is_time, spatial_axes, pinned_default);
         if shape.len() >= 2 && slice.row_axis.is_none() {
             slice.row_axis = Some(0);
             slice.column_axis = 1;
         }
         slice
+    }
+    #[cfg(test)]
+    pub(crate) fn for_heatmap(
+        shape: &[usize],
+        first_is_time: bool,
+        pinned_default: PinnedDefault,
+    ) -> Self {
+        Self::for_heatmap_with_axes(shape, first_is_time, None, pinned_default)
     }
     pub(crate) fn rows(&self, shape: &[usize]) -> usize {
         self.row_axis

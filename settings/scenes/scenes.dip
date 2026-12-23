@@ -212,9 +212,9 @@ scenes[feature-appearances] : screenshot_scene
 
 scenes[feature-update-notice] : screenshot_scene
   welcome = true
-  update_tag = "v0.3.2"
-  update_version = "0.3.2"
-  update_url = "https://github.com/vrtulka23/h5jive/releases/tag/v0.3.2"
+  update_tag = "vX.Y.Z"
+  update_version = "X.Y.Z"
+  update_url = "https://github.com/vrtulka23/h5jive/releases/tag/vX.Y.Z"
   region = "update_banner"
   output = "../../assets/feature-update-notice.png"
   settings_file = "viewer.dip"

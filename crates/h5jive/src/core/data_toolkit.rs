@@ -240,6 +240,12 @@ impl ColorRanges {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct QuantileRanges {
+    pub(crate) quartiles: Option<(f64, f64)>,
+    pub(crate) percentiles: Option<(f64, f64)>,
+}
+
 /// Reject nonfinite endpoints and, for logarithmic scales, nonpositive endpoints.
 ///
 /// Colorbars must never print `NaN` or `Inf` as limits. Reversed finite ranges are

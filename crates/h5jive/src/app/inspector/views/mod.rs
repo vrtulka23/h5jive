@@ -10,9 +10,9 @@ mod geospatial;
 mod globe;
 mod metadata;
 mod profiles;
+pub(in crate::app) mod rgb;
 mod slice2d;
 mod spatial3d;
-pub(in crate::app) mod spectral;
 pub(in crate::app) mod spectrum;
 mod world_map;
 
@@ -22,12 +22,12 @@ use dear_app::imgui::Ui;
 pub(in crate::app) use color::{continuous_color, registered_data_colormap};
 pub(in crate::app) use colorbar::{
     draw_colorbar, ColorbarDrawContext, ColorbarInteraction, ColorbarPresentation, ColorbarState,
-    QuantileRanges, ResolvedColorRange,
+    ResolvedColorRange,
 };
 pub(in crate::app) use figure_chrome::{
     draw_figure_badge_surface, draw_value_badge, figure_badge_rect, FigureBadgeCorner,
 };
-pub(in crate::app) use figure_layout::FigureLegendGeometry;
+pub(in crate::app) use figure_layout::{FigureLegendGeometry, ImageFigureLayout};
 pub(in crate::app) use geospatial::{
     draw_geo_controls, draw_geo_point, geo_controls_height, geo_render_stride, observation_color,
     pixel_hover_distance, DENSE_GEO_POINT_THRESHOLD,

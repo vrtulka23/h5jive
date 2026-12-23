@@ -1,4 +1,4 @@
-use h5jive_data::{File, Kind, TempWorkspace};
+use h5jive_data::{File, Kind, SpatialAxes, TempWorkspace};
 use std::io::Write as _;
 use zip::write::{FileOptions, ZipWriter};
 
@@ -353,6 +353,13 @@ fn enmap_cube_exposes_swath_geolocation() {
     let cube = "/cube/data";
     assert_eq!(file.dataset_info(cube).unwrap().shape, vec![1, 2, 3]);
     assert_eq!(
+        file.spatial_axes(cube).unwrap(),
+        Some(SpatialAxes {
+            row_axis: 1,
+            column_axis: 2,
+        })
+    );
+    assert_eq!(
         file.masked_region(cube, &[0, 0, 0], &[1, 2, 3])
             .unwrap()
             .data,
@@ -635,6 +642,13 @@ fn enmap_derived_group_exposes_xml_spectral_and_projected_arrays() {
     assert_eq!(
         file.axis_names(data).unwrap(),
         ["wavelength", "northing", "easting"]
+    );
+    assert_eq!(
+        file.spatial_axes(data).unwrap(),
+        Some(SpatialAxes {
+            row_axis: 1,
+            column_axis: 2,
+        })
     );
     let axes = file.coordinate_axes(data).unwrap();
     assert_eq!(

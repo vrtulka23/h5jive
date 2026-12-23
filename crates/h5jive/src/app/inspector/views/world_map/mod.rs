@@ -8,9 +8,9 @@ use super::{observation_color, pixel_hover_distance};
 use crate::rendering::earth::{map_detail_pixels_per_degree, map_earth_detail_bounds};
 use std::sync::OnceLock;
 
-#[cfg(test)]
-mod data;
 mod pics;
+#[cfg(test)]
+mod tests;
 use pics::draw_pics_overlay;
 
 pub(crate) fn coastlines() -> &'static Vec<Vec<[f32; 2]>> {

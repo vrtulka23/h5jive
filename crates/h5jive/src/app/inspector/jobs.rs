@@ -45,9 +45,9 @@ impl App {
         if self.pane.view == view {
             return;
         }
-        self.pane.spectral.job.reset();
+        self.pane.rgb.job.reset();
         self.pane.spectrum.leave_view();
-        self.pane.spectral.reset_navigation();
+        self.pane.rgb.reset_navigation();
         let keep_map_job = matches!(self.pane.view, ViewMode::WorldMap | ViewMode::Globe)
             && matches!(view, ViewMode::WorldMap | ViewMode::Globe);
         self.pane
@@ -722,12 +722,28 @@ impl App {
                         });
                 }
             }
+            let spatial_axes = self.session.selection.as_ref().and_then(|selection| {
+                self.session
+                    .files
+                    .get(selection.file)
+                    .and_then(|file| file.spatial_axes(&selection.path).ok().flatten())
+            });
             self.pane.draft_table = selected_shape.as_deref().map(|shape| {
-                TableSlice::with_leading_time(shape, first_is_time, self.settings.pinned_default)
+                TableSlice::with_default_axes(
+                    shape,
+                    first_is_time,
+                    spatial_axes,
+                    self.settings.pinned_default,
+                )
             });
             self.pane.applied_table = self.pane.draft_table.clone();
             self.pane.heatmap.draft_slice = selected_shape.as_deref().map(|shape| {
-                TableSlice::for_heatmap(shape, first_is_time, self.settings.pinned_default)
+                TableSlice::for_heatmap_with_axes(
+                    shape,
+                    first_is_time,
+                    spatial_axes,
+                    self.settings.pinned_default,
+                )
             });
             self.pane.heatmap.applied_slice = self.pane.heatmap.draft_slice.clone();
             self.pane.profile.draft_slice = selected_shape

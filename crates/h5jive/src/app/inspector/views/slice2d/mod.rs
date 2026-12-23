@@ -352,27 +352,18 @@ impl App {
         let idle_plot_bg = self.settings.palette.background;
         let axis_hover = self.settings.palette.view_selected;
         let range_provisional = !resolved.fixed && display_range.is_none();
-        let available = ui.content_region_avail();
-        let legend_width = plot_value_panel_width(ui);
         let value_name = self.value_name();
         let value_units = self.value_units();
-        let plot_width = (available[0] - legend_width - PANEL_GAP).max(1.0);
-        let panel_origin = ui.cursor_screen_pos();
         let encoding_supported = self.pane.numeric_packing.is_some();
         let spectrum_slot = spectrum_spatial_slice(&slice, shape);
-        let spectrum_rail = super::spectrum::SpectrumRailLayout::beside(
-            panel_origin,
-            plot_width,
-            legend_width,
-            spectrum_slot,
-        );
-        let figure_bounds = [
-            panel_origin[0],
-            panel_origin[1],
-            panel_origin[0] + plot_width,
-            panel_origin[1] + (available[1] - 2.0).max(1.0),
-        ];
-        let spectrum_badge = spectrum_rail.badge_rect();
+        let layout = ImageFigureLayout::for_ui(ui, spectrum_slot);
+        let available = layout.available;
+        let legend_width = layout.legend_width;
+        let plot_width = layout.plot_width;
+        let panel_origin = layout.panel_origin;
+        let spectrum_rail = layout.spectrum_rail;
+        let figure_bounds = layout.figure_bounds((available[1] - 2.0).max(1.0));
+        let spectrum_badge = layout.spectrum_badge_rect();
         if plot_width < 180.0 || available[1] < 150.0 {
             self.pane.hover_tip.reset();
             empty_state(
@@ -982,12 +973,8 @@ impl App {
             hover_text.as_deref(),
             hover_delay,
         );
-        ui.set_cursor_screen_pos([
-            panel_origin[0] + available[0] - legend_width,
-            panel_origin[1],
-        ]);
-        let origin = ui.cursor_screen_pos();
-        let nav_origin = spectrum_rail.navigation_origin();
+        ui.set_cursor_screen_pos([layout.legend_x(), panel_origin[1]]);
+        let nav_origin = layout.navigation_origin();
         if !resolved.fixed && resolved.range.is_none() {
             let provisional = sanitize_color_range(display_range, log_scale);
             resolved.auto_range = provisional;
@@ -1020,10 +1007,7 @@ impl App {
                 exporting,
             );
         }
-        let legend = FigureLegendGeometry::beside(
-            origin,
-            origin[0],
-            legend_width,
+        let legend = layout.legend_geometry(
             (available[1] - 2.0).max(1.0),
             plot_frame_bottom.unwrap_or(panel_origin[1] + available[1]),
             plot_nav_height(encoding_supported, false) + spectrum_rail.offset(),

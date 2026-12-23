@@ -244,8 +244,12 @@ delay; set `viewer.views.spatial_3d.hover_tooltip = false` to disable it.
 ## 2D slice
 
 Turn two dimensions of a numeric array into a color image while keeping source
-indexes and values in reach. Choose the displayed horizontal and vertical axes
-and pin the remaining dimensions.
+indexes and values in reach. When H5Jive discovers latitude/longitude or
+projected northing/easting dimensions, the initial plane uses those spatial
+axes (easting/longitude horizontal, northing/latitude vertical) ahead of
+leading time, wavelength, or band defaults; the row and column selectors can
+still override them. Choose the displayed horizontal and vertical axes and pin
+the remaining dimensions.
 
 Large arrays first show a sampled overview; visible zoom tiles load in the
 background. Automatic colors use the overview range for these arrays, avoiding
@@ -268,7 +272,7 @@ Virtual RGB entries from spectral cubes open here as display-only composites.
 
 The view loads bounded physical channel regions and applies the configured
 RGB stretch followed by display transfer (sRGB by default). The RGB stretch and automatic preset list are shared through
-`viewer.spectral`, not a slice-only setting. RGB slices use the same passive
+`viewer.rgb`, not a slice-only setting. RGB slices use the same passive
 axes, palette-background plot frame, edge-clamped horizontal tick labels, and
 top-right resolution bubble as scalar slices; Adaptive and Fixed resolution
 reload the channel samples with the displayed sample or cell dimensions. The
@@ -303,7 +307,7 @@ rectangle, to read its full native spectrum. The paired Physical/Stored and
 Linear/Log selectors choose the value encoding and scale, with the active
 segment highlighted in the standard orange control color. The bubble's `x`
 closes it, and its panel
-background opacity is controlled by `viewer.spectral.spectrum_opacity` (default
+background opacity is controlled by `viewer.spectrum.opacity` (default
 `0.96`) while controls and plot marks remain opaque; the translucent background
 stays above the 2D heatmap. The spectrum plot adds a small buffer around the
 wavelength and value limits so the complete curve remains visible. Its controls

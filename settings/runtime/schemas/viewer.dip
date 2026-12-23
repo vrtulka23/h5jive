@@ -199,7 +199,9 @@ statistics
   histogram_bins int = 32
     !condition ({.} >= 4 && {.} <= 512)
 
-spectral : spectral_settings
+rgb : rgb_settings
+
+spectrum : spectrum_settings
 
 views
   ?descr "Per-view interaction and rendering settings."

@@ -1,5 +1,5 @@
 use super::*;
-use h5jive_data::ValueEncoding;
+use h5jive_data::{percentile, ValueEncoding};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -368,17 +368,6 @@ fn comparison_grid(shape: &[usize], slice: &TableSlice, max_cells: usize) -> [us
     grid
 }
 
-fn coordinate_percentile(sorted: &[f64], fraction: f64) -> f64 {
-    let position = fraction * (sorted.len() - 1) as f64;
-    let lower = position.floor() as usize;
-    let upper = position.ceil() as usize;
-    if lower == upper {
-        sorted[lower]
-    } else {
-        sorted[lower] + (sorted[upper] - sorted[lower]) * (position - lower as f64)
-    }
-}
-
 fn comparison_quantile_ranges(values: &[f64], specials: &[Option<SpecialValue>]) -> QuantileRanges {
     let mut finite = values
         .iter()
@@ -390,14 +379,8 @@ fn comparison_quantile_ranges(values: &[f64], specials: &[Option<SpecialValue>])
     }
     finite.sort_by(f64::total_cmp);
     QuantileRanges {
-        quartiles: Some((
-            coordinate_percentile(&finite, 0.25),
-            coordinate_percentile(&finite, 0.75),
-        )),
-        percentiles: Some((
-            coordinate_percentile(&finite, 0.02),
-            coordinate_percentile(&finite, 0.98),
-        )),
+        quartiles: Some((percentile(&finite, 0.25), percentile(&finite, 0.75))),
+        percentiles: Some((percentile(&finite, 0.02), percentile(&finite, 0.98))),
     }
 }
 

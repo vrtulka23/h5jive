@@ -48,7 +48,7 @@ fn file_menu_label(path: &std::path::Path) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum LoadingCancel {
     Spectrum(usize),
-    Spectral(usize),
+    Rgb(usize),
     TableReads(usize),
     File(usize),
     Map,
@@ -1405,11 +1405,11 @@ impl App {
                 cancel: Some(LoadingCancel::HeatmapOverview),
             });
         }
-        if self.pane.spectral.job.is_busy() {
+        if self.pane.rgb.job.is_busy() {
             bubbles.push(LoadingBubble {
-                id: format!("spectral-{active}"),
-                label: "Loading virtual spectral view".into(),
-                cancel: Some(LoadingCancel::Spectral(active)),
+                id: format!("rgb-{active}"),
+                label: "Loading virtual RGB view".into(),
+                cancel: Some(LoadingCancel::Rgb(active)),
             });
         }
         if self
@@ -1417,12 +1417,12 @@ impl App {
             .dual_view
             .as_ref()
             .and_then(|dual| dual.inactive.as_ref())
-            .is_some_and(PaneViewState::spectral_busy)
+            .is_some_and(PaneViewState::rgb_busy)
         {
             bubbles.push(LoadingBubble {
-                id: format!("spectral-{}", 1 - active),
-                label: "Loading other pane's virtual spectral view".into(),
-                cancel: Some(LoadingCancel::Spectral(1 - active)),
+                id: format!("rgb-{}", 1 - active),
+                label: "Loading other pane's virtual RGB view".into(),
+                cancel: Some(LoadingCancel::Rgb(1 - active)),
             });
         }
         if self.pane.heatmap.view_overview_job.is_busy() {
@@ -1588,17 +1588,17 @@ impl App {
                     });
                 }
             }
-            LoadingCancel::Spectral(pane) => {
+            LoadingCancel::Rgb(pane) => {
                 let active = self
                     .workspace
                     .dual_view
                     .as_ref()
                     .map_or(0, |dual| dual.active);
                 if *pane == active {
-                    self.pane.spectral.job.cancel();
+                    self.pane.rgb.job.cancel();
                 } else {
                     self.with_inactive_view_state(|app| {
-                        app.pane.spectral.job.cancel();
+                        app.pane.rgb.job.cancel();
                     });
                 }
             }

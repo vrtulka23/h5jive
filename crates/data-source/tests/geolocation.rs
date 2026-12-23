@@ -1,4 +1,4 @@
-use h5jive_data::{File, GeolocationRule, ScanDirectionRule, ScanFilter};
+use h5jive_data::{File, GeolocationRule, ScanDirectionRule, ScanFilter, SpatialAxes};
 
 const RADIANCE: &str = "/MODE_NADIR/BAND_3/OBSERVATIONS/radiance";
 
@@ -8,6 +8,13 @@ fn bundled_band3_has_real_geolocation_bounds_and_scan_flags() {
         .join("../../examples/satellite/gome2_band3_20130106_gome.nc");
     let file = File::open(&path).unwrap();
     assert_eq!(file.dataset_info(RADIANCE).unwrap().shape, [1, 625, 32, 64]);
+    assert_eq!(
+        file.spatial_axes(RADIANCE).unwrap(),
+        Some(SpatialAxes {
+            row_axis: 1,
+            column_axis: 2,
+        })
+    );
     let geo = file.geolocation(RADIANCE).unwrap().unwrap();
     assert_eq!(geo.latitude, "/MODE_NADIR/BAND_3/GEODATA/latitude");
     assert_eq!(geo.longitude, "/MODE_NADIR/BAND_3/GEODATA/longitude");
@@ -61,6 +68,65 @@ fn bundled_band3_has_real_geolocation_bounds_and_scan_flags() {
     assert_ne!(lon[0], lon[1]);
     assert!(file.geolocation(&geo.latitude).unwrap().is_none());
     assert!(file.geolocation(&geo.longitude).unwrap().is_none());
+}
+
+#[test]
+fn spatial_axes_follow_discovered_latitude_and_longitude_dimensions() {
+    let directory = std::env::temp_dir().join(format!(
+        "h5jive-regular-spatial-axes-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("regular.nc");
+    let mut output = netcdf::create(&path).unwrap();
+    for (name, length) in [("time", 2), ("level", 2), ("lat", 3), ("lon", 4)] {
+        output.add_dimension(name, length).unwrap();
+    }
+    for (name, values, units, standard_name) in [
+        ("lat", vec![50.0, 51.0, 52.0], "degrees_north", "latitude"),
+        ("lon", vec![4.0, 5.0, 6.0, 7.0], "degrees_east", "longitude"),
+    ] {
+        let mut coordinate = output.add_variable::<f64>(name, &[name]).unwrap();
+        coordinate.put_attribute("units", units).unwrap();
+        coordinate
+            .put_attribute("standard_name", standard_name)
+            .unwrap();
+        coordinate.put_values(&values, ..).unwrap();
+    }
+    for (name, dimensions, shape) in [
+        ("cube", vec!["level", "lat", "lon"], vec![2, 3, 4]),
+        (
+            "cube4",
+            vec!["time", "level", "lat", "lon"],
+            vec![2, 2, 3, 4],
+        ),
+    ] {
+        let mut variable = output.add_variable::<f32>(name, &dimensions).unwrap();
+        variable.put_attribute("coordinates", "lat lon").unwrap();
+        variable
+            .put_values(&vec![1.0_f32; shape.iter().product()], ..)
+            .unwrap();
+    }
+    output.close().unwrap();
+
+    let file = File::open(&path).unwrap();
+    assert_eq!(
+        file.spatial_axes("/cube").unwrap(),
+        Some(SpatialAxes {
+            row_axis: 1,
+            column_axis: 2,
+        })
+    );
+    assert_eq!(
+        file.spatial_axes("/cube4").unwrap(),
+        Some(SpatialAxes {
+            row_axis: 2,
+            column_axis: 3,
+        })
+    );
+    drop(file);
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(directory).unwrap();
 }
 
 #[test]

@@ -294,7 +294,7 @@ pub(crate) fn load_spectrum(
                             && p[1] <= screen[3]
                         {
                             if selected.len() >= max_cells {
-                                return Err("Area exceeds the spectrum pixel limit. Select a smaller area or increase viewer.spectral.spectrum_max_cells.".into());
+                                return Err("Area exceeds the spectrum pixel limit. Select a smaller area or increase viewer.spectrum.max_cells.".into());
                             }
                             let index = selected.len();
                             selected.push((cell.row_start, cell.column_start));

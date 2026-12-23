@@ -5,8 +5,11 @@ viewer : h5jive_settings
 
     coordinate_cache_entries int = 8192
 
-  spectral
-    {viewer_spectral?}
+  rgb
+    {viewer_rgb?}
+
+  spectrum
+    {viewer_spectrum?}
 
   views
     data

@@ -399,6 +399,37 @@ are deduced when the matching format rule sets `deduce_bounds = true`:
 Explicit corner bounds take precedence over deduced edges. If neither is
 available, sampling falls back to pixel centers.
 
+### Initial table and 2D slice axes
+
+When a numeric dataset opens, H5Jive first discovers its spatial row and column
+dimensions instead of assuming that the leading dimensions are the display
+plane. Discovery uses, in order:
+
+1. Projected geolocation axes (`y` maps to rows and `x` to columns).
+2. Geographic latitude and longitude variables that match the dataset's
+   dimension axes.
+3. Coordinate-axis metadata: CF geographic units or `standard_name`
+   (`latitude`/`longitude`), projected axis metadata
+   (`projection_x_coordinate`, `projection_y_coordinate`, explicit `axis = X`/
+   `Y`, or easting/northing names), and generic `x`/`y` names only when the
+   dataset already has geolocation.
+4. Two-dimensional latitude/longitude coordinate shapes matched against the
+   dataset shape, preferring the spatial pair for the rank, followed by an
+   unambiguous one-dimensional coordinate-length fallback.
+
+The resulting spatial pair takes precedence over the leading-time fallback used
+by the table and 2D slice, so a `[band, row, column]` cube opens on its spatial
+grid. If no valid spatial pair is found, a leading time axis pins time and
+displays the next two dimensions as before; otherwise the leading two axes are
+used. The 2D heatmap promotes a single remaining dimension into the row axis.
+These are initial presentation defaults only: manual row/column selections
+override them, no data or coordinate values are transformed, and statistics are
+unaffected. Main implementations: `File::spatial_axes` and
+`discover_spatial_axes` in `crates/data-source/src/geolocation.rs`,
+`TableSlice::with_default_axes` and `TableSlice::for_heatmap_with_axes` in
+`crates/h5jive/src/core/model.rs`, and `App::refresh_selected_view` in
+`crates/h5jive/src/app/inspector/jobs.rs`.
+
 ## Sampling and aggregation
 
 ### Gridded mosaic
@@ -908,7 +939,7 @@ RGB display first reads physical channel values, including ENVI/EnMAP per-band
 gain and offset calibration. The stretch and display transfer are separate
 steps, and neither changes the source arrays or derived statistics.
 
-`viewer.spectral.stretch` selects the stretch. `auto` (the default) checks the
+`viewer.rgb.stretch` selects the stretch. `auto` (the default) checks the
 source dataset metadata for a surface-reflectance declaration: `units`
 containing `reflectance` or equal to `1`, `dimensionless`, or `unitless`, or a
 `short_name`, `standard_name`, `long_name`, `data format`, or `title` containing
@@ -921,8 +952,12 @@ maximum contrast but can shift color balance; and `fixed` applies
 `fixed_lower` to `fixed_upper` to all channels.
 
 Percentile stretches use linear-interpolated quantiles over samples valid in
-all three channels (defaults 2% and 98%). The quantile population is a bounded
-whole-dataset overview grid of up to `viewer.spectral.stretch_sample_values`
+all three channels (defaults 2% and 98%). The shared percentile helper uses
+weighted endpoints when an interpolation crosses zero, avoiding overflow
+even between `-f64::MAX` and `f64::MAX`; same-sign endpoints use their finite
+difference. This preserves finite stretch limits and display contrast for
+extreme finite samples. The quantile population is a bounded
+whole-dataset overview grid of up to `viewer.rgb.stretch_sample_values`
 pixels (default 65,536), sampled uniformly across rows and columns. The
 overview samples are cached per dataset version and budget, and the resulting
 limits are reused across zoom levels and 2D, map, globe, and 3D RGB views so
@@ -939,7 +974,7 @@ an equal-range stretch, values map to the midpoint; finite extreme values are
 scaled without overflow. Stretched values are clamped to `0` to `1` before
 display transfer.
 
-`viewer.spectral.transfer` selects the display transfer. `srgb` (the default)
+`viewer.rgb.transfer` selects the display transfer. `srgb` (the default)
 applies the exact IEC 61966-2-1 sRGB encoding: `12.92 * x` for
 `x <= 0.0031308`, otherwise `1.055 * x^(1/2.4) - 0.055`. This is appropriate
 for linear surface reflectance and linear radiance once stretched to `0` to
@@ -956,7 +991,7 @@ display transform; atmospheric and solar effects remain in the data, and true
 surface color requires an atmospheric-correction product.
 
 Missing pixels in 2D RGB images are transparent by default.
-`viewer.spectral.show_missing` (default `false`) can show them in the active
+`viewer.rgb.show_missing` (default `false`) can show them in the active
 data fill color; there is no missing-pixel checkbox in the 2D figure. This also
 applies to 2D figure exports. Missing-pixel visibility participates in raster cache identity
 and does not change channel stretches or validity masks. Map and globe RGB views
@@ -982,7 +1017,7 @@ the whole 2D figure panel, including margins around an aspect-fitted RGB image.
 The World map and Globe place the button in the same right-hand control rail
 outside the figure, reserving its slot above navigation and the legend, and
 clamp the bubble to the figure bounds. The bubble starts off and uses a
-translucent panel background configured by `viewer.spectral.spectrum_opacity`
+translucent panel background configured by `viewer.spectrum.opacity`
 (default `0.96`) that is drawn in the bubble's own draw list above the 2D
 heatmap child; controls and plot marks remain opaque, and the plot background
 stays transparent so the translucent surface shows through. The spectrum plot
@@ -1032,7 +1067,7 @@ the highlighted index rectangle is the actual sampled region. Row/column ranges
 use zero-based indices and exclusive upper bounds. Geographic picking scans
 native pixel centers in bounded tiles, using the current map or orthographic
 globe projection. Pixel chooses the nearest visible native center within
-`viewer.spectral.spectrum_pick_radius` (default `12 px`). Area includes exactly
+`viewer.spectrum.pick_radius` (default `12 px`). Area includes exactly
 the native centers projected into the screen rectangle; cells on the back of
 the globe are excluded. This is a pixel-center mean, not a physical-area-weighted
 mean. Display overview samples and aggregated cells never become spectrum
@@ -1044,13 +1079,13 @@ band-varying coordinates are rejected. L1B RPC spectrum geolocation is not
 implemented; use the detector's spatial image instead.
 
 Reads run on demand through cancellable shared background jobs. Requests are
-limited by `viewer.spectral.spectrum_max_cells` (default 1,000,000 selected
-native spatial pixels) and `spectrum_max_bands` (default 8,192 per source), with
+limited by `viewer.spectrum.max_cells` (default 1,000,000 selected
+native spatial pixels) and `viewer.spectrum.max_bands` (default 8,192 per source), with
 compiled ceilings of 4,000,000 and 65,536. Large selections are rejected rather
 than subsampled. Geographic center searches can visit the whole source grid;
 the selected-pixel limit bounds the retained selection, not the search cost.
 Contiguous reads contain at most 16,384 values. Initial bubble dimensions are
-`spectrum_width = 480 px` and `spectrum_height = 340 px`; drag its header or
+`viewer.spectrum.width = 480 px` and `viewer.spectrum.height = 340 px`; drag its header or
 lower-right handle to change its placement or size within the 2D figure panel
 or geographic figure bounds. Source, version, and view changes invalidate cached
 spectra. Loading, cancellation, and errors use the shared notice stack.
@@ -1095,8 +1130,8 @@ sibling cube when the band is absent from the anchor cube. Cubes with
 incompatible spatial grids stay separate and keep their own single-source
 entries.
 
-Settings live at product level under `viewer.spectral`, not under a specific
-view. Each enabled entry in `viewer.spectral.rgb_presets` defines one named RGB
+Settings live at product level under `viewer.rgb` and `viewer.spectrum`, not under a specific
+view. Each enabled entry in `viewer.rgb.presets` defines one named RGB
 composite by its red, green, and blue target wavelengths. The bundled defaults
 are:
 
@@ -1123,16 +1158,16 @@ Add or override presets in `settings/user/overrides.dip`; no Rust change is
 needed. An empty `label` uses the DIPL map key. For example:
 
 ```dipl
-viewer.spectral.rgb_presets[red_edge]
+viewer.rgb.presets[red_edge]
   label = "Red Edge"
   red_wavelength = 842 nm
   green_wavelength = 705 nm
   blue_wavelength = 665 nm
 
-viewer.spectral.rgb_presets[agriculture].enabled = false
+viewer.rgb.presets[agriculture].enabled = false
 ```
 
-The remaining `viewer.spectral` settings control discovery and RGB display:
+The remaining `viewer.rgb` settings control discovery and RGB display:
 `enabled` (default `true`), `wavelength_tolerance` (30 nm), `stretch` (`auto`;
 also `shared_percentile`, `per_channel_percentile`, and `fixed`),
 `lower_percentile` (2%), `upper_percentile` (98%), `stretch_sample_values`
@@ -1142,9 +1177,9 @@ when `transfer = gamma`), and `show_missing` (default `false`, initial
 missing-pixel visibility for RGB image, map, and globe views). Wavelengths and
 tolerance use nm; `gamma` is limited to 0.1-5.0. Automatic entries are not
 created when `enabled` is false. The stretch and transfer are implemented in
-`crates/h5jive/src/core/model.rs`, `crates/h5jive/src/core/spectral.rs`, and
+`crates/h5jive/src/core/model.rs`, `crates/h5jive/src/core/rgb.rs`, and
 `crates/h5jive/src/rendering/rgb.rs`; `attributes_declare_reflectance` in
-`core/spectral.rs` performs the automatic metadata check.
+`core/rgb.rs` performs the automatic metadata check.
 
 ### On-demand evaluation versus materialization
 
@@ -1190,7 +1225,7 @@ a repeated-read bottleneck.
   equal blank panel margins remain on the unconstrained axis when the panel and
   image aspect ratios differ.
 - RGB display stretches are presentation choices. Percentile limits use a
-  bounded whole-dataset overview sample (`viewer.spectral.stretch_sample_values`)
+  bounded whole-dataset overview sample (`viewer.rgb.stretch_sample_values`)
   and stay fixed across zoom and region changes for the same dataset version
   and display settings; they change with percentiles, transfer, gamma, the
   active data color profile, or dataset contents, and the overview quantiles
@@ -1198,9 +1233,9 @@ a repeated-read bottleneck.
   scientific values.
 - The registry is a compiled set of built-in handlers. Dynamic plugins or user
   expressions are out of scope. Main implementation:
-  `crates/data-source/src/derived/`, `crates/h5jive/src/core/spectral.rs`,
+  `crates/data-source/src/derived/`, `crates/h5jive/src/core/rgb.rs`,
   `crates/h5jive/src/rendering/rgb.rs`,
-  `crates/h5jive/src/app/inspector/views/spectral.rs`,
+  `crates/h5jive/src/app/inspector/views/rgb.rs`,
   `crates/h5jive/src/core/geospatial.rs`,
   `crates/h5jive/src/app/inspector/views/spatial3d/mod.rs`, and
   `crates/h5jive/src/rendering/volume.rs`.
@@ -1419,7 +1454,7 @@ masks, and derived statistics are unchanged. Implementation:
   tiles after the overview, and optional bottom-left origin via
   `viewer.views.slice_2d.invert_row_axis`. Scalar fill values start hidden while
   NaN and infinities start visible; RGB images hide all missing pixels by default
-  through `viewer.spectral.show_missing`. For scalar slices, the value buttons
+  through `viewer.rgb.show_missing`. For scalar slices, the value buttons
   change each class independently as a presentation filter. The top-right badge expands on hover
   to choose **Adaptive** (default) or **Fixed** resolution. Adaptive keeps the
   overview and zoom-tile behavior under `max_cells`.
@@ -1459,7 +1494,7 @@ masks, and derived statistics are unchanged. Implementation:
   the globe also dims colors with depth. Scalar fill values start hidden in both
   map and globe views while NaN and infinities start visible. RGB maps and globes
   hide all special-value classes by default through
-  `viewer.spectral.show_missing`; the value buttons
+  `viewer.rgb.show_missing`; the value buttons
   change each class independently. There is no single-color override.
   This presentation change does not affect samples or derived statistics.
   Color mapping is shared in `app/inspector/views/geospatial.rs`.
@@ -1579,6 +1614,9 @@ logarithmic spacing affect presentation only; they do not change source
 samples, masks, or derived statistics. Statistics collection and caching are
 shared in `app/inspector/jobs.rs` and `app/view_state.rs`; whole-dataset
 percentiles and quartiles are computed in `crates/data-source/src/statistics.rs`;
+its shared linear interpolation also keeps statistics percentiles finite when
+the sampled finite endpoints span the full `f64` range. The sample population
+and validity rules remain those described for each view;
 colorbar rendering is in `app/inspector/views/colorbar.rs`. Constant range
 normalization and midpoint color mapping are shared in `core/data_toolkit.rs`,
 with heatmap scale normalization in `app/shell/ui/plot.rs` and volume scaling
@@ -1621,16 +1659,17 @@ timing, notices, and file publication in `app/export.rs`.
 
 | Method | Main implementation |
 | --- | --- |
+| Initial table and 2D spatial-axis discovery | `crates/data-source/src/geolocation.rs`, `crates/h5jive/src/core/model.rs`, `crates/h5jive/src/app/inspector/jobs.rs` |
 | Gridded-mosaic sampling and aggregation | `crates/data-source/src/subset/mosaic.rs` |
 | Subset geolocation and coordinate selection | `crates/data-source/src/subset/mod.rs` |
 | Projected CRS parsing and geolocation | `crates/data-source/src/crs.rs`, `crates/data-source/src/geolocation.rs` |
 | Subset-export provenance metadata | `crates/data-source/src/subset/provenance.rs` |
 | Statistics and sampled approximations | `crates/data-source/src/statistics.rs` |
-| Map footprint and reduced-detail aggregation | `crates/h5jive/src/core/geospatial.rs`, `crates/h5jive/src/app/inspector/views/world_map/data.rs` |
+| Map footprint and reduced-detail aggregation | `crates/h5jive/src/core/geospatial.rs`, `crates/h5jive/src/app/inspector/views/world_map/mod.rs` |
 | Paired virtual geographic coordinate reads | `crates/data-source/src/raster/catalog.rs`, `crates/data-source/src/file.rs`, `crates/data-source/src/backends/envi/mod.rs`, `crates/data-source/src/backends/geotiff/mod.rs`, `crates/data-source/src/products/enmap/mod.rs` |
 | Virtual derived recipes, plans, and on-demand reads | `crates/data-source/src/derived/mod.rs` |
 | Spectral wavelength discovery and preset matching | `crates/data-source/src/derived/spectral.rs` |
-| Virtual RGB channel reads, stretch, and 2D view (including resolution bubble, plot styling, centered aspect fitting, right-side zoom controls with full-extent clamping, and coalesced navigation loading) | `crates/h5jive/src/core/spectral.rs`, `crates/h5jive/src/rendering/rgb.rs`, `crates/h5jive/src/app/background_job.rs`, `crates/h5jive/src/app/inspector/views/spectral.rs`, `crates/h5jive/src/app/inspector/views/slice2d/mod.rs`, `crates/h5jive/src/app/inspector/views/slice2d/layout.rs` |
+| Virtual RGB channel reads, stretch, and 2D view (including resolution bubble, plot styling, centered aspect fitting, right-side zoom controls with full-extent clamping, and coalesced navigation loading) | `crates/h5jive/src/core/rgb.rs`, `crates/h5jive/src/rendering/rgb.rs`, `crates/h5jive/src/app/background_job.rs`, `crates/h5jive/src/app/inspector/views/rgb.rs`, `crates/h5jive/src/app/inspector/views/slice2d/mod.rs`, `crates/h5jive/src/app/inspector/views/slice2d/layout.rs` |
 | Automatic spectral grouping and cross-cube product recipes | `crates/data-source/src/derived/spectral.rs`, `crates/data-source/src/derived/mod.rs` |
 | RGB view availability and 1D/3D fallback | `crates/h5jive/src/app/settings.rs`, `crates/h5jive/src/app/inspector/jobs.rs`, `crates/h5jive/src/app/shell/layout.rs` |
 | Internal planar RGB volume kernel (not exposed in 3D projection) | `crates/h5jive/src/core/model.rs`, `crates/h5jive/src/rendering/volume.rs`, `crates/h5jive/src/app/volume_raycast.rs`, `crates/h5jive/src/app/inspector/views/spatial3d/tests.rs` |

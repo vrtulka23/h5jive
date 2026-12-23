@@ -59,9 +59,14 @@ schemas[]
   file = "schemas/rgb_preset.dip"
 
 schemas[]
-  name = "spectral_settings"
+  name = "rgb_settings"
 
-  file = "schemas/spectral.dip"
+  file = "schemas/rgb.dip"
+
+schemas[]
+  name = "spectrum_settings"
+
+  file = "schemas/spectrum.dip"
 
 schemas[]
   name = "data_view_settings"
@@ -129,9 +134,14 @@ sources[]
   filepath = "viewers/data.dip"
 
 sources[]
-  name = "viewer_spectral"
+  name = "viewer_rgb"
 
-  filepath = "spectral.dip"
+  filepath = "rgb.dip"
+
+sources[]
+  name = "viewer_spectrum"
+
+  filepath = "spectrum.dip"
 
 sources[]
   name = "viewer_slice_2d"
