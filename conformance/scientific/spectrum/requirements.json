@@ -48,6 +48,7 @@
       "implementation": [
         "crates/h5jive/src/core/spectrum.rs",
         "crates/h5jive/src/app/inspector/views/slice2d/mod.rs",
+        "crates/h5jive/src/app/inspector/views/plot2d.rs",
         "crates/h5jive/src/app/inspector/views/world_map/mod.rs",
         "crates/h5jive/src/app/inspector/views/globe/mod.rs"
       ],

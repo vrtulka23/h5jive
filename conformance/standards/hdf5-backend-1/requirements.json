@@ -129,6 +129,7 @@
       "source": "https://support.hdfgroup.org/documentation/hdf5/latest/_f_m_t3.html#subsubsec_fmt3_dataobject_hdr_msg_dtmessage",
       "implementation": [
         "crates/data-source/src/dataset_operations.rs",
+        "crates/data-source/src/traversal.rs",
         "crates/data-source/src/backends/hdf5/values.rs",
         "crates/data-source/src/lib.rs",
         "crates/data-source/src/file_operations.rs",

@@ -1,0 +1,31 @@
+?descr "Scientific selection for a scalar 2D slice."
+row_axis int = 0
+  ?descr "Dataset dimension shown as rows."
+  !condition ({.} >= 0)
+
+column_axis int = 1
+  ?descr "Dataset dimension shown as columns; must differ from row_axis."
+  !condition ({.} >= 0 && {.} != {.row_axis})
+
+pinned int[:] = []
+  ?descr "One pinned index for every dataset dimension, including displayed axes."
+  !condition (~has_negative({.}))
+
+encoding str = "physical"
+  ?descr "Numeric value encoding used for packed datasets."
+  !options ["stored", "physical"]
+  !labels ["Stored values", "Physical values"]
+
+grid int[:] = []
+  ?descr "Explicit [rows, columns] sampling grid. Must contain two positive entries."
+  !condition (~has_negative({.}))
+
+range_scan str = "auto"
+  ?descr "How automatic data limits are scanned: auto chooses full-plane or overview using the runtime bounded-work budget, full_plane scans every cell, overview uses the sampled grid."
+  !options ["auto", "full_plane", "overview"]
+
+viewport : figure_viewport
+
+range : figure_range
+
+visibility : figure_visibility

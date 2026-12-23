@@ -6,6 +6,14 @@ use std::sync::Arc;
 
 type CachedRead<T> = Arc<Result<T, String>>;
 
+pub(in crate::app) const TABLE_REGION_ROWS: usize = 128;
+
+pub(in crate::app) fn table_block_range(block: usize, rows: usize) -> (usize, usize) {
+    let start = block.saturating_mul(TABLE_REGION_ROWS).min(rows);
+    let end = start.saturating_add(TABLE_REGION_ROWS).min(rows);
+    (start, end)
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct TextReadKey {
     version: DatasetVersion,
@@ -29,6 +37,8 @@ struct CoordinateReadKey {
 pub(in crate::app) struct TableReads {
     region_job: BackgroundJob<RegionKey, Region>,
     cancelled_regions: Vec<RegionKey>,
+    protected_regions: Vec<RegionKey>,
+    last_visible_row_start: Option<usize>,
     text_job: BackgroundJob<TextReadKey, Vec<String>>,
     text_cache: Option<(TextReadKey, CachedRead<Vec<String>>)>,
     coordinate_job: BackgroundJob<CoordinateReadKey, Vec<Option<String>>>,
@@ -58,7 +68,19 @@ impl TableReads {
         self.coordinate_job.reset();
         self.text_cache = None;
         self.cancelled_regions.clear();
+        self.protected_regions.clear();
+        self.last_visible_row_start = None;
         self.cancelled_coordinates.clear();
+    }
+
+    pub(in crate::app) fn scroll_direction(&mut self, row_start: usize) -> i8 {
+        let direction = match self.last_visible_row_start {
+            Some(previous) if row_start > previous => 1,
+            Some(previous) if row_start < previous => -1,
+            _ => 0,
+        };
+        self.last_visible_row_start = Some(row_start);
+        direction
     }
 }
 
@@ -83,8 +105,25 @@ impl App {
                     format!("Could not read table data: {error}"),
                 );
             }
+            if let Some(index) = self
+                .pane
+                .region_cache
+                .iter()
+                .position(|(cached, _)| cached == &key)
+            {
+                self.pane.region_cache.remove(index);
+            }
+            let protected = self.pane.table_reads.protected_regions.clone();
             while self.pane.region_cache.len() >= self.settings.region_cache_entries {
-                self.pane.region_cache.remove(0);
+                let Some(index) = self
+                    .pane
+                    .region_cache
+                    .iter()
+                    .position(|(cached, _)| !protected.contains(cached))
+                else {
+                    break;
+                };
+                self.pane.region_cache.remove(index);
             }
             self.pane.region_cache.push((key, Arc::new(result)));
         }
@@ -139,41 +178,62 @@ impl App {
 
     /// Cache misses schedule work and leave the frame free to draw other controls.
     pub(crate) fn cached_region(&mut self, key: &RegionKey) -> Option<CachedRead<Region>> {
-        if let Some((_, value)) = self
+        if let Some(value) = self.touch_cached_region(key) {
+            return Some(value);
+        }
+        let _ = self.start_region_read(key);
+        None
+    }
+
+    pub(in crate::app) fn prefetch_region(&mut self, key: &RegionKey) -> bool {
+        self.touch_cached_region(key).is_some() || self.start_region_read(key)
+    }
+
+    pub(in crate::app) fn protect_table_regions(&mut self, keys: Vec<RegionKey>) {
+        self.pane.table_reads.protected_regions = keys;
+    }
+
+    fn touch_cached_region(&mut self, key: &RegionKey) -> Option<CachedRead<Region>> {
+        let index = self
             .pane
             .region_cache
             .iter()
-            .find(|(cached, _)| cached == key)
+            .position(|(cached, _)| cached == key)?;
+        let entry = self.pane.region_cache.remove(index);
+        let value = Arc::clone(&entry.1);
+        self.pane.region_cache.push(entry);
+        Some(value)
+    }
+
+    fn start_region_read(&mut self, key: &RegionKey) -> bool {
+        if self.file_mutation_busy()
+            || self.pane.table_reads.region_job.is_busy()
+            || self.pane.table_reads.cancelled_regions.contains(key)
         {
-            return Some(Arc::clone(value));
+            return false;
         }
-        if !self.file_mutation_busy()
-            && !self.pane.table_reads.region_job.is_busy()
-            && !self.pane.table_reads.cancelled_regions.contains(key)
-        {
-            let path = self.session.file_paths[key.file].clone();
-            let request = key.clone();
-            self.pane
-                .table_reads
-                .region_job
-                .start(key.clone(), move |cancelled| {
-                    if cancelled() {
-                        return Err("Table read cancelled".into());
-                    }
-                    let file = open_dataset_reader(&path)?;
-                    if cancelled() {
-                        return Err("Table read cancelled".into());
-                    }
-                    file.masked_region_with_encoding(
-                        &request.path,
-                        &request.start,
-                        &request.count,
-                        request.version.encoding,
-                    )
-                    .map_err(|error| error.to_string())
-                });
-        }
-        None
+        let path = self.session.file_paths[key.file].clone();
+        let request = key.clone();
+        self.pane
+            .table_reads
+            .region_job
+            .start(key.clone(), move |cancelled| {
+                if cancelled() {
+                    return Err("Table read cancelled".into());
+                }
+                let file = open_dataset_reader(&path)?;
+                if cancelled() {
+                    return Err("Table read cancelled".into());
+                }
+                file.masked_region_with_encoding(
+                    &request.path,
+                    &request.start,
+                    &request.count,
+                    request.version.encoding,
+                )
+                .map_err(|error| error.to_string())
+            });
+        true
     }
 
     pub(in crate::app) fn cached_text_values(
@@ -421,6 +481,92 @@ mod tests {
             start: if scalar { vec![] } else { vec![0] },
             count: if scalar { vec![] } else { vec![2] },
         }
+    }
+
+    fn region_slice_key(app: &App, path: &str, start: usize, count: usize) -> RegionKey {
+        RegionKey {
+            version: app.dataset_version(0),
+            file: 0,
+            path: path.into(),
+            start: vec![start],
+            count: vec![count],
+        }
+    }
+
+    #[test]
+    fn small_row_movements_reuse_the_same_row_block_key() {
+        let slice = crate::core::TableSlice {
+            row_axis: Some(0),
+            column_axis: 1,
+            pinned: vec![0, 0],
+        };
+        let shape = [1024, 3];
+        let key_for = |row_start: usize| {
+            let block = row_start / TABLE_REGION_ROWS;
+            let (block_start, block_end) = table_block_range(block, shape[0]);
+            let (start, count) = slice.region(&shape, block_start, block_end, 0, 3);
+            RegionKey {
+                version: DatasetVersion::default(),
+                file: 0,
+                path: "/values".into(),
+                start,
+                count,
+            }
+        };
+        assert_eq!(key_for(10), key_for(24));
+        assert_ne!(key_for(10), key_for(128));
+        assert_eq!(table_block_range(7, 1024), (896, 1024));
+        assert_eq!(table_block_range(8, 1024), (1024, 1024));
+    }
+
+    #[test]
+    fn scroll_direction_tracks_visible_row_movement() {
+        let mut reads = TableReads::default();
+        assert_eq!(reads.scroll_direction(10), 0);
+        assert_eq!(reads.scroll_direction(10), 0);
+        assert_eq!(reads.scroll_direction(12), 1);
+        assert_eq!(reads.scroll_direction(8), -1);
+    }
+
+    #[test]
+    fn touching_a_cached_region_moves_it_to_the_back_of_the_cache() {
+        let fixture = Fixture::new();
+        let mut app = fixture.app();
+        app.settings.region_cache_entries = 2;
+        let first = region_slice_key(&app, "/packed", 0, 1);
+        let second = region_slice_key(&app, "/packed", 1, 1);
+        let third = region_slice_key(&app, "/packed", 0, 2);
+        for key in [&first, &second] {
+            assert!(app.cached_region(key).is_none());
+            finish_reads(&mut app);
+            assert!(app.cached_region(key).is_some());
+        }
+        assert!(app.cached_region(&first).is_some());
+        assert!(app.cached_region(&third).is_none());
+        finish_reads(&mut app);
+        assert!(app.cached_region(&first).is_some());
+        assert!(app.cached_region(&second).is_none());
+        assert_eq!(app.session.notices.iter().count(), 0);
+    }
+
+    #[test]
+    fn protected_visible_blocks_survive_cache_eviction() {
+        let fixture = Fixture::new();
+        let mut app = fixture.app();
+        app.settings.region_cache_entries = 2;
+        let visible = region_slice_key(&app, "/packed", 0, 1);
+        let older = region_slice_key(&app, "/packed", 1, 1);
+        let incoming = region_slice_key(&app, "/packed", 0, 2);
+        for key in [&visible, &older] {
+            assert!(app.cached_region(key).is_none());
+            finish_reads(&mut app);
+            assert!(app.cached_region(key).is_some());
+        }
+        app.protect_table_regions(vec![visible.clone()]);
+        assert!(app.cached_region(&incoming).is_none());
+        finish_reads(&mut app);
+        assert!(app.cached_region(&visible).is_some());
+        assert!(app.cached_region(&older).is_none());
     }
 
     #[test]

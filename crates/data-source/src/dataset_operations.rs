@@ -168,28 +168,34 @@ pub fn execute_dataset_operation(request: &DatasetOperationRequest) -> Result<St
             .create(name),
     }
     .map_err(|e| e.to_string())?;
-    tiles(&output_shape, request.chunk_elements, |offset, count| {
-        let input = selection(&ranges, offset, count, true);
-        let output = selection(&ranges, offset, count, false);
-        if request.operation == DatasetOperation::Slice {
-            copy_slice(&left, &target, &left_type, input, output)
-        } else {
-            calculate(
-                &left,
-                right.as_ref().unwrap(),
-                &target,
-                &left_type,
-                right_type.as_ref().unwrap(),
-                result_type,
-                request.operation,
-                left_fill,
-                right_fill,
-                input,
-                output,
-                count,
-            )
-        }
-    })?;
+    crate::traversal::for_each_tile(
+        &output_shape,
+        request.chunk_elements,
+        "Dataset element count overflow",
+        |offset, count| {
+            let input = selection(&ranges, offset, count, true);
+            let output = selection(&ranges, offset, count, false);
+            let result = if request.operation == DatasetOperation::Slice {
+                copy_slice(&left, &target, &left_type, input, output)
+            } else {
+                calculate(
+                    &left,
+                    right.as_ref().unwrap(),
+                    &target,
+                    &left_type,
+                    right_type.as_ref().unwrap(),
+                    result_type,
+                    request.operation,
+                    left_fill,
+                    right_fill,
+                    input,
+                    output,
+                    count,
+                )
+            };
+            result.map(|()| true)
+        },
+    )?;
     stage.flush().map_err(|e| e.to_string())?;
     drop(target);
     drop(group);
@@ -314,40 +320,6 @@ fn selection(ranges: &[AxisRange], offset: &[usize], count: &[usize], input: boo
         })
         .collect::<Vec<_>>();
     Hyperslab::new(dimensions)
-}
-
-fn tiles(
-    shape: &[usize],
-    max_elements: usize,
-    mut visit: impl FnMut(&[usize], &[usize]) -> Result<(), String>,
-) -> Result<(), String> {
-    let mut capacity = max_elements.max(1);
-    let mut tile = vec![1; shape.len()];
-    for axis in (0..shape.len()).rev() {
-        tile[axis] = shape[axis].min(capacity.max(1));
-        capacity = (capacity / tile[axis]).max(1);
-    }
-    let mut offset = vec![0; shape.len()];
-    loop {
-        let count = offset
-            .iter()
-            .enumerate()
-            .map(|(i, &start)| tile[i].min(shape[i] - start))
-            .collect::<Vec<_>>();
-        visit(&offset, &count)?;
-        let mut axis = shape.len();
-        loop {
-            if axis == 0 {
-                return Ok(());
-            }
-            axis -= 1;
-            offset[axis] += tile[axis];
-            if offset[axis] < shape[axis] {
-                break;
-            }
-            offset[axis] = 0;
-        }
-    }
 }
 
 fn read_integer(

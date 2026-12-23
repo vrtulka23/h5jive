@@ -1,0 +1,50 @@
+?descr "Resolved continuous and special-value data colors. The CIELAB separation contract is validated before rendering."
+colormap str = "viridis"
+  ?descr "Concrete continuous data colormap."
+  !options ["viridis", "plasma", "cividis", "rdbu", "spectral", "greys"]
+  !labels ["Viridis", "Plasma", "Cividis (colorblind-safe)", "RdBu (diverging)", "Spectral", "Greys"]
+  !setup
+
+min_special_chroma float = 30.0
+  ?descr "Minimum CIELAB chroma required for special-value colors."
+  !condition ({.} >= 20 && {.} <= 100)
+
+nan str = "#FF00D4"
+  ?descr "NaN data color."
+  !format "#[0-9A-Fa-f]{6}"
+
+positive_inf str = "#FF9800"
+  ?descr "Positive-infinity data color."
+  !format "#[0-9A-Fa-f]{6}"
+
+negative_inf str = "#125BFF"
+  ?descr "Negative-infinity data color."
+  !format "#[0-9A-Fa-f]{6}"
+
+fill str = "#FFB3A1"
+  ?descr "Dataset fill-value color."
+  !format "#[0-9A-Fa-f]{6}"
+
+series_1 str = "#1F77B4"
+  ?descr "Categorical data series color 1."
+  !format "#[0-9A-Fa-f]{6}"
+
+series_2 str = "#FF7F0E"
+  ?descr "Categorical data series color 2."
+  !format "#[0-9A-Fa-f]{6}"
+
+series_3 str = "#2CA02C"
+  ?descr "Categorical data series color 3."
+  !format "#[0-9A-Fa-f]{6}"
+
+series_4 str = "#D62728"
+  ?descr "Categorical data series color 4."
+  !format "#[0-9A-Fa-f]{6}"
+
+series_5 str = "#9467BD"
+  ?descr "Categorical data series color 5."
+  !format "#[0-9A-Fa-f]{6}"
+
+series_6 str = "#17BECF"
+  ?descr "Categorical data series color 6."
+  !format "#[0-9A-Fa-f]{6}"

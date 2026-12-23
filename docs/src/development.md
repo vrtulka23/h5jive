@@ -272,6 +272,9 @@ native tile jobs as well as overviews and refinements.
 regions, numeric and textual scalars, text tables, coordinate values, and
 native voxel hover values. Each pane admits one read per category at a time;
 frames request missing keys and poll results without reading dataset values.
+Table region keys cover aligned 128-row blocks instead of exact visible ranges;
+recently used entries are touched as LRU, visible blocks are protected from
+eviction, and one adjacent block in the scroll direction is prefetched.
 The jobs participate in shared loading notices, cancellation, redraw scheduling,
 and mutation invalidation, including the inactive pane. Cancellation retains
 completed caches and suppresses retries for the cancelled requests until an

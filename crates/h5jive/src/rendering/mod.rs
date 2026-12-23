@@ -2,6 +2,7 @@
 
 pub(crate) mod earth;
 pub(crate) mod figure;
+pub(crate) mod layout;
 pub(crate) mod rgb;
 pub(crate) mod textures;
 pub(crate) mod volume;

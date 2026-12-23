@@ -23,10 +23,12 @@
       "status": "implemented",
       "implementation": [
         "crates/data-source/src/numeric.rs",
-        "crates/data-source/src/statistics.rs"
+        "crates/data-source/src/statistics.rs",
+        "crates/data-source/src/traversal.rs"
       ],
       "checks": [
-        "numeric-validity"
+        "numeric-validity",
+        "bounded-traversal"
       ]
     },
     {
@@ -37,6 +39,7 @@
       "implementation": [
         "crates/data-source/src/lib.rs",
         "crates/data-source/src/statistics.rs",
+        "crates/data-source/src/traversal.rs",
         "crates/h5jive/src/app/inspector/table_reads.rs"
       ],
       "checks": [
@@ -65,7 +68,8 @@
       "implementation": [
         "crates/data-source/src/lib.rs",
         "crates/data-source/src/statistics.rs",
-        "crates/data-source/src/numeric/integer.rs"
+        "crates/data-source/src/numeric/integer.rs",
+        "crates/data-source/src/traversal.rs"
       ],
       "checks": [
         "integer-mask"
@@ -80,10 +84,12 @@
         "crates/data-source/src/subset/mod.rs",
         "crates/data-source/src/subset/native.rs",
         "crates/data-source/src/subset/series.rs",
-        "crates/data-source/src/subset/mosaic.rs"
+        "crates/data-source/src/subset/mosaic.rs",
+        "crates/data-source/src/axis_edges.rs"
       ],
       "checks": [
-        "physical-exports"
+        "physical-exports",
+        "axis-cell-edges"
       ]
     },
     {
@@ -94,7 +100,8 @@
       "implementation": [
         "crates/data-source/src/numeric.rs",
         "crates/data-source/src/lib.rs",
-        "crates/data-source/src/statistics.rs"
+        "crates/data-source/src/statistics.rs",
+        "crates/data-source/src/traversal.rs"
       ],
       "checks": [
         "default-fill",
@@ -122,10 +129,12 @@
       "implementation": [
         "crates/data-source/src/statistics.rs",
         "crates/h5jive/src/core/rgb.rs",
+        "crates/h5jive/src/core/value_comparison.rs",
         "crates/h5jive/src/plugins/value_comparison.rs"
       ],
       "checks": [
-        "finite-percentiles"
+        "finite-percentiles",
+        "finite-comparison-percentiles"
       ]
     }
   ],
@@ -345,6 +354,75 @@
       ],
       "test_files": [
         "crates/data-source/src/statistics.rs"
+      ]
+    },
+    {
+      "id": "bounded-traversal",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--lib",
+        "traversal::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "traversal::tests::balanced_tiles_handle_scalar_zero_and_overflow",
+        "traversal::tests::balanced_tiles_preserve_row_major_order_and_boundaries",
+        "traversal::tests::balanced_tiles_stop_early_when_requested",
+        "traversal::tests::row_chunks_call_row_boundaries_for_zero_width_rows",
+        "traversal::tests::row_chunks_preserve_order_chunk_boundaries_and_row_callbacks",
+        "traversal::tests::row_chunks_reject_prefix_overflow_and_propagate_cancellation"
+      ],
+      "test_files": [
+        "crates/data-source/src/traversal.rs"
+      ]
+    },
+    {
+      "id": "axis-cell-edges",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--lib",
+        "axis_edges::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "axis_edges::tests::axis_edge_endpoints_preserve_half_spacing_precision",
+        "axis_edges::tests::axis_edges_reject_duplicates_nonmonotonic_and_nonfinite_centers",
+        "axis_edges::tests::descending_axes_keep_monotonic_direction_and_edges",
+        "axis_edges::tests::latitude_edges_must_stay_within_the_polar_bounds",
+        "axis_edges::tests::longitude_edges_unwrap_the_dateline_before_extrapolating"
+      ],
+      "test_files": [
+        "crates/data-source/src/axis_edges.rs"
+      ]
+    },
+    {
+      "id": "finite-comparison-percentiles",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::value_comparison::tests::comparison_quantiles_and_symmetric_difference_range_are_stable",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::value_comparison::tests::comparison_quantiles_and_symmetric_difference_range_are_stable"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/value_comparison.rs"
       ]
     }
   ]

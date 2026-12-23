@@ -1,0 +1,6 @@
+?descr "Resolved figure appearance: GUI chrome, data colors, and labels."
+gui : figure_gui_colors
+
+data : figure_data_colors
+
+labels : figure_labels

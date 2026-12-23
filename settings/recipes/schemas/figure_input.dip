@@ -1,0 +1,6 @@
+?descr "One recipe input file and dataset object."
+path str
+  ?descr "Filesystem path relative to the recipe directory, or an absolute path."
+
+dataset str
+  ?descr "Dataset object path beginning with /."

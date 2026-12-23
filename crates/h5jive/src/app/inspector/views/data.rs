@@ -1,3 +1,4 @@
+use super::super::table_reads::{table_block_range, TABLE_REGION_ROWS};
 use super::super::view_state::UpdateStatus;
 use super::super::*;
 
@@ -752,44 +753,64 @@ impl App {
                 .collect();
             let first_column = visible.first().copied().unwrap_or(0) + column_start;
             let last_column = visible.last().copied().unwrap_or(0) + column_start + 1;
-            let mut clipper = ListClipper::new(rows).begin(ui);
+            let version = self.dataset_version(selection.file);
+            let palette = self.settings.palette.clone();
+            let decimals = self.settings.display_decimals;
+            let block_key = |block: usize| {
+                let (block_start, block_end) = table_block_range(block, rows);
+                let (start, count) =
+                    slice.region(shape, block_start, block_end, first_column, last_column);
+                RegionKey {
+                    version,
+                    file: selection.file,
+                    path: selection.path.clone(),
+                    start,
+                    count,
+                }
+            };
+            let mut clipper = ListClipper::new(rows).items_height(row_height).begin(ui);
+            let mut visible_blocks = Vec::new();
+            let mut first_visible_row = None;
+            let mut min_visible_block = None::<usize>;
+            let mut max_visible_block = None::<usize>;
             while clipper.step() {
                 let visible_rows = clipper.display_range();
                 if visible_rows.is_empty() {
                     continue;
                 }
-                let (start, count) = slice.region(
-                    shape,
-                    visible_rows.start,
-                    visible_rows.end,
-                    first_column,
-                    last_column,
-                );
+                first_visible_row.get_or_insert(visible_rows.start);
+                let start_block = visible_rows.start / TABLE_REGION_ROWS;
+                let end_block = (visible_rows.end - 1) / TABLE_REGION_ROWS;
+                min_visible_block =
+                    Some(min_visible_block.map_or(start_block, |block| block.min(start_block)));
+                max_visible_block =
+                    Some(max_visible_block.map_or(end_block, |block| block.max(end_block)));
                 let row_labels = self.coordinate_labels(
                     selection,
                     row_axis,
                     visible_rows.start,
                     visible_rows.end - visible_rows.start,
                 );
-                let key = RegionKey {
-                    version: self.dataset_version(selection.file),
-                    file: selection.file,
-                    path: selection.path.clone(),
-                    start,
-                    count,
-                };
-                let palette = self.settings.palette.clone();
-                let decimals = self.settings.display_decimals;
-                let region = self.cached_region(&key);
+                let blocks = (start_block..=end_block)
+                    .map(|block| {
+                        let key = block_key(block);
+                        if !visible_blocks.contains(&key) {
+                            visible_blocks.push(key.clone());
+                        }
+                        let region = self.cached_region(&key);
+                        (key, region)
+                    })
+                    .collect::<Vec<_>>();
                 for (offset, row) in visible_rows.enumerate() {
                     ui.table_next_row_with_flags(TableRowFlags::NONE, row_height);
                     ui.table_next_column();
                     ui.align_text_to_frame_padding();
                     ui.text(&row_labels[offset]);
+                    let (key, region) = &blocks[row / TABLE_REGION_ROWS - start_block];
                     for column in 0..page_columns {
                         if ui.table_set_column_index(column + 1) {
                             let actual_column = column_start + column;
-                            match region.as_deref() {
+                            match region.as_ref().map(|value| value.as_ref()) {
                                 Some(Ok(region)) => {
                                     let index = slice.region_offset(
                                         &region.shape,
@@ -823,6 +844,20 @@ impl App {
                             }
                         }
                     }
+                }
+            }
+            self.protect_table_regions(visible_blocks);
+            if let (Some(first_row), Some(min_block), Some(max_block)) =
+                (first_visible_row, min_visible_block, max_visible_block)
+            {
+                let direction = self.pane.table_reads.scroll_direction(first_row);
+                let prefetch_block = match direction {
+                    -1 if min_block > 0 => Some(min_block - 1),
+                    1 if table_block_range(max_block + 1, rows).0 < rows => Some(max_block + 1),
+                    _ => None,
+                };
+                if let Some(block) = prefetch_block {
+                    self.prefetch_region(&block_key(block));
                 }
             }
         }

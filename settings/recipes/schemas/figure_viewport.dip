@@ -1,0 +1,10 @@
+?descr "Applied native-index viewport and axis orientation."
+limits float[:] = []
+  ?descr "Empty uses the full plane; otherwise xmin, xmax, ymin, ymax in source indexes."
+  !condition (all_finite({.}))
+
+x_inverted bool = false
+  ?descr "Reverse the horizontal axis relative to increasing source indexes."
+
+y_inverted bool = true
+  ?descr "Reverse the vertical axis relative to increasing source indexes."

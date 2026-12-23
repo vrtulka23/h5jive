@@ -25,6 +25,7 @@ mod rgb;
 mod satellite;
 mod spectrum;
 mod subsetting;
+mod value_comparison;
 mod value_visibility;
 mod volume;
 
@@ -45,5 +46,6 @@ pub(crate) use rgb::*;
 pub(crate) use satellite::*;
 pub(crate) use spectrum::*;
 pub(crate) use subsetting::*;
+pub(crate) use value_comparison::*;
 pub(crate) use value_visibility::*;
 pub(crate) use volume::*;

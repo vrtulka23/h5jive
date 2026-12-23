@@ -22,30 +22,17 @@ pub fn rewrite_h5_marker_values<T: H5Type + Copy>(
     if shape.iter().any(|&size| size == 0) {
         return Ok(0);
     }
-    let width = *shape.last().expect("shape is not empty");
-    let prefix = &shape[..shape.len() - 1];
-    let rows = prefix
-        .iter()
-        .try_fold(1usize, |total, &size| total.checked_mul(size))
-        .ok_or_else(|| "Dataset is too large to rewrite".to_owned())?;
     let mut rewritten = 0;
-    for row in 0..rows {
-        let mut position = vec![0; prefix.len()];
-        let mut remaining = row;
-        for axis in (0..prefix.len()).rev() {
-            position[axis] = remaining % prefix[axis];
-            remaining /= prefix[axis];
-        }
-        for offset in (0..width).step_by(FILL_CHUNK) {
-            let length = (width - offset).min(FILL_CHUNK);
-            let mut start = position.clone();
-            start.push(offset);
-            let mut count = vec![1; shape.len()];
-            *count.last_mut().expect("shape is not empty") = length;
+    crate::traversal::for_each_row_chunk(
+        &shape,
+        FILL_CHUNK,
+        "Dataset is too large to rewrite",
+        || Ok(()),
+        |start, count| {
             let selection = Hyperslab::from(
                 start
                     .iter()
-                    .zip(&count)
+                    .zip(count)
                     .map(|(&start, &length)| SliceOrIndex::from(start..start + length))
                     .collect::<Vec<_>>(),
             );
@@ -67,13 +54,14 @@ pub fn rewrite_h5_marker_values<T: H5Type + Copy>(
             }
             if changed {
                 let array =
-                    ArrayD::from_shape_vec(IxDyn(&count), values).map_err(|e| e.to_string())?;
+                    ArrayD::from_shape_vec(IxDyn(count), values).map_err(|e| e.to_string())?;
                 dataset
                     .write_slice(array.view(), selection)
                     .map_err(|e| e.to_string())?;
             }
-        }
-    }
+            Ok(true)
+        },
+    )?;
     Ok(rewritten)
 }
 
@@ -153,32 +141,19 @@ pub fn rewrite_netcdf_marker_values<T: NcTypeDescriptor + Copy>(
         }
         return Ok(0);
     }
-    let width = *shape.last().expect("shape is not empty");
-    let prefix = &shape[..shape.len() - 1];
-    let rows = prefix
-        .iter()
-        .try_fold(1usize, |total, &size| total.checked_mul(size))
-        .ok_or_else(|| "Dataset is too large to rewrite".to_owned())?;
     let mut rewritten = 0;
-    for row in 0..rows {
-        let mut position = vec![0; prefix.len()];
-        let mut remaining = row;
-        for axis in (0..prefix.len()).rev() {
-            position[axis] = remaining % prefix[axis];
-            remaining /= prefix[axis];
-        }
-        for offset in (0..width).step_by(FILL_CHUNK) {
-            let length = (width - offset).min(FILL_CHUNK);
-            let mut start = position.clone();
-            start.push(offset);
-            let mut count = vec![1; shape.len()];
-            *count.last_mut().expect("shape is not empty") = length;
+    crate::traversal::for_each_row_chunk(
+        &shape,
+        FILL_CHUNK,
+        "Dataset is too large to rewrite",
+        || Ok(()),
+        |start, count| {
             let mut values = {
                 let variable = file
                     .variable_mut(name)
                     .ok_or_else(|| "Missing-value dataset is no longer available".to_owned())?;
                 variable
-                    .get_values::<T, _>((start.clone(), count.clone()))
+                    .get_values::<T, _>((start.to_vec(), count.to_vec()))
                     .map_err(|e| e.to_string())?
             };
             let mut changed = false;
@@ -197,11 +172,12 @@ pub fn rewrite_netcdf_marker_values<T: NcTypeDescriptor + Copy>(
                     .variable_mut(name)
                     .ok_or_else(|| "Missing-value dataset is no longer available".to_owned())?;
                 variable
-                    .put_values(&values, (start, count))
+                    .put_values(&values, (start.to_vec(), count.to_vec()))
                     .map_err(|e| e.to_string())?;
             }
-        }
-    }
+            Ok(true)
+        },
+    )?;
     Ok(rewritten)
 }
 

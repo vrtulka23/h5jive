@@ -1,11 +1,6 @@
 use super::super::*;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FigureBadgeCorner {
-    TopLeft,
-    TopRight,
-    BottomLeft,
-}
+pub(crate) use crate::rendering::layout::FigureBadgeCorner;
 
 pub(crate) fn figure_badge_rect(
     figure_min: [f32; 2],
@@ -13,21 +8,13 @@ pub(crate) fn figure_badge_rect(
     badge_size: [f32; 2],
     corner: FigureBadgeCorner,
 ) -> Option<([f32; 2], [f32; 2])> {
-    let figure_width = figure_max[0] - figure_min[0];
-    let figure_height = figure_max[1] - figure_min[1];
-    if figure_width < badge_size[0] + 2.0 * PLOT_BADGE_INSET
-        || figure_height < badge_size[1] + 2.0 * PLOT_BADGE_INSET
-    {
-        return None;
-    }
-    let top = figure_min[1] + PLOT_BADGE_INSET;
-    let bottom = figure_max[1] - PLOT_BADGE_INSET - badge_size[1];
-    let min = match corner {
-        FigureBadgeCorner::TopLeft => [figure_min[0] + PLOT_BADGE_INSET, top],
-        FigureBadgeCorner::TopRight => [figure_max[0] - PLOT_BADGE_INSET - badge_size[0], top],
-        FigureBadgeCorner::BottomLeft => [figure_min[0] + PLOT_BADGE_INSET, bottom],
-    };
-    Some((min, [min[0] + badge_size[0], min[1] + badge_size[1]]))
+    crate::rendering::layout::figure_badge_rect(
+        figure_min,
+        figure_max,
+        badge_size,
+        corner,
+        PLOT_BADGE_INSET,
+    )
 }
 
 pub(crate) fn draw_figure_badge_surface(

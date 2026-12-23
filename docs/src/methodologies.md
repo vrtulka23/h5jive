@@ -394,7 +394,10 @@ are declared, centers render as points by default. Per-format/layout
 `deduce_bounds = true` explicitly permits midpoint inference from monotonic
 projected axes: interior edges are halfway between neighbors, and outer edges
 extend half a spacing. Non-monotonic or duplicate axes cannot be inferred. All
-four corners are inverse-projected. These are display methods; statistics and
+four corners are inverse-projected. Projected midpoint inference uses the same
+planar half-cell edge arithmetic as regular-grid deduction
+(`crates/data-source/src/axis_edges.rs`), without longitude wrapping or a
+latitude clamp. These are display methods; statistics and
 subset export retain their existing methods.
 
 The metadata bounds editor accepts two endpoints for 1D coordinates and at
@@ -412,6 +415,15 @@ are deduced when the matching format rule sets `deduce_bounds = true`:
 - Outer edges extend half a cell spacing beyond the first and last centers.
 - Longitude is adjusted across the antimeridian before edges are deduced.
 - Non-monotonic, duplicate, or non-finite axes produce no deduced footprint.
+
+The numeric half-cell edge arithmetic is shared by gridded mosaics and the core
+geographic and projected-grid helpers in `crates/data-source/src/axis_edges.rs`.
+Callers retain the decision to infer footprints (`deduce_bounds` for regular
+grids and the explicit projected-grid opt-in). The shared helper validates
+finite, strictly monotonic centers, computes interior midpoints and half-spacing
+outer extrapolation, unwraps consecutive longitudes into `[-180, 180]` before
+inference, and rejects latitude edges outside `[-90, 90]`. This consolidation
+changes no coordinates, footprints, or statistics.
 
 Explicit corner bounds take precedence over deduced edges. If neither is
 available, sampling falls back to pixel centers.
@@ -485,6 +497,20 @@ counts.
 Grid size is bounded by `plugins.spatiotemporal_subset.mosaic_max_cells` and
 `plugins.spatiotemporal_subset.mosaic_max_values`. These are memory safety
 ceilings, not scientific thresholds.
+
+### Bounded dataset traversal
+
+Full-dataset statistics, dataset value comparison, dataset slice/arithmetic
+operations, Find / Replace scans, and fill/marker rewrites traverse datasets
+through the checked helpers in `crates/data-source/src/traversal.rs`. Tile
+traversal partitions a shape into row-major tiles bounded by the caller's
+element budget; row-chunk traversal walks the trailing axis in fixed-size
+chunks and invokes a per-row hook before each row, including zero-width rows
+where no values are read. Dimension products and row counts are overflow
+checked, and scalar shapes are visited once. Callers retain their typed reads,
+writes, masks, missing-value policies, and progress accounting, and cancellation
+is checked at tile and row boundaries. Traversal order, chunk boundaries,
+numeric results, and existing memory ceilings are unchanged.
 
 ### Map and globe display
 
@@ -939,7 +965,12 @@ past its complete row/column range. Zoom and pan navigation is debounced until
 it settles, and keyed RGB loader jobs coalesce replacements to a single active
 worker, so rapid gestures do not accumulate file readers. This is fixed
 presentation behavior with no DIP setting and does not resample or change
-derived samples or statistics. In the World map and Globe, H5Jive reads all
+derived samples or statistics. The 2D RGB worker snapshots applied state into
+`RgbRequest` in `crates/h5jive/src/core/rgb.rs`; when the full-view request
+matches the bounded stretch-sample grid, those samples are admitted to the
+shared stretch cache before stretch limits are resolved, so limit calculation
+reuses the same overview read. Map, globe, and 3D RGB paths continue to use the
+shared core channel and stretch helpers. In the World map and Globe, H5Jive reads all
 three channels jointly in bounded row chunks over the display point budget, so
 the composite has one shared point count and coordinate layout, and checks the
 channel special-value masks for collocation. Chunked planes are assembled
@@ -1398,9 +1429,13 @@ masks, and derived statistics are unchanged. Implementation:
 
 - **Tables and exact hover values:** numeric regions, scalar values, text tables,
   coordinate labels, and native voxel hover values are read on background workers
-  and cached per pane. Missing table regions show `--` until available; coordinate
-  labels temporarily show source indexes, and cached coordinate values equal to
-  their source index are omitted so identity axes display as indexes alone.
+  and cached per pane. Numeric table rows are grouped into row-aligned 128-row
+  region blocks; blocks covering visible rows are protected from cache eviction
+  and the adjacent block in the scroll direction is prefetched so ordinary
+  scrolling reuses cached data. A required table block shows `--` only while it is
+  genuinely unavailable, such as during initial loading or after a large jump.
+  Coordinate labels temporarily show source indexes, and cached coordinate values
+  equal to their source index are omitted so identity axes display as indexes
   No sampling, interpolation, or aggregation
   is introduced by background loading, and statistics are unchanged. Physical/Stored
   encoding and explicit missing masks survive caching. Runtime settings
@@ -1493,7 +1528,18 @@ masks, and derived statistics are unchanged. Implementation:
   sample-grid rules. Their plot frame uses the active palette background with transparent
   axis backgrounds, matching scalar 2D slices, and the physical right-edge
   horizontal tick label is clamped inside the plot and aligned with the table
-  end.
+  end. Scalar slices, RGB composites, the value-comparison plugin, and the
+  internal offscreen figure consumer share pure 2D framing geometry in
+  `crates/h5jive/src/rendering/layout.rs` and the ImGui/ImPlot axis adapter in
+  `crates/h5jive/src/app/inspector/views/plot2d.rs` (tick positions and labels,
+  axis flags, limits/zoom constraints, plot bounds, and edge tick-label
+  clamping). Scalar slices, the comparison plugin, and the internal consumer
+  also share prepared-heatmap drawing in
+  `crates/h5jive/src/app/inspector/views/heatmap.rs`, including the active data
+  colormap, special-value colors and fallback via the source fill marker,
+  class visibility filtering, and clip rectangle. Shared drawing iterates only
+  the requested visible bins and keeps orientation and geometry unchanged; it
+  does not alter samples, masks, ranges, colors, or interaction semantics.
 - **Volumes (3D):** perspective raycast, native or bounded sampled volume,
   opacity and depth dimming, and special-value visibility independent of the
   ordinary-value opacity. RGB composites are not offered in this view; the
@@ -1577,6 +1623,11 @@ The colorbar and value badge use the left dataset's units for **Left − Right**
 only when both inputs share them; **Left ÷ Right** is dimensionless. The switch
 button beside the dataset selectors exchanges the Left and Right inputs, so
 the displayed operation direction and primary metadata change with them.
+Comparison arithmetic, special classification, fill and zero-denominator
+handling, preview sampling, quantiles, and automatic ranges are computed in
+`crates/h5jive/src/core/value_comparison.rs` and shared by the plugin and the
+internal figure consumer; the plugin retains its applied controls,
+`BackgroundJob`, cache admission, and notices.
 
 In the inspector 2D slice, 3D projection, world-map, and globe views for scalar
 datasets, the vertical colorbar uses a preferred-range button plus **Custom**.
@@ -1653,9 +1704,53 @@ background, and whether to include the title. Defaults come from
 `viewer.export.format`, `viewer.export.white_background`, and
 `viewer.export.include_title`. Files are written to
 `viewer.export.figure_directory`, falling back to the system Pictures folder and
-then the home folder. Native capture is in `platform/capture.rs`, composition
+then the home folder. Native capture, composition, and publication are separated
+in `app/export.rs`: capture supplies the current window image, composition
+consumes that image with the selected title, caption, background, and legend,
+and publication encodes and writes a new file without overwriting an existing
+destination. This preserves the current formats, dimensions, cropping,
+captions, legend placement, title/background choices, destination handling,
+and failure cleanup. Native capture is in `platform/capture.rs`, composition
 and image/PDF encoding in `rendering/figure.rs`, and dialog validation, capture
 timing, notices, and file publication in `app/export.rs`.
+
+### Internal offscreen figure consumer
+
+An internal, test-only consumer in
+`crates/h5jive/src/app/figure_consumer.rs` exercises typed scalar-2D, RGB, and
+value-comparison requests through the shared preparation and drawing helpers,
+without a native desktop window. Requests carry the applied viewport, both
+axis directions, logarithmic mode, class visibility, and the selected automatic,
+quartile, or custom color-range mode, without transient drag/editor state.
+Scalar requests explicitly retain the GUI range policy: smaller planes use
+full-plane extrema; large planes use their bounded overview extrema. The
+request supplies the existing statistics quantiles when needed. This changes
+neither source samples nor derived statistics and adds no runtime setting.
+
+The headless WGPU device, target, and readback helpers in
+`crates/h5jive/src/app/offscreen.rs` are also used by scripted screenshots.
+RGB layout measures axis insets and fits the inner image to the native pixel
+aspect, matching the GUI. Capture requires prepared data, ready resources, and
+stable measured geometry across consecutive frames. A bounded convergence loop
+reports failure instead of publishing an unsettled frame; it uses no sleeps.
+
+Paired regressions invoke the actual scalar, RGB, and comparison GUI drawing
+functions with completed data, then compare them with the independent consumer.
+They cover custom limits, zoom, descending coordinates, row inversion, logarithmic
+color mapping, and visible/hidden NaN, infinity, and fill cells. Scalar export
+legend geometry is compared separately. Same-backend data-interior samples allow
+one 8-bit channel step and plot edges allow one logical pixel; these tolerances
+do not excuse different scientific values or masks. RGB tests also assert native
+pixel aspect. Comparison checks cover the plot and its annotations, excluding
+the interactive plugin control rail from the figure. Cross-backend fonts and
+antialiasing are not claimed to be pixel-identical.
+
+Graphics tests explicitly report unavailable adapters; set
+`H5JIVE_REQUIRE_FIGURE_GPU=1` when running them to make missing graphics support
+a failure. CPU regressions separately verify masks, metadata, full-plane versus
+overview extrema, and applied range restoration. This consumer remains regression
+infrastructure: there is no public `plot` command or recipe format, and existing
+GUI exports continue to use native capture and `app/export.rs`.
 
 ## Interpretation limits
 
@@ -1678,6 +1773,8 @@ timing, notices, and file publication in `app/export.rs`.
 | --- | --- |
 | Initial table and 2D spatial-axis discovery | `crates/data-source/src/geolocation.rs`, `crates/h5jive/src/core/model.rs`, `crates/h5jive/src/app/inspector/jobs.rs` |
 | Gridded-mosaic sampling and aggregation | `crates/data-source/src/subset/mosaic.rs` |
+| Shared geographic axis-edge inference | `crates/data-source/src/axis_edges.rs` (used by `crates/data-source/src/subset/mosaic.rs` and `crates/h5jive/src/core/geospatial.rs`) |
+| Checked bounded dataset traversal | `crates/data-source/src/traversal.rs` (used by statistics, dataset comparison and operations, Find / Replace, and marker rewrites) |
 | Subset geolocation and coordinate selection | `crates/data-source/src/subset/mod.rs` |
 | Projected CRS parsing and geolocation | `crates/data-source/src/crs.rs`, `crates/data-source/src/geolocation.rs` |
 | Subset-export provenance metadata | `crates/data-source/src/subset/provenance.rs` |
@@ -1687,14 +1784,17 @@ timing, notices, and file publication in `app/export.rs`.
 | Virtual derived recipes, plans, and on-demand reads | `crates/data-source/src/derived/mod.rs` |
 | Spectral wavelength discovery and preset matching | `crates/data-source/src/derived/spectral.rs` |
 | Virtual RGB channel reads, stretch, and 2D view (including resolution bubble, plot styling, centered aspect fitting, right-side zoom controls with full-extent clamping, and coalesced navigation loading) | `crates/h5jive/src/core/rgb.rs`, `crates/h5jive/src/rendering/rgb.rs`, `crates/h5jive/src/app/background_job.rs`, `crates/h5jive/src/app/inspector/views/rgb.rs`, `crates/h5jive/src/app/inspector/views/slice2d/mod.rs`, `crates/h5jive/src/app/inspector/views/slice2d/layout.rs` |
+| Shared 2D framing, tick/label geometry, and prepared-heatmap drawing | `crates/h5jive/src/rendering/layout.rs`, `crates/h5jive/src/app/inspector/views/plot2d.rs`, `crates/h5jive/src/app/inspector/views/heatmap.rs` |
+| Typed 2D/RGB/comparison preparation requests and shared comparison calculations | `crates/h5jive/src/core/heatmap.rs`, `crates/h5jive/src/core/rgb.rs`, `crates/h5jive/src/core/value_comparison.rs` |
+| Internal offscreen figure consumer (regression infrastructure; not a public CLI or recipe feature) | `crates/h5jive/src/app/figure_consumer.rs`, `crates/h5jive/src/app/offscreen.rs`, `crates/h5jive/src/app/screenshots.rs` |
 | Automatic spectral grouping and cross-cube product recipes | `crates/data-source/src/derived/spectral.rs`, `crates/data-source/src/derived/mod.rs` |
 | RGB view availability and 1D/3D fallback | `crates/h5jive/src/app/settings.rs`, `crates/h5jive/src/app/inspector/jobs.rs`, `crates/h5jive/src/app/shell/layout.rs` |
 | Internal planar RGB volume kernel (not exposed in 3D projection) | `crates/h5jive/src/core/model.rs`, `crates/h5jive/src/rendering/volume.rs`, `crates/h5jive/src/app/volume_raycast.rs`, `crates/h5jive/src/app/inspector/views/spatial3d/tests.rs` |
 | Virtual derived map/globe channel loading | `crates/h5jive/src/core/geospatial.rs`, `crates/h5jive/src/app/inspector/views/geo_figure.rs` |
 | Shared map/globe figure orchestration and resolution badge | `crates/h5jive/src/app/inspector/views/geo_figure.rs` |
-| Colorbar rendering, range modes, shared statistics reuse, value badge, and side-legend geometry | `crates/h5jive/src/app/inspector/views/colorbar.rs`, `crates/h5jive/src/app/inspector/jobs.rs`, `crates/h5jive/src/app/view_state.rs`, `crates/h5jive/src/app/inspector/views/figure_layout.rs` |
+| Colorbar rendering, range modes, shared statistics reuse, value badge, and side-legend geometry | `crates/h5jive/src/app/inspector/views/colorbar.rs`, `crates/h5jive/src/app/inspector/jobs.rs`, `crates/h5jive/src/app/view_state.rs`, `crates/h5jive/src/app/inspector/views/figure_layout.rs`, `crates/h5jive/src/rendering/layout.rs` |
 | Adaptive/Fixed resolution policy and point budgets | `crates/h5jive/src/core/resolution.rs`, `crates/h5jive/src/app/resolution.rs` |
 | Globe satellite swath animation and illustrative orbit placement | `crates/data-source/src/satellite.rs`, `crates/data-source/src/geolocation.rs`, `crates/h5jive/src/core/satellite.rs`, `crates/h5jive/src/app/inspector/views/globe/satellite.rs`, `crates/h5jive/src/app/inspector/views/globe/mod.rs` |
 | 3D raycast and volume previews | `crates/h5jive/src/rendering/volume.rs`, `crates/h5jive/src/app/volume_raycast.rs` |
-| Export figure composition | `crates/h5jive/src/rendering/figure.rs`, `crates/h5jive/src/platform/capture.rs`, `crates/h5jive/src/app/export.rs`, and the view-specific figure modules |
+| Export capture, composition, and publication | `crates/h5jive/src/platform/capture.rs`, `crates/h5jive/src/rendering/figure.rs`, `crates/h5jive/src/app/export.rs`, and the view-specific figure modules |
 | Runtime defaults and limits | `settings/runtime/` and `settings/build/resource_limits.dip` |

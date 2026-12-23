@@ -18,6 +18,7 @@ use std::{
     path::{Component, Path, PathBuf},
     sync::{Arc, OnceLock, RwLock},
 };
+mod axis_edges;
 mod backends;
 pub mod cf;
 mod crs;
@@ -42,6 +43,8 @@ mod spectrum_export;
 mod statistics;
 mod subset;
 mod temp;
+mod traversal;
+pub use axis_edges::{axis_cell_edges, AxisEdgeKind};
 use backends::envi::EnviRaster;
 use backends::geotiff::GeoTiffRaster;
 pub use crs::{

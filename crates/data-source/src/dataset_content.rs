@@ -173,30 +173,32 @@ fn compare_tiles(
     cancelled: &(dyn Fn() -> bool + Sync),
     mut compare_chunk: impl FnMut(&[usize], &[usize]) -> Result<(bool, u128), String>,
 ) -> Result<(bool, u64, Option<u128>), String> {
-    let total_elements = shape.iter().try_fold(1_u64, |total, &length| {
-        total
-            .checked_mul(length as u64)
-            .ok_or_else(|| "Dataset element count overflow".to_owned())
-    })?;
+    let total_elements =
+        crate::traversal::checked_element_count(shape, "Dataset element count overflow")?;
     if total_elements == 0 {
         return Ok((true, 0, Some(XxHash3_128::new().finish_128())));
     }
     let mut same = true;
     let mut compared_elements = 0_u64;
     let mut digest = XxHash3_128::new();
-    visit_tiles(shape, chunk_elements, |offset, count| {
-        if cancelled() {
-            return Err("Dataset value comparison cancelled".into());
-        }
-        let (equal, chunk_hash) = compare_chunk(offset, count)?;
-        compared_elements = compared_elements.saturating_add(tile_elements(count));
-        if !equal {
-            same = false;
-            return Ok(false);
-        }
-        digest.write(&chunk_hash.to_ne_bytes());
-        Ok(true)
-    })?;
+    crate::traversal::for_each_tile(
+        shape,
+        chunk_elements,
+        "Dataset element count overflow",
+        |offset, count| {
+            if cancelled() {
+                return Err("Dataset value comparison cancelled".into());
+            }
+            let (equal, chunk_hash) = compare_chunk(offset, count)?;
+            compared_elements = compared_elements.saturating_add(tile_elements(count));
+            if !equal {
+                same = false;
+                return Ok(false);
+            }
+            digest.write(&chunk_hash.to_ne_bytes());
+            Ok(true)
+        },
+    )?;
     Ok((same, compared_elements, same.then(|| digest.finish_128())))
 }
 
@@ -204,46 +206,6 @@ fn tile_elements(count: &[usize]) -> u64 {
     count
         .iter()
         .fold(1_u64, |total, &length| total.saturating_mul(length as u64))
-}
-
-fn visit_tiles(
-    shape: &[usize],
-    max_elements: usize,
-    mut visit: impl FnMut(&[usize], &[usize]) -> Result<bool, String>,
-) -> Result<(), String> {
-    if shape.is_empty() {
-        visit(&[], &[])?;
-        return Ok(());
-    }
-    let mut capacity = max_elements.max(1);
-    let mut tile = vec![1; shape.len()];
-    for axis in (0..shape.len()).rev() {
-        tile[axis] = shape[axis].min(capacity.max(1));
-        capacity = (capacity / tile[axis].max(1)).max(1);
-    }
-    let mut offset = vec![0; shape.len()];
-    loop {
-        let count = offset
-            .iter()
-            .enumerate()
-            .map(|(axis, &start)| tile[axis].min(shape[axis] - start))
-            .collect::<Vec<_>>();
-        if !visit(&offset, &count)? {
-            return Ok(());
-        }
-        let mut axis = shape.len();
-        loop {
-            if axis == 0 {
-                return Ok(());
-            }
-            axis -= 1;
-            offset[axis] += tile[axis];
-            if offset[axis] < shape[axis] {
-                break;
-            }
-            offset[axis] = 0;
-        }
-    }
 }
 
 #[derive(Clone, Copy)]

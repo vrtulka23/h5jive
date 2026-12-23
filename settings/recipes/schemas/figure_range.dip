@@ -1,0 +1,26 @@
+?descr "Color-limit and scale selection. Recomputed automatic limits and frozen effective GUI limits are explicit alternatives."
+range_mode str = "auto"
+  ?descr "Range selection: automatic data limits, quantile limits, or explicit custom limits."
+  !options ["auto", "quartile", "custom"]
+  !labels ["Automatic", "Quartiles", "Custom limits"]
+
+range_source str = "recomputed"
+  ?descr "Recomputed limits are derived by the plot pipeline; frozen limits preserve the effective GUI values. Frozen recipes require range_mode custom."
+  !options ["recomputed", "frozen"]
+  !labels ["Recomputed", "Frozen effective limits"]
+
+range_min float = 0.0
+  ?descr "Lower custom or frozen limit. Used only when range_mode is custom and range_source is frozen."
+  !condition (all_finite({.}))
+
+range_max float = 1.0
+  ?descr "Upper custom or frozen limit. Used only when range_mode is custom and range_source is frozen."
+  !condition (all_finite({.}) && {.} > {.range_min})
+
+quartile_range str = "q1_q3"
+  ?descr "Quantile interval used when range_mode is quartile: first-to-third quartile or 2nd-to-98th percentile."
+  !options ["q1_q3", "p2_p98"]
+  !labels ["Q1-Q3", "2%-98%"]
+
+logarithmic bool = false
+  ?descr "Use a logarithmic color scale. Frozen custom limits must be positive."

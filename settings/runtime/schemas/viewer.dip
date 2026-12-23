@@ -51,6 +51,10 @@ export
     ?descr "Include the view title in exported figures."
     !setup
 
+  plot_timeout int = 120 s
+    ?descr "Default maximum time for the windowless plot command, including data preparation, offscreen rendering, and output encoding. Override per invocation with --timeout."
+    !condition ({.} >= 1 s && {.} <= 3600 s)
+
 graphics
   backend str = "auto"
     ?descr "WGPU backend: auto selects a native backend, or OpenGL for forwarded X11"

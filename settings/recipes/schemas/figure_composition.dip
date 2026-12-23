@@ -1,0 +1,12 @@
+?descr "Title, caption, and background applied after figure rendering."
+title str = ""
+  ?descr "Figure title used when include_title is true."
+
+caption str[:] = []
+  ?descr "Caption lines placed below the rendered figure."
+
+include_title bool = false
+  ?descr "Include title above the figure."
+
+white_background bool = false
+  ?descr "Use a white export background instead of matching the figure edge color."

@@ -1,0 +1,21 @@
+?descr "Visible value classes in scalar and comparison figures."
+positive bool = true
+  ?descr "Show finite positive values."
+
+zero bool = true
+  ?descr "Show exact zero values."
+
+negative bool = true
+  ?descr "Show finite negative values."
+
+nan bool = true
+  ?descr "Show NaN values."
+
+positive_inf bool = true
+  ?descr "Show positive infinity."
+
+negative_inf bool = true
+  ?descr "Show negative infinity."
+
+fill bool = false
+  ?descr "Show dataset fill values."

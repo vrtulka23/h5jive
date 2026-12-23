@@ -8,7 +8,7 @@ const RANGE_POPUP_WIDTH: f32 = 140.0;
 const COLORBAR_CONTROL_GAP: f32 = PLOT_CONTROL_GAP * 2.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum ColorRangeMode {
+pub(in crate::app) enum ColorRangeMode {
     Auto,
     Quartile,
     Custom { min: f64, max: f64 },
@@ -86,7 +86,7 @@ pub(crate) struct ColorbarState {
 }
 
 impl ColorbarState {
-    pub(super) fn selected_mode(&self, settings: &Settings) -> ColorRangeMode {
+    pub(in crate::app) fn selected_mode(&self, settings: &Settings) -> ColorRangeMode {
         self.mode_override
             .unwrap_or(match settings.heatmap_range_preference {
                 ColorRangePreference::Auto => ColorRangeMode::Auto,
@@ -96,6 +96,14 @@ impl ColorbarState {
                     max: settings.heatmap_value_max,
                 },
             })
+    }
+
+    /// Restore an applied range choice without transient drag or editor state.
+    pub(in crate::app) fn from_mode(mode: ColorRangeMode) -> Self {
+        Self {
+            mode_override: Some(mode),
+            ..Self::default()
+        }
     }
 
     pub(in crate::app) fn resolve(

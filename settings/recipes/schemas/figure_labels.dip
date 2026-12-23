@@ -1,0 +1,13 @@
+?descr "Label and numeric formatting controls used by the figure renderer."
+show_value_units bool = true
+  ?descr "Show dataset value units in legends, badges, and colorbars."
+
+show_axis_units bool = true
+  ?descr "Append coordinate units to axis names when available."
+
+show_long_name bool = true
+  ?descr "Use dataset long_name for value labels when available."
+
+display_decimals int = 4
+  ?descr "Maximum decimal places for axis ticks and colorbar limits."
+  !condition ({.} >= 0 && {.} <= 10)

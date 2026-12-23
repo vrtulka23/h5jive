@@ -184,51 +184,10 @@ fn deduced_edges(file: &netcdf::File, choice: &SubsetVariable) -> Option<(Vec<f6
     if latitude.len() != rows || longitude.len() != columns {
         return None;
     }
-    Some((axis_edges(&latitude, true)?, axis_edges(&longitude, false)?))
-}
-
-fn axis_edges(values: &[f64], latitude: bool) -> Option<Vec<f64>> {
-    if values.len() < 2 || values.iter().any(|value| !value.is_finite()) {
-        return None;
-    }
-    let mut values = values.to_vec();
-    if !latitude {
-        for index in 1..values.len() {
-            while values[index] - values[index - 1] > 180.0 {
-                values[index] -= 360.0;
-            }
-            while values[index] - values[index - 1] < -180.0 {
-                values[index] += 360.0;
-            }
-        }
-    }
-    let mut direction = 0.0;
-    for pair in values.windows(2) {
-        let delta = pair[1] - pair[0];
-        if delta == 0.0 {
-            return None;
-        }
-        if direction == 0.0 {
-            direction = delta.signum();
-        } else if delta.signum() != direction {
-            return None;
-        }
-    }
-    let mut edges = Vec::with_capacity(values.len() + 1);
-    for index in 0..=values.len() {
-        let edge = if index == 0 {
-            values[0] - (values[1] - values[0]) * 0.5
-        } else if index == values.len() {
-            values[values.len() - 1] + (values[values.len() - 1] - values[values.len() - 2]) * 0.5
-        } else {
-            (values[index - 1] + values[index]) * 0.5
-        };
-        edges.push(edge);
-    }
-    if latitude && edges.iter().any(|value| !(-90.0..=90.0).contains(value)) {
-        return None;
-    }
-    Some(edges)
+    Some((
+        crate::axis_cell_edges(&latitude, crate::AxisEdgeKind::Latitude)?,
+        crate::axis_cell_edges(&longitude, crate::AxisEdgeKind::Longitude)?,
+    ))
 }
 
 fn ordered_polygon(points: Vec<[f64; 2]>) -> Option<Vec<[f64; 2]>> {

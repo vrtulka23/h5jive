@@ -1228,24 +1228,22 @@ pub(super) fn render_scene(mut app: App, scene: ScreenshotScene) -> Result<(), A
     use dear_app::imgui::{ConfigFlags, Context, ThemePreset};
     use dear_imgui_wgpu::{FramebufferExtent, GammaMode, WgpuInitInfo, WgpuRenderer};
 
-    let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
-    descriptor.backends = app
+    let backends = app
         .settings
         .graphics_backend
         .unwrap_or(wgpu::Backends::PRIMARY)
         .with_env();
-    let instance = wgpu::Instance::new(descriptor);
-    let adapter =
-        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))?;
-    let (device, queue) =
-        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))?;
+    let super::offscreen::OffscreenDevice {
+        device,
+        queue,
+        adapter_info,
+    } = super::offscreen::create_device(backends)?;
     let width = scene.width * scene.pixel_ratio;
     let height = scene.height * scene.pixel_ratio;
     if width.max(height) > device.limits().max_texture_dimension_2d {
         return Err("Screenshot dimensions exceed this GPU's texture limit".into());
     }
-    app.resource_monitor
-        .set_graphics_adapter(device.adapter_info());
+    app.resource_monitor.set_graphics_adapter(adapter_info);
     app.display_backend = Some("Offscreen");
     let mut context = Context::create();
     context.set_ini_filename(None::<String>)?;
@@ -1279,20 +1277,7 @@ pub(super) fn render_scene(mut app: App, scene: ScreenshotScene) -> Result<(), A
     )?;
     renderer.set_gamma_mode(GammaMode::Auto);
     let plot_context = PlotContext::create(&context);
-    let target = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("H5Jive screenshot GUI"),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
+    let target = super::offscreen::create_target(&device, width, height, "H5Jive screenshot GUI")?;
     let target_view = target.create_view(&Default::default());
     let result = (|| -> Result<(), AnyError> {
         let mut last_frame = Instant::now();
@@ -1376,7 +1361,7 @@ pub(super) fn render_scene(mut app: App, scene: ScreenshotScene) -> Result<(), A
                         .as_ref()
                         .map_or(0, |dual| dual.active);
                     let rect = resolve_region(&scene.region, run, logical_size, active)?;
-                    let native = readback_gui(&device, &queue, &target)?;
+                    let native = super::offscreen::readback_gui(&device, &queue, &target)?;
                     let output = crop_client_image(&native, logical_size, rect, framebuffer_scale)?;
                     save_scene_image(&scene.output, &output)?;
                     println!("Saved {}", display_path(&scene.output));
@@ -1456,62 +1441,6 @@ fn valid_rect(rect: &[f32; 4]) -> bool {
 
 fn semantic_bounds(rect: [f32; 4]) -> [f32; 4] {
     [rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]]
-}
-
-fn readback_gui(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    target: &wgpu::Texture,
-) -> Result<RgbaImage, AnyError> {
-    let width = target.width();
-    let height = target.height();
-    let stride = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
-        * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("H5Jive screenshot readback"),
-        size: stride as u64 * height as u64,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let mut encoder = device.create_command_encoder(&Default::default());
-    encoder.copy_texture_to_buffer(
-        target.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(stride),
-                rows_per_image: Some(height),
-            },
-        },
-        target.size(),
-    );
-    let submission = queue.submit([encoder.finish()]);
-    // A single GPU fence completes this callback; there is no worker channel or
-    // application polling loop. Row padding is removed after the fence.
-    let mapped = Arc::new(AtomicBool::new(false));
-    let callback_status = Arc::clone(&mapped);
-    buffer
-        .slice(..)
-        .map_async(wgpu::MapMode::Read, move |result| {
-            callback_status.store(result.is_ok(), Ordering::Release);
-        });
-    device.poll(wgpu::PollType::Wait {
-        submission_index: Some(submission),
-        timeout: Some(Duration::from_secs(30)),
-    })?;
-    if !mapped.load(Ordering::Acquire) {
-        return Err("GPU screenshot readback failed".into());
-    }
-    let bytes = buffer.slice(..).get_mapped_range()?;
-    let rgba = bytes
-        .chunks_exact(stride as usize)
-        .flat_map(|row| row[..width as usize * 4].iter().copied())
-        .collect();
-    drop(bytes);
-    buffer.unmap();
-    RgbaImage::from_raw(width, height, rgba)
-        .ok_or_else(|| "GPU screenshot byte count is incorrect".into())
 }
 
 fn save_scene_image(path: &Path, image: &RgbaImage) -> Result<(), AnyError> {

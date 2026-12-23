@@ -1,6 +1,96 @@
 //! Bounded reads and sampling for the two-dimensional plot.
 use super::*;
 
+/// Immutable source plane selected for 2D preparation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Slice2dRequest {
+    pub(crate) selection: Selection,
+    pub(crate) shape: Vec<usize>,
+    pub(crate) slice: TableSlice,
+    pub(crate) encoding: h5jive_data::ValueEncoding,
+}
+
+impl Slice2dRequest {
+    pub(crate) fn new(
+        selection: Selection,
+        shape: &[usize],
+        slice: &TableSlice,
+        encoding: h5jive_data::ValueEncoding,
+    ) -> Self {
+        Self {
+            selection,
+            shape: shape.to_vec(),
+            slice: slice.clone(),
+            encoding,
+        }
+    }
+
+    pub(crate) fn rows(&self) -> usize {
+        self.slice.rows(&self.shape)
+    }
+
+    pub(crate) fn columns(&self) -> usize {
+        self.slice.columns(&self.shape)
+    }
+
+    pub(crate) fn full_bounds(&self) -> [usize; 4] {
+        [0, self.rows(), 0, self.columns()]
+    }
+
+    pub(crate) fn load_tile(
+        &self,
+        file: &File,
+        bounds: [usize; 4],
+        replacement: f64,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<HeatmapImage, String> {
+        load_heatmap_tile_with_cancel(
+            file,
+            &self.selection.path,
+            &self.shape,
+            &self.slice,
+            bounds,
+            replacement,
+            self.encoding,
+            cancelled,
+        )
+    }
+
+    pub(crate) fn load_overview(
+        &self,
+        file: &File,
+        bounds: [usize; 4],
+        grid: [usize; 2],
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<HeatmapImage, String> {
+        load_heatmap_overview_with_cancel(
+            file,
+            &self.selection.path,
+            &self.shape,
+            &self.slice,
+            bounds,
+            grid,
+            self.encoding,
+            cancelled,
+        )
+    }
+
+    pub(crate) fn scan_ranges(
+        &self,
+        file: &File,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<ColorRanges, String> {
+        scan_heatmap_ranges_with_cancel(
+            file,
+            &self.selection.path,
+            &self.shape,
+            &self.slice,
+            self.encoding,
+            cancelled,
+        )
+    }
+}
+
 pub(crate) fn heatmap_visible_bounds(rows: usize, columns: usize, limits: [f64; 4]) -> [usize; 4] {
     let clamp = |v: f64, length: usize| -> usize { v.floor().clamp(0.0, length as f64) as usize };
     [

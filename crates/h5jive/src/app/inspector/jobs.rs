@@ -158,11 +158,16 @@ impl App {
             return;
         }
         let file_path = self.session.file_paths[key.file].clone();
-        let dataset_path = key.path.clone();
-        let slice = key.slice.clone();
         let bounds = key.bounds;
-        let shape = shape.to_vec();
-        let encoding = key.version.encoding;
+        let request = Slice2dRequest::new(
+            Selection {
+                file: key.file,
+                path: key.path.clone(),
+            },
+            shape,
+            &key.slice,
+            key.version.encoding,
+        );
         let generation = GenerationToken::capture(&self.pane.view_load_generation);
         let refinement = GenerationToken::capture(&self.pane.heatmap.refine_generation);
         self.pane.heatmap.tile_job.start(key, move |job_cancelled| {
@@ -170,18 +175,8 @@ impl App {
             if cancelled() {
                 return Err("2D tile work was cancelled".into());
             }
-            open_dataset_reader(&file_path).and_then(|file| {
-                load_heatmap_tile_with_cancel(
-                    &file,
-                    &dataset_path,
-                    &shape,
-                    &slice,
-                    bounds,
-                    replacement,
-                    encoding,
-                    &cancelled,
-                )
-            })
+            open_dataset_reader(&file_path)
+                .and_then(|file| request.load_tile(&file, bounds, replacement, &cancelled))
         });
     }
 
@@ -192,9 +187,11 @@ impl App {
         slice: &TableSlice,
         grid: [usize; 2],
     ) {
-        let bounds = [0, slice.rows(shape), 0, slice.columns(shape)];
+        let version = self.dataset_version(selection.file);
+        let request = Slice2dRequest::new(selection.clone(), shape, slice, version.encoding);
+        let bounds = request.full_bounds();
         let key = HeatmapOverviewKey {
-            version: self.dataset_version(selection.file),
+            version,
             file: selection.file,
             path: selection.path.clone(),
             slice: slice.clone(),
@@ -221,10 +218,6 @@ impl App {
             CachedJobDecision::Start { key, .. } => key,
         };
         let file_path = self.session.file_paths[selection.file].clone();
-        let path = selection.path.clone();
-        let shape = shape.to_vec();
-        let slice = slice.clone();
-        let encoding = key.version.encoding;
         let generation = GenerationToken::capture(&self.pane.view_load_generation);
         self.pane
             .heatmap
@@ -234,11 +227,8 @@ impl App {
                 if cancelled() {
                     return Err("2D overview work was cancelled".into());
                 }
-                open_dataset_reader(&file_path).and_then(|file| {
-                    load_heatmap_overview_with_cancel(
-                        &file, &path, &shape, &slice, bounds, grid, encoding, &cancelled,
-                    )
-                })
+                open_dataset_reader(&file_path)
+                    .and_then(|file| request.load_overview(&file, bounds, grid, &cancelled))
             });
     }
 
@@ -297,10 +287,7 @@ impl App {
             }
         };
         let file_path = self.session.file_paths[selection.file].clone();
-        let path = selection.path.clone();
-        let shape = shape.to_vec();
-        let slice = slice.clone();
-        let encoding = key.version.encoding;
+        let request = Slice2dRequest::new(selection.clone(), shape, slice, key.version.encoding);
         let generation = GenerationToken::capture(&self.pane.view_load_generation);
         let refinement = GenerationToken::capture(&self.pane.heatmap.refine_generation);
         self.pane
@@ -312,11 +299,8 @@ impl App {
                 if cancelled() {
                     return Err("2D view work was cancelled".into());
                 }
-                open_dataset_reader(&file_path).and_then(|file| {
-                    load_heatmap_overview_with_cancel(
-                        &file, &path, &shape, &slice, bounds, grid, encoding, &cancelled,
-                    )
-                })
+                open_dataset_reader(&file_path)
+                    .and_then(|file| request.load_overview(&file, bounds, grid, &cancelled))
             });
     }
 
@@ -356,10 +340,7 @@ impl App {
             CachedJobDecision::Start { key, .. } => key,
         };
         let file_path = self.session.file_paths[selection.file].clone();
-        let path = selection.path.clone();
-        let shape = shape.to_vec();
-        let slice = slice.clone();
-        let encoding = key.version.encoding;
+        let request = Slice2dRequest::new(selection.clone(), shape, slice, key.version.encoding);
         let generation = GenerationToken::capture(&self.pane.view_load_generation);
         self.pane
             .heatmap
@@ -369,11 +350,8 @@ impl App {
                 if cancelled() {
                     return Err("2D range work was cancelled".into());
                 }
-                open_dataset_reader(&file_path).and_then(|file| {
-                    scan_heatmap_ranges_with_cancel(&file, &path, &shape, &slice, encoding, &|| {
-                        cancelled()
-                    })
-                })
+                open_dataset_reader(&file_path)
+                    .and_then(|file| request.scan_ranges(&file, &cancelled))
             });
     }
 

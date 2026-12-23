@@ -120,6 +120,7 @@
         "crates/data-source/src/file.rs",
         "crates/data-source/src/raster.rs",
         "crates/data-source/src/statistics.rs",
+        "crates/data-source/src/traversal.rs",
         "crates/data-source/src/products/enmap/mod.rs"
       ],
       "checks": [

@@ -13,6 +13,73 @@ pub(crate) struct RgbSamples {
     pub(crate) missing: Vec<bool>,
 }
 
+/// Immutable RGB composite view request captured from applied UI state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct RgbRequest {
+    pub(crate) selection: Selection,
+    pub(crate) version: DatasetVersion,
+    pub(crate) bounds: [usize; 4],
+    pub(crate) grid: [usize; 2],
+    pub(crate) max_cells: usize,
+    pub(crate) display: RgbDisplayPreference,
+    pub(crate) stretch_sample_budget: usize,
+}
+
+pub(crate) struct PreparedRgb {
+    pub(crate) display: RgbDisplay,
+    pub(crate) samples: RgbSamples,
+    pub(crate) limits: RgbLimits,
+}
+
+impl RgbRequest {
+    pub(crate) fn stretch_key(&self) -> RgbStretchSampleKey {
+        RgbStretchSampleKey {
+            version: self.version,
+            path: self.selection.path.clone(),
+            max_cells: self.stretch_sample_budget,
+        }
+    }
+
+    pub(crate) fn should_cache_stretch_samples(
+        &self,
+        display: RgbDisplay,
+        rows: usize,
+        columns: usize,
+    ) -> bool {
+        display.stretch != RgbStretch::Fixed
+            && self.bounds == [0, rows, 0, columns]
+            && self.grid == fixed_sample_grid(rows, columns, self.stretch_sample_budget)
+    }
+
+    pub(crate) fn prepare(
+        &self,
+        file: &File,
+        before_stretch_limits: impl FnOnce(&File, RgbDisplay, &RgbStretchSampleKey, &RgbSamples),
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<PreparedRgb, String> {
+        if cancelled() {
+            return Err("RGB loading cancelled".into());
+        }
+        let display = resolve_rgb_display(file, &self.selection.path, self.display);
+        let samples = load_rgb_samples(
+            file,
+            &self.selection.path,
+            self.bounds,
+            self.grid,
+            self.max_cells,
+            cancelled,
+        )?;
+        let stretch_key = self.stretch_key();
+        before_stretch_limits(file, display, &stretch_key, &samples);
+        let limits = rgb_stretch_limits(file, display, stretch_key.clone(), cancelled)?;
+        Ok(PreparedRgb {
+            display,
+            samples,
+            limits,
+        })
+    }
+}
+
 pub(crate) fn resolve_rgb_display(
     file: &File,
     path: &str,
@@ -558,5 +625,67 @@ mod tests {
         .is_err());
         drop(file);
         std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn rgb_request_admits_stretch_cache_before_resolving_limits() {
+        let workspace = h5jive_data::TempWorkspace::new("rgb-request-cache-test").unwrap();
+        let path = workspace.path().join("stretch.h5");
+        {
+            let file = hdf5_metno::File::create(&path).unwrap();
+            let row = [10.0_f32, 10.0, 200.0, 200.0];
+            let values: Vec<f32> = row.iter().chain(&row).copied().collect();
+            let mut data = Vec::new();
+            for _ in 0..3 {
+                data.extend_from_slice(&values);
+            }
+            file.new_dataset::<f32>()
+                .shape([3, 2, 4])
+                .create("cube")
+                .unwrap()
+                .write_raw(&data)
+                .unwrap();
+        }
+        let mut file = File::open(&path).unwrap();
+        let rgb = file
+            .add_derived_view(DerivedRecipe::rgb("/cube", [0, 1, 2]))
+            .unwrap();
+        let stretch_budget = 64;
+        let grid = fixed_sample_grid(2, 4, stretch_budget);
+        let request = RgbRequest {
+            selection: Selection { file: 0, path: rgb },
+            version: DatasetVersion::default(),
+            bounds: [0, 2, 0, 4],
+            grid,
+            max_cells: grid[0] * grid[1],
+            display: RgbDisplayPreference {
+                stretch: RgbStretchPreference::SharedPercentile,
+                lower_percentile: 2.0,
+                upper_percentile: 98.0,
+                fixed_lower: 0.0,
+                fixed_upper: 1.0,
+                transfer: RgbTransfer::Srgb,
+                gamma: 2.2,
+            },
+            stretch_sample_budget: stretch_budget,
+        };
+        let mut admitted = false;
+        let prepared = request
+            .prepare(
+                &file,
+                |file, _display, key, samples| {
+                    admitted = true;
+                    cache_rgb_stretch_samples(file, key, samples).unwrap();
+                },
+                &|| false,
+            )
+            .unwrap();
+        assert!(admitted);
+        assert_eq!(prepared.limits, [(10.0, 200.0); 3]);
+        let cached = rgb_stretch_samples(&file, &request.stretch_key(), &|| {
+            panic!("stretch limits read samples instead of using the admitted cache")
+        })
+        .unwrap();
+        assert_eq!(cached.values, prepared.samples.values);
     }
 }

@@ -1467,6 +1467,7 @@ pub(super) struct Settings {
     pub(super) figure_export_format: String,
     pub(super) figure_export_white_background: bool,
     pub(super) figure_export_include_title: bool,
+    pub(super) figure_plot_timeout: Duration,
     user_override_path: PathBuf,
     user_directory: PathBuf,
     pub(super) recent_files: Vec<PathBuf>,
@@ -2211,6 +2212,16 @@ impl Settings {
         Self::from_project(dip, project, false)
     }
 
+    /// Windowless plotting uses release-owned defaults only. Persistent user
+    /// overrides, recent files, caches, and machine-local catalogs stay untouched.
+    pub(super) fn for_recipe() -> Result<Self, Box<dyn std::error::Error>> {
+        let project = runtime_project_path()?;
+        let mut dip = Project::new()?;
+        dip.add_project(&project)?;
+        dip.parse()?;
+        Self::from_project(dip, project, false)
+    }
+
     fn from_project(
         dip: Project,
         project: PathBuf,
@@ -2302,6 +2313,12 @@ impl Settings {
             figure_export_format: values.string("export.format")?,
             figure_export_white_background: values.boolean("export.white_background")?,
             figure_export_include_title: values.boolean("export.include_title")?,
+            figure_plot_timeout: Duration::from_secs(
+                values
+                    .count("export.plot_timeout")?
+                    .try_into()
+                    .map_err(|_| "viewer.export.plot_timeout exceeds the supported duration")?,
+            ),
             user_override_path: user_directory.join(USER_OVERRIDE),
             user_directory: canonical_path(&user_directory),
             recent_files,

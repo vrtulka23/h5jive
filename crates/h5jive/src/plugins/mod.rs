@@ -7,7 +7,7 @@ mod dataset_manipulation;
 mod dipl_data_pattern;
 mod path_comparison;
 mod spatiotemporal_subset;
-mod value_comparison;
+pub(in crate::app) mod value_comparison;
 
 use super::*;
 

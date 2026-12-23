@@ -87,11 +87,13 @@
         "crates/h5jive/src/app/inspector/views/spatial3d/mod.rs",
         "settings/runtime/schemas/rgb.dip",
         "settings/runtime/rgb.dip",
-        "crates/data-source/src/statistics.rs"
+    "crates/data-source/src/statistics.rs",
+    "crates/data-source/src/traversal.rs"
       ],
       "checks": [
         "rgb-stretch",
         "rgb-stretch-cache",
+    "rgb-stretch-cache-before-limits",
         "rgb-stable-stretch",
         "rgb-reflectance-auto",
         "spectral-presets"
@@ -105,6 +107,7 @@
       "implementation": [
         "crates/h5jive/src/core/rgb.rs",
         "crates/h5jive/src/core/geospatial.rs",
+    "crates/h5jive/src/core/heatmap.rs",
         "crates/h5jive/src/core/model.rs",
         "crates/h5jive/src/rendering/volume.rs",
         "crates/h5jive/src/app/background_job.rs",
@@ -115,12 +118,15 @@
         "crates/h5jive/src/app/inspector/views/spatial3d/controls.rs",
         "crates/h5jive/src/app/inspector/views/rgb.rs",
         "crates/h5jive/src/app/inspector/views/geo_figure.rs",
+    "crates/h5jive/src/app/inspector/views/plot2d.rs",
         "crates/h5jive/src/app/inspector/views/slice2d/mod.rs",
         "crates/h5jive/src/app/inspector/views/slice2d/layout.rs",
         "crates/h5jive/src/app/inspector/views/data.rs",
         "crates/h5jive/src/app/settings.rs",
         "crates/h5jive/src/app/shell/layout.rs",
-        "crates/h5jive/src/app/view_state.rs"
+    "crates/h5jive/src/app/view_state.rs",
+    "crates/h5jive/src/rendering/layout.rs",
+        "crates/h5jive/src/app/figure_consumer.rs"
       ],
       "checks": [
         "rgb-bounded",
@@ -137,7 +143,9 @@
         "rgb-view-availability",
         "rgb-3d-plane",
         "rgb-missing-visibility",
-        "map-sampling-budget"
+    "map-sampling-budget",
+    "figure-layout-geometry",
+        "figure-applied-state"
       ]
     },
     {
@@ -480,7 +488,8 @@
         "app::inspector::views::slice2d::layout::tests::fixed_heatmap_view_budget_tracks_visible_cells_and_retains_preference"
       ],
       "test_files": [
-        "crates/h5jive/src/app/inspector/views/slice2d/layout.rs"
+        "crates/h5jive/src/app/inspector/views/slice2d/layout.rs",
+        "crates/h5jive/src/rendering/layout.rs"
       ]
     },
     {
@@ -501,7 +510,8 @@
       ],
       "test_files": [
         "crates/h5jive/src/app/inspector/views/rgb.rs",
-        "crates/h5jive/src/app/inspector/views/slice2d/layout.rs"
+        "crates/h5jive/src/app/inspector/views/slice2d/layout.rs",
+        "crates/h5jive/src/rendering/layout.rs"
       ]
     },
     {
@@ -957,6 +967,66 @@
       ],
       "test_files": [
         "crates/h5jive/src/app/settings.rs"
+      ]
+    },
+    {
+      "id": "rgb-stretch-cache-before-limits",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::rgb::tests::rgb_request_admits_stretch_cache_before_resolving_limits",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::rgb::tests::rgb_request_admits_stretch_cache_before_resolving_limits"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/rgb.rs"
+      ]
+    },
+    {
+      "id": "figure-layout-geometry",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "rendering::layout::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "rendering::layout::tests::figure_badge_rect_respects_explicit_inset_and_corner",
+        "rendering::layout::tests::legend_geometry_reserves_navigation_only_on_screen"
+      ],
+      "test_files": [
+        "crates/h5jive/src/rendering/layout.rs"
+      ]
+    },
+    {
+      "id": "figure-applied-state",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::figure_consumer::tests::scalar_range_policy_preserves_full_plane_extrema_and_applied_mode",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::figure_consumer::tests::scalar_range_policy_preserves_full_plane_extrema_and_applied_mode"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/figure_consumer.rs"
       ]
     }
   ]

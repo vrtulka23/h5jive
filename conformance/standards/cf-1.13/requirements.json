@@ -46,11 +46,13 @@
       "implementation": [
         "crates/data-source/src/numeric.rs",
         "crates/data-source/src/lib.rs",
-        "crates/data-source/src/statistics.rs"
+        "crates/data-source/src/statistics.rs",
+        "crates/data-source/src/traversal.rs"
       ],
       "checks": [
         "numeric-validity",
-        "mask-collision"
+        "mask-collision",
+        "bounded-traversal"
       ]
     },
     {
@@ -75,7 +77,8 @@
       "implementation": [
         "crates/data-source/src/numeric.rs",
         "crates/data-source/src/lib.rs",
-        "crates/data-source/src/statistics.rs"
+        "crates/data-source/src/statistics.rs",
+        "crates/data-source/src/traversal.rs"
       ],
       "checks": [
         "default-fill",
@@ -91,7 +94,8 @@
       "implementation": [
         "crates/data-source/src/lib.rs",
         "crates/data-source/src/statistics.rs",
-        "crates/data-source/src/numeric/integer.rs"
+        "crates/data-source/src/numeric/integer.rs",
+        "crates/data-source/src/traversal.rs"
       ],
       "checks": [
         "integer-mask"
@@ -107,12 +111,14 @@
         "crates/data-source/src/subset/mod.rs",
         "crates/data-source/src/subset/native.rs",
         "crates/data-source/src/subset/series.rs",
-        "crates/data-source/src/subset/mosaic.rs"
+        "crates/data-source/src/subset/mosaic.rs",
+        "crates/data-source/src/axis_edges.rs"
       ],
       "checks": [
         "physical-exports",
         "export-markers",
-        "lossless-export"
+        "lossless-export",
+        "axis-cell-edges"
       ]
     },
     {
@@ -201,7 +207,8 @@
         "crates/h5jive/src/core/geographic_projection.rs",
         "crates/h5jive/src/rendering/earth.rs",
         "crates/h5jive/src/rendering/textures.rs",
-        "crates/h5jive/src/app/geo_texture.rs"
+        "crates/h5jive/src/app/geo_texture.rs",
+        "crates/data-source/src/axis_edges.rs"
       ],
       "checks": [
         "projected-grid-mapping",
@@ -226,7 +233,8 @@
         "map-projected-screen-area",
         "map-area-footprint-coverage",
         "map-sampling-budget",
-        "map-time-budget"
+        "map-time-budget",
+        "axis-cell-edges"
       ]
     },
     {
@@ -263,11 +271,15 @@
         "crates/h5jive/src/app/inspector/views/data.rs",
         "crates/h5jive/src/app/inspector/views/data_edit.rs",
         "crates/h5jive/src/app/inspector/views/slice2d/mod.rs",
+        "crates/h5jive/src/app/inspector/views/plot2d.rs",
+        "crates/h5jive/src/app/inspector/views/heatmap.rs",
         "crates/h5jive/src/app/inspector/views/geospatial.rs",
         "crates/h5jive/src/core/profile_view.rs",
         "crates/h5jive/src/app/inspector/jobs.rs",
         "crates/h5jive/src/app/inspector/views/profiles.rs",
-        "crates/h5jive/src/core/spectrum.rs"
+        "crates/h5jive/src/core/spectrum.rs",
+        "crates/h5jive/src/rendering/layout.rs",
+        "crates/data-source/src/traversal.rs"
       ],
       "checks": [
         "gui-packing",
@@ -281,7 +293,10 @@
         "gui-profile-cache",
         "gui-oversized-volume-order",
         "gui-spectrum-packing",
-        "gui-spectrum-means"
+        "gui-spectrum-means",
+        "bounded-traversal",
+        "shared-heatmap-window",
+        "slice2d-native-fill-inversion"
       ]
     },
     {
@@ -378,12 +393,16 @@
         "crates/h5jive/src/app/inspector/views/profiles.rs",
         "crates/h5jive/src/app/inspector/views/data_edit.rs",
         "crates/h5jive/src/app/inspector/views/slice2d/mod.rs",
+        "crates/h5jive/src/app/inspector/views/plot2d.rs",
+        "crates/h5jive/src/app/inspector/views/heatmap.rs",
         "crates/h5jive/src/app/inspector/views/world_map/mod.rs",
         "crates/h5jive/src/app/inspector/views/globe/mod.rs",
         "crates/h5jive/src/app/inspector/views/geo_figure.rs",
         "crates/h5jive/src/plugins/mod.rs",
         "crates/h5jive/src/plugins/value_comparison.rs",
+        "crates/h5jive/src/core/value_comparison.rs",
         "crates/h5jive/src/rendering/volume.rs",
+        "crates/h5jive/src/rendering/layout.rs",
         "crates/h5jive/src/app/volume_raycast.rs",
         "crates/h5jive/src/app/inspector/views/spatial3d/mod.rs",
         "crates/h5jive/src/app/inspector/views/data.rs",
@@ -403,7 +422,8 @@
         "crates/data-source/src/products/enmap/mod.rs",
         "crates/data-source/src/file.rs",
         "crates/h5jive/src/app/shell/ui/tree.rs",
-        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+        "crates/h5jive/src/app/inspector/views/spectrum.rs",
+        "crates/h5jive/src/app/figure_consumer.rs"
       ],
       "checks": [
         "gui-dataset-labels",
@@ -444,7 +464,10 @@
         "gui-profile-hover-settings",
         "gui-enmap-quantity-labels",
         "gui-spectrum-interaction",
-        "gui-spectrum-metadata"
+        "gui-spectrum-metadata",
+        "value-comparison-cells",
+        "figure-layout-geometry",
+        "figure-applied-state"
       ]
     },
     {
@@ -2755,6 +2778,155 @@
       ],
       "test_files": [
         "crates/h5jive/src/app/settings.rs"
+      ]
+    },
+    {
+      "id": "bounded-traversal",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--lib",
+        "traversal::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "traversal::tests::balanced_tiles_handle_scalar_zero_and_overflow",
+        "traversal::tests::balanced_tiles_preserve_row_major_order_and_boundaries",
+        "traversal::tests::balanced_tiles_stop_early_when_requested",
+        "traversal::tests::row_chunks_call_row_boundaries_for_zero_width_rows",
+        "traversal::tests::row_chunks_preserve_order_chunk_boundaries_and_row_callbacks",
+        "traversal::tests::row_chunks_reject_prefix_overflow_and_propagate_cancellation"
+      ],
+      "test_files": [
+        "crates/data-source/src/traversal.rs"
+      ]
+    },
+    {
+      "id": "axis-cell-edges",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--lib",
+        "axis_edges::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "axis_edges::tests::axis_edge_endpoints_preserve_half_spacing_precision",
+        "axis_edges::tests::axis_edges_reject_duplicates_nonmonotonic_and_nonfinite_centers",
+        "axis_edges::tests::descending_axes_keep_monotonic_direction_and_edges",
+        "axis_edges::tests::latitude_edges_must_stay_within_the_polar_bounds",
+        "axis_edges::tests::longitude_edges_unwrap_the_dateline_before_extrapolating"
+      ],
+      "test_files": [
+        "crates/data-source/src/axis_edges.rs"
+      ]
+    },
+    {
+      "id": "shared-heatmap-window",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::heatmap::tests::visible_grid_window_bounds_native_and_overview_bins",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::heatmap::tests::visible_grid_window_bounds_native_and_overview_bins"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/heatmap.rs"
+      ]
+    },
+    {
+      "id": "slice2d-native-fill-inversion",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::slice2d::tests::native_tile_marks_fill_cells_with_an_inverted_y_axis",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::slice2d::tests::native_tile_marks_fill_cells_with_an_inverted_y_axis"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/slice2d/mod.rs"
+      ]
+    },
+    {
+      "id": "value-comparison-cells",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::value_comparison::tests::comparison_cells_preserve_masks_and_fill_collisions",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::value_comparison::tests::comparison_cells_preserve_masks_and_fill_collisions"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/value_comparison.rs"
+      ]
+    },
+    {
+      "id": "figure-layout-geometry",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "rendering::layout::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "rendering::layout::tests::figure_badge_rect_respects_explicit_inset_and_corner",
+        "rendering::layout::tests::legend_geometry_reserves_navigation_only_on_screen"
+      ],
+      "test_files": [
+        "crates/h5jive/src/rendering/layout.rs"
+      ]
+    },
+    {
+      "id": "figure-applied-state",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::figure_consumer::tests::scalar_range_policy_preserves_full_plane_extrema_and_applied_mode",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::figure_consumer::tests::scalar_range_policy_preserves_full_plane_extrema_and_applied_mode"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/figure_consumer.rs"
       ]
     }
   ]

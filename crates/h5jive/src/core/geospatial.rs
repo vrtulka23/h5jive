@@ -331,8 +331,14 @@ struct RegularGridBounds {
 impl RegularGridBounds {
     fn from_axes(latitudes: &[f64], longitudes: &[f64]) -> Option<Self> {
         Some(Self {
-            latitude_edges: axis_edges(latitudes, true)?,
-            longitude_edges: axis_edges(longitudes, false)?,
+            latitude_edges: h5jive_data::axis_cell_edges(
+                latitudes,
+                h5jive_data::AxisEdgeKind::Latitude,
+            )?,
+            longitude_edges: h5jive_data::axis_cell_edges(
+                longitudes,
+                h5jive_data::AxisEdgeKind::Longitude,
+            )?,
         })
     }
 
@@ -355,50 +361,6 @@ impl RegularGridBounds {
             [normalize(longitude_a), latitude_b as f32],
         ])
     }
-}
-
-fn axis_edges(values: &[f64], latitude: bool) -> Option<Vec<f64>> {
-    if values.len() < 2 || values.iter().any(|value| !value.is_finite()) {
-        return None;
-    }
-    let mut values = values.to_vec();
-    if !latitude {
-        for index in 1..values.len() {
-            while values[index] - values[index - 1] > 180.0 {
-                values[index] -= 360.0;
-            }
-            while values[index] - values[index - 1] < -180.0 {
-                values[index] += 360.0;
-            }
-        }
-    }
-    let mut direction = 0.0_f64;
-    for pair in values.windows(2) {
-        let delta = pair[1] - pair[0];
-        if delta == 0.0 {
-            return None;
-        }
-        if direction == 0.0 {
-            direction = delta.signum();
-        } else if delta.signum() != direction {
-            return None;
-        }
-    }
-    let mut edges = Vec::with_capacity(values.len() + 1);
-    for index in 0..=values.len() {
-        let edge = if index == 0 {
-            values[0] - (values[1] - values[0]) * 0.5
-        } else if index == values.len() {
-            values[values.len() - 1] + (values[values.len() - 1] - values[values.len() - 2]) * 0.5
-        } else {
-            (values[index - 1] + values[index]) * 0.5
-        };
-        edges.push(edge);
-    }
-    if latitude && edges.iter().any(|value| !(-90.0..=90.0).contains(value)) {
-        return None;
-    }
-    Some(edges)
 }
 
 fn regular_grid_bounds(
@@ -457,33 +419,7 @@ fn projected_axis_values(
 }
 
 fn projected_axis_edges(values: &[f64]) -> Option<Vec<f64>> {
-    if values.len() < 2 || values.iter().any(|value| !value.is_finite()) {
-        return None;
-    }
-    let mut direction = 0.0_f64;
-    for pair in values.windows(2) {
-        let delta = pair[1] - pair[0];
-        if delta == 0.0 {
-            return None;
-        }
-        if direction == 0.0 {
-            direction = delta.signum();
-        } else if delta.signum() != direction {
-            return None;
-        }
-    }
-    let mut edges = Vec::with_capacity(values.len() + 1);
-    for index in 0..=values.len() {
-        let edge = if index == 0 {
-            values[0] - (values[1] - values[0]) * 0.5
-        } else if index == values.len() {
-            values[values.len() - 1] + (values[values.len() - 1] - values[values.len() - 2]) * 0.5
-        } else {
-            (values[index - 1] + values[index]) * 0.5
-        };
-        edges.push(edge);
-    }
-    Some(edges)
+    h5jive_data::axis_cell_edges(values, h5jive_data::AxisEdgeKind::Planar)
 }
 
 struct ProjectedAxisCells {

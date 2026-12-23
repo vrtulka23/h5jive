@@ -1,0 +1,60 @@
+units[]
+  name = "px"
+
+  unit = "1"
+
+schemas[]
+  name = "figure_input"
+  file = "schemas/figure_input.dip"
+
+schemas[]
+  name = "figure_canvas"
+  file = "schemas/figure_canvas.dip"
+
+schemas[]
+  name = "figure_composition"
+  file = "schemas/figure_composition.dip"
+
+schemas[]
+  name = "figure_gui_colors"
+  file = "schemas/figure_gui_colors.dip"
+
+schemas[]
+  name = "figure_data_colors"
+  file = "schemas/figure_data_colors.dip"
+
+schemas[]
+  name = "figure_labels"
+  file = "schemas/figure_labels.dip"
+
+schemas[]
+  name = "figure_appearance"
+  file = "schemas/figure_appearance.dip"
+
+schemas[]
+  name = "figure_visibility"
+  file = "schemas/figure_visibility.dip"
+
+schemas[]
+  name = "figure_range"
+  file = "schemas/figure_range.dip"
+
+schemas[]
+  name = "figure_viewport"
+  file = "schemas/figure_viewport.dip"
+
+schemas[]
+  name = "scalar_2d_recipe"
+  file = "schemas/scalar_2d_recipe.dip"
+
+schemas[]
+  name = "rgb_recipe"
+  file = "schemas/rgb_recipe.dip"
+
+schemas[]
+  name = "value_comparison_recipe"
+  file = "schemas/value_comparison_recipe.dip"
+
+schemas[]
+  name = "figure_recipe"
+  file = "schemas/figure_recipe.dip"

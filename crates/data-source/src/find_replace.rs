@@ -78,53 +78,44 @@ fn scan_typed<T: H5Type + Copy + PartialEq + ToString>(
     if shape.is_empty() {
         return Err(error("Scalar datasets are not supported by Find / Replace"));
     }
-    let width = *shape.last().unwrap();
-    let prefix = &shape[..shape.len() - 1];
-    let rows = prefix
-        .iter()
-        .try_fold(1usize, |n, &size| n.checked_mul(size))
-        .ok_or_else(|| error("Dataset is too large to index"))?;
     let mut result = NumericSearchSummary {
         matches: 0,
         samples: Vec::new(),
     };
-    for row in 0..rows {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(error("Search cancelled"));
-        }
-        let mut position = vec![0; prefix.len()];
-        let mut remaining = row;
-        for axis in (0..prefix.len()).rev() {
-            position[axis] = remaining % prefix[axis];
-            remaining /= prefix[axis];
-        }
-        for offset in (0..width).step_by(CHUNK) {
+    crate::traversal::for_each_row_chunk(
+        &shape,
+        CHUNK,
+        "Dataset is too large to index",
+        || {
             if cancel.load(Ordering::Relaxed) {
-                return Err(error("Search cancelled"));
+                Err("Search cancelled".to_owned())
+            } else {
+                Ok(())
             }
-            let length = (width - offset).min(CHUNK);
-            let mut start = position.clone();
-            start.push(offset);
-            let mut count = vec![1; shape.len()];
-            *count.last_mut().unwrap() = length;
+        },
+        |start, count| {
+            if cancel.load(Ordering::Relaxed) {
+                return Err("Search cancelled".to_owned());
+            }
+            let length = *count.last().expect("shape is not empty");
             let selection = Hyperslab::from(
                 start
                     .iter()
-                    .zip(&count)
+                    .zip(count)
                     .map(|(&s, &n)| SliceOrIndex::from(s..s + n))
                     .collect::<Vec<_>>(),
             );
             let mut values = dataset
                 .read_slice::<T, _, IxDyn>(selection.clone())
-                .map_err(error)?
+                .map_err(|error| error.to_string())?
                 .into_raw_vec_and_offset()
                 .0;
             let mut changed = false;
             for (column, value) in values.iter_mut().enumerate() {
                 if matches(*value, wanted, rule) {
                     if result.matches >= first_result && result.samples.len() < result_limit {
-                        let mut coordinates = position.clone();
-                        coordinates.push(offset + column);
+                        let mut coordinates = start[..start.len() - 1].to_vec();
+                        coordinates.push(start[start.len() - 1] + column);
                         result.samples.push(NumericSearchMatch {
                             coordinates,
                             value: value.to_string(),
@@ -138,14 +129,17 @@ fn scan_typed<T: H5Type + Copy + PartialEq + ToString>(
                 }
             }
             if changed {
-                let array = ArrayD::from_shape_vec(IxDyn(&count), values).map_err(error)?;
+                let array = ArrayD::from_shape_vec(IxDyn(count), values)
+                    .map_err(|error| error.to_string())?;
                 dataset
                     .write_slice(array.view(), selection)
-                    .map_err(error)?;
+                    .map_err(|error| error.to_string())?;
             }
             progress.fetch_add(length as u64, Ordering::Relaxed);
-        }
-    }
+            Ok(true)
+        },
+    )
+    .map_err(error)?;
     Ok(result)
 }
 
@@ -260,37 +254,31 @@ impl File {
                 if shape.is_empty() {
                     return Err(error("Scalar datasets are not supported by Find / Replace"));
                 }
-                let width = *shape.last().unwrap();
-                let prefix = &shape[..shape.len() - 1];
-                let rows = prefix
-                    .iter()
-                    .try_fold(1usize, |n, &size| n.checked_mul(size))
-                    .ok_or_else(|| error("Dataset is too large to index"))?;
-                for row in 0..rows {
-                    if cancel.load(Ordering::Relaxed) {
-                        return Err(error("Search cancelled"));
-                    }
-                    let mut position = vec![0; prefix.len()];
-                    let mut remaining = row;
-                    for axis in (0..prefix.len()).rev() {
-                        position[axis] = remaining % prefix[axis];
-                        remaining /= prefix[axis];
-                    }
-                    for offset in (0..width).step_by(CHUNK) {
-                        let length = (width - offset).min(CHUNK);
-                        let mut start = position.clone();
-                        start.push(offset);
-                        let mut count = vec![1; shape.len()];
-                        *count.last_mut().unwrap() = length;
-                        let values = self.region(path, &start, &count)?.data;
+                crate::traversal::for_each_row_chunk(
+                    &shape,
+                    CHUNK,
+                    "Dataset is too large to index",
+                    || {
+                        if cancel.load(Ordering::Relaxed) {
+                            Err("Search cancelled".to_owned())
+                        } else {
+                            Ok(())
+                        }
+                    },
+                    |start, count| {
+                        let length = *count.last().expect("shape is not empty");
+                        let values = self
+                            .region(path, start, count)
+                            .map_err(|error| error.to_string())?
+                            .data;
                         for (column, value) in values.into_iter().enumerate() {
                             let value_matches = float_matches(value, wanted, match_rule);
                             if value_matches {
                                 if result.matches >= first_result
                                     && result.samples.len() < result_limit
                                 {
-                                    let mut coordinates = position.clone();
-                                    coordinates.push(offset + column);
+                                    let mut coordinates = start[..start.len() - 1].to_vec();
+                                    coordinates.push(start[start.len() - 1] + column);
                                     result.samples.push(NumericSearchMatch {
                                         coordinates,
                                         value: value.to_string(),
@@ -300,8 +288,10 @@ impl File {
                             }
                         }
                         progress.fetch_add(length as u64, Ordering::Relaxed);
-                    }
-                }
+                        Ok(true)
+                    },
+                )
+                .map_err(error)?;
                 Ok(result)
             }
             Backend::Enmap(_) => Err(error("Find / Replace requires an HDF5 or NetCDF-4 file")),

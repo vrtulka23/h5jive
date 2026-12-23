@@ -1,11 +1,13 @@
 mod background_job;
 mod browser;
 mod export;
+mod figure_consumer;
 mod geo_texture;
 mod inspector;
 mod lifecycle;
 mod model;
 mod mutations;
+mod offscreen;
 #[path = "plugins/mod.rs"]
 mod plugins;
 mod resolution;
@@ -49,8 +51,8 @@ use dear_app::{
     PrepareFrameContext, RedrawMode, RunError, Theme,
 };
 use dear_implot::{
-    Axis, AxisFlags, HeatmapPlot, ImPlotExt, ImPlotPoint, ItemFlags, Plot, PlotColorElement,
-    PlotCond, PlotContext, PlotScope, PlotUi, XAxis, YAxis,
+    AxisFlags, HeatmapPlot, ImPlotExt, ImPlotPoint, ItemFlags, Plot, PlotColorElement, PlotCond,
+    PlotContext, PlotScope, PlotUi, XAxis, YAxis,
 };
 use h5jive_data::{
     apply_metadata_delete, apply_metadata_edit, canonical_path, cleanup_stale_temp_workspaces,

@@ -1,0 +1,12 @@
+?descr "Logical canvas geometry and output density for one figure."
+width int = 1200 px
+  ?descr "Logical canvas width; offscreen framebuffer width is width times pixel_ratio."
+  !condition ({.} >= 180 px && {.} <= 8192 px)
+
+height int = 800 px
+  ?descr "Logical canvas height; offscreen framebuffer height is height times pixel_ratio."
+  !condition ({.} >= 150 px && {.} <= 8192 px)
+
+pixel_ratio int = 1
+  ?descr "Integer output density multiplier. The compiled safety ceiling bounds total framebuffer pixels."
+  !condition ({.} >= 1 && {.} <= 4)

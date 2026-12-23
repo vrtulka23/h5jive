@@ -135,7 +135,8 @@
         "crates/data-source/src/lib.rs",
         "crates/data-source/src/model.rs",
         "crates/data-source/src/numeric.rs",
-        "crates/data-source/src/statistics.rs"
+        "crates/data-source/src/statistics.rs",
+        "crates/data-source/src/traversal.rs"
       ],
       "checks": [
         "netcdf-packing",

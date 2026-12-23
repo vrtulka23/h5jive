@@ -26,6 +26,24 @@ pub(super) struct PendingExport {
     frames_remaining: u8,
 }
 
+#[cfg(test)]
+impl PendingExport {
+    pub(super) fn for_figure_test(path: PathBuf) -> Self {
+        Self {
+            path,
+            format: ExportFormat::Png,
+            title: String::new(),
+            description: Vec::new(),
+            white_background: false,
+            include_title: false,
+            figure_rect: [0.0; 4],
+            legend_rect: None,
+            display_size: [0.0; 2],
+            frames_remaining: 0,
+        }
+    }
+}
+
 impl App {
     pub(super) fn open_export_dialog(&mut self) {
         let stem = self
@@ -372,6 +390,14 @@ fn format_export_time(time: std::time::SystemTime) -> String {
 
 fn save_view_image(request: &PendingExport) -> Result<(), String> {
     let screenshot = capture_current_window()?;
+    let output = compose_captured_export(request, &screenshot)?;
+    publish_export_image(&request.path, request.format, output)
+}
+
+fn compose_captured_export(
+    request: &PendingExport,
+    screenshot: &image::RgbaImage,
+) -> Result<image::RgbaImage, String> {
     let composition = FigureCompositionRequest {
         title: &request.title,
         description: &request.description,
@@ -382,17 +408,24 @@ fn save_view_image(request: &PendingExport) -> Result<(), String> {
         display_size: request.display_size,
         panel_gap: PANEL_GAP,
     };
-    let output = compose_image(&composition, &screenshot)?;
+    compose_image(&composition, screenshot)
+}
+
+fn publish_export_image(
+    path: &std::path::Path,
+    format: ExportFormat,
+    output: image::RgbaImage,
+) -> Result<(), String> {
     let mut file = FileOptions::new()
         .write(true)
         .create_new(true)
-        .open(&request.path)
+        .open(path)
         .map_err(|error| error.to_string())?;
-    let result = encode_image(request.format, output)
+    let result = encode_image(format, output)
         .and_then(|bytes| file.write_all(&bytes).map_err(|error| error.to_string()));
     if let Err(error) = result {
         drop(file);
-        let _ = std::fs::remove_file(&request.path);
+        let _ = std::fs::remove_file(path);
         return Err(error);
     }
     Ok(())
@@ -450,11 +483,46 @@ fn figure_rect_ready(rect: [f32; 4]) -> bool {
 mod tests {
     use super::*;
 
+    fn pending_export(path: PathBuf) -> PendingExport {
+        PendingExport {
+            path,
+            format: ExportFormat::Png,
+            title: "2D slice | H5Jive".into(),
+            description: vec!["File: sample.nc".into(), "Dataset: /data".into()],
+            white_background: false,
+            include_title: true,
+            figure_rect: [100.0, 20.0, 300.0, 280.0],
+            legend_rect: None,
+            display_size: [400.0, 300.0],
+            frames_remaining: 0,
+        }
+    }
+
     #[test]
     fn export_requires_a_rendered_figure_rect() {
         assert!(!figure_rect_ready([0.0; 4]));
         assert!(!figure_rect_ready([10.0, 20.0, f32::NAN, 30.0]));
         assert!(figure_rect_ready([10.0, 20.0, 300.0, 280.0]));
+    }
+
+    #[test]
+    fn captured_export_composition_consumes_supplied_pixels() {
+        let request = pending_export(PathBuf::from("unused.png"));
+        let screenshot = image::RgbaImage::from_pixel(400, 300, image::Rgba([180, 20, 30, 255]));
+        let output = compose_captured_export(&request, &screenshot).unwrap();
+        assert_eq!(output.dimensions(), (340, 403));
+        assert_eq!(*output.get_pixel(0, 0), image::Rgba([180, 20, 30, 255]));
+    }
+
+    #[test]
+    fn published_export_refuses_to_overwrite_an_existing_file() {
+        let workspace = h5jive_data::TempWorkspace::new("export-publish-test").unwrap();
+        let path = workspace.path().join("figure.png");
+        let image = image::RgbaImage::from_pixel(4, 3, image::Rgba([10, 20, 30, 255]));
+        publish_export_image(&path, ExportFormat::Png, image.clone()).unwrap();
+        let first = std::fs::read(&path).unwrap();
+        assert!(publish_export_image(&path, ExportFormat::Png, image).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), first);
     }
 
     #[test]

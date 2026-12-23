@@ -1,0 +1,44 @@
+?descr "Resolved GUI chrome used by the figure renderer."
+base str = "dark"
+  ?descr "Dear ImGui base theme used while rendering the offscreen figure."
+  !options ["dark", "light", "classic"]
+
+rounding float = 3.0 px
+  ?descr "GUI corner rounding applied to figure chrome."
+  !condition ({.} >= 0 px && {.} <= 16 px)
+
+background str = "#111512"
+  ?descr "Figure plot and window background."
+  !format "#[0-9A-Fa-f]{6}"
+
+panel str = "#171F1B"
+  ?descr "Colorbar panel and badge background."
+  !format "#[0-9A-Fa-f]{6}"
+
+border str = "#435148"
+  ?descr "Border color for figure chrome."
+  !format "#[0-9A-Fa-f]{6}"
+
+table_row_alt str = "#151A16"
+  ?descr "Alternating row color retained for renderer style consistency."
+  !format "#[0-9A-Fa-f]{6}"
+
+muted str = "#929B91"
+  ?descr "Muted text and disabled chrome color."
+  !format "#[0-9A-Fa-f]{6}"
+
+text str = "#E6E8DF"
+  ?descr "Axis, legend, and badge text color."
+  !format "#[0-9A-Fa-f]{6}"
+
+accent str = "#A5480A"
+  ?descr "Accent color for badges and controls."
+  !format "#[0-9A-Fa-f]{6}"
+
+view_hover str = "#2E251C"
+  ?descr "Hovered control color."
+  !format "#[0-9A-Fa-f]{6}"
+
+view_selected str = "#A5480A"
+  ?descr "Selected control and axis highlight color."
+  !format "#[0-9A-Fa-f]{6}"

@@ -34,6 +34,33 @@ pub(in crate::app) struct RgbState {
     dimension_limit: usize,
 }
 impl RgbState {
+    #[cfg(test)]
+    pub(in crate::app) fn set_viewport_for_test(&mut self, limits: [f64; 4]) {
+        self.nav_override = Some(limits);
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn set_prepared_figure_for_test(
+        &mut self,
+        request: &RgbRequest,
+        samples: RgbSamples,
+        rgba: Vec<u8>,
+        fill: [f32; 4],
+    ) {
+        self.bounds = Some(request.bounds);
+        self.cache = Some((
+            RgbKey {
+                selection: request.selection.clone(),
+                version: request.version,
+                bounds: request.bounds,
+                grid: request.grid,
+                display: request.display,
+                fill: fill.map(f32::to_bits),
+            },
+            Ok(RgbImage { samples, rgba }),
+        ));
+    }
+
     pub(in crate::app) fn new(_settings: &Settings) -> Self {
         Self {
             job: BackgroundJob::default(),
@@ -159,7 +186,7 @@ impl App {
         plot_ui: &PlotUi<'_>,
         selection: &Selection,
         shape: &[usize],
-    ) {
+    ) -> Option<([f32; 2], [f32; 2])> {
         let (rows, columns) = (shape[1], shape[2]);
         let slice_ceiling = self.settings.slice_max_cells_limit;
         let adaptive_budget = self.settings.heatmap_max_cells.min(slice_ceiling);
@@ -179,7 +206,7 @@ impl App {
                 &self.settings.palette,
                 "Enlarge the plot panel to show the RGB composite.",
             );
-            return;
+            return None;
         }
         let image_aspect = columns as f32 / rows.max(1) as f32;
         let figure_panel_bounds = layout.figure_bounds(available[1]);
@@ -204,37 +231,29 @@ impl App {
         let x_inverted = self
             .coordinate_axes_for(selection)
             .is_some_and(|axes| coordinate_is_descending(axes.get(2)));
-        let x_indices = heatmap_axis_ticks(visible[2], visible[3], 6);
-        let y_indices = heatmap_axis_ticks(visible[0], visible[1], 6);
-        let x_positions = x_indices
-            .iter()
-            .map(|&index| index as f64 + 0.5)
-            .collect::<Vec<_>>();
-        let y_positions = y_indices
-            .iter()
-            .map(|&index| index as f64 + 0.5)
-            .collect::<Vec<_>>();
-        let x_labels = x_indices
-            .iter()
-            .map(|&index| {
-                let label = self.coordinate_label(selection, 2, index);
+        let axes = Plot2dAxes::new(
+            Plot2dAxesRequest {
+                rows,
+                columns,
+                tick_limits: [
+                    visible[2] as f64,
+                    visible[3] as f64,
+                    visible[0] as f64,
+                    visible[1] as f64,
+                ],
+                row_axis: 1,
+                column_axis: 2,
+                x_inverted,
+                y_inverted: self.settings.heatmap_invert_row_axis,
+                locked: captured,
+                hide_axis_controls: true,
+                edge_x_label: true,
+            },
+            |axis, index| {
+                let label = self.coordinate_label(selection, axis, index);
                 AxisTickLabel::new(index, &label).centered(ui)
-            })
-            .collect::<Vec<_>>();
-        let y_labels = y_indices
-            .iter()
-            .map(|&index| {
-                let label = self.coordinate_label(selection, 1, index);
-                AxisTickLabel::new(index, &label).centered(ui)
-            })
-            .collect::<Vec<_>>();
-        let x_edge_slot = edge_x_tick_slot(x_labels.len(), x_inverted);
-        let x_edge_label = x_edge_slot.map(|slot| x_labels[slot].clone());
-        let mut x_label_refs = x_labels.iter().map(String::as_str).collect::<Vec<_>>();
-        if let Some(slot) = x_edge_slot {
-            x_label_refs[slot] = " ";
-        }
-        let y_label_refs = y_labels.iter().map(String::as_str).collect::<Vec<_>>();
+            },
+        );
         let mut hover = None;
         let mut hovered = false;
         let mut reset_requested = false;
@@ -242,30 +261,12 @@ impl App {
         let mut plot_extent: Option<[f32; 2]> = None;
         let mut plot_limits: Option<[f64; 4]> = None;
         let mut edge_x_geometry: Option<(f32, f32, f32, f32)> = None;
-        let x_flags = plot_axis_flags(x_inverted, captured);
-        let y_flags = plot_axis_flags(self.settings.heatmap_invert_row_axis, captured);
         let _ = with_plot_axis_style(plot_ui, idle_plot_bg, axis_hover, || {
             plot_ui.with_plot_setup(
                 "RGB composite##virtual_rgb",
                 size,
                 |setup| {
-                    setup.setup_axes(Some(&x_name), Some(&y_name), x_flags, y_flags);
-                    setup.setup_axis_limits_constraints(Axis::X1, 0.0, columns as f64);
-                    setup.setup_axis_limits_constraints(Axis::Y1, 0.0, rows as f64);
-                    setup.setup_axis_zoom_constraints(Axis::X1, 1.0, columns as f64);
-                    setup.setup_axis_zoom_constraints(Axis::Y1, 1.0, rows as f64);
-                    setup.setup_x_axis_ticks_positions(
-                        XAxis::X1,
-                        &x_positions,
-                        Some(&x_label_refs),
-                        false,
-                    );
-                    setup.setup_y_axis_ticks_positions(
-                        YAxis::Y1,
-                        &y_positions,
-                        Some(&y_label_refs),
-                        false,
-                    );
+                    axes.apply_setup(setup, &x_name, &y_name);
                     if let Some(limits) = nav_override {
                         setup.setup_axes_limits(
                             limits[0],
@@ -311,10 +312,7 @@ impl App {
                     visible = heatmap_visible_bounds(rows, columns, current_limits);
                     let project =
                         |x, y| plot.plot_to_pixels_axes(ImPlotPoint { x, y }, XAxis::X1, YAxis::Y1);
-                    let a = project(current_limits[0], current_limits[2]);
-                    let b = project(current_limits[1], current_limits[3]);
-                    let figure_min = [a[0].min(b[0]), a[1].min(b[1])];
-                    let figure_max = [a[0].max(b[0]), a[1].max(b[1])];
+                    let (figure_min, figure_max) = plot_bounds(plot, current_limits);
                     figure_bounds = Some((figure_min, figure_max));
                     let x0 = project(current_limits[0], current_limits[2]);
                     let x1 = project(current_limits[1], current_limits[2]);
@@ -355,21 +353,9 @@ impl App {
                         (size[0] - plot_size[0]).max(0.0),
                         (size[1] - plot_size[1]).max(0.0),
                     ]);
-                    edge_x_geometry = x_edge_slot.map(|slot| {
-                        let tick_x = project(x_positions[slot], 0.0)[0];
-                        (
-                            tick_x,
-                            plot_pos[0],
-                            plot_pos[0] + plot_size[0],
-                            plot_pos[1] + plot_size[1],
-                        )
-                    });
+                    edge_x_geometry = axes.edge_x_geometry(plot, plot_pos, plot_size);
                     let draw = ui.get_window_draw_list();
-                    let _clip = draw.push_clip_rect(
-                        [a[0].min(b[0]), a[1].min(b[1])],
-                        [a[0].max(b[0]), a[1].max(b[1])],
-                        true,
-                    );
+                    let _clip = draw.push_clip_rect(figure_min, figure_max, true);
                     if let Some((key, texture)) = &self.pane.rgb.texture {
                         if key.selection == *selection
                             && key.version == self.dataset_version(selection.file)
@@ -473,19 +459,12 @@ impl App {
                 },
             )
         });
-        if let (Some((tick_x, plot_left, plot_right, plot_bottom)), Some(label)) =
-            (edge_x_geometry, x_edge_label.as_ref())
-        {
-            if tick_x >= plot_left - 1.0 && tick_x <= plot_right + 1.0 {
-                let label_width = ui.calc_text_size(label)[0];
-                let x = clamped_tick_label_x(tick_x, label_width, plot_left, plot_right);
-                ui.get_window_draw_list().add_text(
-                    [x, plot_bottom + 5.0],
-                    self.settings.palette.text,
-                    label,
-                );
-            }
-        }
+        draw_edge_x_label(
+            ui,
+            edge_x_geometry,
+            axes.edge_x_label(),
+            self.settings.palette.text,
+        );
         show_hover_tip(
             &mut self.pane.hover_tip,
             ui,
@@ -533,7 +512,7 @@ impl App {
         }
         self.pane.rgb.bounds = if reset_requested { None } else { Some(visible) };
         if visible[0] >= visible[1] || visible[2] >= visible[3] {
-            return;
+            return figure_bounds;
         }
         let visible_count = (visible[1] - visible[0]).saturating_mul(visible[3] - visible[2]);
         let (resolution_limit, view_budget) = heatmap_view_resolution(
@@ -618,37 +597,47 @@ impl App {
             || self.pane.rgb.job.key() == Some(&key)
             || self.pane.rgb.job.is_cancelled_for(&key)
         {
-            return;
+            return figure_bounds;
         }
         if !Self::refinement_settled(self.pane.rgb.navigation_at()) {
-            return;
+            return figure_bounds;
         }
         let file_path = self.session.file_paths[selection.file].clone();
-        let path = selection.path.clone();
         let preference = self.settings.rgb.rgb_display();
         let stretch_budget = self.settings.rgb.stretch_sample_values;
-        let stretch_key = RgbStretchSampleKey {
+        let request = RgbRequest {
+            selection: selection.clone(),
             version: self.dataset_version(selection.file),
-            path: path.clone(),
-            max_cells: stretch_budget,
+            bounds: visible,
+            grid,
+            max_cells: view_budget,
+            display: preference,
+            stretch_sample_budget: stretch_budget,
         };
         self.pane.rgb.job.start(key, move |cancelled| {
-            if cancelled() {
-                return Err("RGB loading cancelled".into());
-            }
             let file = open_dataset_reader(&file_path)?;
-            let display = resolve_rgb_display(&file, &path, preference);
-            let samples = load_rgb_samples(&file, &path, visible, grid, view_budget, cancelled)?;
-            if display.stretch != RgbStretch::Fixed
-                && visible == [0, rows, 0, columns]
-                && grid == fixed_sample_grid(rows, columns, stretch_budget)
-            {
-                let _ = cache_rgb_stretch_samples(&file, &stretch_key, &samples);
-            }
-            let limits = rgb_stretch_limits(&file, display, stretch_key, cancelled)?;
-            let rgba = render_rgb_with_limits(&samples, display, limits, fill, cancelled)?;
-            Ok(RgbImage { samples, rgba })
+            let prepared = request.prepare(
+                &file,
+                |file, display, stretch_key, samples| {
+                    if request.should_cache_stretch_samples(display, rows, columns) {
+                        let _ = cache_rgb_stretch_samples(file, stretch_key, samples);
+                    }
+                },
+                cancelled,
+            )?;
+            let rgba = render_rgb_with_limits(
+                &prepared.samples,
+                prepared.display,
+                prepared.limits,
+                fill,
+                cancelled,
+            )?;
+            Ok(RgbImage {
+                samples: prepared.samples,
+                rgba,
+            })
         });
+        figure_bounds
     }
 }
 

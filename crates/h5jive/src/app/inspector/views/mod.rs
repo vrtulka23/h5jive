@@ -8,7 +8,9 @@ mod find_replace;
 mod geo_figure;
 mod geospatial;
 mod globe;
+mod heatmap;
 mod metadata;
+mod plot2d;
 mod profiles;
 pub(in crate::app) mod rgb;
 mod slice2d;
@@ -20,6 +22,7 @@ use crate::core::tick_coordinate;
 use dear_app::imgui::Ui;
 
 pub(in crate::app) use color::{continuous_color, registered_data_colormap};
+pub(in crate::app) use colorbar::ColorRangeMode;
 pub(in crate::app) use colorbar::{
     draw_colorbar, ColorbarDrawContext, ColorbarInteraction, ColorbarPresentation, ColorbarState,
     ResolvedColorRange,
@@ -32,8 +35,13 @@ pub(in crate::app) use geospatial::{
     draw_geo_controls, draw_geo_point, geo_controls_height, geo_render_stride, observation_color,
     pixel_hover_distance, DENSE_GEO_POINT_THRESHOLD,
 };
+pub(in crate::app) use heatmap::{draw_heatmap_grid_plot, HeatmapGridPlot};
 pub(crate) use world_map::coastlines;
 
+pub(in crate::app) use plot2d::{
+    comparison_result_unit, coordinate_tick_label, draw_edge_x_label, figure_axis_label,
+    load_coordinate_values, plot_bounds, Plot2dAxes, Plot2dAxesRequest,
+};
 #[cfg(test)]
 pub(in crate::app) use profiles::draw_profile_plot;
 pub(in crate::app) use profiles::ProfileNavigation;

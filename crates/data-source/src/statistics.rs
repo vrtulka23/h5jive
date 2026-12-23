@@ -352,50 +352,26 @@ fn for_each_value(
     if shape.iter().any(|&length| length == 0) {
         return Ok(());
     }
-    if shape.is_empty() {
-        let region = file.cf_region_with_encoding(path, &[], &[], encoding)?;
-        for (value, missing) in region.values.into_iter().zip(region.missing) {
-            visit(value, missing);
-        }
-        return Ok(());
-    }
     // Read larger slabs so compressed HDF5 chunks are decompressed fewer times.
     // Keeping each statistics block at one million values bounds its allocation.
-    let mut capacity = 1_000_000_usize;
-    let mut block = vec![1; shape.len()];
-    for axis in (0..shape.len()).rev() {
-        block[axis] = shape[axis].min(capacity.max(1));
-        capacity = (capacity / block[axis]).max(1);
-    }
-    let mut start = vec![0; shape.len()];
-    loop {
-        if cancelled() {
-            return Err(super::error("Statistics cancelled"));
-        }
-        let count: Vec<usize> = shape
-            .iter()
-            .zip(&start)
-            .zip(&block)
-            .map(|((&length, &first), &step)| (length - first).min(step))
-            .collect();
-        let region = file.cf_region_with_encoding(path, &start, &count, encoding)?;
-        for (value, missing) in region.values.into_iter().zip(region.missing) {
-            visit(value, missing);
-        }
-        let mut exhausted = true;
-        for axis in (0..shape.len()).rev() {
-            start[axis] += block[axis];
-            if start[axis] < shape[axis] {
-                exhausted = false;
-                break;
+    crate::traversal::for_each_tile(
+        shape,
+        1_000_000,
+        "Dataset element count overflow",
+        |start, count| {
+            if cancelled() {
+                return Err("Statistics cancelled".to_owned());
             }
-            start[axis] = 0;
-        }
-        if exhausted {
-            break;
-        }
-    }
-    Ok(())
+            let region = file
+                .cf_region_with_encoding(path, start, count, encoding)
+                .map_err(|error| error.to_string())?;
+            for (value, missing) in region.values.into_iter().zip(region.missing) {
+                visit(value, missing);
+            }
+            Ok(true)
+        },
+    )
+    .map_err(super::error)
 }
 
 #[cfg(test)]

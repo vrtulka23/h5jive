@@ -1,5 +1,7 @@
 use super::super::*;
 
+pub(crate) use crate::rendering::layout::FigureLegendGeometry;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::app) struct SpectrumRailLayout {
     badge: [f32; 4],
@@ -133,41 +135,6 @@ impl ImageFigureLayout {
 
     pub(in crate::app) fn spectrum_badge_rect(&self) -> [f32; 4] {
         self.spectrum_rail.badge_rect()
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct FigureLegendGeometry {
-    pub(crate) origin: [f32; 2],
-    pub(crate) size: [f32; 2],
-    pub(crate) export_rect: [f32; 4],
-}
-
-impl FigureLegendGeometry {
-    pub(super) fn beside(
-        panel_origin: [f32; 2],
-        legend_x: f32,
-        legend_width: f32,
-        panel_height: f32,
-        live_bottom: f32,
-        nav_height: f32,
-        exporting: bool,
-    ) -> Self {
-        let panel_height = panel_height.max(1.0);
-        let legend_top = panel_origin[1] + nav_height;
-        let (origin, size) = if exporting {
-            ([legend_x, panel_origin[1]], [legend_width, panel_height])
-        } else {
-            (
-                [legend_x, legend_top],
-                [legend_width, (live_bottom - legend_top).max(1.0)],
-            )
-        };
-        Self {
-            origin,
-            size,
-            export_rect: [legend_x, panel_origin[1], legend_width, panel_height],
-        }
     }
 }
 

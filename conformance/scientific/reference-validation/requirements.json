@@ -14,7 +14,8 @@
       "statement": "Full-sample statistics on large-offset floating-point values preserve reference mean, population variance, standard deviation, quartiles, and outlier counts without catastrophic cancellation.",
       "status": "implemented",
       "implementation": [
-        "crates/data-source/src/statistics.rs"
+        "crates/data-source/src/statistics.rs",
+        "crates/data-source/src/traversal.rs"
       ],
       "checks": [
         "high-precision"
@@ -26,7 +27,8 @@
       "statement": "Bounded statistical sampling is deterministic, marks quartiles and outlier counts as approximate, preserves exact min/max/mean/variance, and keeps estimated outlier counts within the valid-sample count.",
       "status": "implemented",
       "implementation": [
-        "crates/data-source/src/statistics.rs"
+        "crates/data-source/src/statistics.rs",
+        "crates/data-source/src/traversal.rs"
       ],
       "checks": [
         "sampled-statistics"
@@ -39,6 +41,7 @@
       "status": "implemented",
       "implementation": [
         "crates/data-source/src/statistics.rs",
+        "crates/data-source/src/traversal.rs",
         "crates/data-source/examples/real_product_reference.rs",
         "conformance/independent/real-products/run.py"
       ],
@@ -56,6 +59,7 @@
         "crates/data-source/src/subset/native.rs",
         "crates/data-source/src/subset/series.rs",
         "crates/data-source/src/subset/mosaic.rs",
+        "crates/data-source/src/axis_edges.rs",
         "crates/data-source/src/subset/dependencies.rs",
         "crates/data-source/examples/real_product_reference.rs",
         "conformance/independent/real-products/run.py"

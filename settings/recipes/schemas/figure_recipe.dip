@@ -1,0 +1,35 @@
+?descr "Versioned H5Jive scientific figure recipe. Filesystem paths resolve from the recipe file's directory."
+format str = "h5jive.figure"
+  ?descr "Recipe format identifier."
+  !options ["h5jive.figure"]
+
+version int = 1
+  ?descr "Schema version. Version 1 is the initial scalar, RGB, and comparison recipe contract."
+  !condition ({.} == 1)
+
+kind str = "scalar_2d"
+  ?descr "Stable figure output identifier selecting the active request block."
+  !options ["scalar_2d", "rgb", "value_comparison"]
+  !labels ["Scalar 2D", "RGB composite", "Value comparison"]
+  !setup
+
+application_version str = ""
+  ?descr "Informational H5Jive version that wrote the recipe. Parsing never requires a matching application version."
+
+output str = ""
+  ?descr "Default figure output path with a .png, .jpg, .jpeg, or .pdf extension. Relative paths resolve from the recipe directory; an empty value requires --output."
+
+inputs map : figure_input
+  ?descr "Input files keyed by stable IDs. scalar_2d and rgb require main; value_comparison requires left and right."
+
+canvas : figure_canvas
+
+appearance : figure_appearance
+
+composition : figure_composition
+
+scalar_2d : scalar_2d_recipe
+
+rgb : rgb_recipe
+
+value_comparison : value_comparison_recipe

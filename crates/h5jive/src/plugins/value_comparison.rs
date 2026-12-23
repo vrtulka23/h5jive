@@ -1,44 +1,17 @@
 use super::*;
-use h5jive_data::{percentile, ValueEncoding};
-use std::sync::Arc;
+use crate::core::{
+    comparison_auto_range, comparison_grid, prepare_value_comparison, PreparedValueComparison,
+    ValueComparisonOperation as Operation, ValueComparisonRequest,
+};
+use std::{
+    ops::{Deref, DerefMut},
+    sync::Arc,
+};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Operation {
-    #[default]
-    Difference,
-    Ratio,
-}
-
-impl Operation {
-    fn label(self) -> &'static str {
-        match self {
-            Self::Difference => "Left - Right",
-            Self::Ratio => "Left ÷ Right",
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct PreviewKey {
-    left: DatasetChoice,
-    right: DatasetChoice,
-    slice: TableSlice,
-    operation: Operation,
-    grid: [usize; 2],
-    encoding: ValueEncoding,
-}
+type PreviewKey = ValueComparisonRequest;
 
 struct Preview {
-    values: Vec<f64>,
-    left_values: Vec<f64>,
-    right_values: Vec<f64>,
-    plotted: Vec<f64>,
-    specials: Vec<Option<SpecialValue>>,
-    finite_counts: [usize; 3],
-    special_counts: [usize; 4],
-    ranges: ColorRanges,
-    quantiles: QuantileRanges,
-    invalid: usize,
+    data: PreparedValueComparison,
     left_label: DatasetLabelMetadata,
     right_label: DatasetLabelMetadata,
     row_coordinates: Vec<Option<f64>>,
@@ -46,34 +19,18 @@ struct Preview {
     encoding_supported: bool,
 }
 
-fn count_specials(specials: &[Option<SpecialValue>]) -> [usize; 4] {
-    let mut counts = [0; 4];
-    for special in specials.iter().flatten() {
-        let index = match special {
-            SpecialValue::Nan => 0,
-            SpecialValue::Fill => 1,
-            SpecialValue::PositiveInf => 2,
-            SpecialValue::NegativeInf => 3,
-        };
-        counts[index] += 1;
+impl Deref for Preview {
+    type Target = PreparedValueComparison;
+
+    fn deref(&self) -> &Self::Target {
+        &self.data
     }
-    counts
 }
 
-fn count_finite(values: &[f64], specials: &[Option<SpecialValue>]) -> [usize; 3] {
-    let mut counts = [0; 3];
-    for (&value, special) in values.iter().zip(specials) {
-        if special.is_none() {
-            counts[if value > 0.0 {
-                0
-            } else if value == 0.0 {
-                1
-            } else {
-                2
-            }] += 1;
-        }
+impl DerefMut for Preview {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.data
     }
-    counts
 }
 
 #[derive(Default)]
@@ -307,115 +264,6 @@ fn default_pair(
     }
 }
 
-fn compare_cell(
-    left: f64,
-    right: f64,
-    left_fill: Option<f64>,
-    right_fill: Option<f64>,
-    operation: Operation,
-) -> f64 {
-    if finite_value(left, left_fill).is_none() || finite_value(right, right_fill).is_none() {
-        return f64::NAN;
-    }
-    let result = match operation {
-        Operation::Difference => left - right,
-        Operation::Ratio if right != 0.0 => left / right,
-        Operation::Ratio => return f64::NAN,
-    };
-    if result.is_finite() {
-        result
-    } else {
-        f64::NAN
-    }
-}
-
-fn comparison_special(
-    left: f64,
-    right: f64,
-    left_fill: Option<f64>,
-    right_fill: Option<f64>,
-    operation: Operation,
-) -> Option<SpecialValue> {
-    let left_special = SpecialValue::from_value(left, left_fill);
-    let right_special = SpecialValue::from_value(right, right_fill);
-    if left_special == Some(SpecialValue::Fill) || right_special == Some(SpecialValue::Fill) {
-        return Some(SpecialValue::Fill);
-    }
-    if left.is_nan() || right.is_nan() {
-        return Some(SpecialValue::Nan);
-    }
-    if left.is_infinite() && right.is_infinite() {
-        return Some(SpecialValue::Nan);
-    }
-    if let Some(special) = left_special.or(right_special) {
-        return Some(special);
-    }
-    let result = match operation {
-        Operation::Difference => left - right,
-        Operation::Ratio if right != 0.0 => left / right,
-        Operation::Ratio => return Some(SpecialValue::Nan),
-    };
-    SpecialValue::from_value(result, None)
-}
-
-fn comparison_grid(shape: &[usize], slice: &TableSlice, max_cells: usize) -> [usize; 2] {
-    let mut grid = [slice.rows(shape).min(512), slice.columns(shape).min(512)];
-    if grid[0].saturating_mul(grid[1]) > max_cells {
-        let scale = (max_cells as f64 / grid[0] as f64 / grid[1] as f64).sqrt();
-        grid[0] = ((grid[0] as f64 * scale).floor() as usize).max(1);
-        grid[1] = ((grid[1] as f64 * scale).floor() as usize).max(1);
-    }
-    grid
-}
-
-fn comparison_quantile_ranges(values: &[f64], specials: &[Option<SpecialValue>]) -> QuantileRanges {
-    let mut finite = values
-        .iter()
-        .zip(specials)
-        .filter_map(|(&value, &special)| (special.is_none() && value.is_finite()).then_some(value))
-        .collect::<Vec<_>>();
-    if finite.is_empty() {
-        return QuantileRanges::default();
-    }
-    finite.sort_by(f64::total_cmp);
-    QuantileRanges {
-        quartiles: Some((percentile(&finite, 0.25), percentile(&finite, 0.75))),
-        percentiles: Some((percentile(&finite, 0.02), percentile(&finite, 0.98))),
-    }
-}
-
-fn comparison_auto_range(
-    preview: &Preview,
-    operation: Operation,
-    logarithmic: bool,
-) -> Option<(f64, f64)> {
-    if logarithmic {
-        preview.ranges.select(true)
-    } else if operation == Operation::Difference {
-        let (min, max) = preview.ranges.select(false)?;
-        let magnitude = min.abs().max(max.abs());
-        let magnitude = if magnitude == 0.0 { 1.0 } else { magnitude };
-        Some((-magnitude, magnitude))
-    } else {
-        preview.ranges.select(false)
-    }
-}
-
-fn comparison_result_unit<'a>(
-    preview: &'a Preview,
-    operation: Operation,
-    settings: &Settings,
-) -> Option<&'a str> {
-    match operation {
-        Operation::Difference => {
-            let left = preview.left_label.display_units(settings);
-            let right = preview.right_label.display_units(settings);
-            (left == right).then_some(left).flatten()
-        }
-        Operation::Ratio => None,
-    }
-}
-
 fn coordinate_axis_unit<'a>(
     axes: &'a [CoordinateAxis],
     axis: usize,
@@ -430,57 +278,6 @@ fn coordinate_axis_unit<'a>(
         .flatten()
 }
 
-fn figure_axis_label(
-    axis_names: &[String],
-    axes: &[CoordinateAxis],
-    axis: usize,
-    settings: &Settings,
-) -> String {
-    let name = axis_name(axis_names, axis);
-    if settings.show_axis_units {
-        label_with_units(&name, axes.get(axis).and_then(|axis| axis.units.as_deref()))
-    } else {
-        name
-    }
-}
-
-fn coordinate_tick_label(index: usize, value: Option<f64>, decimals: usize) -> String {
-    match value.filter(|value| value.is_finite()) {
-        Some(value) => index_with_coordinate(index, Some(&format_value(value, decimals))),
-        None => index.to_string(),
-    }
-}
-
-fn load_coordinate_values(file: &File, axis: Option<&CoordinateAxis>) -> Vec<Option<f64>> {
-    let Some(axis) = axis else {
-        return Vec::new();
-    };
-    let Some(variable) = axis.variable.as_deref() else {
-        return Vec::new();
-    };
-    if axis.length == 0 {
-        return Vec::new();
-    }
-    let Ok(info) = file.dataset_info(variable) else {
-        return Vec::new();
-    };
-    let (start, count) = if info.shape.len() == 2 {
-        (vec![0, 0], vec![1, axis.length])
-    } else {
-        (vec![0], vec![axis.length])
-    };
-    let Ok(region) = file.masked_region(variable, &start, &count) else {
-        return Vec::new();
-    };
-    (0..axis.length)
-        .map(|index| {
-            (!region.is_missing(index))
-                .then(|| region.data.get(index).copied())
-                .flatten()
-        })
-        .collect()
-}
-
 fn load_preview(
     left_path: &std::path::Path,
     right_path: &std::path::Path,
@@ -493,19 +290,7 @@ fn load_preview(
     }
     let left = open_dataset_reader(left_path)?;
     let right = open_dataset_reader(right_path)?;
-    let left_info = left
-        .dataset_info(&key.left.path)
-        .map_err(|e| e.to_string())?;
-    let right_info = right
-        .dataset_info(&key.right.path)
-        .map_err(|e| e.to_string())?;
-    if !left_info.numeric
-        || !right_info.numeric
-        || left_info.shape != right_info.shape
-        || left_info.shape != key.left.shape
-    {
-        return Err("The selected datasets must be numeric and have identical shapes".into());
-    }
+    let data = prepare_value_comparison(&left, &right, key, cancelled)?;
     let left_label = DatasetLabelMetadata::read(&left, &key.left.path).unwrap_or_default();
     let right_label = DatasetLabelMetadata::read(&right, &key.right.path).unwrap_or_default();
     let encoding_supported = left
@@ -518,85 +303,11 @@ fn load_preview(
             .ok()
             .flatten()
             .is_some();
-    let bounds = [
-        0,
-        key.slice.rows(&left_info.shape),
-        0,
-        key.slice.columns(&left_info.shape),
-    ];
-    let a = load_heatmap_overview_with_cancel(
-        &left,
-        &key.left.path,
-        &left_info.shape,
-        &key.slice,
-        bounds,
-        key.grid,
-        key.encoding,
-        cancelled,
-    )?;
-    let b = load_heatmap_overview_with_cancel(
-        &right,
-        &key.right.path,
-        &right_info.shape,
-        &key.slice,
-        bounds,
-        key.grid,
-        key.encoding,
-        cancelled,
-    )?;
-    let values = a
-        .values
-        .iter()
-        .zip(&b.values)
-        .map(|(&left, &right)| compare_cell(left, right, a.fill_value, b.fill_value, key.operation))
-        .collect::<Vec<_>>();
-    let specials = a
-        .values
-        .iter()
-        .zip(&b.values)
-        .map(|(&left, &right)| {
-            comparison_special(left, right, a.fill_value, b.fill_value, key.operation)
-        })
-        .collect::<Vec<_>>();
-    let mut ranges = ColorRanges::default();
-    for (&value, special) in values.iter().zip(&specials) {
-        if special.is_none() {
-            ranges.add_finite(value);
-        }
-    }
-    let quantiles = comparison_quantile_ranges(&values, &specials);
-    let replacement = ranges.select(false).map_or(0.0, |(min, _)| min);
-    let mut plotted = Vec::with_capacity(values.len());
-    for row in (0..key.grid[0]).rev() {
-        for column in 0..key.grid[1] {
-            let value = values[row * key.grid[1] + column];
-            plotted.push(if value.is_finite() {
-                value
-            } else {
-                replacement
-            });
-        }
-    }
-    let special_counts = count_specials(&specials);
-    let finite_counts = count_finite(&values, &specials);
-    let invalid = special_counts.iter().sum();
-    if cancelled() {
-        return Err("Comparison cancelled".into());
-    }
     let row_axis = key.slice.row_axis.unwrap_or(0);
     let row_coordinates = load_coordinate_values(&left, left_axes.get(row_axis));
     let column_coordinates = load_coordinate_values(&left, left_axes.get(key.slice.column_axis));
     Ok(Preview {
-        values,
-        left_values: a.values,
-        right_values: b.values,
-        plotted,
-        specials,
-        finite_counts,
-        special_counts,
-        ranges,
-        quantiles,
-        invalid,
+        data,
         left_label,
         right_label,
         row_coordinates,
@@ -661,7 +372,12 @@ fn comparison_hover_tooltip(
     };
     let left_unit = preview.left_label.display_units(settings);
     let right_unit = preview.right_label.display_units(settings);
-    let result_unit = comparison_result_unit(preview, key.operation, settings);
+    let result_unit = comparison_result_unit(
+        &preview.left_label,
+        &preview.right_label,
+        key.operation,
+        settings,
+    );
     let value = format_value(preview.values[index], decimals);
     let left = value_with_units(
         &format_value(preview.left_values[index], decimals),
@@ -781,7 +497,7 @@ fn draw_preview(
     tick_view: &mut Option<(PreviewKey, [f64; 4])>,
     nav_override: &mut Option<(PreviewKey, [f64; 4])>,
     tutorial_tips: bool,
-) -> ColorbarInteraction {
+) -> (ColorbarInteraction, Option<([f32; 2], [f32; 2])>) {
     let palette = &settings.palette;
     let rows = key.slice.rows(&key.left.shape);
     let columns = key.slice.columns(&key.left.shape);
@@ -796,7 +512,7 @@ fn draw_preview(
             palette,
             "Enlarge the plugin panel to show the comparison heatmap.",
         );
-        return ColorbarInteraction::default();
+        return (ColorbarInteraction::default(), None);
     }
     let panel_origin = ui.cursor_screen_pos();
     let full_limits = [0.0, columns as f64, 0.0, rows as f64];
@@ -804,56 +520,34 @@ fn draw_preview(
     let column_axis = key.slice.column_axis;
     let x_name = figure_axis_label(axis_names, coordinate_axes, column_axis, settings);
     let y_name = figure_axis_label(axis_names, coordinate_axes, row_axis, settings);
-    let x_flags = if coordinate_is_descending(coordinate_axes.get(column_axis)) {
-        AxisFlags::INVERT
-    } else {
-        AxisFlags::NONE
-    };
-    let y_flags = if settings.heatmap_invert_row_axis {
-        AxisFlags::INVERT
-    } else {
-        AxisFlags::NONE
-    };
     let tick_limits = tick_view
         .as_ref()
         .filter(|(cached, _)| cached == key)
         .map(|(_, limits)| *limits)
         .unwrap_or(full_limits);
-    let tick_bounds = heatmap_visible_bounds(rows, columns, tick_limits);
-    let x_indices = heatmap_axis_ticks(tick_bounds[2], tick_bounds[3], 6);
-    let y_indices = heatmap_axis_ticks(tick_bounds[0], tick_bounds[1], 6);
-    let x_positions = x_indices
-        .iter()
-        .map(|&index| index as f64 + 0.5)
-        .collect::<Vec<_>>();
-    let y_positions = y_indices
-        .iter()
-        .map(|&index| index as f64 + 0.5)
-        .collect::<Vec<_>>();
-    let x_labels = x_indices
-        .iter()
-        .map(|&index| {
-            let label = coordinate_tick_label(
-                index,
-                preview.column_coordinates.get(index).copied().flatten(),
-                decimals,
-            );
+    let axes = Plot2dAxes::new(
+        Plot2dAxesRequest {
+            rows,
+            columns,
+            tick_limits,
+            row_axis,
+            column_axis,
+            x_inverted: coordinate_is_descending(coordinate_axes.get(column_axis)),
+            y_inverted: settings.heatmap_invert_row_axis,
+            locked: false,
+            hide_axis_controls: false,
+            edge_x_label: false,
+        },
+        |axis, index| {
+            let coordinate = if axis == column_axis {
+                preview.column_coordinates.get(index).copied().flatten()
+            } else {
+                preview.row_coordinates.get(index).copied().flatten()
+            };
+            let label = coordinate_tick_label(index, coordinate, decimals);
             AxisTickLabel::new(index, &label).centered(ui)
-        })
-        .collect::<Vec<_>>();
-    let y_labels = y_indices
-        .iter()
-        .map(|&index| {
-            let label = coordinate_tick_label(
-                index,
-                preview.row_coordinates.get(index).copied().flatten(),
-                decimals,
-            );
-            AxisTickLabel::new(index, &label).centered(ui)
-        })
-        .collect::<Vec<_>>();
-    let x_label_refs = x_labels.iter().map(String::as_str).collect::<Vec<_>>();
-    let y_label_refs = y_labels.iter().map(String::as_str).collect::<Vec<_>>();
+        },
+    );
     let nav_limits = nav_override
         .as_ref()
         .filter(|(cached, _)| cached == key)
@@ -863,7 +557,13 @@ fn draw_preview(
     let plot_range = resolved.range.unwrap_or((0.0, 1.0));
     let plot_log_scale = *log_scale;
     let value_name = preview.left_label.value_name(settings).to_owned();
-    let value_units = comparison_result_unit(preview, key.operation, settings).map(str::to_owned);
+    let value_units = comparison_result_unit(
+        &preview.left_label,
+        &preview.right_label,
+        key.operation,
+        settings,
+    )
+    .map(str::to_owned);
     let map = registered_data_colormap(settings, plot_context);
     let mut plot_hovered = false;
     let mut hover_text = None;
@@ -878,23 +578,7 @@ fn draw_preview(
             &title,
             [plot_width, plot_height],
             |setup| {
-                setup.setup_axes(Some(&x_name), Some(&y_name), x_flags, y_flags);
-                setup.setup_axis_limits_constraints(Axis::X1, 0.0, columns as f64);
-                setup.setup_axis_limits_constraints(Axis::Y1, 0.0, rows as f64);
-                setup.setup_axis_zoom_constraints(Axis::X1, 1.0, columns as f64);
-                setup.setup_axis_zoom_constraints(Axis::Y1, 1.0, rows as f64);
-                setup.setup_x_axis_ticks_positions(
-                    XAxis::X1,
-                    &x_positions,
-                    Some(&x_label_refs),
-                    false,
-                );
-                setup.setup_y_axis_ticks_positions(
-                    YAxis::Y1,
-                    &y_positions,
-                    Some(&y_label_refs),
-                    false,
-                );
+                axes.apply_setup(setup, &x_name, &y_name);
                 if let Some(nav_limits) = nav_limits {
                     setup.setup_axes_limits(
                         nav_limits[0],
@@ -912,69 +596,30 @@ fn draw_preview(
                 let limits = plot_ui.plot_limits_axes(XAxis::X1, YAxis::Y1);
                 let current_limits = [limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max];
                 *tick_view = Some((key.clone(), current_limits));
-                if visibility.any_enabled() {
-                    plot_heatmap_grid(
-                        plot_ui,
-                        "comparison",
-                        &preview.plotted,
-                        key.grid,
-                        plot_range,
-                        [0.0, 0.0, columns as f64, rows as f64],
-                        plot_log_scale,
-                    );
-                }
-                if visibility.any_enabled()
-                    && (preview.invalid > 0
-                        || !visibility.positive
-                        || !visibility.zero
-                        || !visibility.negative)
-                {
-                    let draw = ui.get_window_draw_list();
-                    let plot_pos = plot_ui.plot_pos();
-                    let plot_size = plot_ui.plot_size();
-                    let _clip = draw.push_clip_rect(
-                        plot_pos,
-                        [plot_pos[0] + plot_size[0], plot_pos[1] + plot_size[1]],
-                        true,
-                    );
-                    for row in 0..key.grid[0] {
-                        for column in 0..key.grid[1] {
-                            let index = row * key.grid[1] + column;
-                            let special = preview.specials[index];
-                            let color = match special {
-                                Some(special)
-                                    if visibility
-                                        .allows_class(preview.values[index], Some(special)) =>
-                                {
-                                    Some(special.color(palette))
-                                }
-                                Some(_) => Some(palette.background),
-                                None if !visibility.allows_class(preview.values[index], None) => {
-                                    Some(palette.background)
-                                }
-                                None => None,
-                            };
-                            let Some(color) = color else {
-                                continue;
-                            };
-                            let x0 = column as f64 * columns as f64 / key.grid[1] as f64;
-                            let x1 = (column + 1) as f64 * columns as f64 / key.grid[1] as f64;
-                            let y0 = row as f64 * rows as f64 / key.grid[0] as f64;
-                            let y1 = (row + 1) as f64 * rows as f64 / key.grid[0] as f64;
-                            let first = plot_ui.plot_to_pixels_axes(
-                                ImPlotPoint { x: x0, y: y1 },
-                                XAxis::X1,
-                                YAxis::Y1,
-                            );
-                            let last = plot_ui.plot_to_pixels_axes(
-                                ImPlotPoint { x: x1, y: y0 },
-                                XAxis::X1,
-                                YAxis::Y1,
-                            );
-                            cover_heatmap_cell(&draw, first, last, color);
-                        }
-                    }
-                }
+                let plot_pos = plot_ui.plot_pos();
+                let plot_size = plot_ui.plot_size();
+                draw_heatmap_grid_plot(
+                    ui,
+                    plot_ui,
+                    HeatmapGridPlot {
+                        label: "comparison",
+                        values: &preview.values,
+                        plotted: &preview.plotted,
+                        specials: &preview.specials,
+                        fill_value: None,
+                        grid: key.grid,
+                        bounds: [0.0, 0.0, columns as f64, rows as f64],
+                        range: plot_range,
+                        logarithmic: plot_log_scale,
+                        visibility: *visibility,
+                        palette,
+                        clip_rect: (
+                            plot_pos,
+                            [plot_pos[0] + plot_size[0], plot_pos[1] + plot_size[1]],
+                        ),
+                        visible: None,
+                    },
+                );
                 plot_hovered = plot_ui.is_plot_hovered();
                 if plot_hovered {
                     let point = plot_ui.get_plot_mouse_pos_axes(XAxis::X1, YAxis::Y1);
@@ -1097,7 +742,7 @@ fn draw_preview(
     if let Some(next) = next {
         *nav_override = Some((key.clone(), next));
     }
-    interaction
+    (interaction, plot_bounds)
 }
 
 pub(super) fn draw(
@@ -1366,7 +1011,7 @@ pub(super) fn draw(
                 preview.values.len() - preview.invalid,
                 preview.invalid
             ));
-            let interaction = draw_preview(
+            let (interaction, _) = draw_preview(
                 ui,
                 plot_ui,
                 plot_context,
@@ -1398,10 +1043,85 @@ pub(super) fn draw(
     None
 }
 
+/// Drives the real plugin plot from a completed worker result, without its form.
+#[cfg(test)]
+pub(in crate::app) struct ComparisonFigureTest {
+    key: PreviewKey,
+    preview: Preview,
+    axis_names: Vec<String>,
+    axes: Vec<CoordinateAxis>,
+    tick_view: Option<(PreviewKey, [f64; 4])>,
+}
+
+#[cfg(test)]
+impl ComparisonFigureTest {
+    pub(in crate::app) fn new(
+        paths: &[PathBuf],
+        key: ValueComparisonRequest,
+        limits: [f64; 4],
+    ) -> Self {
+        let file = File::open(&paths[key.left.file]).unwrap();
+        let axis_names = file.axis_names(&key.left.path).unwrap();
+        let axes = file.coordinate_axes(&key.left.path).unwrap();
+        let preview = load_preview(
+            &paths[key.left.file],
+            &paths[key.right.file],
+            &axes,
+            &key,
+            &|| false,
+        )
+        .unwrap();
+        Self {
+            tick_view: Some((key.clone(), limits)),
+            key,
+            preview,
+            axis_names,
+            axes,
+        }
+    }
+
+    pub(in crate::app) fn draw(
+        &mut self,
+        ui: &Ui,
+        plot_ui: &PlotUi<'_>,
+        context: &PlotContext,
+        settings: &Settings,
+        colorbar: &mut ColorbarState,
+        visibility: &mut ValueVisibility,
+        logarithmic: &mut bool,
+        limits: [f64; 4],
+    ) -> Option<([f32; 2], [f32; 2])> {
+        let mut nav = Some((self.key.clone(), limits));
+        draw_preview(
+            ui,
+            plot_ui,
+            context,
+            &self.key,
+            &self.preview,
+            &self.axis_names,
+            &self.axes,
+            settings,
+            settings.display_decimals,
+            &mut HoverTooltipState::default(),
+            visibility,
+            colorbar,
+            logarithmic,
+            &mut self.tick_view,
+            &mut nav,
+            false,
+        )
+        .1
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::{
+        compare_cell, comparison_quantile_ranges, comparison_special, count_specials,
+    };
     use dear_app::imgui::{Condition, Context};
+    use h5jive_data::ValueEncoding;
     use hdf5_metno::{types::VarLenUnicode, File as Hdf5File};
     use std::str::FromStr;
 
@@ -1651,11 +1371,21 @@ mod tests {
         assert_eq!(coordinate_tick_label(0, Some(100.0), 2), "0 (100)");
         assert_eq!(coordinate_tick_label(1, Some(1.0), 2), "1");
         assert_eq!(
-            comparison_result_unit(&preview, Operation::Difference, &settings),
+            comparison_result_unit(
+                &preview.left_label,
+                &preview.right_label,
+                Operation::Difference,
+                &settings
+            ),
             Some("W")
         );
         assert_eq!(
-            comparison_result_unit(&preview, Operation::Ratio, &settings),
+            comparison_result_unit(
+                &preview.left_label,
+                &preview.right_label,
+                Operation::Ratio,
+                &settings
+            ),
             None
         );
         let text = comparison_hover_tooltip(
@@ -1685,7 +1415,12 @@ mod tests {
             None
         );
         assert_eq!(
-            comparison_result_unit(&preview, Operation::Difference, &settings),
+            comparison_result_unit(
+                &preview.left_label,
+                &preview.right_label,
+                Operation::Difference,
+                &settings
+            ),
             None
         );
     }
@@ -1762,22 +1497,24 @@ mod tests {
         );
 
         let mut preview = Preview {
-            values: Vec::new(),
-            left_values: Vec::new(),
-            right_values: Vec::new(),
-            plotted: Vec::new(),
-            specials: Vec::new(),
-            finite_counts: [0; 3],
-            special_counts: [0; 4],
-            ranges: ColorRanges {
-                linear: Some((-2.0, 5.0)),
-                logarithmic: Some((1.0, 4.0)),
+            data: PreparedValueComparison {
+                values: Vec::new(),
+                left_values: Vec::new(),
+                right_values: Vec::new(),
+                plotted: Vec::new(),
+                specials: Vec::new(),
+                finite_counts: [0; 3],
+                special_counts: [0; 4],
+                ranges: ColorRanges {
+                    linear: Some((-2.0, 5.0)),
+                    logarithmic: Some((1.0, 4.0)),
+                },
+                quantiles: QuantileRanges {
+                    quartiles: Some((0.0, 2.0)),
+                    percentiles: Some((1.0, 4.0)),
+                },
+                invalid: 0,
             },
-            quantiles: QuantileRanges {
-                quartiles: Some((0.0, 2.0)),
-                percentiles: Some((1.0, 4.0)),
-            },
-            invalid: 0,
             left_label: DatasetLabelMetadata {
                 long_name: None,
                 units: Some("K".into()),
@@ -1809,22 +1546,42 @@ mod tests {
             Some((-1.0, 1.0))
         );
         assert_eq!(
-            comparison_result_unit(&preview, Operation::Difference, &settings),
+            comparison_result_unit(
+                &preview.left_label,
+                &preview.right_label,
+                Operation::Difference,
+                &settings
+            ),
             Some("K")
         );
         assert_eq!(
-            comparison_result_unit(&preview, Operation::Ratio, &settings),
+            comparison_result_unit(
+                &preview.left_label,
+                &preview.right_label,
+                Operation::Ratio,
+                &settings
+            ),
             None
         );
         preview.right_label.units = Some("m".into());
         assert_eq!(
-            comparison_result_unit(&preview, Operation::Difference, &settings),
+            comparison_result_unit(
+                &preview.left_label,
+                &preview.right_label,
+                Operation::Difference,
+                &settings
+            ),
             None
         );
         preview.left_label.units = Some("1".into());
         preview.right_label.units = Some("1".into());
         assert_eq!(
-            comparison_result_unit(&preview, Operation::Difference, &settings),
+            comparison_result_unit(
+                &preview.left_label,
+                &preview.right_label,
+                Operation::Difference,
+                &settings
+            ),
             None
         );
     }
@@ -1967,22 +1724,24 @@ mod tests {
             encoding: ValueEncoding::Physical,
         };
         let preview = Preview {
-            values: vec![6.5],
-            left_values: vec![8.5],
-            right_values: vec![2.0],
-            plotted: vec![6.5],
-            specials: vec![None],
-            finite_counts: [1, 0, 0],
-            special_counts: [0; 4],
-            ranges: ColorRanges {
-                linear: Some((0.0, 6.5)),
-                logarithmic: Some((6.5, 6.5)),
+            data: PreparedValueComparison {
+                values: vec![6.5],
+                left_values: vec![8.5],
+                right_values: vec![2.0],
+                plotted: vec![6.5],
+                specials: vec![None],
+                finite_counts: [1, 0, 0],
+                special_counts: [0; 4],
+                ranges: ColorRanges {
+                    linear: Some((0.0, 6.5)),
+                    logarithmic: Some((6.5, 6.5)),
+                },
+                quantiles: QuantileRanges {
+                    quartiles: Some((2.0, 5.5)),
+                    percentiles: Some((2.5, 5.0)),
+                },
+                invalid: 0,
             },
-            quantiles: QuantileRanges {
-                quartiles: Some((2.0, 5.5)),
-                percentiles: Some((2.5, 5.0)),
-            },
-            invalid: 0,
             left_label: DatasetLabelMetadata {
                 long_name: Some("Temperature".into()),
                 units: Some("K".into()),
@@ -2036,22 +1795,24 @@ mod tests {
         );
 
         let unity = Preview {
-            values: vec![6.5],
-            left_values: vec![8.5],
-            right_values: vec![2.0],
-            plotted: vec![6.5],
-            specials: vec![None],
-            finite_counts: [1, 0, 0],
-            special_counts: [0; 4],
-            ranges: ColorRanges {
-                linear: Some((0.0, 6.5)),
-                logarithmic: Some((6.5, 6.5)),
+            data: PreparedValueComparison {
+                values: vec![6.5],
+                left_values: vec![8.5],
+                right_values: vec![2.0],
+                plotted: vec![6.5],
+                specials: vec![None],
+                finite_counts: [1, 0, 0],
+                special_counts: [0; 4],
+                ranges: ColorRanges {
+                    linear: Some((0.0, 6.5)),
+                    logarithmic: Some((6.5, 6.5)),
+                },
+                quantiles: QuantileRanges {
+                    quartiles: Some((2.0, 5.5)),
+                    percentiles: Some((2.5, 5.0)),
+                },
+                invalid: 0,
             },
-            quantiles: QuantileRanges {
-                quartiles: Some((2.0, 5.5)),
-                percentiles: Some((2.5, 5.0)),
-            },
-            invalid: 0,
             left_label: DatasetLabelMetadata {
                 long_name: None,
                 units: Some("1".into()),
