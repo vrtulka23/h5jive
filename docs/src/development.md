@@ -76,7 +76,8 @@
   `examples/plugins/` keep the general, metadata-editor, scaling, synthetic
   raster, spaceborne, climate, and Plugin Lab fixtures separate.
   `examples/recipes/` contains the checked-in `h5jive.figure` examples for
-  scalar 2D, RGB, and Value Comparison windowless plotting.
+  scalar 2D, RGB, Value Comparison, 1D profile, 3D projection, world map, and
+  globe windowless plotting.
   Release packaging copies this directory beside the executable and settings
   tree; **Files → Example files** resolves that copy so installed builds can
   open samples without embedding data in the executable.

@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn draw_pics_overlay(
+pub(in crate::app) fn draw_pics_overlay(
     ui: &Ui,
     origin: [f32; 2],
     size: [f32; 2],

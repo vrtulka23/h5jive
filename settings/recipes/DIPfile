@@ -56,5 +56,25 @@ schemas[]
   file = "schemas/value_comparison_recipe.dip"
 
 schemas[]
+  name = "profile_viewport"
+  file = "schemas/profile_viewport.dip"
+
+schemas[]
+  name = "profile_1d_recipe"
+  file = "schemas/profile_1d_recipe.dip"
+
+schemas[]
+  name = "spatial_3d_recipe"
+  file = "schemas/spatial_3d_recipe.dip"
+
+schemas[]
+  name = "world_map_recipe"
+  file = "schemas/world_map_recipe.dip"
+
+schemas[]
+  name = "globe_recipe"
+  file = "schemas/globe_recipe.dip"
+
+schemas[]
   name = "figure_recipe"
   file = "schemas/figure_recipe.dip"

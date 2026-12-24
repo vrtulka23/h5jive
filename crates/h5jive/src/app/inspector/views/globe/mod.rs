@@ -17,14 +17,14 @@ use satellite::{draw_satellite_overlay, satellite_animation_captures_pointer};
 type Projected = GlobePoint;
 
 #[derive(Clone, Copy)]
-struct TextureVertex {
-    projected: Projected,
-    uv: [f32; 2],
+pub(in crate::app) struct TextureVertex {
+    pub(in crate::app) projected: Projected,
+    pub(in crate::app) uv: [f32; 2],
 }
 
 /// Share mesh edges across the base and detail textures, including a detail
 /// window smaller than a base tile. This also keeps their boundary watertight.
-fn earth_texture_axes(
+pub(in crate::app) fn earth_texture_axes(
     detail: Option<EarthBounds>,
     visible: EarthBounds,
     radius: f32,
@@ -67,7 +67,7 @@ fn earth_texture_axes(
     )
 }
 
-fn draw_visible_texture_patch(
+pub(in crate::app) fn draw_visible_texture_patch(
     draw: &dear_app::imgui::DrawListMut<'_>,
     texture: dear_app::imgui::TextureId,
     corners: [TextureVertex; 4],
@@ -660,7 +660,7 @@ fn limb_label_position(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_globe_grid_labels(
+pub(in crate::app) fn draw_globe_grid_labels(
     ui: &Ui,
     draw: &dear_app::imgui::DrawListMut<'_>,
     cursor: [f32; 2],
@@ -768,7 +768,11 @@ impl GlobeRotation {
     }
 }
 
-fn globe_fit_zoom(extent: &GeospatialExtent, zoom_min: f32, zoom_max: f32) -> f32 {
+pub(in crate::app) fn globe_fit_zoom(
+    extent: &GeospatialExtent,
+    zoom_min: f32,
+    zoom_max: f32,
+) -> f32 {
     let half_lon = (extent.longitude_span * 0.5)
         .to_radians()
         .min(std::f32::consts::FRAC_PI_2);

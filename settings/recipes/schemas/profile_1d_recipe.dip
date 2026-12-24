@@ -1,0 +1,34 @@
+?descr "Scientific selection for a 1D profile through a numeric dataset."
+x_axis int = 0
+  ?descr "Dataset dimension plotted along the horizontal axis."
+  !condition ({.} >= 0)
+
+y_axis int = -1
+  ?descr "Dataset dimension compared as separate profile lines, or -1 for a single line."
+  !condition ({.} >= -1 && {.} != {.x_axis})
+
+pinned int[:] = []
+  ?descr "One pinned index for every dataset dimension, including plotted axes. Empty uses the runtime pinned default."
+  !condition (~has_negative({.}))
+
+y_indexes str = ""
+  ?descr "Comma-separated indexes along y_axis to plot as separate lines; required when y_axis is not -1."
+
+encoding str = "physical"
+  ?descr "Numeric value encoding used for packed datasets."
+  !options ["stored", "physical"]
+  !labels ["Stored values", "Physical values"]
+
+resolution_mode str = "adaptive"
+  ?descr "Resolution policy for 1D profiles: adaptive reads the bounded profile budget and refines after navigation, fixed keeps a percentage of native samples per line."
+  !options ["adaptive", "fixed"]
+  !labels ["Adaptive", "Fixed"]
+
+fixed_resolution int = 100 %
+  ?descr "Percentage of native samples per profile line used in fixed resolution mode."
+  !condition ({.} >= 1 % && {.} <= 100 %)
+
+logarithmic bool = false
+  ?descr "Use a logarithmic value axis; only positive finite values are plotted."
+
+viewport : profile_viewport

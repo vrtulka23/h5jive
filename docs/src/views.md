@@ -486,19 +486,35 @@ respectively.
 
 Choose **Files > Export figure recipe...** to save the active figure as a
 versioned `h5jive.figure` DIPL recipe instead of an image. The action supports
-scalar 2D slices, RGB composites, and a ready Value Comparison preview. It
+scalar 2D slices, RGB composites, ready 1D profiles, ready 3D projections,
+ready world maps, ready globes, and a ready Value Comparison preview. It
 snapshots the applied scientific selection, viewport, visibility, color range,
 resolved data colors, and composition without changing the current selection,
 controls, caches, or persistent settings. Auto and quartile ranges are written
-as recomputed; Custom limits are written as frozen effective values.
+as recomputed; Custom limits are written as frozen effective values. A 1D
+profile snapshot records the x and comparison axes, pinned indexes, selected y
+indexes, encoding, resolution mode and percentage, logarithmic value axis, and
+normalized viewport with x and value-axis orientation. A 3D projection snapshot
+records the visible axes, hidden axis and pin, crop, encoding, resolution mode
+and percentage, opacity, camera preset and yaw/pitch/roll, zoom and pan, color
+range, and value visibility. A world map snapshot records the time and pinned
+selection, encoding, resolution mode and percentage, pixel style, scan filter,
+opacity, PICS visibility, grid labels, manual center longitude and latitude,
+zoom, color range, and value visibility. A globe snapshot records the same
+common options with yaw, pitch, and zoom in place of the map center.
 
 The action stays disabled while the selected view is not ready, while a figure
-export or screenshot is pending, in dual view, or outside the supported 2D and
-Value Comparison views. Its tooltip explains what to finish first; no partial
-recipe is written. The recipe defaults use `viewer.export.recipe_width`
+export or screenshot is pending, in dual view, or outside the supported 2D
+slice, 1D profile, 3D projection, world map, globe, and Value Comparison views.
+Its tooltip explains what to finish first; no partial recipe is written while a
+profile, volume, map, or globe is still loading or settling.
+The recipe defaults use `viewer.export.recipe_width`
 (`1200 px`), `viewer.export.recipe_height` (`800 px`), and
 `viewer.export.recipe_pixel_ratio` (`1`), together with the existing export
 format, title, and background choices.
+The default recipe filename is `h5jive-<dataset>-<kind>-recipe.dip`. The image
+format is specified inside the recipe by the `output` extension (for example
+`output = "figure.png"`).
 
 Render an exported or hand-written recipe without opening a window with:
 
@@ -515,11 +531,19 @@ timeout is `viewer.export.plot_timeout` (`120 s`), and `--timeout` accepts PUQ
 time quantities. Exit codes are `0` for success, `1` for input, rendering, or
 output failure, and `2` for usage errors. The command reads release settings
 only and does not change recent files, user settings, caches, or downloads.
+It prints the resolved recipe, input files and datasets, output path and
+format, canvas dimensions, effective appearance and data settings, and
+timeout, then reports the final saved path.
 
 Windowless plotting requires a working offscreen GPU adapter (hardware or
 software); it does not open or depend on a desktop window. See the example
-recipes under `examples/recipes/` for scalar 2D, RGB, and Value Comparison
-starting points.
+recipes under `examples/recipes/` for scalar 2D, RGB, Value Comparison, 1D
+profile, 3D projection, world map, and globe starting points.
+
+World map and globe recipes render a static figure from the recorded view and
+camera using the bundled Earth texture. They do not reproduce interactive
+navigation, satellite swath animation, screen-space detail refinement after
+the figure is composed, or an external high-resolution Earth background.
 
 ## Colors, samples, and scientific notes
 

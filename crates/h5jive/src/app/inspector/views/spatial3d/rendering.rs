@@ -1,7 +1,11 @@
 use super::*;
 
 /// Annotation strokes use screen pixels so thin/edge-on dimensions cannot hide them.
-pub(super) fn inward_axis_tick_tip(point: [f32; 2], outward: [f32; 2], length: f32) -> [f32; 2] {
+pub(in crate::app) fn inward_axis_tick_tip(
+    point: [f32; 2],
+    outward: [f32; 2],
+    length: f32,
+) -> [f32; 2] {
     [
         point[0] - outward[0] * length,
         point[1] - outward[1] * length,
@@ -10,7 +14,7 @@ pub(super) fn inward_axis_tick_tip(point: [f32; 2], outward: [f32; 2], length: f
 
 /// Bound the part of the selected volume intersected by rays through the canvas.
 /// The full depth interval is retained, including voxels behind the front face.
-pub(super) fn visible_volume_slice(
+pub(in crate::app) fn visible_volume_slice(
     slice: &VolumeSlice,
     shape: &[usize],
     size: [f32; 2],
@@ -89,7 +93,7 @@ pub(super) fn visible_volume_slice(
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) enum VolumeAxisElement {
+pub(in crate::app) enum VolumeAxisElement {
     Line {
         from: [f32; 3],
         to: [f32; 3],
@@ -117,7 +121,7 @@ pub(super) enum VolumeAxisElement {
 /// rotation. The outward direction comes from the projected visible-volume
 /// center so cropped or panned volumes keep ticks inward and labels on the
 /// exterior side.
-pub(super) fn volume_axis_elements(
+pub(in crate::app) fn volume_axis_elements(
     slice: &VolumeSlice,
     shape: &[usize],
     bounds: [[f32; 2]; 3],
@@ -245,7 +249,7 @@ fn separate_label(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn axis_label_positions(
+pub(in crate::app) fn axis_label_positions(
     marks: &[AxisMark],
     center: [f32; 2],
     scale: [f32; 3],
@@ -290,7 +294,7 @@ pub(super) fn axis_label_positions(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn draw_axis_marks(
+pub(in crate::app) fn draw_axis_marks(
     draw: &dear_app::imgui::DrawListMut<'_>,
     marks: &[AxisMark],
     positions: &[Option<[f32; 2]>],
@@ -332,7 +336,11 @@ pub(super) fn draw_axis_marks(
     }
 }
 
-pub(super) fn axis_label_direction(from: [f32; 2], to: [f32; 2], center: [f32; 2]) -> [f32; 2] {
+pub(in crate::app) fn axis_label_direction(
+    from: [f32; 2],
+    to: [f32; 2],
+    center: [f32; 2],
+) -> [f32; 2] {
     let edge = [to[0] - from[0], to[1] - from[1]];
     let midpoint = [(from[0] + to[0]) * 0.5, (from[1] + to[1]) * 0.5];
     let mut direction = [-edge[1], edge[0]];
@@ -381,7 +389,7 @@ fn outward_text_position(
 ///
 /// Ray-exiting the projected volume hull would slide labels across the thin
 /// cross-section of long volumes and anchor them to the opposite silhouette edge.
-pub(super) fn axis_tick_label_position(
+pub(in crate::app) fn axis_tick_label_position(
     screen: [f32; 2],
     size: [f32; 2],
     outward: [f32; 2],
@@ -391,7 +399,7 @@ pub(super) fn axis_tick_label_position(
 }
 
 /// Place axis names outside the projected volume hull so they stay readable.
-pub(super) fn axis_name_position(
+pub(in crate::app) fn axis_name_position(
     screen: [f32; 2],
     size: [f32; 2],
     outward: [f32; 2],
@@ -411,7 +419,7 @@ pub(super) fn axis_name_position(
     outward_text_position(anchor, size, direction, padding)
 }
 
-pub(super) fn projected_volume_hull(
+pub(in crate::app) fn projected_volume_hull(
     bounds: [[f32; 2]; 3],
     center: [f32; 2],
     scale: [f32; 3],
@@ -458,7 +466,7 @@ fn convex_hull(mut points: Vec<[f32; 2]>) -> Vec<[f32; 2]> {
     lower
 }
 
-pub(super) fn point_in_convex_polygon(hull: &[[f32; 2]], point: [f32; 2]) -> bool {
+pub(in crate::app) fn point_in_convex_polygon(hull: &[[f32; 2]], point: [f32; 2]) -> bool {
     if hull.len() < 3 {
         return false;
     }
@@ -500,7 +508,7 @@ fn ray_exit_distance(hull: &[[f32; 2]], origin: [f32; 2], direction: [f32; 2]) -
 }
 
 #[cfg(test)]
-pub(super) fn project(
+pub(in crate::app) fn project(
     point: [f32; 3],
     center: [f32; 2],
     scale: [f32; 3],
@@ -519,7 +527,7 @@ pub(super) fn project(
 /// origin for all scene axes, so each axis flips to the user-facing side as
 /// the view rotates. Edge-on axes use `preferred` so planar projections frame
 /// the front face instead of shrinking to the back.
-pub(super) fn front_axis_corner(
+pub(in crate::app) fn front_axis_corner(
     rotation: VolumeRotation,
     preferred: [f32; 3],
     bounds: [[f32; 2]; 3],
@@ -537,7 +545,7 @@ pub(super) fn front_axis_corner(
 }
 
 /// Offset the projection so the visible solid rotates around its translated center.
-pub(super) fn volume_projection_center(
+pub(in crate::app) fn volume_projection_center(
     screen_center: [f32; 2],
     pivot: [f32; 3],
     scale: [f32; 3],
@@ -550,7 +558,7 @@ pub(super) fn volume_projection_center(
     ]
 }
 
-pub(super) fn draw_volume_box(
+pub(in crate::app) fn draw_volume_box(
     draw: &dear_app::imgui::DrawListMut<'_>,
     center: [f32; 2],
     scale: [f32; 3],
@@ -575,6 +583,6 @@ pub(super) fn draw_volume_box(
     }
 }
 
-pub(super) fn opacity_from_slider(position: f32) -> f32 {
+pub(in crate::app) fn opacity_from_slider(position: f32) -> f32 {
     position.clamp(0.0, 1.0).powi(2)
 }

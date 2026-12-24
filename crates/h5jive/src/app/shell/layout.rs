@@ -334,7 +334,7 @@ impl App {
                             self.open_export_recipe_dialog();
                         }
                         let tip = if recipe_ready {
-                            "Export the active 2D slice, RGB composite, or value comparison as a versioned DIPL recipe for windowless plotting."
+                            "Export the active 2D slice, RGB composite, 1D profile, 3D projection, world map, globe, or value comparison as a versioned DIPL recipe for windowless plotting."
                         } else {
                             "The active figure is still preparing. Wait for it to finish before exporting a recipe."
                         };

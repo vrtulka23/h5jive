@@ -3,17 +3,23 @@ set -euo pipefail
 
 invocation_dir=$PWD
 cd "$(dirname "$0")"
+repo_dir=$PWD
 
 usage() {
   cat <<'EOF'
 Usage: ./h5jive.sh [-b|--build] [-r|--run] [--view-VIEW] [--backtrace|--no-backtrace] [-c|--clean] [FILE_A[:/DATASET] [FILE_B[:/DATASET]]]
+       ./h5jive.sh -p|--plot RECIPE [--output PATH] [--timeout DURATION]
        ./h5jive.sh update [--version TAG]
        ./h5jive.sh -t|--test
        ./h5jive.sh -v|--version
        ./h5jive.sh --website
 
-  -b, --build   Build the release viewer; run it if file paths or --run are supplied
+  -b, --build   Build the release viewer; run or plot it if file paths, --run, or --plot are supplied
   -r, --run     Run the existing build; with no files, start with A and B unassigned
+  -p, --plot    Render a DIPL figure recipe without opening a window
+  --output PATH Plot output file (.png, .jpg, .jpeg, or .pdf); requires --plot
+  --timeout DURATION
+                Maximum plot time as a PUQ duration; requires --plot
   --backtrace   Show a stack trace if the viewer panics
   --no-backtrace  Disable stack traces for this run
   --view-VIEW   Open the selected dataset in a specific view (requires :/DATASET)
@@ -27,12 +33,14 @@ Usage: ./h5jive.sh [-b|--build] [-r|--run] [--view-VIEW] [--backtrace|--no-backt
 With no options or file paths, this help is shown. Use --run to start with file
 slots A and B unassigned, or supply one or two HDF5 or NetCDF files with --run
 (or directly) to open them. Add :/path/to/dataset to select a dataset at
-startup. Paths containing spaces are supported.
+startup. Paths containing spaces are supported. Use --plot RECIPE to render a
+versioned h5jive.figure recipe without opening a window.
 EOF
 }
 
 build=false
 run=false
+plot=false
 clean=false
 run_tests=false
 show_version=false
@@ -40,6 +48,7 @@ website=false
 backtrace_override=
 view_override=
 files=()
+plot_options=()
 
 if [[ ${1:-} == update ]]; then
   shift
@@ -54,12 +63,29 @@ while (($#)); do
   case "$1" in
     -b|--build) build=true ;;
     -r|--run) run=true ;;
+    -p|--plot) plot=true ;;
     -c|--clean) clean=true ;;
     -t|--test) run_tests=true ;;
     -v|--version) show_version=true ;;
     --website) website=true ;;
     --backtrace) backtrace_override=1 ;;
     --no-backtrace) backtrace_override=0 ;;
+    --output)
+      if (($# < 2)); then
+        echo "--output requires a path." >&2
+        exit 2
+      fi
+      plot_options+=("$1" "$2")
+      shift ;;
+    --output=*) plot_options+=("$1") ;;
+    --timeout)
+      if (($# < 2)); then
+        echo "--timeout requires a duration." >&2
+        exit 2
+      fi
+      plot_options+=("$1" "$2")
+      shift ;;
+    --timeout=*) plot_options+=("$1") ;;
     --view-data|--view-1d-profiles|--view-2d-slice|--view-3d|--view-world-map|--view-globe)
       if [[ -n $view_override ]]; then
         echo "Specify only one --view-* option." >&2
@@ -74,8 +100,13 @@ while (($#)); do
   shift
 done
 
+if ! "$plot" && ((${#plot_options[@]} > 0)); then
+  echo "--output and --timeout require -p/--plot." >&2
+  exit 2
+fi
+
 if "$show_version"; then
-  if "$build" || "$run" || "$clean" || "$run_tests" || "$website" || [[ -n $backtrace_override || -n $view_override ]] || ((${#files[@]} > 0)); then
+  if "$build" || "$run" || "$plot" || "$clean" || "$run_tests" || "$website" || [[ -n $backtrace_override || -n $view_override ]] || ((${#files[@]} > 0)); then
     echo "--version cannot be combined with other options or input files." >&2
     exit 2
   fi
@@ -89,7 +120,7 @@ if "$show_version"; then
 fi
 
 if "$run_tests"; then
-  if "$build" || "$run" || "$clean" || "$website" || [[ -n $backtrace_override || -n $view_override ]] || ((${#files[@]} > 0)); then
+  if "$build" || "$run" || "$plot" || "$clean" || "$website" || [[ -n $backtrace_override || -n $view_override ]] || ((${#files[@]} > 0)); then
     echo "--test cannot be combined with other options or input files." >&2
     exit 2
   fi
@@ -98,7 +129,7 @@ if "$run_tests"; then
 fi
 
 if "$website"; then
-  if "$build" || "$run" || "$clean" || [[ -n $backtrace_override || -n $view_override ]] || ((${#files[@]} > 0)); then
+  if "$build" || "$run" || "$plot" || "$clean" || [[ -n $backtrace_override || -n $view_override ]] || ((${#files[@]} > 0)); then
     echo "--website cannot be combined with viewer options or input files." >&2
     exit 2
   fi
@@ -112,6 +143,32 @@ if "$website"; then
   fi
   cd website
   exec npm run dev -- --host 127.0.0.1
+fi
+
+if "$plot"; then
+  if "$run" || "$clean" || [[ -n $view_override ]]; then
+    echo "--plot cannot be combined with --run, --view-*, or --clean." >&2
+    exit 2
+  fi
+  if "$build"; then
+    cargo build --release -p h5jive
+  fi
+  if [[ ! -x target/release/h5jive ]]; then
+    echo "H5Jive is not built. Run ./h5jive.sh --build first." >&2
+    exit 1
+  fi
+  if [[ -n $backtrace_override ]]; then
+    export RUST_BACKTRACE=$backtrace_override
+  fi
+  cd "$invocation_dir"
+  plot_args=()
+  if ((${#files[@]} > 0)); then plot_args+=("${files[@]}"); fi
+  if ((${#plot_options[@]} > 0)); then plot_args+=("${plot_options[@]}"); fi
+  if ((${#plot_args[@]} > 0)); then
+    exec "$repo_dir/target/release/h5jive" plot "${plot_args[@]}"
+  else
+    exec "$repo_dir/target/release/h5jive" plot
+  fi
 fi
 
 if ((${#files[@]} > 2)); then

@@ -9,7 +9,7 @@ use std::thread;
 #[cfg(test)]
 use crate::core::color_value_at_fraction;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct VolumeRotation(pub(crate) [f32; 4]);
 
 impl VolumeRotation {
@@ -24,6 +24,30 @@ impl VolumeRotation {
 
     pub(crate) fn from_angles(yaw: f32, pitch: f32) -> Self {
         Self::around([1.0, 0.0, 0.0], pitch).multiply(Self::around([0.0, 1.0, 0.0], -yaw))
+    }
+
+    /// Compose the view rotation from yaw, pitch, and roll radians.
+    pub(crate) fn from_euler(yaw: f32, pitch: f32, roll: f32) -> Self {
+        Self::around([1.0, 0.0, 0.0], pitch)
+            .multiply(Self::around([0.0, 1.0, 0.0], -yaw))
+            .multiply(Self::around([0.0, 0.0, 1.0], roll))
+    }
+
+    /// Decompose the view rotation into yaw, pitch, and roll radians using the
+    /// same order as [`Self::from_euler`].
+    pub(crate) fn euler_angles(self) -> (f32, f32, f32) {
+        let x = self.transform([1.0, 0.0, 0.0]);
+        let y = self.transform([0.0, 1.0, 0.0]);
+        let z = self.transform([0.0, 0.0, 1.0]);
+        let sin_beta = z[0].clamp(-1.0, 1.0);
+        let yaw = -sin_beta.asin();
+        let cos_beta = (1.0 - sin_beta * sin_beta).sqrt();
+        let (pitch, roll) = if cos_beta > 1e-5 {
+            ((-z[1]).atan2(z[2]), (-y[0]).atan2(x[0]))
+        } else {
+            (y[2].atan2(y[1]), 0.0)
+        };
+        (yaw, pitch, roll)
     }
 
     fn multiply(self, other: Self) -> Self {
@@ -1269,5 +1293,38 @@ mod tests {
         assert_eq!(logarithmic.fraction(2.5), 0.5);
         assert_eq!(logarithmic.value(0.25), Some(2.5));
         assert_eq!(logarithmic.value(0.75), Some(2.5));
+    }
+
+    #[test]
+    fn euler_rotation_roundtrips_and_matches_yaw_pitch_rotation() {
+        for (yaw, pitch, roll) in [
+            (0.0, 0.0, 0.0),
+            (0.65, 0.45, 0.0),
+            (-1.2, 0.8, 1.4),
+            (2.1, -0.6, -2.2),
+        ] {
+            let rotation = VolumeRotation::from_euler(yaw, pitch, roll);
+            let (decoded_yaw, decoded_pitch, decoded_roll) = rotation.euler_angles();
+            let decoded = VolumeRotation::from_euler(decoded_yaw, decoded_pitch, decoded_roll);
+            for point in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.25, -0.5, 0.75]] {
+                let expected = rotation.transform(point);
+                let actual = decoded.transform(point);
+                for axis in 0..3 {
+                    assert!(
+                        (actual[axis] - expected[axis]).abs() < 1e-5,
+                        "yaw={yaw} pitch={pitch} roll={roll}: {actual:?} != {expected:?}"
+                    );
+                }
+            }
+        }
+
+        let angles = VolumeRotation::from_angles(0.65, 0.45);
+        let euler = VolumeRotation::from_euler(0.65, 0.45, 0.0);
+        let point = [0.25, -0.5, 0.75];
+        assert_eq!(euler.transform(point), angles.transform(point));
+        let (yaw, pitch, roll) = VolumeRotation::from_euler(0.65, 0.45, 0.3).euler_angles();
+        assert!((yaw - 0.65).abs() < 1e-5);
+        assert!((pitch - 0.45).abs() < 1e-5);
+        assert!((roll - 0.3).abs() < 1e-5);
     }
 }

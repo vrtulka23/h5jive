@@ -1,0 +1,22 @@
+?descr "Normalized 1D profile viewport and axis orientation."
+x_min float = 0.0
+  ?descr "Visible start of the source x axis as a fraction from 0 (first sample) to 1 (end)."
+  !condition (all_finite({.}) && {.} >= 0 && {.} <= 1 && {.} < {.x_max})
+
+x_max float = 1.0
+  ?descr "Visible end of the source x axis as a fraction from 0 (first sample) to 1 (end)."
+  !condition (all_finite({.}) && {.} >= 0 && {.} <= 1 && {.} > {.x_min})
+
+y_min float = 0.0
+  ?descr "Visible start of the plotted value domain as a fraction from 0 to 1; applies after log transformation when logarithmic is true."
+  !condition (all_finite({.}) && {.} >= 0 && {.} <= 1 && {.} < {.y_max})
+
+y_max float = 1.0
+  ?descr "Visible end of the plotted value domain as a fraction from 0 to 1; applies after log transformation when logarithmic is true."
+  !condition (all_finite({.}) && {.} >= 0 && {.} <= 1 && {.} > {.y_min})
+
+x_inverted bool = false
+  ?descr "Reverse the horizontal axis relative to increasing source indexes, matching descending coordinates."
+
+invert_value_axis bool = false
+  ?descr "Draw profile values from top to bottom instead of the default bottom-up value axis."

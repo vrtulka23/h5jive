@@ -1,7 +1,10 @@
 //! Windowless `h5jive plot` command for versioned DIPL figure recipes.
 use super::*;
-use crate::app::figure_consumer::{prepare_figure, render_figure_with_deadline};
-use crate::app::recipe::{compose_rendered_figure, FigureRecipe};
+use crate::app::figure_consumer::{prepare_figure, render_figure_with_deadline, FigureCanvas};
+use crate::app::recipe::{
+    compose_rendered_figure, projection_key, resolution_mode_key, resolve_recipe_input_path,
+    scan_filter_key, FigureRecipe, FigureRecipeKind,
+};
 use crate::rendering::figure::ExportFormat;
 use scinumtools3::puq::Quantity;
 use std::path::Path;
@@ -57,6 +60,7 @@ enum ParsedPlot {
 }
 
 pub(crate) fn run(args: &[String]) -> Result<(), PlotError> {
+    let started = Instant::now();
     let parsed = parse_args(args)?;
     let args = match parsed {
         ParsedPlot::Help => {
@@ -102,6 +106,17 @@ pub(crate) fn run(args: &[String]) -> Result<(), PlotError> {
     let plan = recipe
         .build_plan(recipe_dir, &cancelled)
         .map_err(|error| finish_error(error, &cancelled, timeout))?;
+    for line in summary_lines(
+        &recipe,
+        &recipe_path,
+        recipe_dir,
+        &output_path,
+        format,
+        plan.canvas,
+        timeout,
+    ) {
+        println!("{line}");
+    }
     let prepared = prepare_figure(&plan.request, &plan.files, &cancelled)
         .map_err(|error| finish_error(error, &cancelled, timeout))?;
     let rendered = render_figure_with_deadline(
@@ -117,9 +132,278 @@ pub(crate) fn run(args: &[String]) -> Result<(), PlotError> {
     if cancelled() {
         return Err(timeout_error(timeout));
     }
+    let width = image.width();
+    let height = image.height();
     publish_export_image(&output_path, format, image)
         .map_err(|error| PlotError::failure(format!("Could not save figure: {error}")))?;
+    println!(
+        "{}",
+        saved_message(
+            &output_path,
+            recipe.kind.key(),
+            format,
+            width,
+            height,
+            started.elapsed()
+        )
+    );
     Ok(())
+}
+
+fn saved_message(
+    path: &Path,
+    kind: &str,
+    format: ExportFormat,
+    width: u32,
+    height: u32,
+    elapsed: Duration,
+) -> String {
+    format!(
+        "Saved {} ({}, {}, {}x{} px, {:.2} s)",
+        display_path(path),
+        kind,
+        ExportFormat::LABELS[format.index()],
+        width,
+        height,
+        elapsed.as_secs_f64()
+    )
+}
+
+fn summary_lines(
+    recipe: &FigureRecipe,
+    recipe_path: &Path,
+    recipe_dir: &Path,
+    output_path: &Path,
+    format: ExportFormat,
+    canvas: FigureCanvas,
+    timeout: Duration,
+) -> Vec<String> {
+    let mut lines = Vec::with_capacity(16);
+    lines.push(format!("H5Jive plot: {}", recipe.kind.key()));
+    lines.push(format!("  Recipe: {}", display_path(recipe_path)));
+    lines.push("  Inputs:".to_owned());
+    for (label, input) in &recipe.inputs {
+        let path = resolve_recipe_input_path(recipe_dir, &input.path)
+            .map(|path| display_path(&path))
+            .unwrap_or_else(|_| input.path.clone());
+        lines.push(format!("    {label}: {path}  dataset {}", input.dataset));
+    }
+    lines.push(format!(
+        "  Output: {} ({}, {}x{} px, pixel ratio {})",
+        display_path(output_path),
+        format.label(),
+        canvas.width,
+        canvas.height,
+        canvas.pixel_ratio
+    ));
+    lines.push("  Settings:".to_owned());
+    lines.push(format!(
+        "    appearance: gui {}, colormap {}",
+        recipe.appearance.gui.base, recipe.appearance.data.colormap
+    ));
+    if let Some(encoding) = recipe_encoding_text(recipe) {
+        lines.push(format!("    encoding: {encoding}"));
+    }
+    if let Some(resolution) = recipe_resolution_text(recipe) {
+        lines.push(format!("    resolution: {resolution}"));
+    }
+    if let Some(range) = recipe_range_text(recipe) {
+        lines.push(format!("    range: {range}"));
+    }
+    if let Some(view) = recipe_view_text(recipe) {
+        lines.push(format!("    view: {view}"));
+    }
+    let labels = &recipe.appearance.labels;
+    lines.push(format!(
+        "    labels: decimals {}, value units {}, axis units {}, long name {}",
+        labels.display_decimals,
+        on_off(labels.show_value_units),
+        on_off(labels.show_axis_units),
+        on_off(labels.show_long_name)
+    ));
+    let mut composition_parts = vec![
+        format!("title {}", on_off(recipe.composition.include_title)),
+        format!(
+            "white background {}",
+            on_off(recipe.composition.white_background)
+        ),
+    ];
+    if !recipe.composition.caption.is_empty() {
+        composition_parts.push(format!("captions {}", recipe.composition.caption.len()));
+    }
+    lines.push(format!("    composition: {}", composition_parts.join(", ")));
+    lines.push(format!("    timeout: {}", duration_text(timeout)));
+    lines
+}
+
+fn recipe_encoding_text(recipe: &FigureRecipe) -> Option<&'static str> {
+    match recipe.kind {
+        FigureRecipeKind::Scalar2d => Some(recipe.scalar_2d.encoding.key()),
+        FigureRecipeKind::Rgb => None,
+        FigureRecipeKind::ValueComparison => Some(recipe.value_comparison.encoding.key()),
+        FigureRecipeKind::Profile1d => Some(recipe.profile_1d.encoding.key()),
+        FigureRecipeKind::Spatial3d => Some(recipe.spatial_3d.encoding.key()),
+        FigureRecipeKind::WorldMap => Some(recipe.world_map.encoding.key()),
+        FigureRecipeKind::Globe => Some(recipe.globe.encoding.key()),
+    }
+}
+
+fn recipe_resolution_text(recipe: &FigureRecipe) -> Option<String> {
+    let (mode, fixed) = match recipe.kind {
+        FigureRecipeKind::Profile1d => (
+            recipe.profile_1d.resolution_mode,
+            recipe.profile_1d.fixed_resolution,
+        ),
+        FigureRecipeKind::Spatial3d => (
+            recipe.spatial_3d.resolution_mode,
+            recipe.spatial_3d.fixed_resolution,
+        ),
+        FigureRecipeKind::WorldMap => (
+            recipe.world_map.resolution_mode,
+            recipe.world_map.fixed_resolution,
+        ),
+        FigureRecipeKind::Globe => (recipe.globe.resolution_mode, recipe.globe.fixed_resolution),
+        _ => return None,
+    };
+    let mode = resolution_mode_key(mode);
+    Some(if mode == "fixed" {
+        format!("{mode} ({fixed} %)")
+    } else {
+        mode.to_owned()
+    })
+}
+
+fn recipe_range_text(recipe: &FigureRecipe) -> Option<String> {
+    let range = match recipe.kind {
+        FigureRecipeKind::Scalar2d => &recipe.scalar_2d.range,
+        FigureRecipeKind::ValueComparison => &recipe.value_comparison.range,
+        FigureRecipeKind::Spatial3d => &recipe.spatial_3d.range,
+        FigureRecipeKind::WorldMap => &recipe.world_map.range,
+        FigureRecipeKind::Globe => &recipe.globe.range,
+        FigureRecipeKind::Rgb | FigureRecipeKind::Profile1d => return None,
+    };
+    let mode = range.range_mode.key();
+    let mut detail = vec![range.range_source.key().to_owned()];
+    if mode == "quartile" {
+        detail.push(range.quartile_range.key().to_owned());
+    } else if mode == "custom" {
+        detail.push(format!("{} to {}", range.range_min, range.range_max));
+    }
+    let scale = if range.logarithmic {
+        "logarithmic"
+    } else {
+        "linear"
+    };
+    Some(format!("{mode} ({}), {scale}", detail.join(", ")))
+}
+
+fn recipe_view_text(recipe: &FigureRecipe) -> Option<String> {
+    Some(match recipe.kind {
+        FigureRecipeKind::Scalar2d => {
+            let spec = &recipe.scalar_2d;
+            format!(
+                "axes row={} column={}, pinned {:?}, grid {:?}, range scan {}",
+                spec.row_axis,
+                spec.column_axis,
+                spec.pinned,
+                spec.grid,
+                spec.range_scan.key()
+            )
+        }
+        FigureRecipeKind::Rgb => {
+            let spec = &recipe.rgb;
+            format!(
+                "stretch {}, transfer {}, gamma {:.2}, bounds {:?}, grid {:?}",
+                spec.stretch.key(),
+                spec.transfer.key(),
+                spec.gamma,
+                spec.bounds,
+                spec.grid
+            )
+        }
+        FigureRecipeKind::ValueComparison => {
+            let spec = &recipe.value_comparison;
+            format!(
+                "operation {}, axes row={} column={}, pinned {:?}, grid {:?}",
+                spec.operation.label(),
+                spec.row_axis,
+                spec.column_axis,
+                spec.pinned,
+                spec.grid
+            )
+        }
+        FigureRecipeKind::Profile1d => {
+            let spec = &recipe.profile_1d;
+            let y_axis = spec
+                .y_axis
+                .map_or_else(|| "-1".to_owned(), |axis| axis.to_string());
+            format!(
+                "x axis {}, y axis {y_axis}, y indexes {}, logarithmic {}",
+                spec.x_axis,
+                spec.y_indexes,
+                on_off(spec.logarithmic)
+            )
+        }
+        FigureRecipeKind::Spatial3d => {
+            let spec = &recipe.spatial_3d;
+            format!(
+                "projection {}, yaw {:.1} deg, pitch {:.1} deg, roll {:.1} deg, zoom {:.2}, opacity {:.2}",
+                projection_key(spec.projection),
+                spec.yaw,
+                spec.pitch,
+                spec.roll,
+                spec.zoom,
+                spec.opacity
+            )
+        }
+        FigureRecipeKind::WorldMap => {
+            let spec = &recipe.world_map;
+            format!(
+                "time {}, pinned {}, pixel style {}, scan filter {}, opacity {:.2}, auto fit {}, center [{:.1} deg, {:.1} deg], zoom {:.2}",
+                spec.time,
+                spec.pinned,
+                spec.pixel_style.key(),
+                scan_filter_key(spec.scan_filter),
+                spec.opacity,
+                on_off(spec.auto_fit),
+                spec.center_longitude,
+                spec.center_latitude,
+                spec.zoom
+            )
+        }
+        FigureRecipeKind::Globe => {
+            let spec = &recipe.globe;
+            format!(
+                "time {}, pinned {}, pixel style {}, scan filter {}, opacity {:.2}, auto fit {}, yaw {:.1} deg, pitch {:.1} deg, zoom {:.2}",
+                spec.time,
+                spec.pinned,
+                spec.pixel_style.key(),
+                scan_filter_key(spec.scan_filter),
+                spec.opacity,
+                on_off(spec.auto_fit),
+                spec.yaw,
+                spec.pitch,
+                spec.zoom
+            )
+        }
+    })
+}
+
+fn on_off(value: bool) -> &'static str {
+    if value {
+        "on"
+    } else {
+        "off"
+    }
+}
+
+fn duration_text(duration: Duration) -> String {
+    let seconds = duration.as_secs_f64();
+    if seconds.fract() == 0.0 {
+        format!("{} s", duration.as_secs())
+    } else {
+        format!("{seconds:.3} s")
+    }
 }
 
 fn parse_args(args: &[String]) -> Result<ParsedPlot, PlotError> {
@@ -489,10 +773,70 @@ mod tests {
         validate_output_destination(&workspace.path().join("fresh.png")).unwrap();
     }
 
+    #[test]
+    fn plot_success_message_reports_path_kind_format_dimensions_and_elapsed() {
+        let workspace = h5jive_data::TempWorkspace::new("plot-message").unwrap();
+        let path = workspace.path().join("figure.png");
+        let message = saved_message(
+            &path,
+            "spatial_3d",
+            ExportFormat::Png,
+            1200,
+            800,
+            Duration::from_millis(1250),
+        );
+        assert_eq!(
+            message,
+            format!(
+                "Saved {} (spatial_3d, PNG, 1200x800 px, 1.25 s)",
+                display_path(&path)
+            )
+        );
+    }
+
     fn minimal_recipe(output: &str) -> String {
         format!(
             "format = \"h5jive.figure\"\nversion = 1\nkind = \"scalar_2d\"\napplication_version = \"test\"\noutput = {output:?}\n\ninputs[main]\n  path = \"unused.h5\"\n  dataset = \"/temperature\"\n\ncanvas\n  width = 360 px\n  height = 260 px\n  pixel_ratio = 1\n\nappearance\n  gui\n    base = \"dark\"\n  data\n    colormap = \"viridis\"\n  labels\n\ncomposition\n  title = \"Plot test\"\n  caption = []\n  include_title = false\n  white_background = false\n\nscalar_2d\n  row_axis = 1\n  column_axis = 2\n  pinned = [0, 0, 0]\n  encoding = \"physical\"\n  grid = [80, 100]\n  range_scan = \"overview\"\n"
         )
+    }
+
+    #[test]
+    fn plot_summary_reports_recipe_inputs_output_and_settings() {
+        let workspace = h5jive_data::TempWorkspace::new("plot-summary").unwrap();
+        let recipe_path = workspace.path().join("figure.dip");
+        let recipe = FigureRecipe::parse_str(&minimal_recipe("figure.png")).unwrap();
+        let output_path = workspace.path().join("figure.png");
+        let canvas = FigureCanvas::from_logical(360, 260, 1).unwrap();
+        let lines = summary_lines(
+            &recipe,
+            &recipe_path,
+            workspace.path(),
+            &output_path,
+            ExportFormat::Png,
+            canvas,
+            Duration::from_secs(120),
+        );
+        assert_eq!(lines[0], "H5Jive plot: scalar_2d");
+        assert!(lines.contains(&format!("  Recipe: {}", display_path(&recipe_path))));
+        assert!(lines.contains(&format!(
+            "    main: {}  dataset /temperature",
+            display_path(&workspace.path().join("unused.h5"))
+        )));
+        assert!(lines.contains(&format!(
+            "  Output: {} (PNG, 360x260 px, pixel ratio 1)",
+            display_path(&output_path)
+        )));
+        assert!(lines.contains(&"    appearance: gui dark, colormap viridis".to_owned()));
+        assert!(lines.contains(&"    encoding: physical".to_owned()));
+        assert!(
+            lines.contains(&"    range: auto (recomputed), linear".to_owned()),
+            "{lines:#?}"
+        );
+        assert!(lines.contains(
+            &"    view: axes row=1 column=2, pinned [0, 0, 0], grid [80, 100], range scan overview"
+                .to_owned()
+        ));
+        assert!(lines.contains(&"    timeout: 120 s".to_owned()));
     }
 
     #[test]

@@ -1,0 +1,79 @@
+?descr "Scientific selection, camera, and color scale for a 3D volume projection."
+x_axis int = 0
+  ?descr "Dataset dimension displayed along the first visible volume axis."
+  !condition ({.} >= 0)
+
+y_axis int = -1
+  ?descr "Dataset dimension displayed along the second visible volume axis, or -1 when unused."
+  !condition ({.} >= -1)
+
+z_axis int = -1
+  ?descr "Dataset dimension displayed along the third visible volume axis, or -1 when unused."
+  !condition ({.} >= -1)
+
+hidden_axis int = -1
+  ?descr "Dataset dimension pinned to one index and not rendered, or -1 when every dimension is displayed."
+  !condition ({.} >= -1)
+
+pinned int = -1
+  ?descr "Index selected along hidden_axis, or -1 to use viewer.data.pinned_default."
+  !condition ({.} >= -1)
+
+crop_start int[:] = []
+  ?descr "Inclusive first source index for each dataset dimension; empty starts every dimension at 0."
+  !condition (~has_negative({.}))
+
+crop_end int[:] = []
+  ?descr "Inclusive last source index for each dataset dimension; empty ends every dimension at its native extent."
+  !condition (~has_negative({.}))
+
+encoding str = "physical"
+  ?descr "Numeric value encoding used for packed datasets."
+  !options ["stored", "physical"]
+  !labels ["Stored values", "Physical values"]
+
+resolution_mode str = "adaptive"
+  ?descr "Resolution policy for 3D volumes: adaptive uses exact voxels within the preview budget, fixed requests a percentage of the selected volume."
+  !options ["adaptive", "fixed"]
+  !labels ["Adaptive", "Fixed"]
+
+fixed_resolution int = 100 %
+  ?descr "Percentage of the selected volume sampled in fixed resolution mode."
+  !condition ({.} >= 1 % && {.} <= 100 %)
+
+opacity float = 1.0
+  ?descr "Ordinary voxel opacity from 0 (transparent) to 1 (opaque); special values keep their recorded visibility."
+  !condition ({.} >= 0 && {.} <= 1)
+
+projection str = "isometric"
+  ?descr "Camera orientation preset used for edge-on axes and Reset."
+  !options ["isometric", "xy", "yz", "zx", "custom"]
+  !labels ["Isometric", "XY", "YZ", "ZX", "Custom"]
+
+yaw float = 37.242366 deg
+  ?descr "Horizontal camera rotation in degrees; the default matches the isometric preset."
+  !condition (all_finite({.}))
+
+pitch float = 25.783101 deg
+  ?descr "Vertical camera rotation in degrees; the default matches the isometric preset."
+  !condition (all_finite({.}))
+
+roll float = 0.0 deg
+  ?descr "Camera roll around the viewing direction in degrees."
+  !condition (all_finite({.}))
+
+zoom float = 1.0
+  ?descr "Magnification of the 3D projection relative to the framed volume."
+  !condition (all_finite({.}) && {.} >= 0.35 && {.} <= 128)
+
+pan_x float = 0.0
+  ?descr "Horizontal camera pan as a fraction of the shorter visible volume canvas side."
+  !condition (all_finite({.}))
+
+pan_y float = 0.0
+  ?descr "Vertical camera pan as a fraction of the shorter visible volume canvas side."
+  !condition (all_finite({.}))
+
+range : figure_range
+
+visibility : figure_visibility

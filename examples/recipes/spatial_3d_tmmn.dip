@@ -1,0 +1,54 @@
+# GridMET daily minimum 2 m temperature (day 1) as a cropped 3D projection.
+format = "h5jive.figure"
+version = 1
+kind = "spatial_3d"
+output = "spatial_3d_tmmn.png"
+
+inputs[main]
+  path = "../climate/tmmn_2025.nc"
+  dataset = "/air_temperature"
+
+canvas
+  width = 1200 px
+  height = 800 px
+  pixel_ratio = 1
+
+appearance
+  data
+    colormap = "viridis"
+  labels
+    show_value_units = true
+    show_axis_units = true
+    show_long_name = true
+    display_decimals = 2
+
+composition
+  title = "GridMET minimum 2 m temperature | 3D projection"
+  include_title = true
+  white_background = false
+
+spatial_3d
+  x_axis = 2
+  y_axis = 1
+  z_axis = -1
+  hidden_axis = 0
+  pinned = 0
+  crop_start = [0, 200, 400]
+  crop_end = [0, 260, 520]
+  encoding = "physical"
+  resolution_mode = "adaptive"
+  fixed_resolution = 100 %
+  opacity = 1.0
+  projection = "isometric"
+  yaw = 37.242366 deg
+  pitch = 25.783101 deg
+  roll = 0.0 deg
+  zoom = 1.0
+  pan_x = 0.0
+  pan_y = 0.0
+
+  range
+    range_mode = "auto"
+    range_source = "recomputed"
+    quartile_range = "q1_q3"
+    logarithmic = false

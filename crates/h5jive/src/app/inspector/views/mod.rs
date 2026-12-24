@@ -14,7 +14,7 @@ mod plot2d;
 mod profiles;
 pub(in crate::app) mod rgb;
 mod slice2d;
-mod spatial3d;
+pub(in crate::app) mod spatial3d;
 pub(in crate::app) mod spectrum;
 mod world_map;
 
@@ -35,20 +35,32 @@ pub(in crate::app) use geospatial::{
     draw_geo_controls, draw_geo_point, geo_controls_height, geo_render_stride, observation_color,
     pixel_hover_distance, DENSE_GEO_POINT_THRESHOLD,
 };
+pub(in crate::app) use globe::{
+    draw_globe_grid_labels, draw_visible_texture_patch, earth_texture_axes, globe_fit_zoom,
+    TextureVertex,
+};
 pub(in crate::app) use heatmap::{draw_heatmap_grid_plot, HeatmapGridPlot};
 pub(crate) use world_map::coastlines;
+pub(in crate::app) use world_map::{
+    draw_pics_overlay as draw_map_pics_overlay, draw_world_grid_labels, longitude_near,
+    visible_map_rect, with_seamless_footprint_fills,
+};
 
 pub(in crate::app) use plot2d::{
     comparison_result_unit, coordinate_tick_label, draw_edge_x_label, figure_axis_label,
     load_coordinate_values, plot_bounds, Plot2dAxes, Plot2dAxesRequest,
 };
-#[cfg(test)]
 pub(in crate::app) use profiles::draw_profile_plot;
 pub(in crate::app) use profiles::ProfileNavigation;
 pub(in crate::app) use slice2d::{
     aspect_fitted_plot_rect, clamped_tick_label_x, edge_x_tick_slot, heatmap_axis_ticks,
     heatmap_sample_grid, heatmap_zoom_limits, plot_axis_flags, with_plot_axis_style,
 };
+pub(in crate::app) use spatial3d::rendering::{
+    axis_label_positions, draw_axis_marks, draw_volume_box, projected_volume_hull,
+    volume_axis_elements, volume_projection_center, VolumeAxisElement,
+};
+pub(in crate::app) use spatial3d::AxisMark;
 pub(in crate::app) struct AxisTickLabel<'a> {
     index: String,
     coordinate: Option<&'a str>,

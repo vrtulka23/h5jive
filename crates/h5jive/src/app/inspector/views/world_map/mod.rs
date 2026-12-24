@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 mod pics;
 #[cfg(test)]
 mod tests;
-use pics::draw_pics_overlay;
+pub(in crate::app) use pics::draw_pics_overlay;
 
 pub(crate) fn coastlines() -> &'static Vec<Vec<[f32; 2]>> {
     static LINES: OnceLock<Vec<Vec<[f32; 2]>>> = OnceLock::new();
@@ -48,7 +48,7 @@ fn project(origin: [f32; 2], size: [f32; 2], view: MapViewport, lon: f32, lat: f
     view.project(origin, size, lon, lat)
 }
 
-fn visible_map_rect(
+pub(in crate::app) fn visible_map_rect(
     origin: [f32; 2],
     size: [f32; 2],
     canvas: [f32; 2],
@@ -178,7 +178,7 @@ mod badge_position_tests {
     }
 }
 
-fn longitude_near(longitude: f32, reference: f32) -> f32 {
+pub(in crate::app) fn longitude_near(longitude: f32, reference: f32) -> f32 {
     if (longitude - reference).abs() <= 180.0 {
         longitude
     } else {
@@ -186,7 +186,7 @@ fn longitude_near(longitude: f32, reference: f32) -> f32 {
     }
 }
 
-pub(super) fn with_seamless_footprint_fills<R>(
+pub(in crate::app) fn with_seamless_footprint_fills<R>(
     draw: &dear_app::imgui::DrawListMut<'_>,
     filled_footprints: bool,
     f: impl FnOnce() -> R,
@@ -247,7 +247,7 @@ pub(super) fn draw_grid_label(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_world_grid_labels(
+pub(in crate::app) fn draw_world_grid_labels(
     ui: &Ui,
     draw: &dear_app::imgui::DrawListMut<'_>,
     frame_min: [f32; 2],

@@ -1,7 +1,7 @@
 use super::*;
 
 impl VolumeProjection {
-    pub(super) fn angles(self) -> (f32, f32) {
+    pub(in crate::app) fn angles(self) -> (f32, f32) {
         match self {
             Self::Isometric => (0.65, 0.45),
             Self::Xy => (std::f32::consts::PI, std::f32::consts::PI),
@@ -10,7 +10,7 @@ impl VolumeProjection {
         }
     }
 
-    pub(super) fn axis_corner(self) -> [f32; 3] {
+    pub(in crate::app) fn axis_corner(self) -> [f32; 3] {
         match self {
             Self::Isometric | Self::Xy => [0.5, 0.5, 0.5],
             Self::Yz => [-0.5, 0.5, 0.5],

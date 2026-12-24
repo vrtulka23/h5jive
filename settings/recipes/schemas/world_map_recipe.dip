@@ -1,0 +1,61 @@
+?descr "Scientific selection, view, and color scale for a flat geographic map."
+time int = -1
+  ?descr "Leading dataset slice index, or -1 to include all leading slices."
+  !condition ({.} >= -1)
+
+pinned int = -1
+  ?descr "Index selected along the trailing spectral dimension of a rank-4 dataset, or -1 for the runtime pinned default."
+  !condition ({.} >= -1)
+
+encoding str = "physical"
+  ?descr "Numeric value encoding used for packed datasets."
+  !options ["stored", "physical"]
+  !labels ["Stored values", "Physical values"]
+
+resolution_mode str = "adaptive"
+  ?descr "Resolution policy for the static map: adaptive uses the base map budget, fixed keeps a percentage of native renderable points."
+  !options ["adaptive", "fixed"]
+  !labels ["Adaptive", "Fixed"]
+
+fixed_resolution int = 100 %
+  ?descr "Percentage of native renderable points used in fixed resolution mode."
+  !condition ({.} >= 1 % && {.} <= 100 %)
+
+pixel_style str = "filled"
+  ?descr "Sample geometry: filled footprints, footprint outlines, or point markers when no footprint is available."
+  !options ["points", "outline", "filled"]
+  !labels ["Points", "Outlines", "Filled"]
+
+scan_filter str = "both"
+  ?descr "Which scan directions are included in the render."
+  !options ["both", "forward", "backward"]
+  !labels ["Both scans", "Forward scan", "Backward scan"]
+
+opacity float = 0.8
+  ?descr "Ordinary data opacity from 0 (transparent) to 1 (opaque)."
+  !condition ({.} >= 0 && {.} <= 1)
+
+show_pics bool = true
+  ?descr "Draw all configured PICS site regions and centers without hover or selection."
+
+grid_labels bool = true
+  ?descr "Draw longitude and latitude grid labels."
+
+auto_fit bool = true
+  ?descr "Fit the view to the scanned data extent; false uses center_longitude, center_latitude, and zoom."
+
+center_longitude float = 0.0 deg
+  ?descr "Map center longitude used when auto_fit is false."
+  !condition (all_finite({.}) && {.} >= -180 deg && {.} <= 180 deg)
+
+center_latitude float = 0.0 deg
+  ?descr "Map center latitude used when auto_fit is false."
+  !condition (all_finite({.}) && {.} >= -90 deg && {.} <= 90 deg)
+
+zoom float = 1.0
+  ?descr "Map magnification relative to the full world extent; must not exceed the runtime world-map zoom limit."
+  !condition (all_finite({.}) && {.} >= 1.0)
+
+range : figure_range
+
+visibility : figure_visibility

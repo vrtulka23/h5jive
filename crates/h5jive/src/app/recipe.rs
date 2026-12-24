@@ -1,11 +1,13 @@
 //! Versioned DIPL figure recipes, GUI recipe snapshots, and request planning.
 use super::*;
 use crate::app::figure_consumer::{
-    FigureCanvas, FigureConsumerRequest, FigureViewport, HeatmapFigurePresentation, RenderedFigure,
-    RgbFigureRequest, Scalar2dFigureRequest, ScalarRangeSource, ValueComparisonFigureRequest,
+    FigureCanvas, FigureConsumerRequest, FigureViewport, GeoFigureRequest, GeoFigureView,
+    HeatmapFigurePresentation, Profile1dFigureRequest, RenderedFigure, RgbFigureRequest,
+    Scalar2dFigureRequest, ScalarRangeSource, Spatial3dFigureRequest, ValueComparisonFigureRequest,
 };
 use crate::rendering::figure::{compose_image, ExportFormat, FigureCompositionRequest};
 use crate::rendering::layout::heatmap_sample_grid;
+use crate::rendering::volume::VolumeRotation;
 use h5jive_data::{StagedOutput, ValueEncoding};
 use scinumtools3::Project;
 use std::collections::BTreeMap;
@@ -18,7 +20,7 @@ pub(crate) const RECIPE_VERSION: i64 = 1;
 const MAX_RECIPE_FRAMEBUFFER_PIXELS: u64 = 64 * 1024 * 1024;
 const MAX_RGB_TEXTURE_DIMENSION: usize = 8192;
 
-const RECIPE_SCHEMAS: [(&str, &str); 14] = [
+const RECIPE_SCHEMAS: [(&str, &str); 19] = [
     (
         "figure_input",
         include_str!(concat!(
@@ -111,6 +113,41 @@ const RECIPE_SCHEMAS: [(&str, &str); 14] = [
         )),
     ),
     (
+        "profile_viewport",
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../settings/recipes/schemas/profile_viewport.dip"
+        )),
+    ),
+    (
+        "profile_1d_recipe",
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../settings/recipes/schemas/profile_1d_recipe.dip"
+        )),
+    ),
+    (
+        "spatial_3d_recipe",
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../settings/recipes/schemas/spatial_3d_recipe.dip"
+        )),
+    ),
+    (
+        "world_map_recipe",
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../settings/recipes/schemas/world_map_recipe.dip"
+        )),
+    ),
+    (
+        "globe_recipe",
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../settings/recipes/schemas/globe_recipe.dip"
+        )),
+    ),
+    (
         "figure_recipe",
         include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -124,6 +161,10 @@ pub(crate) enum FigureRecipeKind {
     Scalar2d,
     Rgb,
     ValueComparison,
+    Profile1d,
+    Spatial3d,
+    WorldMap,
+    Globe,
 }
 
 impl FigureRecipeKind {
@@ -132,6 +173,10 @@ impl FigureRecipeKind {
             Self::Scalar2d => "scalar_2d",
             Self::Rgb => "rgb",
             Self::ValueComparison => "value_comparison",
+            Self::Profile1d => "profile_1d",
+            Self::Spatial3d => "spatial_3d",
+            Self::WorldMap => "world_map",
+            Self::Globe => "globe",
         }
     }
 
@@ -140,6 +185,10 @@ impl FigureRecipeKind {
             "scalar_2d" => Ok(Self::Scalar2d),
             "rgb" => Ok(Self::Rgb),
             "value_comparison" => Ok(Self::ValueComparison),
+            "profile_1d" => Ok(Self::Profile1d),
+            "spatial_3d" => Ok(Self::Spatial3d),
+            "world_map" => Ok(Self::WorldMap),
+            "globe" => Ok(Self::Globe),
             _ => Err(format!("Unsupported figure recipe kind: {value}")),
         }
     }
@@ -214,7 +263,7 @@ pub(crate) enum FigureEncoding {
 }
 
 impl FigureEncoding {
-    fn key(self) -> &'static str {
+    pub(crate) fn key(self) -> &'static str {
         match self {
             Self::Stored => "stored",
             Self::Physical => "physical",
@@ -229,6 +278,98 @@ impl FigureEncoding {
     }
 }
 
+pub(crate) fn resolution_mode_key(mode: ResolutionMode) -> &'static str {
+    match mode {
+        ResolutionMode::Adaptive => "adaptive",
+        ResolutionMode::Fixed => "fixed",
+    }
+}
+
+pub(crate) fn projection_key(projection: Option<VolumeProjection>) -> &'static str {
+    match projection {
+        Some(VolumeProjection::Isometric) => "isometric",
+        Some(VolumeProjection::Xy) => "xy",
+        Some(VolumeProjection::Yz) => "yz",
+        Some(VolumeProjection::Zx) => "zx",
+        None => "custom",
+    }
+}
+
+fn parse_projection(value: &str) -> Option<Option<VolumeProjection>> {
+    match value {
+        "isometric" => Some(Some(VolumeProjection::Isometric)),
+        "xy" => Some(Some(VolumeProjection::Xy)),
+        "yz" => Some(Some(VolumeProjection::Yz)),
+        "zx" => Some(Some(VolumeProjection::Zx)),
+        "custom" => Some(None),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FigurePixelStyle {
+    Points,
+    Outline,
+    Filled,
+}
+
+impl FigurePixelStyle {
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::Points => "points",
+            Self::Outline => "outline",
+            Self::Filled => "filled",
+        }
+    }
+
+    fn from_key(value: &str) -> Option<Self> {
+        match value {
+            "points" => Some(Self::Points),
+            "outline" => Some(Self::Outline),
+            "filled" => Some(Self::Filled),
+            _ => None,
+        }
+    }
+
+    fn from_live_index(index: usize) -> Option<Self> {
+        match index {
+            0 => Some(Self::Points),
+            1 => Some(Self::Outline),
+            2 => Some(Self::Filled),
+            _ => None,
+        }
+    }
+
+    fn live_index(self) -> usize {
+        match self {
+            Self::Points => 0,
+            Self::Outline => 1,
+            Self::Filled => 2,
+        }
+    }
+}
+
+pub(crate) fn scan_filter_key(filter: ScanFilter) -> &'static str {
+    match filter {
+        ScanFilter::Both => "both",
+        ScanFilter::Forward => "forward",
+        ScanFilter::Backward => "backward",
+    }
+}
+
+fn parse_scan_filter(value: &str) -> Option<ScanFilter> {
+    match value {
+        "both" => Some(ScanFilter::Both),
+        "forward" => Some(ScanFilter::Forward),
+        "backward" => Some(ScanFilter::Backward),
+        _ => None,
+    }
+}
+
+fn volume_projection_axis_corner(projection: Option<VolumeProjection>) -> [f32; 3] {
+    projection.map_or([0.5; 3], VolumeProjection::axis_corner)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FigureRangeMode {
     Auto,
@@ -237,7 +378,7 @@ pub(crate) enum FigureRangeMode {
 }
 
 impl FigureRangeMode {
-    fn key(self) -> &'static str {
+    pub(crate) fn key(self) -> &'static str {
         match self {
             Self::Auto => "auto",
             Self::Quartile => "quartile",
@@ -253,7 +394,7 @@ pub(crate) enum FigureRangeSource {
 }
 
 impl FigureRangeSource {
-    fn key(self) -> &'static str {
+    pub(crate) fn key(self) -> &'static str {
         match self {
             Self::Recomputed => "recomputed",
             Self::Frozen => "frozen",
@@ -268,7 +409,7 @@ pub(crate) enum FigureQuartileRange {
 }
 
 impl FigureQuartileRange {
-    fn key(self) -> &'static str {
+    pub(crate) fn key(self) -> &'static str {
         match self {
             Self::Q1Q3 => "q1_q3",
             Self::P2P98 => "p2_p98",
@@ -326,7 +467,7 @@ pub(crate) enum FigureRangeScan {
 }
 
 impl FigureRangeScan {
-    fn key(self) -> &'static str {
+    pub(crate) fn key(self) -> &'static str {
         match self {
             Self::Auto => "auto",
             Self::FullPlane => "full_plane",
@@ -378,6 +519,90 @@ pub(crate) struct ValueComparisonRecipeSpec {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ProfileViewportSpec {
+    pub(crate) x: [f64; 2],
+    pub(crate) y: [f64; 2],
+    pub(crate) x_inverted: bool,
+    pub(crate) invert_value_axis: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Profile1dRecipeSpec {
+    pub(crate) x_axis: usize,
+    pub(crate) y_axis: Option<usize>,
+    pub(crate) pinned: Vec<usize>,
+    pub(crate) y_indexes: String,
+    pub(crate) encoding: FigureEncoding,
+    pub(crate) resolution_mode: ResolutionMode,
+    pub(crate) fixed_resolution: usize,
+    pub(crate) logarithmic: bool,
+    pub(crate) viewport: ProfileViewportSpec,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Spatial3dRecipeSpec {
+    pub(crate) x_axis: usize,
+    pub(crate) y_axis: Option<usize>,
+    pub(crate) z_axis: Option<usize>,
+    pub(crate) hidden_axis: Option<usize>,
+    pub(crate) pinned: i64,
+    pub(crate) crop_start: Vec<usize>,
+    pub(crate) crop_end: Vec<usize>,
+    pub(crate) encoding: FigureEncoding,
+    pub(crate) resolution_mode: ResolutionMode,
+    pub(crate) fixed_resolution: usize,
+    pub(crate) opacity: f64,
+    pub(crate) projection: Option<VolumeProjection>,
+    pub(crate) yaw: f64,
+    pub(crate) pitch: f64,
+    pub(crate) roll: f64,
+    pub(crate) zoom: f64,
+    pub(crate) pan: [f64; 2],
+    pub(crate) range: FigureRangeSpec,
+    pub(crate) visibility: FigureVisibilitySpec,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct WorldMapRecipeSpec {
+    pub(crate) time: i64,
+    pub(crate) pinned: i64,
+    pub(crate) encoding: FigureEncoding,
+    pub(crate) resolution_mode: ResolutionMode,
+    pub(crate) fixed_resolution: usize,
+    pub(crate) pixel_style: FigurePixelStyle,
+    pub(crate) scan_filter: ScanFilter,
+    pub(crate) opacity: f64,
+    pub(crate) show_pics: bool,
+    pub(crate) grid_labels: bool,
+    pub(crate) auto_fit: bool,
+    pub(crate) center_longitude: f64,
+    pub(crate) center_latitude: f64,
+    pub(crate) zoom: f64,
+    pub(crate) range: FigureRangeSpec,
+    pub(crate) visibility: FigureVisibilitySpec,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct GlobeRecipeSpec {
+    pub(crate) time: i64,
+    pub(crate) pinned: i64,
+    pub(crate) encoding: FigureEncoding,
+    pub(crate) resolution_mode: ResolutionMode,
+    pub(crate) fixed_resolution: usize,
+    pub(crate) pixel_style: FigurePixelStyle,
+    pub(crate) scan_filter: ScanFilter,
+    pub(crate) opacity: f64,
+    pub(crate) show_pics: bool,
+    pub(crate) grid_labels: bool,
+    pub(crate) auto_fit: bool,
+    pub(crate) yaw: f64,
+    pub(crate) pitch: f64,
+    pub(crate) zoom: f64,
+    pub(crate) range: FigureRangeSpec,
+    pub(crate) visibility: FigureVisibilitySpec,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct FigureRecipe {
     pub(crate) format: String,
     pub(crate) version: i64,
@@ -391,6 +616,10 @@ pub(crate) struct FigureRecipe {
     pub(crate) scalar_2d: Scalar2dRecipeSpec,
     pub(crate) rgb: RgbRecipeSpec,
     pub(crate) value_comparison: ValueComparisonRecipeSpec,
+    pub(crate) profile_1d: Profile1dRecipeSpec,
+    pub(crate) spatial_3d: Spatial3dRecipeSpec,
+    pub(crate) world_map: WorldMapRecipeSpec,
+    pub(crate) globe: GlobeRecipeSpec,
 }
 
 pub(crate) struct FigureRecipePlan {
@@ -750,6 +979,161 @@ impl FigureRecipe {
             visibility: read_visibility(project, &format!("{comparison_prefix}.visibility"))?,
         };
 
+        let profile_prefix = format!("{prefix}.profile_1d");
+        let profile_y_axis = node_i64(project, &format!("{profile_prefix}.y_axis"))?;
+        let profile_y_axis = match profile_y_axis {
+            -1 => None,
+            value if value >= 0 => Some(value as usize),
+            _ => return Err(format!("{profile_prefix}.y_axis must be -1 or nonnegative")),
+        };
+        let profile_resolution =
+            node_string(project, &format!("{profile_prefix}.resolution_mode"))?;
+        let profile_viewport_prefix = format!("{profile_prefix}.viewport");
+        let profile_1d = Profile1dRecipeSpec {
+            x_axis: node_usize(project, &format!("{profile_prefix}.x_axis"))?,
+            y_axis: profile_y_axis,
+            pinned: node_usize_array(project, &format!("{profile_prefix}.pinned"))?,
+            y_indexes: node_string(project, &format!("{profile_prefix}.y_indexes"))?,
+            encoding: read_encoding(project, &format!("{profile_prefix}.encoding"))?,
+            resolution_mode: parse_enum(
+                &profile_resolution,
+                &format!("{profile_prefix}.resolution_mode"),
+                ResolutionMode::from_key,
+            )?,
+            fixed_resolution: node_usize(project, &format!("{profile_prefix}.fixed_resolution"))?,
+            logarithmic: node_bool(project, &format!("{profile_prefix}.logarithmic"))?,
+            viewport: ProfileViewportSpec {
+                x: [
+                    node_f64(project, &format!("{profile_viewport_prefix}.x_min"))?,
+                    node_f64(project, &format!("{profile_viewport_prefix}.x_max"))?,
+                ],
+                y: [
+                    node_f64(project, &format!("{profile_viewport_prefix}.y_min"))?,
+                    node_f64(project, &format!("{profile_viewport_prefix}.y_max"))?,
+                ],
+                x_inverted: node_bool(project, &format!("{profile_viewport_prefix}.x_inverted"))?,
+                invert_value_axis: node_bool(
+                    project,
+                    &format!("{profile_viewport_prefix}.invert_value_axis"),
+                )?,
+            },
+        };
+
+        let spatial_prefix = format!("{prefix}.spatial_3d");
+        let optional_axis = |name: &str| -> Result<Option<usize>, String> {
+            let value = node_i64(project, &format!("{spatial_prefix}.{name}"))?;
+            match value {
+                -1 => Ok(None),
+                value if value >= 0 => Ok(Some(value as usize)),
+                _ => Err(format!("{spatial_prefix}.{name} must be -1 or nonnegative")),
+            }
+        };
+        let spatial_resolution =
+            node_string(project, &format!("{spatial_prefix}.resolution_mode"))?;
+        let spatial_projection = node_string(project, &format!("{spatial_prefix}.projection"))?;
+        let spatial_3d = Spatial3dRecipeSpec {
+            x_axis: node_usize(project, &format!("{spatial_prefix}.x_axis"))?,
+            y_axis: optional_axis("y_axis")?,
+            z_axis: optional_axis("z_axis")?,
+            hidden_axis: optional_axis("hidden_axis")?,
+            pinned: node_i64(project, &format!("{spatial_prefix}.pinned"))?,
+            crop_start: node_usize_array(project, &format!("{spatial_prefix}.crop_start"))?,
+            crop_end: node_usize_array(project, &format!("{spatial_prefix}.crop_end"))?,
+            encoding: read_encoding(project, &format!("{spatial_prefix}.encoding"))?,
+            resolution_mode: parse_enum(
+                &spatial_resolution,
+                &format!("{spatial_prefix}.resolution_mode"),
+                ResolutionMode::from_key,
+            )?,
+            fixed_resolution: node_usize(project, &format!("{spatial_prefix}.fixed_resolution"))?,
+            opacity: node_f64(project, &format!("{spatial_prefix}.opacity"))?,
+            projection: parse_enum(
+                &spatial_projection,
+                &format!("{spatial_prefix}.projection"),
+                parse_projection,
+            )?,
+            yaw: node_f64(project, &format!("{spatial_prefix}.yaw"))?,
+            pitch: node_f64(project, &format!("{spatial_prefix}.pitch"))?,
+            roll: node_f64(project, &format!("{spatial_prefix}.roll"))?,
+            zoom: node_f64(project, &format!("{spatial_prefix}.zoom"))?,
+            pan: [
+                node_f64(project, &format!("{spatial_prefix}.pan_x"))?,
+                node_f64(project, &format!("{spatial_prefix}.pan_y"))?,
+            ],
+            range: read_range(project, &format!("{spatial_prefix}.range"))?,
+            visibility: read_visibility(project, &format!("{spatial_prefix}.visibility"))?,
+        };
+
+        let map_prefix = format!("{prefix}.world_map");
+        let map_resolution = node_string(project, &format!("{map_prefix}.resolution_mode"))?;
+        let map_pixel_style = node_string(project, &format!("{map_prefix}.pixel_style"))?;
+        let map_scan_filter = node_string(project, &format!("{map_prefix}.scan_filter"))?;
+        let world_map = WorldMapRecipeSpec {
+            time: node_i64(project, &format!("{map_prefix}.time"))?,
+            pinned: node_i64(project, &format!("{map_prefix}.pinned"))?,
+            encoding: read_encoding(project, &format!("{map_prefix}.encoding"))?,
+            resolution_mode: parse_enum(
+                &map_resolution,
+                &format!("{map_prefix}.resolution_mode"),
+                ResolutionMode::from_key,
+            )?,
+            fixed_resolution: node_usize(project, &format!("{map_prefix}.fixed_resolution"))?,
+            pixel_style: parse_enum(
+                &map_pixel_style,
+                &format!("{map_prefix}.pixel_style"),
+                FigurePixelStyle::from_key,
+            )?,
+            scan_filter: parse_enum(
+                &map_scan_filter,
+                &format!("{map_prefix}.scan_filter"),
+                parse_scan_filter,
+            )?,
+            opacity: node_f64(project, &format!("{map_prefix}.opacity"))?,
+            show_pics: node_bool(project, &format!("{map_prefix}.show_pics"))?,
+            grid_labels: node_bool(project, &format!("{map_prefix}.grid_labels"))?,
+            auto_fit: node_bool(project, &format!("{map_prefix}.auto_fit"))?,
+            center_longitude: node_f64(project, &format!("{map_prefix}.center_longitude"))?,
+            center_latitude: node_f64(project, &format!("{map_prefix}.center_latitude"))?,
+            zoom: node_f64(project, &format!("{map_prefix}.zoom"))?,
+            range: read_range(project, &format!("{map_prefix}.range"))?,
+            visibility: read_visibility(project, &format!("{map_prefix}.visibility"))?,
+        };
+
+        let globe_prefix = format!("{prefix}.globe");
+        let globe_resolution = node_string(project, &format!("{globe_prefix}.resolution_mode"))?;
+        let globe_pixel_style = node_string(project, &format!("{globe_prefix}.pixel_style"))?;
+        let globe_scan_filter = node_string(project, &format!("{globe_prefix}.scan_filter"))?;
+        let globe = GlobeRecipeSpec {
+            time: node_i64(project, &format!("{globe_prefix}.time"))?,
+            pinned: node_i64(project, &format!("{globe_prefix}.pinned"))?,
+            encoding: read_encoding(project, &format!("{globe_prefix}.encoding"))?,
+            resolution_mode: parse_enum(
+                &globe_resolution,
+                &format!("{globe_prefix}.resolution_mode"),
+                ResolutionMode::from_key,
+            )?,
+            fixed_resolution: node_usize(project, &format!("{globe_prefix}.fixed_resolution"))?,
+            pixel_style: parse_enum(
+                &globe_pixel_style,
+                &format!("{globe_prefix}.pixel_style"),
+                FigurePixelStyle::from_key,
+            )?,
+            scan_filter: parse_enum(
+                &globe_scan_filter,
+                &format!("{globe_prefix}.scan_filter"),
+                parse_scan_filter,
+            )?,
+            opacity: node_f64(project, &format!("{globe_prefix}.opacity"))?,
+            show_pics: node_bool(project, &format!("{globe_prefix}.show_pics"))?,
+            grid_labels: node_bool(project, &format!("{globe_prefix}.grid_labels"))?,
+            auto_fit: node_bool(project, &format!("{globe_prefix}.auto_fit"))?,
+            yaw: node_f64(project, &format!("{globe_prefix}.yaw"))?,
+            pitch: node_f64(project, &format!("{globe_prefix}.pitch"))?,
+            zoom: node_f64(project, &format!("{globe_prefix}.zoom"))?,
+            range: read_range(project, &format!("{globe_prefix}.range"))?,
+            visibility: read_visibility(project, &format!("{globe_prefix}.visibility"))?,
+        };
+
         let recipe = Self {
             format,
             version,
@@ -763,6 +1147,10 @@ impl FigureRecipe {
             scalar_2d,
             rgb,
             value_comparison,
+            profile_1d,
+            spatial_3d,
+            world_map,
+            globe,
         };
         recipe.validate()?;
         Ok(recipe)
@@ -789,6 +1177,10 @@ impl FigureRecipe {
             FigureRecipeKind::Scalar2d => validate_scalar_spec(&self.scalar_2d),
             FigureRecipeKind::Rgb => validate_rgb_spec(&self.rgb),
             FigureRecipeKind::ValueComparison => validate_comparison_spec(&self.value_comparison),
+            FigureRecipeKind::Profile1d => validate_profile_spec(&self.profile_1d),
+            FigureRecipeKind::Spatial3d => validate_spatial_spec(&self.spatial_3d),
+            FigureRecipeKind::WorldMap => validate_world_map_spec(&self.world_map),
+            FigureRecipeKind::Globe => validate_globe_spec(&self.globe),
         }
     }
 
@@ -830,6 +1222,10 @@ impl FigureRecipe {
             scalar_2d: default_scalar_2d_spec(),
             rgb: default_rgb_spec(),
             value_comparison: default_value_comparison_spec(),
+            profile_1d: default_profile_1d_spec(),
+            spatial_3d: default_spatial_3d_spec(),
+            world_map: default_world_map_spec(),
+            globe: default_globe_spec(),
         };
 
         if app.workspace.workspace_mode == WorkspaceMode::PluginLab
@@ -846,8 +1242,23 @@ impl FigureRecipe {
         if app.workspace.dual_view.is_some() {
             return Err("Exit dual view before exporting a figure recipe.".into());
         }
+        if app.pane.view == ViewMode::Profiles1d {
+            return profile_recipe_from_app(app, recipe_dir, recipe);
+        }
+        if app.pane.view == ViewMode::Spatial3d {
+            return spatial3d_recipe_from_app(app, recipe_dir, recipe);
+        }
+        if app.pane.view == ViewMode::WorldMap {
+            return world_map_recipe_from_app(app, recipe_dir, recipe);
+        }
+        if app.pane.view == ViewMode::Globe {
+            return globe_recipe_from_app(app, recipe_dir, recipe);
+        }
         if app.pane.view != ViewMode::Slice2d {
-            return Err("Switch to the 2D slice view before exporting a figure recipe.".into());
+            return Err(
+                "Switch to the 2D slice, 1D profile, 3D projection, world map, or globe view before exporting a figure recipe."
+                    .into(),
+            );
         }
         if app.selected_rgb_composite() {
             return rgb_recipe_from_app(app, recipe_dir, recipe, figure_canvas, &recipe_settings);
@@ -878,8 +1289,23 @@ impl FigureRecipe {
         if app.workspace.dual_view.is_some() {
             return Err("Exit dual view before exporting a figure recipe.".into());
         }
+        if app.pane.view == ViewMode::Profiles1d {
+            return profile_export_readiness(app);
+        }
+        if app.pane.view == ViewMode::Spatial3d {
+            return spatial3d_export_readiness(app);
+        }
+        if app.pane.view == ViewMode::WorldMap {
+            return geo_export_readiness(app, ViewMode::WorldMap);
+        }
+        if app.pane.view == ViewMode::Globe {
+            return geo_export_readiness(app, ViewMode::Globe);
+        }
         if app.pane.view != ViewMode::Slice2d {
-            return Err("Switch to the 2D slice view before exporting a figure recipe.".into());
+            return Err(
+                "Switch to the 2D slice, 1D profile, 3D projection, world map, or globe view before exporting a figure recipe."
+                    .into(),
+            );
         }
         let Some(selection) = app.session.selection.as_ref() else {
             return Err(
@@ -902,6 +1328,139 @@ impl FigureRecipe {
         }
         Ok(())
     }
+}
+
+fn profile_export_readiness(app: &App) -> Result<(), String> {
+    let Some(selection) = app.session.selection.as_ref() else {
+        return Err(
+            "Select a numeric dataset in the 1D profile view before exporting a recipe.".into(),
+        );
+    };
+    if app.pane.selection_key.as_ref() != Some(selection) {
+        return Err(
+            "The selected dataset is not ready yet. Wait for loading to finish, then export the recipe again."
+                .into(),
+        );
+    }
+    if app.selected_rgb_composite() {
+        return Err(
+            "RGB composites do not have a 1D profile view. Switch to the 2D slice view before exporting a recipe."
+                .into(),
+        );
+    }
+    if app.pane.profile.applied_slice.is_none() {
+        return Err("Choose the profile dimensions and indexes before exporting a recipe.".into());
+    }
+    if app.pane.profile.job.is_busy() || app.pane.profile.full_cache.is_none() {
+        return Err(
+            "The profile is still loading. Wait for loading to finish, then export the recipe again."
+                .into(),
+        );
+    }
+    match &app.pane.profile.cache {
+        Some((_, Ok(_))) => Ok(()),
+        Some((_, Err(error))) => Err(format!("The profile could not be loaded: {error}")),
+        None => Err(
+            "The profile is still loading. Wait for loading to finish, then export the recipe again."
+                .into(),
+        ),
+    }
+}
+
+fn spatial3d_export_readiness(app: &App) -> Result<(), String> {
+    let Some(selection) = app.session.selection.as_ref() else {
+        return Err(
+            "Select a numeric dataset in the 3D projection view before exporting a recipe.".into(),
+        );
+    };
+    if app.pane.selection_key.as_ref() != Some(selection) {
+        return Err(
+            "The selected dataset is not ready yet. Wait for loading to finish, then export the recipe again."
+                .into(),
+        );
+    }
+    if app.selected_rgb_composite() {
+        return Err(
+            "RGB composites do not have a 3D projection view. Switch to the 2D slice view before exporting a recipe."
+                .into(),
+        );
+    }
+    if app.pane.volume.applied_slice.is_none() {
+        return Err("Choose the volume axes, pin, and crop before exporting a recipe.".into());
+    }
+    if app.pane.volume.job.is_busy() || app.pane.volume.cache.is_none() {
+        return Err(
+            "The 3D volume is still loading. Wait for loading to finish, then export the recipe again."
+                .into(),
+        );
+    }
+    match &app.pane.volume.cache {
+        Some((_, Ok(_))) => Ok(()),
+        Some((_, Err(error))) => Err(format!("The 3D volume could not be loaded: {error}")),
+        None => Err(
+            "The 3D volume is still loading. Wait for loading to finish, then export the recipe again."
+                .into(),
+        ),
+    }
+}
+
+fn geo_export_readiness(app: &App, view: ViewMode) -> Result<(), String> {
+    let label = match view {
+        ViewMode::WorldMap => "world map",
+        ViewMode::Globe => "globe",
+        _ => "geographic",
+    };
+    let Some(selection) = app.session.selection.as_ref() else {
+        return Err(format!(
+            "Select a numeric geolocated dataset in the {label} view before exporting a recipe."
+        ));
+    };
+    if app.pane.selection_key.as_ref() != Some(selection) {
+        return Err(
+            "The selected dataset is not ready yet. Wait for loading to finish, then export the recipe again."
+                .into(),
+        );
+    }
+    let file = &app.session.files[selection.file];
+    let info = file
+        .dataset_info(&selection.path)
+        .map_err(|error| format!("The selected dataset is unavailable: {error}"))?;
+    if !info.numeric || !(2..=4).contains(&info.shape.len()) {
+        return Err(format!(
+            "The {label} view requires a numeric dataset with two to four dimensions."
+        ));
+    }
+    let geolocation = file
+        .geolocation_with_rules(&selection.path, &app.settings.dataset_rules)
+        .map_err(|error| format!("Could not read dataset geolocation: {error}"))?;
+    if geolocation.is_none() {
+        return Err(format!(
+            "The selected dataset does not declare geographic coordinates. Open a geolocated dataset in the {label} view before exporting a recipe."
+        ));
+    }
+    match view {
+        ViewMode::WorldMap => {
+            if app.pane.geo.map_job.is_busy() || app.pane.geo.map_auto_fit_pending {
+                return Err(
+                    "The map is still loading or fitting. Wait for loading to finish, then export the recipe again."
+                        .into(),
+                );
+            }
+        }
+        ViewMode::Globe => {
+            if app.pane.geo.map_job.is_busy()
+                || app.pane.geo.globe_auto_center_pending
+                || app.pane.geo.globe_rotation.is_some()
+            {
+                return Err(
+                    "The globe is still loading or centering. Wait for loading to finish, then export the recipe again."
+                        .into(),
+                );
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 fn default_scalar_2d_spec() -> Scalar2dRecipeSpec {
@@ -971,6 +1530,109 @@ fn default_value_comparison_spec() -> ValueComparisonRecipeSpec {
             quartile_range: FigureQuartileRange::Q1Q3,
             logarithmic: false,
         },
+        visibility: FigureVisibilitySpec::default(),
+    }
+}
+
+fn default_profile_1d_spec() -> Profile1dRecipeSpec {
+    Profile1dRecipeSpec {
+        x_axis: 0,
+        y_axis: None,
+        pinned: Vec::new(),
+        y_indexes: String::new(),
+        encoding: FigureEncoding::Physical,
+        resolution_mode: ResolutionMode::Adaptive,
+        fixed_resolution: 100,
+        logarithmic: false,
+        viewport: ProfileViewportSpec {
+            x: [0.0, 1.0],
+            y: [0.0, 1.0],
+            x_inverted: false,
+            invert_value_axis: false,
+        },
+    }
+}
+
+fn default_spatial_3d_spec() -> Spatial3dRecipeSpec {
+    Spatial3dRecipeSpec {
+        x_axis: 0,
+        y_axis: None,
+        z_axis: None,
+        hidden_axis: None,
+        pinned: -1,
+        crop_start: Vec::new(),
+        crop_end: Vec::new(),
+        encoding: FigureEncoding::Physical,
+        resolution_mode: ResolutionMode::Adaptive,
+        fixed_resolution: 100,
+        opacity: 1.0,
+        projection: Some(VolumeProjection::Isometric),
+        yaw: 37.242_366,
+        pitch: 25.783_101,
+        roll: 0.0,
+        zoom: 1.0,
+        pan: [0.0, 0.0],
+        range: FigureRangeSpec {
+            range_mode: FigureRangeMode::Auto,
+            range_source: FigureRangeSource::Recomputed,
+            range_min: 0.0,
+            range_max: 1.0,
+            quartile_range: FigureQuartileRange::Q1Q3,
+            logarithmic: false,
+        },
+        visibility: FigureVisibilitySpec::default(),
+    }
+}
+
+fn default_geo_range() -> FigureRangeSpec {
+    FigureRangeSpec {
+        range_mode: FigureRangeMode::Auto,
+        range_source: FigureRangeSource::Recomputed,
+        range_min: 0.0,
+        range_max: 1.0,
+        quartile_range: FigureQuartileRange::Q1Q3,
+        logarithmic: false,
+    }
+}
+
+fn default_world_map_spec() -> WorldMapRecipeSpec {
+    WorldMapRecipeSpec {
+        time: -1,
+        pinned: -1,
+        encoding: FigureEncoding::Physical,
+        resolution_mode: ResolutionMode::Adaptive,
+        fixed_resolution: 100,
+        pixel_style: FigurePixelStyle::Filled,
+        scan_filter: ScanFilter::Both,
+        opacity: 0.8,
+        show_pics: true,
+        grid_labels: true,
+        auto_fit: true,
+        center_longitude: 0.0,
+        center_latitude: 0.0,
+        zoom: 1.0,
+        range: default_geo_range(),
+        visibility: FigureVisibilitySpec::default(),
+    }
+}
+
+fn default_globe_spec() -> GlobeRecipeSpec {
+    GlobeRecipeSpec {
+        time: -1,
+        pinned: -1,
+        encoding: FigureEncoding::Physical,
+        resolution_mode: ResolutionMode::Adaptive,
+        fixed_resolution: 100,
+        pixel_style: FigurePixelStyle::Filled,
+        scan_filter: ScanFilter::Both,
+        opacity: 0.8,
+        show_pics: true,
+        grid_labels: true,
+        auto_fit: true,
+        yaw: 0.0,
+        pitch: 0.0,
+        zoom: 1.0,
+        range: default_geo_range(),
         visibility: FigureVisibilitySpec::default(),
     }
 }
@@ -1440,6 +2102,345 @@ fn value_comparison_recipe_from_app(
     Ok(recipe)
 }
 
+fn profile_recipe_from_app(
+    app: &App,
+    recipe_dir: &Path,
+    mut recipe: FigureRecipe,
+) -> Result<FigureRecipe, String> {
+    let selection = app
+        .session
+        .selection
+        .as_ref()
+        .ok_or("Select a numeric dataset in the 1D profile view before exporting a recipe.")?;
+    if app.pane.selection_key.as_ref() != Some(selection) {
+        return Err(
+            "The selected dataset is not ready yet. Wait for loading to finish, then export the recipe again."
+                .into(),
+        );
+    }
+    if app.selected_rgb_composite() {
+        return Err(
+            "RGB composites do not have a 1D profile view. Switch to the 2D slice view before exporting a recipe."
+                .into(),
+        );
+    }
+    let slice = app
+        .pane
+        .profile
+        .applied_slice
+        .as_ref()
+        .ok_or("Choose the profile dimensions and indexes before exporting a recipe.")?;
+    let shape = dataset_shape(&app.session.files[selection.file], &selection.path)?;
+    if shape.len() > 4 {
+        return Err("The 1D profile view supports datasets with at most four dimensions.".into());
+    }
+    if slice.x_axis >= shape.len() {
+        return Err("The current profile X axis is not valid for this dataset.".into());
+    }
+    if let Some(axis) = slice.y_axis {
+        if axis >= shape.len() || axis == slice.x_axis {
+            return Err(
+                "The current profile comparison axis is not valid for this dataset.".into(),
+            );
+        }
+        parse_profile_indexes(&slice.y_indexes, shape[axis])?;
+    }
+    if slice.pinned.len() != shape.len() {
+        return Err("The current profile pins do not match the dataset dimensions.".into());
+    }
+    let x_inverted = app.session.files[selection.file]
+        .coordinate_axes(&selection.path)
+        .ok()
+        .is_some_and(|axes| coordinate_is_descending(axes.get(slice.x_axis)));
+    let viewport = app.pane.profile.navigation.viewport;
+
+    recipe.kind = FigureRecipeKind::Profile1d;
+    recipe.composition.title = format!("{} | H5Jive", app.pane.view.title());
+    let mut inputs = BTreeMap::new();
+    inputs.insert(
+        "main".to_owned(),
+        app_recipe_input(app, recipe_dir, selection.file, &selection.path)?,
+    );
+    recipe.inputs = inputs;
+    recipe.profile_1d = Profile1dRecipeSpec {
+        x_axis: slice.x_axis,
+        y_axis: slice.y_axis,
+        pinned: slice.pinned.clone(),
+        y_indexes: slice.y_indexes.clone(),
+        encoding: figure_encoding(app.pane.value_visibility.encoding),
+        resolution_mode: app.pane.profile.resolution.mode,
+        fixed_resolution: app.pane.profile.resolution.percent.clamp(1, 100),
+        logarithmic: app.pane.profile.log_scale,
+        viewport: ProfileViewportSpec {
+            x: viewport.x,
+            y: viewport.y,
+            x_inverted,
+            invert_value_axis: app.settings.profile_invert_value_axis,
+        },
+    };
+    recipe.validate()?;
+    Ok(recipe)
+}
+
+fn spatial3d_recipe_from_app(
+    app: &App,
+    recipe_dir: &Path,
+    mut recipe: FigureRecipe,
+) -> Result<FigureRecipe, String> {
+    let selection =
+        app.session.selection.as_ref().ok_or(
+            "Select a numeric dataset in the 3D projection view before exporting a recipe.",
+        )?;
+    if app.pane.selection_key.as_ref() != Some(selection) {
+        return Err(
+            "The selected dataset is not ready yet. Wait for loading to finish, then export the recipe again."
+                .into(),
+        );
+    }
+    if app.selected_rgb_composite() {
+        return Err(
+            "RGB composites do not have a 3D projection view. Switch to the 2D slice view before exporting a recipe."
+                .into(),
+        );
+    }
+    let slice = app
+        .pane
+        .volume
+        .applied_slice
+        .as_ref()
+        .ok_or("Choose the volume axes, pin, and crop before exporting a recipe.")?;
+    let shape = dataset_shape(&app.session.files[selection.file], &selection.path)?;
+    if shape.is_empty() || shape.len() > 4 {
+        return Err("The 3D projection view supports datasets with one to four dimensions.".into());
+    }
+    if slice.ranges.len() != shape.len() {
+        return Err("The current volume crop does not match the dataset dimensions.".into());
+    }
+    let x_axis = slice
+        .axes
+        .first()
+        .copied()
+        .flatten()
+        .ok_or("Choose a visible X axis for the 3D projection before exporting a recipe.")?;
+    if let Some(hidden) = slice.hidden {
+        if hidden >= shape.len() || slice.pinned >= shape[hidden] {
+            return Err("The current volume pin is not valid for this dataset.".into());
+        }
+    }
+    let (yaw, pitch, roll) = app.pane.volume.rotation.euler_angles();
+    let canvas_side = {
+        let width = app.pane.figure_rect[2];
+        let height = app.pane.figure_rect[3];
+        if width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0 {
+            width.min(height)
+        } else {
+            1.0
+        }
+    };
+    let pan = [
+        f64::from(app.pane.volume.pan[0]) / f64::from(canvas_side),
+        f64::from(app.pane.volume.pan[1]) / f64::from(canvas_side),
+    ];
+
+    recipe.kind = FigureRecipeKind::Spatial3d;
+    recipe.composition.title = format!("{} | H5Jive", app.pane.view.title());
+    let mut inputs = BTreeMap::new();
+    inputs.insert(
+        "main".to_owned(),
+        app_recipe_input(app, recipe_dir, selection.file, &selection.path)?,
+    );
+    recipe.inputs = inputs;
+    recipe.spatial_3d = Spatial3dRecipeSpec {
+        x_axis,
+        y_axis: slice.axes[1],
+        z_axis: slice.axes[2],
+        hidden_axis: slice.hidden,
+        pinned: if slice.hidden.is_some() {
+            slice.pinned as i64
+        } else {
+            -1
+        },
+        crop_start: slice.ranges.iter().map(|range| range[0]).collect(),
+        crop_end: slice.ranges.iter().map(|range| range[1]).collect(),
+        encoding: figure_encoding(app.pane.value_visibility.encoding),
+        resolution_mode: app.pane.volume.resolution.mode,
+        fixed_resolution: app.pane.volume.resolution.percent.clamp(1, 100),
+        opacity: f64::from(app.pane.volume.opacity),
+        projection: app.pane.volume.projection,
+        yaw: f64::from(yaw).to_degrees(),
+        pitch: f64::from(pitch).to_degrees(),
+        roll: f64::from(roll).to_degrees(),
+        zoom: f64::from(app.pane.volume.zoom),
+        pan,
+        range: figure_range_from_color_mode(
+            app.pane.volume.colorbar.selected_mode(&app.settings),
+            app.pane.volume.log_scale,
+            app.settings.heatmap_quartile_preference,
+        )?,
+        visibility: figure_visibility_spec(app.pane.volume.visibility),
+    };
+    recipe.validate()?;
+    Ok(recipe)
+}
+
+struct GeoSnapshotCommon {
+    time: i64,
+    pinned: i64,
+    encoding: FigureEncoding,
+    resolution_mode: ResolutionMode,
+    fixed_resolution: usize,
+    pixel_style: FigurePixelStyle,
+    scan_filter: ScanFilter,
+    opacity: f64,
+    show_pics: bool,
+    grid_labels: bool,
+    range: FigureRangeSpec,
+    visibility: FigureVisibilitySpec,
+}
+
+fn geo_snapshot_common(
+    app: &App,
+    recipe_dir: &Path,
+    recipe: &mut FigureRecipe,
+    kind: FigureRecipeKind,
+    options: GeoViewOptions,
+    color_mode: ColorRangeMode,
+    logarithmic: bool,
+) -> Result<GeoSnapshotCommon, String> {
+    let selection = app
+        .session
+        .selection
+        .as_ref()
+        .ok_or("Select a numeric geolocated dataset before exporting a recipe.")?;
+    let shape = dataset_shape(&app.session.files[selection.file], &selection.path)?;
+    if !(2..=4).contains(&shape.len()) {
+        return Err(format!(
+            "{} recipes require a dataset with two to four dimensions.",
+            kind.key()
+        ));
+    }
+    let rgb = app.selected_rgb_composite();
+    if rgb && (shape.len() != 3 || shape[0] != 3) {
+        return Err("RGB composites require a [3, rows, columns] dataset.".into());
+    }
+    if rgb && options.time.is_some() {
+        return Err("RGB composites do not have a leading time slice.".into());
+    }
+    let pixel_style = FigurePixelStyle::from_live_index(options.pixel_style)
+        .ok_or("The current pixel style is not supported by figure recipes.")?;
+    let time = if rgb {
+        -1
+    } else {
+        options.time.map_or(-1, |index| index as i64)
+    };
+    let pinned = if !rgb && shape.len() == 4 {
+        options.pinned as i64
+    } else {
+        -1
+    };
+    let range = figure_range_from_color_mode(
+        color_mode,
+        logarithmic,
+        app.settings.heatmap_quartile_preference,
+    )?;
+    recipe.kind = kind;
+    recipe.composition.title = format!("{} | H5Jive", app.pane.view.title());
+    let mut inputs = BTreeMap::new();
+    inputs.insert(
+        "main".to_owned(),
+        app_recipe_input(app, recipe_dir, selection.file, &selection.path)?,
+    );
+    recipe.inputs = inputs;
+    Ok(GeoSnapshotCommon {
+        time,
+        pinned,
+        encoding: figure_encoding(app.pane.value_visibility.encoding),
+        resolution_mode: app.pane.geo.resolution.mode,
+        fixed_resolution: app.pane.geo.resolution.percent.clamp(1, 100),
+        pixel_style,
+        scan_filter: options.scan_filter,
+        opacity: f64::from(options.opacity),
+        show_pics: options.show_pics,
+        grid_labels: app.settings.map_grid_labels,
+        range,
+        visibility: figure_visibility_spec(app.pane.geo.visibility),
+    })
+}
+
+fn world_map_recipe_from_app(
+    app: &App,
+    recipe_dir: &Path,
+    mut recipe: FigureRecipe,
+) -> Result<FigureRecipe, String> {
+    let options = app.pane.geo.map_controls.applied;
+    let common = geo_snapshot_common(
+        app,
+        recipe_dir,
+        &mut recipe,
+        FigureRecipeKind::WorldMap,
+        options,
+        app.pane.geo.map_colorbar.selected_mode(&app.settings),
+        app.pane.geo.map_log_scale,
+    )?;
+    recipe.world_map = WorldMapRecipeSpec {
+        time: common.time,
+        pinned: common.pinned,
+        encoding: common.encoding,
+        resolution_mode: common.resolution_mode,
+        fixed_resolution: common.fixed_resolution,
+        pixel_style: common.pixel_style,
+        scan_filter: common.scan_filter,
+        opacity: common.opacity,
+        show_pics: common.show_pics,
+        grid_labels: common.grid_labels,
+        auto_fit: false,
+        center_longitude: f64::from(app.pane.geo.map_viewport.center[0]),
+        center_latitude: f64::from(app.pane.geo.map_viewport.center[1]),
+        zoom: f64::from(app.pane.geo.map_viewport.zoom),
+        range: common.range,
+        visibility: common.visibility,
+    };
+    recipe.validate()?;
+    Ok(recipe)
+}
+
+fn globe_recipe_from_app(
+    app: &App,
+    recipe_dir: &Path,
+    mut recipe: FigureRecipe,
+) -> Result<FigureRecipe, String> {
+    let options = app.pane.geo.globe_controls.applied;
+    let common = geo_snapshot_common(
+        app,
+        recipe_dir,
+        &mut recipe,
+        FigureRecipeKind::Globe,
+        options,
+        app.pane.geo.globe_colorbar.selected_mode(&app.settings),
+        app.pane.geo.globe_log_scale,
+    )?;
+    recipe.globe = GlobeRecipeSpec {
+        time: common.time,
+        pinned: common.pinned,
+        encoding: common.encoding,
+        resolution_mode: common.resolution_mode,
+        fixed_resolution: common.fixed_resolution,
+        pixel_style: common.pixel_style,
+        scan_filter: common.scan_filter,
+        opacity: common.opacity,
+        show_pics: common.show_pics,
+        grid_labels: common.grid_labels,
+        auto_fit: false,
+        yaw: f64::from(app.pane.geo.globe_yaw).to_degrees(),
+        pitch: f64::from(app.pane.geo.globe_pitch).to_degrees(),
+        zoom: f64::from(app.pane.geo.globe_zoom),
+        range: common.range,
+        visibility: common.visibility,
+    };
+    recipe.validate()?;
+    Ok(recipe)
+}
+
 fn validate_canvas(canvas: &FigureCanvasSpec) -> Result<(), String> {
     if canvas.width < 180 || canvas.height < 150 {
         return Err("Figure canvas is below the minimum supported size (180 x 150 px)".into());
@@ -1552,7 +2553,12 @@ fn validate_inputs(
     inputs: &BTreeMap<String, FigureInput>,
 ) -> Result<(), String> {
     let required: &[&str] = match kind {
-        FigureRecipeKind::Scalar2d | FigureRecipeKind::Rgb => &["main"],
+        FigureRecipeKind::Scalar2d
+        | FigureRecipeKind::Rgb
+        | FigureRecipeKind::Profile1d
+        | FigureRecipeKind::Spatial3d
+        | FigureRecipeKind::WorldMap
+        | FigureRecipeKind::Globe => &["main"],
         FigureRecipeKind::ValueComparison => &["left", "right"],
     };
     for id in inputs.keys() {
@@ -1708,6 +2714,167 @@ fn validate_comparison_spec(spec: &ValueComparisonRecipeSpec) -> Result<(), Stri
     validate_viewport_spec(&spec.viewport, "value_comparison.viewport")
 }
 
+fn validate_profile_viewport_spec(
+    viewport: &ProfileViewportSpec,
+    label: &str,
+) -> Result<(), String> {
+    for (axis, range) in [("x", viewport.x), ("y", viewport.y)] {
+        if !range.iter().all(|value| value.is_finite()) {
+            return Err(format!("{label} {axis}_min and {axis}_max must be finite"));
+        }
+        if range[0] < 0.0 || range[1] > 1.0 || range[0] >= range[1] {
+            return Err(format!(
+                "{label} requires 0 <= {axis}_min < {axis}_max <= 1"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_profile_spec(spec: &Profile1dRecipeSpec) -> Result<(), String> {
+    if spec.y_axis == Some(spec.x_axis) {
+        return Err("profile_1d.x_axis and y_axis must differ".into());
+    }
+    if spec.y_axis.is_some() {
+        if spec.y_indexes.trim().is_empty() {
+            return Err(
+                "profile_1d.y_indexes must list one or more indexes when y_axis is set".into(),
+            );
+        }
+        let mut indexes = Vec::new();
+        for part in spec.y_indexes.split(',') {
+            let text = part.trim();
+            let index: usize = text
+                .parse()
+                .map_err(|_| format!("profile_1d.y_indexes contains an invalid index: {text}"))?;
+            if !indexes.contains(&index) {
+                indexes.push(index);
+            }
+        }
+        if indexes.len() > 16 {
+            return Err("profile_1d.y_indexes accepts at most 16 indexes".into());
+        }
+    }
+    if !(1..=100).contains(&spec.fixed_resolution) {
+        return Err("profile_1d.fixed_resolution must be between 1 % and 100 %".into());
+    }
+    validate_profile_viewport_spec(&spec.viewport, "profile_1d.viewport")
+}
+
+fn validate_spatial_spec(spec: &Spatial3dRecipeSpec) -> Result<(), String> {
+    let mut axes = vec![Some(spec.x_axis), spec.y_axis, spec.z_axis];
+    axes.push(spec.hidden_axis);
+    let present = axes.into_iter().flatten().collect::<Vec<_>>();
+    for (index, axis) in present.iter().enumerate() {
+        if present[index + 1..].contains(axis) {
+            return Err(format!(
+                "spatial_3d axes must be distinct; dimension {axis} is listed more than once"
+            ));
+        }
+    }
+    if spec.crop_start.len() != spec.crop_end.len()
+        && !(spec.crop_start.is_empty() || spec.crop_end.is_empty())
+    {
+        return Err("spatial_3d.crop_start and crop_end must have the same length".into());
+    }
+    if !(1..=100).contains(&spec.fixed_resolution) {
+        return Err("spatial_3d.fixed_resolution must be between 1 % and 100 %".into());
+    }
+    if !spec.opacity.is_finite() || !(0.0..=1.0).contains(&spec.opacity) {
+        return Err("spatial_3d.opacity must be between 0 and 1".into());
+    }
+    if ![
+        spec.yaw,
+        spec.pitch,
+        spec.roll,
+        spec.zoom,
+        spec.pan[0],
+        spec.pan[1],
+    ]
+    .into_iter()
+    .all(f64::is_finite)
+    {
+        return Err("spatial_3d camera values must be finite".into());
+    }
+    if !(0.35..=128.0).contains(&spec.zoom) {
+        return Err("spatial_3d.zoom must be between 0.35 and 128".into());
+    }
+    if spec.pinned < -1 {
+        return Err("spatial_3d.pinned must be -1 or a nonnegative index".into());
+    }
+    validate_range_spec(&spec.range, "spatial_3d")
+}
+
+fn validate_geo_common(
+    time: i64,
+    pinned: i64,
+    fixed_resolution: usize,
+    opacity: f64,
+    label: &str,
+) -> Result<(), String> {
+    if time < -1 {
+        return Err(format!("{label}.time must be -1 or a nonnegative index"));
+    }
+    if pinned < -1 {
+        return Err(format!("{label}.pinned must be -1 or a nonnegative index"));
+    }
+    if !(1..=100).contains(&fixed_resolution) {
+        return Err(format!(
+            "{label}.fixed_resolution must be between 1 % and 100 %"
+        ));
+    }
+    if !opacity.is_finite() || !(0.0..=1.0).contains(&opacity) {
+        return Err(format!("{label}.opacity must be between 0 and 1"));
+    }
+    Ok(())
+}
+
+fn validate_world_map_spec(spec: &WorldMapRecipeSpec) -> Result<(), String> {
+    validate_geo_common(
+        spec.time,
+        spec.pinned,
+        spec.fixed_resolution,
+        spec.opacity,
+        "world_map",
+    )?;
+    if ![spec.center_longitude, spec.center_latitude, spec.zoom]
+        .into_iter()
+        .all(f64::is_finite)
+    {
+        return Err("world_map view values must be finite".into());
+    }
+    if !(-180.0..=180.0).contains(&spec.center_longitude) {
+        return Err("world_map.center_longitude must be between -180 and 180 degrees".into());
+    }
+    if !(-90.0..=90.0).contains(&spec.center_latitude) {
+        return Err("world_map.center_latitude must be between -90 and 90 degrees".into());
+    }
+    if spec.zoom < 1.0 {
+        return Err("world_map.zoom must be at least 1.0".into());
+    }
+    validate_range_spec(&spec.range, "world_map")
+}
+
+fn validate_globe_spec(spec: &GlobeRecipeSpec) -> Result<(), String> {
+    validate_geo_common(
+        spec.time,
+        spec.pinned,
+        spec.fixed_resolution,
+        spec.opacity,
+        "globe",
+    )?;
+    if ![spec.yaw, spec.pitch, spec.zoom]
+        .into_iter()
+        .all(f64::is_finite)
+    {
+        return Err("globe camera values must be finite".into());
+    }
+    if spec.zoom <= 0.0 {
+        return Err("globe.zoom must be positive".into());
+    }
+    validate_range_spec(&spec.range, "globe")
+}
+
 fn escape_dipl_string(value: &str) -> Result<String, String> {
     let mut out = String::with_capacity(value.len() + 2);
     out.push('"');
@@ -1823,6 +2990,37 @@ fn write_viewport(
     ));
     out.push_str(&format!("{indent}  x_inverted = {}\n", viewport.x_inverted));
     out.push_str(&format!("{indent}  y_inverted = {}\n", viewport.y_inverted));
+    Ok(())
+}
+
+fn write_profile_viewport(
+    out: &mut String,
+    indent: &str,
+    name: &str,
+    viewport: &ProfileViewportSpec,
+) -> Result<(), String> {
+    out.push_str(&format!("{indent}{name}\n"));
+    out.push_str(&format!(
+        "{indent}  x_min = {}\n",
+        format_float(viewport.x[0])?
+    ));
+    out.push_str(&format!(
+        "{indent}  x_max = {}\n",
+        format_float(viewport.x[1])?
+    ));
+    out.push_str(&format!(
+        "{indent}  y_min = {}\n",
+        format_float(viewport.y[0])?
+    ));
+    out.push_str(&format!(
+        "{indent}  y_max = {}\n",
+        format_float(viewport.y[1])?
+    ));
+    out.push_str(&format!("{indent}  x_inverted = {}\n", viewport.x_inverted));
+    out.push_str(&format!(
+        "{indent}  invert_value_axis = {}\n",
+        viewport.invert_value_axis
+    ));
     Ok(())
 }
 
@@ -2010,6 +3208,146 @@ impl FigureRecipe {
                 write_range(&mut out, "  ", "range", &spec.range)?;
                 write_visibility(&mut out, "  ", "visibility", &spec.visibility);
             }
+            FigureRecipeKind::Profile1d => {
+                let spec = &self.profile_1d;
+                out.push_str("profile_1d\n");
+                out.push_str(&format!("  x_axis = {}\n", spec.x_axis));
+                out.push_str(&format!(
+                    "  y_axis = {}\n",
+                    spec.y_axis.map_or(-1, |axis| axis as i64)
+                ));
+                out.push_str(&format!(
+                    "  pinned = {}\n",
+                    format_usize_array(&spec.pinned)
+                ));
+                out.push_str(&format!(
+                    "  y_indexes = {}\n",
+                    escape_dipl_string(&spec.y_indexes)?
+                ));
+                out.push_str(&format!("  encoding = {:?}\n", spec.encoding.key()));
+                out.push_str(&format!(
+                    "  resolution_mode = {:?}\n",
+                    resolution_mode_key(spec.resolution_mode)
+                ));
+                out.push_str(&format!(
+                    "  fixed_resolution = {} %\n",
+                    spec.fixed_resolution
+                ));
+                out.push_str(&format!("  logarithmic = {}\n", spec.logarithmic));
+                write_profile_viewport(&mut out, "  ", "viewport", &spec.viewport)?;
+            }
+            FigureRecipeKind::Spatial3d => {
+                let spec = &self.spatial_3d;
+                out.push_str("spatial_3d\n");
+                out.push_str(&format!("  x_axis = {}\n", spec.x_axis));
+                out.push_str(&format!(
+                    "  y_axis = {}\n",
+                    spec.y_axis.map_or(-1, |axis| axis as i64)
+                ));
+                out.push_str(&format!(
+                    "  z_axis = {}\n",
+                    spec.z_axis.map_or(-1, |axis| axis as i64)
+                ));
+                out.push_str(&format!(
+                    "  hidden_axis = {}\n",
+                    spec.hidden_axis.map_or(-1, |axis| axis as i64)
+                ));
+                out.push_str(&format!("  pinned = {}\n", spec.pinned));
+                out.push_str(&format!(
+                    "  crop_start = {}\n",
+                    format_usize_array(&spec.crop_start)
+                ));
+                out.push_str(&format!(
+                    "  crop_end = {}\n",
+                    format_usize_array(&spec.crop_end)
+                ));
+                out.push_str(&format!("  encoding = {:?}\n", spec.encoding.key()));
+                out.push_str(&format!(
+                    "  resolution_mode = {:?}\n",
+                    resolution_mode_key(spec.resolution_mode)
+                ));
+                out.push_str(&format!(
+                    "  fixed_resolution = {} %\n",
+                    spec.fixed_resolution
+                ));
+                out.push_str(&format!("  opacity = {}\n", format_float(spec.opacity)?));
+                out.push_str(&format!(
+                    "  projection = {:?}\n",
+                    projection_key(spec.projection)
+                ));
+                out.push_str(&format!("  yaw = {} deg\n", format_float(spec.yaw)?));
+                out.push_str(&format!("  pitch = {} deg\n", format_float(spec.pitch)?));
+                out.push_str(&format!("  roll = {} deg\n", format_float(spec.roll)?));
+                out.push_str(&format!("  zoom = {}\n", format_float(spec.zoom)?));
+                out.push_str(&format!("  pan_x = {}\n", format_float(spec.pan[0])?));
+                out.push_str(&format!("  pan_y = {}\n", format_float(spec.pan[1])?));
+                write_range(&mut out, "  ", "range", &spec.range)?;
+                write_visibility(&mut out, "  ", "visibility", &spec.visibility);
+            }
+            FigureRecipeKind::WorldMap => {
+                let spec = &self.world_map;
+                out.push_str("world_map\n");
+                out.push_str(&format!("  time = {}\n", spec.time));
+                out.push_str(&format!("  pinned = {}\n", spec.pinned));
+                out.push_str(&format!("  encoding = {:?}\n", spec.encoding.key()));
+                out.push_str(&format!(
+                    "  resolution_mode = {:?}\n",
+                    resolution_mode_key(spec.resolution_mode)
+                ));
+                out.push_str(&format!(
+                    "  fixed_resolution = {} %\n",
+                    spec.fixed_resolution
+                ));
+                out.push_str(&format!("  pixel_style = {:?}\n", spec.pixel_style.key()));
+                out.push_str(&format!(
+                    "  scan_filter = {:?}\n",
+                    scan_filter_key(spec.scan_filter)
+                ));
+                out.push_str(&format!("  opacity = {}\n", format_float(spec.opacity)?));
+                out.push_str(&format!("  show_pics = {}\n", spec.show_pics));
+                out.push_str(&format!("  grid_labels = {}\n", spec.grid_labels));
+                out.push_str(&format!("  auto_fit = {}\n", spec.auto_fit));
+                out.push_str(&format!(
+                    "  center_longitude = {} deg\n",
+                    format_float(spec.center_longitude)?
+                ));
+                out.push_str(&format!(
+                    "  center_latitude = {} deg\n",
+                    format_float(spec.center_latitude)?
+                ));
+                out.push_str(&format!("  zoom = {}\n", format_float(spec.zoom)?));
+                write_range(&mut out, "  ", "range", &spec.range)?;
+                write_visibility(&mut out, "  ", "visibility", &spec.visibility);
+            }
+            FigureRecipeKind::Globe => {
+                let spec = &self.globe;
+                out.push_str("globe\n");
+                out.push_str(&format!("  time = {}\n", spec.time));
+                out.push_str(&format!("  pinned = {}\n", spec.pinned));
+                out.push_str(&format!("  encoding = {:?}\n", spec.encoding.key()));
+                out.push_str(&format!(
+                    "  resolution_mode = {:?}\n",
+                    resolution_mode_key(spec.resolution_mode)
+                ));
+                out.push_str(&format!(
+                    "  fixed_resolution = {} %\n",
+                    spec.fixed_resolution
+                ));
+                out.push_str(&format!("  pixel_style = {:?}\n", spec.pixel_style.key()));
+                out.push_str(&format!(
+                    "  scan_filter = {:?}\n",
+                    scan_filter_key(spec.scan_filter)
+                ));
+                out.push_str(&format!("  opacity = {}\n", format_float(spec.opacity)?));
+                out.push_str(&format!("  show_pics = {}\n", spec.show_pics));
+                out.push_str(&format!("  grid_labels = {}\n", spec.grid_labels));
+                out.push_str(&format!("  auto_fit = {}\n", spec.auto_fit));
+                out.push_str(&format!("  yaw = {} deg\n", format_float(spec.yaw)?));
+                out.push_str(&format!("  pitch = {} deg\n", format_float(spec.pitch)?));
+                out.push_str(&format!("  zoom = {}\n", format_float(spec.zoom)?));
+                write_range(&mut out, "  ", "range", &spec.range)?;
+                write_visibility(&mut out, "  ", "visibility", &spec.visibility);
+            }
         }
         Ok(out)
     }
@@ -2104,7 +3442,7 @@ fn apply_recipe_appearance(
     Ok(())
 }
 
-fn resolve_recipe_input_path(recipe_dir: &Path, value: &str) -> Result<PathBuf, String> {
+pub(crate) fn resolve_recipe_input_path(recipe_dir: &Path, value: &str) -> Result<PathBuf, String> {
     if value.trim().is_empty() {
         return Err("Recipe input path is empty".into());
     }
@@ -2198,6 +3536,168 @@ fn build_table_slice(
         row_axis: Some(row_axis),
         column_axis,
         pinned,
+    })
+}
+
+fn build_profile_slice(
+    shape: &[usize],
+    spec: &Profile1dRecipeSpec,
+    default: PinnedDefault,
+    label: &str,
+) -> Result<ProfileSlice, String> {
+    if shape.len() > 4 {
+        return Err(format!(
+            "{label} supports datasets with at most four dimensions; found rank {}",
+            shape.len()
+        ));
+    }
+    if spec.x_axis >= shape.len() {
+        return Err(format!(
+            "{label}.x_axis {} is outside the dataset rank {}",
+            spec.x_axis,
+            shape.len()
+        ));
+    }
+    if let Some(axis) = spec.y_axis {
+        if axis >= shape.len() {
+            return Err(format!(
+                "{label}.y_axis {axis} is outside the dataset rank {}",
+                shape.len()
+            ));
+        }
+        if axis == spec.x_axis {
+            return Err(format!("{label}.x_axis and y_axis must differ"));
+        }
+        parse_profile_indexes(&spec.y_indexes, shape[axis])
+            .map_err(|error| format!("{label}.y_indexes: {error}"))?;
+    }
+    let pinned = if spec.pinned.is_empty() {
+        pinned_indices(shape, default)
+    } else {
+        if spec.pinned.len() != shape.len() {
+            return Err(format!(
+                "{label}.pinned requires one index for each of the {} dataset dimensions",
+                shape.len()
+            ));
+        }
+        for (axis, (&index, &length)) in spec.pinned.iter().zip(shape).enumerate() {
+            if index >= length {
+                return Err(format!(
+                    "{label}.pinned[{axis}] = {index} is outside dimension length {length}"
+                ));
+            }
+        }
+        spec.pinned.clone()
+    };
+    Ok(ProfileSlice {
+        x_axis: spec.x_axis,
+        y_axis: spec.y_axis,
+        pinned,
+        y_indexes: spec.y_indexes.clone(),
+    })
+}
+
+fn build_spatial_slice(
+    shape: &[usize],
+    spec: &Spatial3dRecipeSpec,
+    default: PinnedDefault,
+    label: &str,
+) -> Result<VolumeSlice, String> {
+    if shape.is_empty() || shape.len() > 4 {
+        return Err(format!(
+            "{label} supports datasets with one to four dimensions; found rank {}",
+            shape.len()
+        ));
+    }
+    if spec.x_axis >= shape.len() {
+        return Err(format!(
+            "{label}.x_axis {} is outside the dataset rank {}",
+            spec.x_axis,
+            shape.len()
+        ));
+    }
+    for (name, axis) in [
+        ("y_axis", spec.y_axis),
+        ("z_axis", spec.z_axis),
+        ("hidden_axis", spec.hidden_axis),
+    ] {
+        if let Some(axis) = axis {
+            if axis >= shape.len() {
+                return Err(format!(
+                    "{label}.{name} {axis} is outside the dataset rank {}",
+                    shape.len()
+                ));
+            }
+        }
+    }
+    let mut axes = [Some(spec.x_axis), spec.y_axis, spec.z_axis];
+    let mut used = axes.iter().flatten().copied().collect::<Vec<_>>();
+    for slot in 0..3 {
+        if axes[slot].is_some() {
+            continue;
+        }
+        let axis =
+            (0..shape.len()).find(|axis| Some(*axis) != spec.hidden_axis && !used.contains(axis));
+        axes[slot] = axis;
+        if let Some(axis) = axis {
+            used.push(axis);
+        }
+    }
+    let expected_visible = shape.len() - usize::from(spec.hidden_axis.is_some());
+    let visible = axes.iter().flatten().count();
+    if visible != expected_visible {
+        return Err(format!(
+            "{label} needs {expected_visible} visible dimensions but only three volume axes are available; set hidden_axis to pin one dimension"
+        ));
+    }
+    for (name, values) in [
+        ("crop_start", &spec.crop_start),
+        ("crop_end", &spec.crop_end),
+    ] {
+        if !values.is_empty() && values.len() != shape.len() {
+            return Err(format!(
+                "{label}.{name} requires one index for each of the {} dataset dimensions",
+                shape.len()
+            ));
+        }
+    }
+    let mut ranges = Vec::with_capacity(shape.len());
+    for (axis, &length) in shape.iter().enumerate() {
+        let first = spec.crop_start.get(axis).copied().unwrap_or(0);
+        let last = spec
+            .crop_end
+            .get(axis)
+            .copied()
+            .unwrap_or(length.saturating_sub(1));
+        if first >= length || last >= length || first > last {
+            return Err(format!(
+                "{label} crop for dimension {axis} must satisfy 0 <= start <= end < {length}"
+            ));
+        }
+        ranges.push([first, last]);
+    }
+    let pinned = if let Some(hidden) = spec.hidden_axis {
+        let index = if spec.pinned < 0 {
+            default.index(shape[hidden])
+        } else {
+            usize::try_from(spec.pinned)
+                .map_err(|_| format!("{label}.pinned must be -1 or a nonnegative index"))?
+        };
+        if index >= shape[hidden] {
+            return Err(format!(
+                "{label}.pinned = {index} is outside hidden dimension length {}",
+                shape[hidden]
+            ));
+        }
+        index
+    } else {
+        0
+    };
+    Ok(VolumeSlice {
+        axes,
+        hidden: spec.hidden_axis,
+        pinned,
+        ranges,
     })
 }
 
@@ -2313,6 +3813,246 @@ fn validate_explicit_grid(
 fn recipe_plot_size(canvas: FigureCanvas) -> [f32; 2] {
     let logical = canvas.logical_size();
     [(logical[0] - 75.0).max(1.0), (logical[1] - 55.0).max(1.0)]
+}
+
+struct GeoRecipeSource {
+    file: File,
+    shape: Vec<usize>,
+    geolocation: Geolocation,
+    rgb: bool,
+}
+
+fn open_geo_recipe_source(
+    recipe_dir: &Path,
+    input: &FigureInput,
+    settings: &Settings,
+    label: &str,
+) -> Result<GeoRecipeSource, String> {
+    let file = open_recipe_file(
+        &resolve_recipe_input_path(recipe_dir, &input.path)?,
+        &input.dataset,
+        settings,
+    )?;
+    let shape = dataset_shape(&file, &input.dataset)?;
+    if !(2..=4).contains(&shape.len()) {
+        return Err(format!(
+            "{label} recipes require a dataset with two to four dimensions; {} has rank {}",
+            input.dataset,
+            shape.len()
+        ));
+    }
+    let rgb = file.derived_semantics(&input.dataset) == Some(h5jive_data::DerivedSemantics::Rgb);
+    let mut geolocation = file
+        .geolocation_with_rules(&input.dataset, &settings.dataset_rules)
+        .map_err(|error| format!("Could not read dataset geolocation: {error}"))?
+        .ok_or_else(|| {
+            format!("{label} requires a dataset with geographic latitude and longitude coordinates")
+        })?;
+    let mut shape = shape;
+    if rgb {
+        if shape.len() != 3 || shape[0] != 3 {
+            return Err(format!(
+                "{label} RGB composites require a [3, rows, columns] dataset"
+            ));
+        }
+        shape.remove(0);
+        if let Some(projected) = geolocation.projected.as_mut() {
+            projected.x_axis = projected
+                .x_axis
+                .checked_sub(1)
+                .ok_or_else(|| format!("{label} RGB projected x axis is invalid"))?;
+            projected.y_axis = projected
+                .y_axis
+                .checked_sub(1)
+                .ok_or_else(|| format!("{label} RGB projected y axis is invalid"))?;
+        }
+    }
+    Ok(GeoRecipeSource {
+        file,
+        shape,
+        geolocation,
+        rgb,
+    })
+}
+
+fn resolve_geo_time_and_pin(
+    spec_time: i64,
+    spec_pinned: i64,
+    shape: &[usize],
+    rgb: bool,
+    default_pinned: PinnedDefault,
+    label: &str,
+) -> Result<(Option<usize>, usize), String> {
+    if rgb {
+        if spec_time != -1 {
+            return Err(format!("{label}.time must be -1 for RGB composites"));
+        }
+        if spec_pinned != -1 {
+            return Err(format!("{label}.pinned must be -1 for RGB composites"));
+        }
+        return Ok((None, 0));
+    }
+    let time = if spec_time < 0 {
+        None
+    } else {
+        Some(usize::try_from(spec_time).map_err(|_| format!("{label}.time is out of range"))?)
+    };
+    if let Some(index) = time {
+        if shape.len() < 3 {
+            return Err(format!(
+                "{label}.time requires a dataset with a leading slice dimension"
+            ));
+        }
+        if index >= shape[0] {
+            return Err(format!(
+                "{label}.time = {index} is outside the leading dimension length {}",
+                shape[0]
+            ));
+        }
+    }
+    let pinned = if shape.len() < 4 {
+        if spec_pinned != -1 {
+            return Err(format!(
+                "{label}.pinned requires a dataset with a trailing spectral dimension (rank 4)"
+            ));
+        }
+        0
+    } else if spec_pinned == -1 {
+        default_pinned.index(shape[3])
+    } else {
+        let index = usize::try_from(spec_pinned)
+            .map_err(|_| format!("{label}.pinned must be -1 or a nonnegative index"))?;
+        if index >= shape[3] {
+            return Err(format!(
+                "{label}.pinned = {index} is outside the trailing dimension length {}",
+                shape[3]
+            ));
+        }
+        index
+    };
+    Ok((time, pinned))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_geo_plan_common(
+    recipe_dir: &Path,
+    input: &FigureInput,
+    settings: &mut Settings,
+    label: &str,
+    time_spec: i64,
+    pinned_spec: i64,
+    default_pinned: PinnedDefault,
+    encoding_spec: FigureEncoding,
+    resolution_mode: ResolutionMode,
+    fixed_resolution: usize,
+    pixel_style: FigurePixelStyle,
+    scan_filter: ScanFilter,
+    opacity: f64,
+    show_pics: bool,
+    grid_labels: bool,
+    range: &FigureRangeSpec,
+    visibility: &FigureVisibilitySpec,
+    view: GeoFigureView,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(File, GeoFigureRequest), String> {
+    let source = open_geo_recipe_source(recipe_dir, input, settings, label)?;
+    let (time, pinned) = resolve_geo_time_and_pin(
+        time_spec,
+        pinned_spec,
+        &source.shape,
+        source.rgb,
+        default_pinned,
+        label,
+    )?;
+    let native_points = if source.rgb {
+        source.shape[0].saturating_mul(source.shape[1])
+    } else {
+        geospatial_source_points(&source.shape, time)
+    };
+    let limit = ResolutionLimit::fixed(
+        native_points as u128,
+        settings.map_render_max_points.max(1),
+        "points",
+        "map render",
+    );
+    let max_points = match resolution_mode {
+        ResolutionMode::Adaptive => geospatial_point_budget(
+            settings.map_max_points,
+            settings.map_zoom_detail_factor,
+            1.0,
+            native_points,
+            limit.cap(),
+        ),
+        ResolutionMode::Fixed => {
+            geospatial_fixed_point_budget(native_points, fixed_resolution, limit)
+        }
+    }
+    .max(1);
+    let encoding = if source.rgb {
+        ValueEncoding::Physical
+    } else {
+        encoding_spec.value_encoding()
+    };
+    let quantiles = if !source.rgb && range.range_mode == FigureRangeMode::Quartile {
+        if cancelled() {
+            return Err("Figure recipe preparation cancelled".into());
+        }
+        let analysis = source
+            .file
+            .statistics_and_distribution_with_cancel(
+                &input.dataset,
+                settings.statistics_sample_values,
+                settings.histogram_bins,
+                encoding,
+                cancelled,
+            )
+            .map_err(|error| format!("Could not compute quartiles: {error}"))?;
+        QuantileRanges {
+            quartiles: analysis
+                .statistics
+                .first_quartile
+                .zip(analysis.statistics.third_quartile),
+            percentiles: analysis
+                .statistics
+                .lower_2_percentile
+                .zip(analysis.statistics.upper_98_percentile),
+        }
+    } else {
+        QuantileRanges::default()
+    };
+    settings.heatmap_quartile_preference = match range.quartile_range {
+        FigureQuartileRange::Q1Q3 => QuartileRangePreference::Quartiles,
+        FigureQuartileRange::P2P98 => QuartileRangePreference::Percentiles2To98,
+    };
+    let color_mode = build_color_mode(range)?;
+    let request = GeoFigureRequest {
+        selection: Selection {
+            file: 0,
+            path: input.dataset.clone(),
+        },
+        shape: source.shape,
+        geolocation: source.geolocation,
+        rgb: source.rgb,
+        time,
+        pinned,
+        pixel_style: pixel_style.live_index(),
+        scan_filter,
+        opacity: opacity as f32,
+        show_pics,
+        grid_labels,
+        max_points,
+        encoding,
+        color_mode,
+        quantiles,
+        logarithmic: range.logarithmic,
+        visibility: build_visibility(visibility, encoding),
+        rgb_display: settings.rgb.rgb_display(),
+        rgb_stretch_sample_budget: settings.rgb.stretch_sample_values,
+        rgb_show_missing: settings.rgb.show_missing,
+        rgb_fill: settings.data_colors().fill,
+        view,
+    };
+    Ok((source.file, request))
 }
 
 impl FigureRecipe {
@@ -2636,6 +4376,236 @@ impl FigureRecipe {
                     });
                 (vec![left_file, right_file], request)
             }
+            FigureRecipeKind::Profile1d => {
+                let input = self
+                    .inputs
+                    .get("main")
+                    .ok_or("profile_1d recipes require inputs[main]")?;
+                let file = open_recipe_file(
+                    &resolve_recipe_input_path(recipe_dir, &input.path)?,
+                    &input.dataset,
+                    &settings,
+                )?;
+                let shape = dataset_shape(&file, &input.dataset)?;
+                let spec = &self.profile_1d;
+                let slice =
+                    build_profile_slice(&shape, spec, settings.pinned_default, "profile_1d")?;
+                let x_len = shape[slice.x_axis];
+                let resolution = ProfileResolution::for_view(
+                    spec.resolution_mode,
+                    x_len,
+                    spec.fixed_resolution,
+                    settings.profile_max_bins,
+                    PROFILE_MAX_BINS_LIMIT,
+                );
+                let request = FigureConsumerRequest::Profile1d(Profile1dFigureRequest {
+                    selection: Selection {
+                        file: 0,
+                        path: input.dataset.clone(),
+                    },
+                    shape,
+                    slice,
+                    encoding: spec.encoding.value_encoding(),
+                    resolution,
+                    viewport: ProfileViewport {
+                        x: spec.viewport.x,
+                        y: spec.viewport.y,
+                    },
+                    x_inverted: spec.viewport.x_inverted,
+                    invert_value_axis: spec.viewport.invert_value_axis,
+                    logarithmic: spec.logarithmic,
+                });
+                (vec![file], request)
+            }
+            FigureRecipeKind::Spatial3d => {
+                let input = self
+                    .inputs
+                    .get("main")
+                    .ok_or("spatial_3d recipes require inputs[main]")?;
+                let file = open_recipe_file(
+                    &resolve_recipe_input_path(recipe_dir, &input.path)?,
+                    &input.dataset,
+                    &settings,
+                )?;
+                if file.derived_semantics(&input.dataset)
+                    == Some(h5jive_data::DerivedSemantics::Rgb)
+                {
+                    return Err(
+                        "spatial_3d recipes support scalar volumes; RGB composites require an rgb recipe"
+                            .into(),
+                    );
+                }
+                let shape = dataset_shape(&file, &input.dataset)?;
+                let spec = &self.spatial_3d;
+                if spec.zoom > f64::from(settings.volume_max_zoom) {
+                    return Err(format!(
+                        "spatial_3d.zoom {} exceeds the runtime viewer.views.spatial_3d.max_zoom setting ({})",
+                        spec.zoom, settings.volume_max_zoom
+                    ));
+                }
+                let slice =
+                    build_spatial_slice(&shape, spec, settings.pinned_default, "spatial_3d")?;
+                let native_total = slice
+                    .axes
+                    .iter()
+                    .flatten()
+                    .try_fold(1u128, |total, &axis| {
+                        let length = slice.ranges[axis][1] - slice.ranges[axis][0] + 1;
+                        total.checked_mul(length as u128)
+                    })
+                    .ok_or("spatial_3d volume dimensions overflow")?;
+                let resolution = volume_view_resolution(
+                    spec.resolution_mode,
+                    native_total,
+                    spec.fixed_resolution,
+                    settings.volume_preview_max_voxels,
+                    settings.volume_preview_max_voxels_limit,
+                );
+                let encoding = spec.encoding.value_encoding();
+                let quantiles = if spec.range.range_mode == FigureRangeMode::Quartile {
+                    if cancelled() {
+                        return Err("Figure recipe preparation cancelled".into());
+                    }
+                    let analysis = file
+                        .statistics_and_distribution_with_cancel(
+                            &input.dataset,
+                            settings.statistics_sample_values,
+                            settings.histogram_bins,
+                            encoding,
+                            cancelled,
+                        )
+                        .map_err(|error| format!("Could not compute quartiles: {error}"))?;
+                    QuantileRanges {
+                        quartiles: analysis
+                            .statistics
+                            .first_quartile
+                            .zip(analysis.statistics.third_quartile),
+                        percentiles: analysis
+                            .statistics
+                            .lower_2_percentile
+                            .zip(analysis.statistics.upper_98_percentile),
+                    }
+                } else {
+                    QuantileRanges::default()
+                };
+                settings.heatmap_quartile_preference = match spec.range.quartile_range {
+                    FigureQuartileRange::Q1Q3 => QuartileRangePreference::Quartiles,
+                    FigureQuartileRange::P2P98 => QuartileRangePreference::Percentiles2To98,
+                };
+                let rotation = VolumeRotation::from_euler(
+                    spec.yaw.to_radians() as f32,
+                    spec.pitch.to_radians() as f32,
+                    spec.roll.to_radians() as f32,
+                );
+                let request = FigureConsumerRequest::Spatial3d(Spatial3dFigureRequest {
+                    selection: Selection {
+                        file: 0,
+                        path: input.dataset.clone(),
+                    },
+                    shape,
+                    slice,
+                    encoding,
+                    resolution,
+                    opacity: spec.opacity as f32,
+                    rotation,
+                    axis_corner: volume_projection_axis_corner(spec.projection),
+                    zoom: spec.zoom as f32,
+                    pan: [spec.pan[0] as f32, spec.pan[1] as f32],
+                    color_mode: build_color_mode(&spec.range)?,
+                    quantiles,
+                    logarithmic: spec.range.logarithmic,
+                    visibility: build_visibility(&spec.visibility, encoding),
+                });
+                (vec![file], request)
+            }
+            FigureRecipeKind::WorldMap => {
+                let input = self
+                    .inputs
+                    .get("main")
+                    .ok_or("world_map recipes require inputs[main]")?;
+                let spec = &self.world_map;
+                if spec.zoom > f64::from(settings.map_max_zoom) {
+                    return Err(format!(
+                        "world_map.zoom {} exceeds the runtime viewer.views.world_map.max_zoom setting ({})",
+                        spec.zoom, settings.map_max_zoom
+                    ));
+                }
+                let view = GeoFigureView::Map {
+                    auto_fit: spec.auto_fit,
+                    center: [spec.center_longitude as f32, spec.center_latitude as f32],
+                    zoom: spec.zoom as f32,
+                    max_zoom: settings.map_max_zoom,
+                };
+                let pinned_default = settings.map_pinned_default;
+                let (file, request) = build_geo_plan_common(
+                    recipe_dir,
+                    input,
+                    &mut settings,
+                    "world_map",
+                    spec.time,
+                    spec.pinned,
+                    pinned_default,
+                    spec.encoding,
+                    spec.resolution_mode,
+                    spec.fixed_resolution,
+                    spec.pixel_style,
+                    spec.scan_filter,
+                    spec.opacity,
+                    spec.show_pics,
+                    spec.grid_labels,
+                    &spec.range,
+                    &spec.visibility,
+                    view,
+                    cancelled,
+                )?;
+                (vec![file], FigureConsumerRequest::WorldMap(request))
+            }
+            FigureRecipeKind::Globe => {
+                let input = self
+                    .inputs
+                    .get("main")
+                    .ok_or("globe recipes require inputs[main]")?;
+                let spec = &self.globe;
+                if spec.zoom < f64::from(settings.globe_zoom_min)
+                    || spec.zoom > f64::from(settings.globe_zoom_max)
+                {
+                    return Err(format!(
+                        "globe.zoom {} must be within the runtime viewer.views.globe range ({} to {})",
+                        spec.zoom, settings.globe_zoom_min, settings.globe_zoom_max
+                    ));
+                }
+                let view = GeoFigureView::Globe {
+                    auto_fit: spec.auto_fit,
+                    yaw: spec.yaw.to_radians() as f32,
+                    pitch: spec.pitch.to_radians() as f32,
+                    zoom: spec.zoom as f32,
+                    zoom_min: settings.globe_zoom_min,
+                    zoom_max: settings.globe_zoom_max,
+                };
+                let pinned_default = settings.globe_pinned_default;
+                let (file, request) = build_geo_plan_common(
+                    recipe_dir,
+                    input,
+                    &mut settings,
+                    "globe",
+                    spec.time,
+                    spec.pinned,
+                    pinned_default,
+                    spec.encoding,
+                    spec.resolution_mode,
+                    spec.fixed_resolution,
+                    spec.pixel_style,
+                    spec.scan_filter,
+                    spec.opacity,
+                    spec.show_pics,
+                    spec.grid_labels,
+                    &spec.range,
+                    &spec.visibility,
+                    view,
+                    cancelled,
+                )?;
+                (vec![file], FigureConsumerRequest::Globe(request))
+            }
         };
         Ok(FigureRecipePlan {
             files,
@@ -2721,6 +4691,27 @@ fn recipe_dialog_path_from_input(input: &str, directory: &Path) -> Result<PathBu
     }
 }
 
+fn exported_recipe_filename(stem: &str, kind: &str) -> String {
+    format!("h5jive-{stem}-{kind}-recipe.dip")
+}
+
+fn recipe_output_name(path: &Path, format_extension: &str) -> String {
+    let stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("figure-recipe");
+    let extension = Path::new(stem)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if matches!(extension.as_str(), "png" | "jpg" | "jpeg" | "pdf") {
+        stem.to_owned()
+    } else {
+        format!("{stem}.{format_extension}")
+    }
+}
+
 fn path_to_recipe_text(path: &Path) -> Result<String, String> {
     path.to_str()
         .map(|text| text.replace('\\', "/"))
@@ -2775,9 +4766,15 @@ impl App {
             return self.workspace.plugins.help_plugin_key(&self.settings)
                 == Some("value_comparison");
         }
+        let supported_view = match self.pane.view {
+            ViewMode::Slice2d => true,
+            ViewMode::Profiles1d | ViewMode::Spatial3d => !self.selected_rgb_composite(),
+            ViewMode::WorldMap | ViewMode::Globe => true,
+            _ => false,
+        };
         self.workspace.workspace_mode == WorkspaceMode::DataInspector
             && self.workspace.dual_view.is_none()
-            && self.pane.view == ViewMode::Slice2d
+            && supported_view
             && self.session.selection.is_some()
     }
 
@@ -2787,6 +4784,18 @@ impl App {
         }
         if self.workspace.workspace_mode == WorkspaceMode::PluginLab {
             return self.workspace.plugins.value_comparison_preview_ready();
+        }
+        if self.pane.view == ViewMode::Profiles1d {
+            return profile_export_readiness(self).is_ok();
+        }
+        if self.pane.view == ViewMode::Spatial3d {
+            return spatial3d_export_readiness(self).is_ok();
+        }
+        if self.pane.view == ViewMode::WorldMap {
+            return geo_export_readiness(self, ViewMode::WorldMap).is_ok();
+        }
+        if self.pane.view == ViewMode::Globe {
+            return geo_export_readiness(self, ViewMode::Globe).is_ok();
         }
         let Some(selection) = self.session.selection.as_ref() else {
             return false;
@@ -2818,19 +4827,24 @@ impl App {
                 }
             })
             .collect::<String>();
-        let output = ExportFormat::from_key(&self.settings.figure_export_format)
-            .unwrap_or(ExportFormat::Png)
-            .extension();
         let kind = if self.workspace.workspace_mode == WorkspaceMode::PluginLab
             && self.workspace.plugins.help_plugin_key(&self.settings) == Some("value_comparison")
         {
             "value-comparison"
+        } else if self.pane.view == ViewMode::Profiles1d {
+            "profile"
+        } else if self.pane.view == ViewMode::Spatial3d {
+            "3d-projection"
+        } else if self.pane.view == ViewMode::WorldMap {
+            "world-map"
+        } else if self.pane.view == ViewMode::Globe {
+            "globe"
         } else if self.selected_rgb_composite() {
             "rgb"
         } else {
             "2d-slice"
         };
-        let filename = format!("h5jive-{stem}-{kind}-recipe.{output}.dip");
+        let filename = exported_recipe_filename(&stem, kind);
         self.session.export_recipe_dialog = Some(ExportRecipeDialog {
             path: display_path(&self.settings.figure_export_directory.join(filename)),
             message: FigureRecipe::export_readiness(self).err(),
@@ -2923,7 +4937,7 @@ impl App {
             .unwrap_or(ExportFormat::Png)
             .extension();
         let mut recipe = recipe;
-        recipe.output = format!("{stem}.{output}");
+        recipe.output = recipe_output_name(&path, output);
         let dipl = recipe.to_dipl()?;
         let reparsed = FigureRecipe::parse_str(&dipl)
             .map_err(|error| format!("Exported recipe failed validation: {error}"))?;
@@ -2939,7 +4953,9 @@ impl App {
 mod tests {
     use super::*;
     use h5jive_data::TempWorkspace;
+    use hdf5_metno::types::VarLenUnicode;
     use hdf5_metno::File as H5File;
+    use std::str::FromStr;
     use std::sync::{atomic::AtomicBool, Arc};
 
     const EXTREME_MIN: f64 = 1e-20;
@@ -2965,7 +4981,12 @@ mod tests {
                     },
                 );
             }
-            FigureRecipeKind::Scalar2d | FigureRecipeKind::Rgb => {
+            FigureRecipeKind::Scalar2d
+            | FigureRecipeKind::Rgb
+            | FigureRecipeKind::Profile1d
+            | FigureRecipeKind::Spatial3d
+            | FigureRecipeKind::WorldMap
+            | FigureRecipeKind::Globe => {
                 inputs.insert(
                     "main".to_owned(),
                     FigureInput {
@@ -2997,6 +5018,10 @@ mod tests {
             scalar_2d: default_scalar_2d_spec(),
             rgb: default_rgb_spec(),
             value_comparison: default_value_comparison_spec(),
+            profile_1d: default_profile_1d_spec(),
+            spatial_3d: default_spatial_3d_spec(),
+            world_map: default_world_map_spec(),
+            globe: default_globe_spec(),
         }
     }
 
@@ -3008,6 +5033,62 @@ mod tests {
             .unwrap()
             .write_raw(values)
             .unwrap();
+    }
+
+    fn write_georeferenced_hdf5(path: &Path, name: &str, shape: &[usize], values: &[f64]) {
+        let (rows, columns) = match shape {
+            [rows, columns] => (*rows, *columns),
+            [_, rows, columns] | [_, rows, columns, _] => (*rows, *columns),
+            _ => panic!("unsupported georeferenced fixture shape {shape:?}"),
+        };
+        let file = H5File::create(path).unwrap();
+        for (coordinate, values, units) in [
+            (
+                "lat",
+                (0..rows)
+                    .map(|index| 40.0 + index as f64)
+                    .collect::<Vec<_>>(),
+                "degrees_north",
+            ),
+            (
+                "lon",
+                (0..columns)
+                    .map(|index| 10.0 + index as f64)
+                    .collect::<Vec<_>>(),
+                "degrees_east",
+            ),
+        ] {
+            let dataset = file
+                .new_dataset::<f64>()
+                .shape([values.len()])
+                .create(coordinate)
+                .unwrap();
+            dataset.write_raw(&values).unwrap();
+            dataset
+                .new_attr::<VarLenUnicode>()
+                .create("units")
+                .unwrap()
+                .write_scalar(&VarLenUnicode::from_str(units).unwrap())
+                .unwrap();
+        }
+        let dataset = file
+            .new_dataset::<f64>()
+            .shape(shape.to_vec())
+            .create(name)
+            .unwrap();
+        dataset.write_raw(values).unwrap();
+        for (attribute, text) in [
+            ("coordinates", "lat lon"),
+            ("long_name", "Temperature"),
+            ("units", "K"),
+        ] {
+            dataset
+                .new_attr::<VarLenUnicode>()
+                .create(attribute)
+                .unwrap()
+                .write_scalar(&VarLenUnicode::from_str(text).unwrap())
+                .unwrap();
+        }
     }
 
     fn test_app(
@@ -3053,6 +5134,10 @@ mod tests {
             FigureRecipeKind::Scalar2d,
             FigureRecipeKind::Rgb,
             FigureRecipeKind::ValueComparison,
+            FigureRecipeKind::Profile1d,
+            FigureRecipeKind::Spatial3d,
+            FigureRecipeKind::WorldMap,
+            FigureRecipeKind::Globe,
         ] {
             let recipe = base_recipe(kind);
             let dipl = recipe.to_dipl().unwrap();
@@ -3094,6 +5179,10 @@ mod tests {
             FigureRecipeKind::Scalar2d,
             FigureRecipeKind::Rgb,
             FigureRecipeKind::ValueComparison,
+            FigureRecipeKind::Profile1d,
+            FigureRecipeKind::Spatial3d,
+            FigureRecipeKind::WorldMap,
+            FigureRecipeKind::Globe,
         ] {
             assert!(base_recipe(kind).validate().is_ok(), "{kind:?}");
         }
@@ -3155,6 +5244,138 @@ mod tests {
         let invalid = dipl.replace("colormap = \"viridis\"", "colormap = \"grayscale\"");
         assert_ne!(invalid, dipl);
         assert!(FigureRecipe::parse_str(&invalid).is_err());
+
+        let mut profile = base_recipe(FigureRecipeKind::Profile1d);
+        profile.profile_1d.y_axis = Some(0);
+        profile.profile_1d.x_axis = 0;
+        assert!(profile.validate().is_err());
+
+        let mut profile = base_recipe(FigureRecipeKind::Profile1d);
+        profile.profile_1d.y_axis = Some(1);
+        profile.profile_1d.y_indexes = String::new();
+        assert!(profile.validate().unwrap_err().contains("y_indexes"));
+
+        let mut profile = base_recipe(FigureRecipeKind::Profile1d);
+        profile.profile_1d.y_axis = Some(1);
+        profile.profile_1d.y_indexes = "0, nope".to_owned();
+        assert!(profile.validate().unwrap_err().contains("y_indexes"));
+
+        for (viewport, expected) in [
+            (
+                ProfileViewportSpec {
+                    x: [0.5, 0.5],
+                    y: [0.0, 1.0],
+                    x_inverted: false,
+                    invert_value_axis: false,
+                },
+                "viewport",
+            ),
+            (
+                ProfileViewportSpec {
+                    x: [0.0, 1.0],
+                    y: [-0.1, 1.0],
+                    x_inverted: false,
+                    invert_value_axis: false,
+                },
+                "viewport",
+            ),
+        ] {
+            let mut profile = base_recipe(FigureRecipeKind::Profile1d);
+            profile.profile_1d.viewport = viewport;
+            assert!(profile.validate().unwrap_err().contains(expected));
+        }
+
+        let mut profile = base_recipe(FigureRecipeKind::Profile1d);
+        profile.profile_1d.fixed_resolution = 0;
+        assert!(profile.validate().unwrap_err().contains("fixed_resolution"));
+
+        let mut spatial = base_recipe(FigureRecipeKind::Spatial3d);
+        spatial.spatial_3d.hidden_axis = Some(spatial.spatial_3d.x_axis);
+        assert!(spatial
+            .validate()
+            .unwrap_err()
+            .contains("spatial_3d axes must be distinct"));
+
+        let mut spatial = base_recipe(FigureRecipeKind::Spatial3d);
+        spatial.spatial_3d.crop_start = vec![0, 0];
+        spatial.spatial_3d.crop_end = vec![1];
+        assert!(spatial.validate().unwrap_err().contains("crop_start"));
+
+        let mut spatial = base_recipe(FigureRecipeKind::Spatial3d);
+        spatial.spatial_3d.fixed_resolution = 0;
+        assert!(spatial.validate().unwrap_err().contains("fixed_resolution"));
+
+        let mut spatial = base_recipe(FigureRecipeKind::Spatial3d);
+        spatial.spatial_3d.opacity = 1.5;
+        assert!(spatial.validate().unwrap_err().contains("opacity"));
+
+        let mut spatial = base_recipe(FigureRecipeKind::Spatial3d);
+        spatial.spatial_3d.zoom = 0.1;
+        assert!(spatial.validate().unwrap_err().contains("zoom"));
+
+        let mut spatial = base_recipe(FigureRecipeKind::Spatial3d);
+        spatial.spatial_3d.pinned = -2;
+        assert!(spatial.validate().unwrap_err().contains("pinned"));
+
+        for (time, pinned, fixed_resolution, opacity) in [
+            (-2, -1, 100, 0.8),
+            (-1, -2, 100, 0.8),
+            (-1, -1, 0, 0.8),
+            (-1, -1, 101, 0.8),
+            (-1, -1, 100, -0.1),
+            (-1, -1, 100, 1.1),
+        ] {
+            let mut map = base_recipe(FigureRecipeKind::WorldMap);
+            map.world_map.time = time;
+            map.world_map.pinned = pinned;
+            map.world_map.fixed_resolution = fixed_resolution;
+            map.world_map.opacity = opacity;
+            let error = map.validate().unwrap_err();
+            assert!(
+                error.contains("time")
+                    || error.contains("pinned")
+                    || error.contains("fixed_resolution")
+                    || error.contains("opacity"),
+                "{error}"
+            );
+
+            let mut globe = base_recipe(FigureRecipeKind::Globe);
+            globe.globe.time = time;
+            globe.globe.pinned = pinned;
+            globe.globe.fixed_resolution = fixed_resolution;
+            globe.globe.opacity = opacity;
+            let error = globe.validate().unwrap_err();
+            assert!(
+                error.contains("time")
+                    || error.contains("pinned")
+                    || error.contains("fixed_resolution")
+                    || error.contains("opacity"),
+                "{error}"
+            );
+        }
+
+        let mut map = base_recipe(FigureRecipeKind::WorldMap);
+        map.world_map.center_longitude = 181.0;
+        assert!(map.validate().unwrap_err().contains("center_longitude"));
+        let mut map = base_recipe(FigureRecipeKind::WorldMap);
+        map.world_map.center_latitude = -91.0;
+        assert!(map.validate().unwrap_err().contains("center_latitude"));
+        let mut map = base_recipe(FigureRecipeKind::WorldMap);
+        map.world_map.zoom = 0.5;
+        assert!(map.validate().unwrap_err().contains("zoom"));
+        let mut map = base_recipe(FigureRecipeKind::WorldMap);
+        map.world_map.zoom = f64::INFINITY;
+        assert!(map.validate().unwrap_err().contains("finite"));
+
+        let mut globe = base_recipe(FigureRecipeKind::Globe);
+        globe.globe.yaw = f64::NAN;
+        assert!(globe.validate().unwrap_err().contains("finite"));
+        let mut globe = base_recipe(FigureRecipeKind::Globe);
+        globe.globe.zoom = 0.0;
+        assert!(globe.validate().unwrap_err().contains("zoom"));
+        let mut globe = base_recipe(FigureRecipeKind::Globe);
+        globe.globe.zoom = -1.0;
+        assert!(globe.validate().unwrap_err().contains("zoom"));
     }
 
     #[test]
@@ -3241,6 +5462,10 @@ mod tests {
                 FigureRecipeKind::ValueComparison,
                 2,
             ),
+            ("profile_1d_tmmn.dip", FigureRecipeKind::Profile1d, 1),
+            ("spatial_3d_tmmn.dip", FigureRecipeKind::Spatial3d, 1),
+            ("world_map_tmmn.dip", FigureRecipeKind::WorldMap, 1),
+            ("globe_tmmn.dip", FigureRecipeKind::Globe, 1),
         ] {
             let path = root.join("examples/recipes").join(name);
             let recipe = FigureRecipe::parse_file(&path).unwrap();
@@ -3262,6 +5487,10 @@ mod tests {
             "examples/recipes/scalar_2d_tmmn.dip",
             "examples/recipes/rgb_value_demo.dip",
             "examples/recipes/value_comparison_demo.dip",
+            "examples/recipes/profile_1d_tmmn.dip",
+            "examples/recipes/spatial_3d_tmmn.dip",
+            "examples/recipes/world_map_tmmn.dip",
+            "examples/recipes/globe_tmmn.dip",
             "examples/climate/tmmn_2025.nc",
             "examples/plugins/value_comparison/value_demo_a.hdf5",
             "examples/plugins/value_comparison/value_demo_b.hdf5",
@@ -3275,6 +5504,10 @@ mod tests {
             "scalar_2d_tmmn.dip",
             "rgb_value_demo.dip",
             "value_comparison_demo.dip",
+            "profile_1d_tmmn.dip",
+            "spatial_3d_tmmn.dip",
+            "world_map_tmmn.dip",
+            "globe_tmmn.dip",
         ] {
             let recipe = FigureRecipe::parse_file(&recipe_dir.join(name)).unwrap();
             for input in recipe.inputs.values() {
@@ -3437,6 +5670,861 @@ mod tests {
     }
 
     #[test]
+    fn figure_recipe_profile_gui_snapshot_roundtrips_to_equivalent_plan() {
+        let workspace = TempWorkspace::new("recipe-profile-snapshot").unwrap();
+        let data = workspace.path().join("data.h5");
+        write_hdf5(
+            &data,
+            "temperature",
+            &[4, 8],
+            &(0..32)
+                .map(|index| 250.0 + index as f64 * 0.25)
+                .collect::<Vec<_>>(),
+        );
+        let recipe_dir = workspace.path().join("recipes");
+        std::fs::create_dir_all(&recipe_dir).unwrap();
+        let selection = Selection {
+            file: 0,
+            path: "/temperature".to_owned(),
+        };
+        let settings = Settings::for_screenshot("").unwrap();
+        let mut app = test_app(
+            vec![File::open(&data).unwrap()],
+            std::slice::from_ref(&data),
+            Some(selection.clone()),
+            settings,
+            ViewMode::Profiles1d,
+        );
+        app.refresh_selected_view();
+        assert_eq!(app.pane.selection_key.as_ref(), Some(&selection));
+
+        let shape = vec![4, 8];
+        let slice = ProfileSlice {
+            x_axis: 1,
+            y_axis: Some(0),
+            pinned: vec![0, 0],
+            y_indexes: "0, 2".to_owned(),
+        };
+        app.pane.profile.draft_slice = Some(slice.clone());
+        app.pane.profile.applied_slice = Some(slice.clone());
+        app.pane.profile.log_scale = true;
+        app.pane.profile.resolution = ResolutionState::new(ResolutionMode::Fixed, 75);
+        app.pane.profile.navigation.viewport = ProfileViewport {
+            x: [0.0, 1.0],
+            y: [0.2, 0.8],
+        };
+        app.pane.value_visibility.encoding = ValueEncoding::Stored;
+
+        let resolution = ProfileResolution::for_view(
+            ResolutionMode::Fixed,
+            shape[slice.x_axis],
+            75,
+            app.settings.profile_max_bins,
+            PROFILE_MAX_BINS_LIMIT,
+        );
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while app.pane.profile.full_cache.is_none() || app.pane.profile.job.is_busy() {
+            app.poll_profile(&selection, &shape, &slice, resolution);
+            assert!(Instant::now() < deadline, "profile worker timed out");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        app.poll_profile(&selection, &shape, &slice, resolution);
+        assert!(app.figure_recipe_export_available());
+
+        let recipe = FigureRecipe::from_app(&app, &recipe_dir, "profile").unwrap();
+        assert_eq!(recipe.kind, FigureRecipeKind::Profile1d);
+        assert_eq!(recipe.inputs["main"].path, "../data.h5");
+        assert_eq!(recipe.profile_1d.x_axis, 1);
+        assert_eq!(recipe.profile_1d.y_axis, Some(0));
+        assert_eq!(recipe.profile_1d.y_indexes, "0, 2");
+        assert_eq!(recipe.profile_1d.encoding, FigureEncoding::Stored);
+        assert_eq!(recipe.profile_1d.resolution_mode, ResolutionMode::Fixed);
+        assert_eq!(recipe.profile_1d.fixed_resolution, 75);
+        assert!(recipe.profile_1d.logarithmic);
+        assert_eq!(recipe.profile_1d.viewport.y, [0.2, 0.8]);
+        assert_eq!(recipe.composition.title, "1D profiles | H5Jive");
+        assert_plan_roundtrip(&recipe, &recipe_dir);
+    }
+
+    #[test]
+    fn figure_recipe_profile_plan_validates_projected_axes_and_viewport() {
+        let workspace = TempWorkspace::new("recipe-profile-plan").unwrap();
+        let data = workspace.path().join("data.h5");
+        write_hdf5(&data, "temperature", &[4, 8], &vec![280.0; 32]);
+        let mut recipe = base_recipe(FigureRecipeKind::Profile1d);
+        recipe.inputs.get_mut("main").unwrap().path = "data.h5".to_owned();
+        recipe.inputs.get_mut("main").unwrap().dataset = "/temperature".to_owned();
+        recipe.profile_1d.x_axis = 1;
+        recipe.profile_1d.y_axis = Some(0);
+        recipe.profile_1d.pinned = vec![0, 0];
+        recipe.profile_1d.y_indexes = "0, 3".to_owned();
+        recipe.profile_1d.viewport = ProfileViewportSpec {
+            x: [0.25, 0.75],
+            y: [0.2, 0.8],
+            x_inverted: true,
+            invert_value_axis: true,
+        };
+        let plan = recipe.build_plan(workspace.path(), &|| false).unwrap();
+        let FigureConsumerRequest::Profile1d(request) = plan.request else {
+            panic!("expected a profile 1D request");
+        };
+        assert_eq!(request.slice.x_axis, 1);
+        assert_eq!(request.slice.y_axis, Some(0));
+        assert_eq!(request.slice.y_indexes, "0, 3");
+        assert_eq!(request.slice.pinned, vec![0, 0]);
+        assert_eq!(
+            request.viewport,
+            ProfileViewport {
+                x: [0.25, 0.75],
+                y: [0.2, 0.8]
+            }
+        );
+        assert!(request.x_inverted);
+        assert!(request.invert_value_axis);
+
+        let mut invalid = recipe.clone();
+        invalid.profile_1d.y_indexes = "4".to_owned();
+        assert!(invalid
+            .build_plan(workspace.path(), &|| false)
+            .err()
+            .unwrap()
+            .contains("y_indexes"));
+
+        let mut invalid = recipe;
+        invalid.profile_1d.pinned = vec![0];
+        assert!(invalid
+            .build_plan(workspace.path(), &|| false)
+            .err()
+            .unwrap()
+            .contains("pinned"));
+    }
+
+    #[test]
+    fn figure_recipe_spatial_plan_builds_crop_pin_and_camera() {
+        let workspace = TempWorkspace::new("recipe-spatial-plan").unwrap();
+        let data = workspace.path().join("data.h5");
+        write_hdf5(
+            &data,
+            "temperature",
+            &[2, 3, 4, 5],
+            &(0..120)
+                .map(|index| 250.0 + index as f64 * 0.25)
+                .collect::<Vec<_>>(),
+        );
+        let mut recipe = base_recipe(FigureRecipeKind::Spatial3d);
+        recipe.inputs.get_mut("main").unwrap().path = "data.h5".to_owned();
+        recipe.inputs.get_mut("main").unwrap().dataset = "/temperature".to_owned();
+        recipe.spatial_3d = Spatial3dRecipeSpec {
+            x_axis: 2,
+            y_axis: None,
+            z_axis: None,
+            hidden_axis: Some(0),
+            pinned: 1,
+            crop_start: vec![0, 0, 1, 1],
+            crop_end: vec![1, 2, 3, 4],
+            encoding: FigureEncoding::Stored,
+            resolution_mode: ResolutionMode::Fixed,
+            fixed_resolution: 50,
+            opacity: 0.35,
+            projection: Some(VolumeProjection::Yz),
+            yaw: 12.0,
+            pitch: -15.0,
+            roll: 30.0,
+            zoom: 1.5,
+            pan: [0.1, -0.2],
+            range: FigureRangeSpec {
+                range_mode: FigureRangeMode::Custom,
+                range_source: FigureRangeSource::Frozen,
+                range_min: 250.0,
+                range_max: 280.0,
+                quartile_range: FigureQuartileRange::P2P98,
+                logarithmic: true,
+            },
+            visibility: FigureVisibilitySpec {
+                zero: false,
+                fill: false,
+                ..FigureVisibilitySpec::default()
+            },
+        };
+        let plan = recipe.build_plan(workspace.path(), &|| false).unwrap();
+        let settings = &plan.settings;
+        let FigureConsumerRequest::Spatial3d(request) = plan.request else {
+            panic!("expected a 3D request");
+        };
+        assert_eq!(request.slice.axes, [Some(2), Some(1), Some(3)]);
+        assert_eq!(request.slice.hidden, Some(0));
+        assert_eq!(request.slice.pinned, 1);
+        assert_eq!(request.slice.ranges, vec![[0, 1], [0, 2], [1, 3], [1, 4]]);
+        assert_eq!(request.encoding, ValueEncoding::Stored);
+        let native_total = 3 * 3 * 4;
+        assert_eq!(
+            request.resolution,
+            volume_view_resolution(
+                ResolutionMode::Fixed,
+                native_total,
+                50,
+                settings.volume_preview_max_voxels,
+                settings.volume_preview_max_voxels_limit,
+            )
+        );
+        assert!((request.opacity - 0.35).abs() < 1e-6);
+        assert_eq!(
+            request.rotation,
+            VolumeRotation::from_euler(
+                12.0_f32.to_radians(),
+                (-15.0_f32).to_radians(),
+                30.0_f32.to_radians(),
+            )
+        );
+        assert_eq!(request.axis_corner, VolumeProjection::Yz.axis_corner());
+        assert_eq!(request.zoom, 1.5);
+        assert_eq!(request.pan, [0.1, -0.2]);
+        assert_eq!(
+            request.color_mode,
+            ColorRangeMode::Custom {
+                min: 250.0,
+                max: 280.0,
+            }
+        );
+        assert!(request.logarithmic);
+        assert!(!request.visibility.zero);
+        assert!(!request.visibility.fill);
+        assert_eq!(request.visibility.encoding, ValueEncoding::Stored);
+        assert_plan_roundtrip(&recipe, workspace.path());
+
+        let mut automatic = recipe.clone();
+        automatic.spatial_3d.pinned = -1;
+        let plan = automatic.build_plan(workspace.path(), &|| false).unwrap();
+        let FigureConsumerRequest::Spatial3d(request) = plan.request else {
+            panic!("expected a 3D request");
+        };
+        assert_eq!(request.slice.pinned, plan.settings.pinned_default.index(2));
+
+        let mut invalid = recipe.clone();
+        invalid.spatial_3d.hidden_axis = None;
+        assert!(invalid
+            .build_plan(workspace.path(), &|| false)
+            .err()
+            .unwrap()
+            .contains("hidden_axis"));
+
+        let mut invalid = recipe.clone();
+        invalid.spatial_3d.crop_end = vec![1, 2, 3, 5];
+        assert!(invalid
+            .build_plan(workspace.path(), &|| false)
+            .err()
+            .unwrap()
+            .contains("crop"));
+
+        let mut invalid = recipe.clone();
+        invalid.spatial_3d.pinned = 2;
+        assert!(invalid
+            .build_plan(workspace.path(), &|| false)
+            .err()
+            .unwrap()
+            .contains("pinned"));
+
+        let mut invalid = recipe.clone();
+        invalid.spatial_3d.zoom = f64::from(Settings::for_recipe().unwrap().volume_max_zoom) + 1.0;
+        assert!(invalid
+            .build_plan(workspace.path(), &|| false)
+            .err()
+            .unwrap()
+            .contains("max_zoom"));
+
+        let rgb_data = workspace.path().join("rgb.h5");
+        write_hdf5(&rgb_data, "cube", &[3, 2, 2], &vec![0.5; 12]);
+        let mut rgb_file = File::open(&rgb_data).unwrap();
+        let derived = rgb_file
+            .add_derived_view(h5jive_data::DerivedRecipe::rgb("/cube", [0, 1, 2]))
+            .unwrap();
+        let mut rgb_recipe = base_recipe(FigureRecipeKind::Spatial3d);
+        rgb_recipe.inputs.get_mut("main").unwrap().path = "rgb.h5".to_owned();
+        rgb_recipe.inputs.get_mut("main").unwrap().dataset = derived;
+        rgb_recipe.spatial_3d.x_axis = 1;
+        rgb_recipe.spatial_3d.hidden_axis = Some(0);
+        assert!(rgb_recipe
+            .build_plan(workspace.path(), &|| false)
+            .err()
+            .unwrap()
+            .contains("RGB composites"));
+    }
+
+    #[test]
+    fn figure_recipe_spatial_gui_snapshot_roundtrips_to_equivalent_plan() {
+        let workspace = TempWorkspace::new("recipe-spatial-snapshot").unwrap();
+        let data = workspace.path().join("data.h5");
+        write_hdf5(
+            &data,
+            "temperature",
+            &[2, 3, 4, 5],
+            &(0..120)
+                .map(|index| 250.0 + index as f64 * 0.25)
+                .collect::<Vec<_>>(),
+        );
+        let recipe_dir = workspace.path().join("recipes");
+        std::fs::create_dir_all(&recipe_dir).unwrap();
+        let selection = Selection {
+            file: 0,
+            path: "/temperature".to_owned(),
+        };
+        let settings = Settings::for_screenshot("").unwrap();
+        let mut app = test_app(
+            vec![File::open(&data).unwrap()],
+            std::slice::from_ref(&data),
+            Some(selection.clone()),
+            settings,
+            ViewMode::Spatial3d,
+        );
+        app.refresh_selected_view();
+        assert_eq!(app.pane.selection_key.as_ref(), Some(&selection));
+
+        let shape = [2, 3, 4, 5];
+        let slice = VolumeSlice {
+            axes: [Some(2), Some(1), Some(3)],
+            hidden: Some(0),
+            pinned: 1,
+            ranges: vec![[1, 1], [0, 2], [1, 3], [0, 4]],
+        };
+        app.pane.volume.draft_slice = Some(slice.clone());
+        app.pane.volume.applied_slice = Some(slice.clone());
+        app.pane.volume.resolution = ResolutionState::new(ResolutionMode::Fixed, 75);
+        app.pane.volume.opacity = 0.35;
+        app.pane.volume.log_scale = true;
+        app.pane.volume.projection = Some(VolumeProjection::Yz);
+        app.pane.volume.rotation = VolumeRotation::from_euler(0.7, 0.4, 0.2);
+        app.pane.volume.zoom = 1.5;
+        app.pane.volume.pan = [30.0, -15.0];
+        app.pane.figure_rect = [10.0, 20.0, 400.0, 300.0];
+        app.pane.value_visibility.encoding = ValueEncoding::Stored;
+        app.pane.volume.visibility = ValueVisibility {
+            encoding: ValueEncoding::Stored,
+            zero: false,
+            ..ValueVisibility::default()
+        };
+        let data_view = crate::core::load_volume_data(
+            &app.session.files[0],
+            "/temperature",
+            &shape,
+            &slice,
+            64,
+        )
+        .unwrap();
+        app.pane.volume.cache = Some((
+            VolumeKey {
+                version: app.dataset_version(0),
+                file: 0,
+                path: "/temperature".to_owned(),
+                slice: slice.clone(),
+                resolution: VolumeResolution::adaptive(64),
+                rgb: None,
+            },
+            Ok(Arc::new(data_view)),
+        ));
+        assert!(app.figure_recipe_export_available());
+
+        let recipe = FigureRecipe::from_app(&app, &recipe_dir, "spatial").unwrap();
+        assert_eq!(recipe.kind, FigureRecipeKind::Spatial3d);
+        assert_eq!(recipe.inputs["main"].path, "../data.h5");
+        assert_eq!(recipe.spatial_3d.x_axis, 2);
+        assert_eq!(recipe.spatial_3d.y_axis, Some(1));
+        assert_eq!(recipe.spatial_3d.z_axis, Some(3));
+        assert_eq!(recipe.spatial_3d.hidden_axis, Some(0));
+        assert_eq!(recipe.spatial_3d.pinned, 1);
+        assert_eq!(recipe.spatial_3d.crop_start, [1, 0, 1, 0]);
+        assert_eq!(recipe.spatial_3d.crop_end, [1, 2, 3, 4]);
+        assert_eq!(recipe.spatial_3d.encoding, FigureEncoding::Stored);
+        assert_eq!(recipe.spatial_3d.resolution_mode, ResolutionMode::Fixed);
+        assert_eq!(recipe.spatial_3d.fixed_resolution, 75);
+        assert!((recipe.spatial_3d.opacity - 0.35).abs() < 1e-6);
+        assert_eq!(recipe.spatial_3d.projection, Some(VolumeProjection::Yz));
+        assert!((recipe.spatial_3d.yaw - f64::from(0.7_f32.to_degrees())).abs() < 1e-4);
+        assert!((recipe.spatial_3d.pitch - f64::from(0.4_f32.to_degrees())).abs() < 1e-4);
+        assert!((recipe.spatial_3d.roll - f64::from(0.2_f32.to_degrees())).abs() < 1e-4);
+        assert!((recipe.spatial_3d.zoom - 1.5).abs() < 1e-6);
+        assert!((recipe.spatial_3d.pan[0] - 0.1).abs() < 1e-6);
+        assert!((recipe.spatial_3d.pan[1] + 0.05).abs() < 1e-6);
+        assert!(recipe.spatial_3d.range.logarithmic);
+        assert!(!recipe.spatial_3d.visibility.zero);
+        assert_eq!(recipe.composition.title, "3D projection | H5Jive");
+        assert_plan_roundtrip(&recipe, &recipe_dir);
+    }
+
+    #[test]
+    fn figure_recipe_world_map_plan_builds_view_and_options() {
+        let workspace = TempWorkspace::new("recipe-world-map-plan").unwrap();
+        let data = workspace.path().join("data.h5");
+        write_georeferenced_hdf5(
+            &data,
+            "temperature",
+            &[2, 3, 4],
+            &(0..24)
+                .map(|index| 250.0 + index as f64)
+                .collect::<Vec<_>>(),
+        );
+        let mut recipe = base_recipe(FigureRecipeKind::WorldMap);
+        recipe.inputs.get_mut("main").unwrap().path = "data.h5".to_owned();
+        recipe.inputs.get_mut("main").unwrap().dataset = "/temperature".to_owned();
+        recipe.world_map = WorldMapRecipeSpec {
+            time: 1,
+            pinned: -1,
+            encoding: FigureEncoding::Stored,
+            resolution_mode: ResolutionMode::Fixed,
+            fixed_resolution: 60,
+            pixel_style: FigurePixelStyle::Outline,
+            scan_filter: ScanFilter::Forward,
+            opacity: 0.45,
+            show_pics: false,
+            grid_labels: false,
+            auto_fit: false,
+            center_longitude: 12.5,
+            center_latitude: 45.0,
+            zoom: 2.5,
+            range: FigureRangeSpec {
+                range_mode: FigureRangeMode::Custom,
+                range_source: FigureRangeSource::Frozen,
+                range_min: 250.0,
+                range_max: 270.0,
+                quartile_range: FigureQuartileRange::Q1Q3,
+                logarithmic: true,
+            },
+            visibility: FigureVisibilitySpec {
+                zero: false,
+                fill: false,
+                ..FigureVisibilitySpec::default()
+            },
+        };
+        let plan = recipe.build_plan(workspace.path(), &|| false).unwrap();
+        let map_max_zoom = plan.settings.map_max_zoom;
+        let FigureConsumerRequest::WorldMap(request) = plan.request else {
+            panic!("expected a world map request");
+        };
+        assert_eq!(request.shape, vec![2, 3, 4]);
+        assert_eq!(request.time, Some(1));
+        assert_eq!(request.pinned, 0);
+        assert_eq!(request.pixel_style, FigurePixelStyle::Outline.live_index());
+        assert_eq!(request.scan_filter, ScanFilter::Forward);
+        assert!((request.opacity - 0.45).abs() < 1e-6);
+        assert!(!request.show_pics);
+        assert!(!request.grid_labels);
+        assert_eq!(request.encoding, ValueEncoding::Stored);
+        assert_eq!(
+            request.color_mode,
+            ColorRangeMode::Custom {
+                min: 250.0,
+                max: 270.0,
+            }
+        );
+        assert!(request.logarithmic);
+        assert!(!request.visibility.zero);
+        assert!(!request.visibility.fill);
+        assert_eq!(
+            request.view,
+            GeoFigureView::Map {
+                auto_fit: false,
+                center: [12.5, 45.0],
+                zoom: 2.5,
+                max_zoom: map_max_zoom,
+            }
+        );
+        assert!(request.max_points > 0 && request.max_points <= 12);
+        assert_plan_roundtrip(&recipe, workspace.path());
+
+        let mut automatic = recipe.clone();
+        automatic.world_map.auto_fit = true;
+        automatic.world_map.time = -1;
+        automatic.world_map.pinned = -1;
+        let plan = automatic.build_plan(workspace.path(), &|| false).unwrap();
+        let FigureConsumerRequest::WorldMap(request) = plan.request else {
+            panic!("expected a world map request");
+        };
+        assert_eq!(request.time, None);
+        assert!(request.max_points > 12);
+        assert!(matches!(
+            request.view,
+            GeoFigureView::Map { auto_fit: true, .. }
+        ));
+
+        let mut invalid = recipe.clone();
+        invalid.world_map.zoom = f64::from(map_max_zoom) + 1.0;
+        assert!(invalid
+            .build_plan(workspace.path(), &|| false)
+            .err()
+            .unwrap()
+            .contains("max_zoom"));
+
+        let mut invalid = recipe.clone();
+        invalid.world_map.time = 2;
+        assert!(invalid
+            .build_plan(workspace.path(), &|| false)
+            .err()
+            .unwrap()
+            .contains("leading dimension"));
+
+        let mut invalid = recipe.clone();
+        invalid.world_map.pinned = 0;
+        assert!(invalid
+            .build_plan(workspace.path(), &|| false)
+            .err()
+            .unwrap()
+            .contains("trailing spectral dimension"));
+
+        let plain = workspace.path().join("plain.h5");
+        write_hdf5(&plain, "temperature", &[2, 3], &vec![1.0; 6]);
+        let mut invalid = base_recipe(FigureRecipeKind::WorldMap);
+        invalid.inputs.get_mut("main").unwrap().path = "plain.h5".to_owned();
+        invalid.inputs.get_mut("main").unwrap().dataset = "/temperature".to_owned();
+        assert!(invalid
+            .build_plan(workspace.path(), &|| false)
+            .err()
+            .unwrap()
+            .contains("geographic latitude and longitude"));
+
+        let flat = workspace.path().join("flat.h5");
+        write_hdf5(&flat, "temperature", &[4], &[1.0, 2.0, 3.0, 4.0]);
+        invalid.inputs.get_mut("main").unwrap().path = "flat.h5".to_owned();
+        assert!(invalid
+            .build_plan(workspace.path(), &|| false)
+            .err()
+            .unwrap()
+            .contains("two to four dimensions"));
+
+        let rgb_data = workspace.path().join("rgb.h5");
+        write_georeferenced_hdf5(&rgb_data, "cube", &[3, 3, 4], &vec![0.5; 36]);
+        let mut rgb_file = File::open(&rgb_data).unwrap();
+        let derived = rgb_file
+            .add_derived_view(h5jive_data::DerivedRecipe::rgb("/cube", [0, 1, 2]))
+            .unwrap();
+        let mut rgb_recipe = base_recipe(FigureRecipeKind::WorldMap);
+        rgb_recipe.inputs.get_mut("main").unwrap().path = "rgb.h5".to_owned();
+        rgb_recipe.inputs.get_mut("main").unwrap().dataset = derived;
+        rgb_recipe.world_map.time = 0;
+        assert!(rgb_recipe
+            .build_plan(workspace.path(), &|| false)
+            .err()
+            .unwrap()
+            .contains("RGB composites"));
+        rgb_recipe.world_map.time = -1;
+        rgb_recipe.world_map.pinned = 0;
+        assert!(rgb_recipe
+            .build_plan(workspace.path(), &|| false)
+            .err()
+            .unwrap()
+            .contains("RGB composites"));
+        rgb_recipe.world_map.pinned = -1;
+        let plan = rgb_recipe.build_plan(workspace.path(), &|| false).unwrap();
+        let FigureConsumerRequest::WorldMap(request) = plan.request else {
+            panic!("expected an RGB world map request");
+        };
+        assert!(request.rgb);
+        assert_eq!(request.shape, vec![3, 4]);
+        assert_eq!(request.time, None);
+        assert_eq!(request.pinned, 0);
+        assert_eq!(request.encoding, ValueEncoding::Physical);
+    }
+
+    #[test]
+    fn figure_recipe_globe_plan_builds_camera_and_options() {
+        let workspace = TempWorkspace::new("recipe-globe-plan").unwrap();
+        let data = workspace.path().join("data.h5");
+        write_georeferenced_hdf5(
+            &data,
+            "temperature",
+            &[2, 3, 4, 2],
+            &(0..48)
+                .map(|index| 250.0 + index as f64)
+                .collect::<Vec<_>>(),
+        );
+        let mut recipe = base_recipe(FigureRecipeKind::Globe);
+        recipe.inputs.get_mut("main").unwrap().path = "data.h5".to_owned();
+        recipe.inputs.get_mut("main").unwrap().dataset = "/temperature".to_owned();
+        recipe.globe = GlobeRecipeSpec {
+            time: 1,
+            pinned: 1,
+            encoding: FigureEncoding::Stored,
+            resolution_mode: ResolutionMode::Fixed,
+            fixed_resolution: 50,
+            pixel_style: FigurePixelStyle::Points,
+            scan_filter: ScanFilter::Backward,
+            opacity: 0.6,
+            show_pics: false,
+            grid_labels: false,
+            auto_fit: false,
+            yaw: 30.0,
+            pitch: 20.0,
+            zoom: 1.8,
+            range: FigureRangeSpec {
+                range_mode: FigureRangeMode::Custom,
+                range_source: FigureRangeSource::Frozen,
+                range_min: 250.0,
+                range_max: 270.0,
+                quartile_range: FigureQuartileRange::P2P98,
+                logarithmic: true,
+            },
+            visibility: FigureVisibilitySpec {
+                zero: false,
+                fill: false,
+                ..FigureVisibilitySpec::default()
+            },
+        };
+        let plan = recipe.build_plan(workspace.path(), &|| false).unwrap();
+        let globe_zoom_min = plan.settings.globe_zoom_min;
+        let globe_zoom_max = plan.settings.globe_zoom_max;
+        let FigureConsumerRequest::Globe(request) = plan.request else {
+            panic!("expected a globe request");
+        };
+        assert_eq!(request.shape, vec![2, 3, 4, 2]);
+        assert_eq!(request.time, Some(1));
+        assert_eq!(request.pinned, 1);
+        assert_eq!(request.pixel_style, FigurePixelStyle::Points.live_index());
+        assert_eq!(request.scan_filter, ScanFilter::Backward);
+        assert!((request.opacity - 0.6).abs() < 1e-6);
+        assert!(!request.show_pics);
+        assert!(!request.grid_labels);
+        assert_eq!(request.encoding, ValueEncoding::Stored);
+        assert_eq!(
+            request.color_mode,
+            ColorRangeMode::Custom {
+                min: 250.0,
+                max: 270.0,
+            }
+        );
+        assert!(request.logarithmic);
+        assert!(!request.visibility.zero);
+        assert!(!request.visibility.fill);
+        assert_eq!(
+            request.view,
+            GeoFigureView::Globe {
+                auto_fit: false,
+                yaw: 30.0_f64.to_radians() as f32,
+                pitch: 20.0_f64.to_radians() as f32,
+                zoom: 1.8,
+                zoom_min: globe_zoom_min,
+                zoom_max: globe_zoom_max,
+            }
+        );
+        assert!(request.max_points > 0 && request.max_points <= 12);
+        assert_plan_roundtrip(&recipe, workspace.path());
+
+        let mut automatic = recipe.clone();
+        automatic.globe.auto_fit = true;
+        automatic.globe.pinned = -1;
+        let plan = automatic.build_plan(workspace.path(), &|| false).unwrap();
+        let pinned_default = plan.settings.globe_pinned_default.index(2);
+        let FigureConsumerRequest::Globe(request) = plan.request else {
+            panic!("expected a globe request");
+        };
+        assert_eq!(request.pinned, pinned_default);
+        assert!(matches!(
+            request.view,
+            GeoFigureView::Globe { auto_fit: true, .. }
+        ));
+
+        let mut invalid = recipe.clone();
+        invalid.globe.zoom = f64::from(globe_zoom_max) + 1.0;
+        assert!(invalid
+            .build_plan(workspace.path(), &|| false)
+            .err()
+            .unwrap()
+            .contains("runtime viewer.views.globe range"));
+        let mut invalid = recipe.clone();
+        invalid.globe.zoom = f64::from(globe_zoom_min) * 0.5;
+        assert!(invalid
+            .build_plan(workspace.path(), &|| false)
+            .err()
+            .unwrap()
+            .contains("runtime viewer.views.globe range"));
+
+        let mut invalid = recipe.clone();
+        invalid.globe.pinned = 2;
+        assert!(invalid
+            .build_plan(workspace.path(), &|| false)
+            .err()
+            .unwrap()
+            .contains("trailing dimension"));
+
+        let mut invalid = recipe.clone();
+        invalid.globe.time = 2;
+        assert!(invalid
+            .build_plan(workspace.path(), &|| false)
+            .err()
+            .unwrap()
+            .contains("leading dimension"));
+    }
+
+    #[test]
+    fn figure_recipe_world_map_gui_snapshot_roundtrips_to_equivalent_plan() {
+        let workspace = TempWorkspace::new("recipe-world-map-snapshot").unwrap();
+        let data = workspace.path().join("data.h5");
+        write_georeferenced_hdf5(
+            &data,
+            "temperature",
+            &[2, 3, 4],
+            &(0..24)
+                .map(|index| 250.0 + index as f64)
+                .collect::<Vec<_>>(),
+        );
+        let recipe_dir = workspace.path().join("recipes");
+        std::fs::create_dir_all(&recipe_dir).unwrap();
+        let selection = Selection {
+            file: 0,
+            path: "/temperature".to_owned(),
+        };
+        let mut app = test_app(
+            vec![File::open(&data).unwrap()],
+            std::slice::from_ref(&data),
+            Some(selection.clone()),
+            Settings::for_screenshot("").unwrap(),
+            ViewMode::WorldMap,
+        );
+        app.refresh_selected_view();
+        assert_eq!(app.pane.selection_key.as_ref(), Some(&selection));
+        app.pane.geo.map_auto_fit_pending = true;
+        assert!(!app.figure_recipe_export_available());
+        let error = FigureRecipe::from_app(&app, &recipe_dir, "map").unwrap_err();
+        assert!(error.contains("map is still loading or fitting"), "{error}");
+        app.pane.geo.map_auto_fit_pending = false;
+        app.pane.geo.map_controls.applied = GeoViewOptions {
+            time: Some(1),
+            pinned: 0,
+            pixel_style: 1,
+            scan_filter: ScanFilter::Forward,
+            opacity: 0.55,
+            show_pics: false,
+        };
+        app.pane.geo.map_viewport = MapViewport {
+            center: [12.5, 45.0],
+            zoom: 2.5,
+        };
+        app.pane.geo.resolution = ResolutionState::new(ResolutionMode::Fixed, 65);
+        app.pane.geo.map_colorbar = ColorbarState::from_mode(ColorRangeMode::Custom {
+            min: 250.0,
+            max: 270.0,
+        });
+        app.pane.geo.map_log_scale = true;
+        app.settings.map_grid_labels = false;
+        app.pane.geo.visibility.zero = false;
+        app.pane.value_visibility.encoding = ValueEncoding::Stored;
+        assert!(app.figure_recipe_export_available());
+
+        let recipe = FigureRecipe::from_app(&app, &recipe_dir, "map").unwrap();
+        assert_eq!(recipe.kind, FigureRecipeKind::WorldMap);
+        assert_eq!(recipe.inputs["main"].path, "../data.h5");
+        assert_eq!(recipe.inputs["main"].dataset, "/temperature");
+        assert_eq!(recipe.world_map.time, 1);
+        assert_eq!(recipe.world_map.pinned, -1);
+        assert_eq!(recipe.world_map.encoding, FigureEncoding::Stored);
+        assert_eq!(recipe.world_map.resolution_mode, ResolutionMode::Fixed);
+        assert_eq!(recipe.world_map.fixed_resolution, 65);
+        assert_eq!(recipe.world_map.pixel_style, FigurePixelStyle::Outline);
+        assert_eq!(recipe.world_map.scan_filter, ScanFilter::Forward);
+        assert!((recipe.world_map.opacity - 0.55).abs() < 1e-6);
+        assert!(!recipe.world_map.show_pics);
+        assert!(!recipe.world_map.grid_labels);
+        assert!(!recipe.world_map.auto_fit);
+        assert!((recipe.world_map.center_longitude - 12.5).abs() < 1e-6);
+        assert!((recipe.world_map.center_latitude - 45.0).abs() < 1e-6);
+        assert!((recipe.world_map.zoom - 2.5).abs() < 1e-6);
+        assert_eq!(recipe.world_map.range.range_mode, FigureRangeMode::Custom);
+        assert_eq!(
+            recipe.world_map.range.range_source,
+            FigureRangeSource::Frozen
+        );
+        assert_eq!(recipe.world_map.range.range_min, 250.0);
+        assert_eq!(recipe.world_map.range.range_max, 270.0);
+        assert!(recipe.world_map.range.logarithmic);
+        assert!(!recipe.world_map.visibility.zero);
+        assert_eq!(recipe.composition.title, "World map | H5Jive");
+        assert_plan_roundtrip(&recipe, &recipe_dir);
+    }
+
+    #[test]
+    fn figure_recipe_globe_gui_snapshot_roundtrips_to_equivalent_plan() {
+        let workspace = TempWorkspace::new("recipe-globe-snapshot").unwrap();
+        let data = workspace.path().join("data.h5");
+        write_georeferenced_hdf5(
+            &data,
+            "temperature",
+            &[2, 3, 4, 2],
+            &(0..48)
+                .map(|index| 250.0 + index as f64)
+                .collect::<Vec<_>>(),
+        );
+        let recipe_dir = workspace.path().join("recipes");
+        std::fs::create_dir_all(&recipe_dir).unwrap();
+        let selection = Selection {
+            file: 0,
+            path: "/temperature".to_owned(),
+        };
+        let mut app = test_app(
+            vec![File::open(&data).unwrap()],
+            std::slice::from_ref(&data),
+            Some(selection.clone()),
+            Settings::for_screenshot("").unwrap(),
+            ViewMode::Globe,
+        );
+        app.refresh_selected_view();
+        assert_eq!(app.pane.selection_key.as_ref(), Some(&selection));
+        app.pane.geo.globe_auto_center_pending = true;
+        assert!(!app.figure_recipe_export_available());
+        let error = FigureRecipe::from_app(&app, &recipe_dir, "globe").unwrap_err();
+        assert!(
+            error.contains("globe is still loading or centering"),
+            "{error}"
+        );
+        app.pane.geo.globe_auto_center_pending = false;
+        app.pane.geo.globe_controls.applied = GeoViewOptions {
+            time: Some(1),
+            pinned: 1,
+            pixel_style: 0,
+            scan_filter: ScanFilter::Backward,
+            opacity: 0.7,
+            show_pics: false,
+        };
+        app.pane.geo.globe_yaw = 0.5;
+        app.pane.geo.globe_pitch = 0.25;
+        app.pane.geo.globe_zoom = 1.75;
+        app.pane.geo.globe_rotation = None;
+        app.pane.geo.resolution = ResolutionState::new(ResolutionMode::Fixed, 55);
+        app.pane.geo.globe_colorbar = ColorbarState::from_mode(ColorRangeMode::Custom {
+            min: 260.0,
+            max: 280.0,
+        });
+        app.pane.geo.globe_log_scale = true;
+        app.settings.map_grid_labels = false;
+        app.pane.geo.visibility.zero = false;
+        app.pane.value_visibility.encoding = ValueEncoding::Stored;
+        assert!(app.figure_recipe_export_available());
+
+        let recipe = FigureRecipe::from_app(&app, &recipe_dir, "globe").unwrap();
+        assert_eq!(recipe.kind, FigureRecipeKind::Globe);
+        assert_eq!(recipe.inputs["main"].path, "../data.h5");
+        assert_eq!(recipe.inputs["main"].dataset, "/temperature");
+        assert_eq!(recipe.globe.time, 1);
+        assert_eq!(recipe.globe.pinned, 1);
+        assert_eq!(recipe.globe.encoding, FigureEncoding::Stored);
+        assert_eq!(recipe.globe.resolution_mode, ResolutionMode::Fixed);
+        assert_eq!(recipe.globe.fixed_resolution, 55);
+        assert_eq!(recipe.globe.pixel_style, FigurePixelStyle::Points);
+        assert_eq!(recipe.globe.scan_filter, ScanFilter::Backward);
+        assert!((recipe.globe.opacity - 0.7).abs() < 1e-6);
+        assert!(!recipe.globe.show_pics);
+        assert!(!recipe.globe.grid_labels);
+        assert!(!recipe.globe.auto_fit);
+        assert!((recipe.globe.yaw - f64::from(0.5_f32.to_degrees())).abs() < 1e-4);
+        assert!((recipe.globe.pitch - f64::from(0.25_f32.to_degrees())).abs() < 1e-4);
+        assert!((recipe.globe.zoom - 1.75).abs() < 1e-6);
+        assert_eq!(recipe.globe.range.range_mode, FigureRangeMode::Custom);
+        assert_eq!(recipe.globe.range.range_source, FigureRangeSource::Frozen);
+        assert_eq!(recipe.globe.range.range_min, 260.0);
+        assert_eq!(recipe.globe.range.range_max, 280.0);
+        assert!(recipe.globe.range.logarithmic);
+        assert!(!recipe.globe.visibility.zero);
+        assert_eq!(recipe.composition.title, "Globe | H5Jive");
+        assert_plan_roundtrip(&recipe, &recipe_dir);
+    }
+
+    #[test]
     fn figure_recipe_pending_states_explain_before_writing() {
         let workspace = TempWorkspace::new("recipe-pending").unwrap();
         let data = workspace.path().join("data.h5");
@@ -3556,5 +6644,29 @@ mod tests {
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
             .collect::<Vec<_>>();
         assert_eq!(leftovers, vec![path.file_name().unwrap().to_string_lossy()]);
+    }
+
+    #[test]
+    fn figure_recipe_export_names_keep_only_the_dip_extension() {
+        assert_eq!(
+            exported_recipe_filename("temperature", "3d-projection"),
+            "h5jive-temperature-3d-projection-recipe.dip"
+        );
+        assert_eq!(
+            recipe_output_name(Path::new("h5jive-temperature-recipe.dip"), "png"),
+            "h5jive-temperature-recipe.png"
+        );
+        assert_eq!(
+            recipe_output_name(Path::new("h5jive-temperature-recipe.png.dip"), "png"),
+            "h5jive-temperature-recipe.png"
+        );
+        assert_eq!(
+            recipe_output_name(Path::new("h5jive-temperature-recipe.pdf.dip"), "png"),
+            "h5jive-temperature-recipe.pdf"
+        );
+        assert_eq!(
+            recipe_output_name(Path::new("temperature.v1.dip"), "pdf"),
+            "temperature.v1.pdf"
+        );
     }
 }

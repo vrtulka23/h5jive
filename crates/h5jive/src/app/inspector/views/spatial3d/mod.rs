@@ -7,7 +7,7 @@ use crate::rendering::volume::{
 use dear_app::imgui::{InvisibleButtonMouseButtons, InvisibleButtonOptions, MouseButton};
 
 mod controls;
-mod rendering;
+pub(in crate::app) mod rendering;
 #[cfg(test)]
 mod tests;
 
@@ -970,7 +970,7 @@ impl App {
     }
 }
 
-enum AxisMark {
+pub(in crate::app) enum AxisMark {
     Tick {
         point: [f32; 3],
         outward: [f32; 2],

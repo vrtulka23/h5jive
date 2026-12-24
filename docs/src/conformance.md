@@ -119,12 +119,13 @@ and mosaic exports, and output coordinate/count grids. It rejects zero-point
 runs and unexpected failures and records raw ncdump output, tool versions, and
 the generated H5Jive results below `independent-real-products/`.
 
-The figure-recipe catalog executes twenty named CPU Rust tests covering recipe
-round trips and validation, recomputed versus frozen range limits, CIELAB
-special-value color validation, relocated relative inputs, GUI snapshot
-equivalence for scalar 2D, RGB, and Value Comparison, pending-state refusal,
-staged no-overwrite publication, and CLI argument, timeout, output, and exit
-code behavior. It has no independent external checker. The GPU-tolerant
+The figure-recipe catalog executes twenty-eight named CPU Rust tests covering
+recipe round trips and validation, recomputed versus frozen range limits,
+CIELAB special-value color validation, relocated relative inputs, GUI snapshot
+equivalence for scalar 2D, RGB, Value Comparison, 1D profiles, 3D projections,
+world maps, and globes, pending-state refusal, staged no-overwrite publication,
+and CLI argument, timeout, output, and exit code behavior. It has no
+independent external checker. The GPU-tolerant
 windowless render test is excluded from the deterministic catalog; run the Rust
 suite with `H5JIVE_REQUIRE_FIGURE_GPU=1` to require an actual offscreen render.
 

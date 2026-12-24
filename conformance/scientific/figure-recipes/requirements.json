@@ -4,14 +4,14 @@
   "title": "Versioned figure recipes and windowless plotting contract",
   "category": "scientific",
   "target": "H5Jive figure recipes 1",
-  "scope": "Self-defined H5Jive product contract for versioned h5jive.figure DIPL recipes, GUI snapshot export, and the windowless h5jive plot command. Covers the three supported output identifiers scalar_2d, rgb, and value_comparison; DIPL schema validation and floating-point round trips; recomputed versus frozen color-limit semantics; CIELAB data-color validation; portable relative input resolution; GUI readiness and pending-state handling; staged no-overwrite publication; CLI argument, timeout, output, and exit-code behavior; and the release-settings-only boundary. It does not claim pixel-identical cross-backend fonts or antialiasing, GPU-free rendering, profiles, map/globe, volume, table, dual-pane, animation, batch, custom plugin, or vector-native output.",
+  "scope": "Self-defined H5Jive product contract for versioned h5jive.figure DIPL recipes, GUI snapshot export, and the windowless h5jive plot command. Covers the seven supported output identifiers scalar_2d, rgb, value_comparison, profile_1d, spatial_3d, world_map, and globe; DIPL schema validation and floating-point round trips; recomputed versus frozen color-limit semantics; CIELAB data-color validation; portable relative input resolution; GUI readiness and pending-state handling; staged no-overwrite publication; CLI argument, timeout, output, and exit-code behavior; and the release-settings-only boundary. It does not claim pixel-identical cross-backend fonts or antialiasing, GPU-free rendering, table, dual-pane, animation, batch, custom plugin, vector-native output, satellite swath animation, interactive post-render map/globe navigation, or external high-resolution Earth background downloads.",
   "inventory_reviewed": true,
   "sources": [],
   "requirements": [
     {
       "id": "H5-FIG-001",
       "level": "required",
-      "statement": "Recipes use format h5jive.figure and version 1, accept only the stable output identifiers scalar_2d, rgb, and value_comparison, embed their DIPL schemas without reading persistent user overrides or machine-local catalogs, and preserve full floating-point precision across DIPL round trips.",
+      "statement": "Recipes use format h5jive.figure and version 1, accept only the stable output identifiers scalar_2d, rgb, value_comparison, profile_1d, spatial_3d, world_map, and globe, embed their DIPL schemas without reading persistent user overrides or machine-local catalogs, and preserve full floating-point precision across DIPL round trips.",
       "status": "implemented",
       "implementation": [
         "crates/h5jive/src/app/recipe.rs",
@@ -19,7 +19,12 @@
         "settings/recipes/schemas/figure_recipe.dip",
         "settings/recipes/schemas/scalar_2d_recipe.dip",
         "settings/recipes/schemas/rgb_recipe.dip",
-        "settings/recipes/schemas/value_comparison_recipe.dip"
+        "settings/recipes/schemas/value_comparison_recipe.dip",
+        "settings/recipes/schemas/profile_1d_recipe.dip",
+        "settings/recipes/schemas/profile_viewport.dip",
+        "settings/recipes/schemas/spatial_3d_recipe.dip",
+        "settings/recipes/schemas/world_map_recipe.dip",
+        "settings/recipes/schemas/globe_recipe.dip"
       ],
       "checks": [
         "recipe-contract"
@@ -58,14 +63,18 @@
     {
       "id": "H5-FIG-004",
       "level": "required",
-      "statement": "Filesystem inputs resolve relative to the recipe directory and continue to resolve after relocating the recipe and its inputs, dataset object paths remain object identifiers, checked-in examples for scalar_2d, rgb, and value_comparison parse and build plans with relative inputs, and derived RGB recipe paths are restored as virtual derived views before lookup.",
+      "statement": "Filesystem inputs resolve relative to the recipe directory and continue to resolve after relocating the recipe and its inputs, dataset object paths remain object identifiers, checked-in examples for scalar_2d, rgb, value_comparison, profile_1d, spatial_3d, world_map, and globe parse and build plans with relative inputs, and derived RGB recipe paths are restored as virtual derived views before lookup.",
       "status": "implemented",
       "implementation": [
         "crates/h5jive/src/app/recipe.rs",
         "crates/data-source/src/derived/mod.rs",
         "examples/recipes/scalar_2d_tmmn.dip",
         "examples/recipes/rgb_value_demo.dip",
-        "examples/recipes/value_comparison_demo.dip"
+        "examples/recipes/value_comparison_demo.dip",
+        "examples/recipes/profile_1d_tmmn.dip",
+        "examples/recipes/spatial_3d_tmmn.dip",
+        "examples/recipes/world_map_tmmn.dip",
+        "examples/recipes/globe_tmmn.dip"
       ],
       "checks": [
         "recipe-contract"
@@ -74,13 +83,15 @@
     {
       "id": "H5-FIG-005",
       "level": "required",
-      "statement": "GUI export snapshots applied scalar 2D, RGB composite, and Value Comparison state into an equivalent shared request without mutating the selection, controls, or persistent settings; unsupported views, dual view, pending exports, unsettled RGB images, missing applied slices, and pending comparison previews are refused with explanatory messages before writing; exported recipes are re-parsed and published through staged no-overwrite output.",
+      "statement": "GUI export snapshots applied scalar 2D, RGB composite, 1D profile, 3D projection, world map, globe, and Value Comparison state into an equivalent shared request without mutating the selection, controls, or persistent settings; unsupported views, dual view, pending exports, unsettled RGB images, missing applied slices, pending profile or volume loads, pending map fits, pending globe centering, and pending comparison previews are refused with explanatory messages before writing; exported recipes use a .dip filename and record the image format in the recipe output extension without duplicating an extension already present in the chosen filename, and are re-parsed and published through staged no-overwrite output.",
       "status": "implemented",
       "implementation": [
         "crates/h5jive/src/app/recipe.rs",
         "crates/h5jive/src/app/shell/layout.rs",
         "crates/h5jive/src/app/shell/layout/file_picker_ui.rs",
-        "crates/h5jive/src/app/view_state.rs"
+        "crates/h5jive/src/app/view_state.rs",
+        "crates/h5jive/src/app/inspector/views/world_map/mod.rs",
+        "crates/h5jive/src/app/inspector/views/globe/mod.rs"
       ],
       "checks": [
         "recipe-contract",
@@ -90,7 +101,7 @@
     {
       "id": "H5-FIG-006",
       "level": "required",
-      "statement": "h5jive plot RECIPE is an explicit CLI launch mode that stays attached to its terminal or parent console, parses optional output and timeout arguments, accepts PUQ time quantities from 1 s to 3600 s with bare numbers as seconds, resolves output extensions and relative roots, rejects duplicate or empty options, missing recipes, missing outputs, and nonexistent folders, exits 2 for usage errors and 1 for runtime failures, and never overwrites an existing output file.",
+      "statement": "h5jive plot RECIPE is an explicit CLI launch mode that stays attached to its terminal or parent console, parses optional output and timeout arguments, accepts PUQ time quantities from 1 s to 3600 s with bare numbers as seconds, resolves output extensions and relative roots, rejects duplicate or empty options, missing recipes, missing outputs, and nonexistent folders, exits 2 for usage errors and 1 for runtime failures, prints a summary of the resolved recipe, inputs, output, canvas, appearance/data settings, and timeout followed by the final saved path, and never overwrites an existing output file.",
       "status": "implemented",
       "implementation": [
         "crates/h5jive/src/app/plot.rs",
@@ -106,7 +117,7 @@
     {
       "id": "H5-FIG-007",
       "level": "required",
-      "statement": "Windowless plotting uses release runtime settings only, shares typed scalar, RGB, and comparison preparation and offscreen rendering with the GUI regression consumer, composes and encodes the figure before staged publication, removes failed staged output, and reports unavailable offscreen graphics support as a clear nonzero terminal error rather than opening a window.",
+      "statement": "Windowless plotting uses release runtime settings only, shares typed scalar, RGB, comparison, 1D profile, 3D volume, world map, and globe preparation and offscreen rendering with the GUI regression consumer, composes and encodes the figure before staged publication, removes failed staged output, and reports unavailable offscreen graphics support as a clear nonzero terminal error rather than opening a window.",
       "status": "implemented",
       "implementation": [
         "crates/h5jive/src/app/plot.rs",
@@ -115,7 +126,16 @@
         "crates/h5jive/src/app/offscreen.rs",
         "crates/h5jive/src/rendering/figure.rs",
         "crates/h5jive/src/core/rgb.rs",
-        "crates/h5jive/src/core/value_comparison.rs"
+        "crates/h5jive/src/core/value_comparison.rs",
+        "crates/h5jive/src/core/model.rs",
+        "crates/h5jive/src/core/profile_view.rs",
+        "crates/h5jive/src/app/inspector/views/profiles.rs",
+        "crates/h5jive/src/rendering/volume.rs",
+        "crates/h5jive/src/core/geospatial.rs",
+        "crates/h5jive/src/app/inspector/views/mod.rs",
+        "crates/h5jive/src/app/inspector/views/world_map/mod.rs",
+        "crates/h5jive/src/app/inspector/views/globe/mod.rs",
+        "crates/h5jive/src/rendering/earth.rs"
       ],
       "checks": [
         "plot-cli-contract",
@@ -139,14 +159,23 @@
       "expected_tests": [
         "app::recipe::tests::figure_recipe_checked_in_examples_parse_and_plan",
         "app::recipe::tests::figure_recipe_dipl_roundtrip_preserves_precision",
+        "app::recipe::tests::figure_recipe_export_names_keep_only_the_dip_extension",
+        "app::recipe::tests::figure_recipe_globe_gui_snapshot_roundtrips_to_equivalent_plan",
+        "app::recipe::tests::figure_recipe_globe_plan_builds_camera_and_options",
         "app::recipe::tests::figure_recipe_pending_states_explain_before_writing",
+        "app::recipe::tests::figure_recipe_profile_gui_snapshot_roundtrips_to_equivalent_plan",
+        "app::recipe::tests::figure_recipe_profile_plan_validates_projected_axes_and_viewport",
         "app::recipe::tests::figure_recipe_range_source_semantics",
         "app::recipe::tests::figure_recipe_relocated_relative_inputs_resolve",
         "app::recipe::tests::figure_recipe_rgb_gui_snapshot_roundtrips_to_equivalent_plan",
         "app::recipe::tests::figure_recipe_scalar_gui_snapshot_roundtrips_to_equivalent_plan",
+        "app::recipe::tests::figure_recipe_spatial_gui_snapshot_roundtrips_to_equivalent_plan",
+        "app::recipe::tests::figure_recipe_spatial_plan_builds_crop_pin_and_camera",
         "app::recipe::tests::figure_recipe_staged_publication_refuses_overwrite",
         "app::recipe::tests::figure_recipe_validation_rejects_invalid_contracts",
-        "app::recipe::tests::figure_recipe_value_comparison_snapshot_roundtrips_to_equivalent_plan"
+        "app::recipe::tests::figure_recipe_value_comparison_snapshot_roundtrips_to_equivalent_plan",
+        "app::recipe::tests::figure_recipe_world_map_gui_snapshot_roundtrips_to_equivalent_plan",
+        "app::recipe::tests::figure_recipe_world_map_plan_builds_view_and_options"
       ],
       "test_files": [
         "crates/h5jive/src/app/recipe.rs"
@@ -175,6 +204,8 @@
         "app::plot::tests::plot_output_destination_rejects_existing_file_and_missing_folder",
         "app::plot::tests::plot_output_paths_resolve_extensions_and_relative_roots",
         "app::plot::tests::plot_recipe_without_output_requires_cli_output_before_loading_data",
+        "app::plot::tests::plot_summary_reports_recipe_inputs_output_and_settings",
+        "app::plot::tests::plot_success_message_reports_path_kind_format_dimensions_and_elapsed",
         "app::plot::tests::plot_timeout_uses_puq_units_and_enforces_bounds"
       ],
       "test_files": [

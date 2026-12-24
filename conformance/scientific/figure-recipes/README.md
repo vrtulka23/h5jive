@@ -6,14 +6,20 @@ command. It is not an external standard and does not claim universal figure
 support, vector-native output, or pixel-identical rendering across graphics
 backends.
 
-The catalog covers the three supported stable output identifiers: `scalar_2d`,
-`rgb`, and `value_comparison`. It verifies embedded-schema parsing and
-validation, full floating-point round trips, recomputed versus frozen color
-limit semantics, CIELAB special-value color validation, portable relative
-input resolution, GUI readiness and pending-state explanations, staged
-no-overwrite publication, and CLI argument, PUQ timeout, output, and exit-code
-behavior. The seven requirements and their named Rust regression tests are
-recorded in [requirements.json](requirements.json).
+The catalog covers the seven supported stable output identifiers: `scalar_2d`,
+`rgb`, `value_comparison`, `profile_1d`, `spatial_3d`, `world_map`, and
+`globe`. It verifies embedded-schema parsing and validation, full
+floating-point round trips, recomputed versus frozen color limit semantics,
+CIELAB special-value color validation, portable relative input resolution, GUI
+readiness and pending-state explanations, staged no-overwrite publication, and
+CLI argument, PUQ timeout, output, and exit-code behavior. The seven
+requirements and their named Rust regression tests are recorded in
+[requirements.json](requirements.json).
+
+World map and globe recipes produce static figures with the bundled Earth
+texture and recorded camera or viewport settings; they do not claim satellite
+swath animation, interactive post-render navigation, or external
+high-resolution Earth background downloads.
 
 The deterministic catalog checks run only CPU-facing unit tests. Windowless
 rendering initializes the same offscreen WGPU path used by the paired GUI

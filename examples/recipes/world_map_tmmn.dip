@@ -1,0 +1,59 @@
+# GridMET daily minimum 2 m temperature (day 1) on a flat geographic map.
+format = "h5jive.figure"
+version = 1
+kind = "world_map"
+output = "world_map_tmmn.png"
+
+inputs[main]
+  path = "../climate/tmmn_2025.nc"
+  dataset = "/air_temperature"
+
+canvas
+  width = 1200 px
+  height = 800 px
+  pixel_ratio = 1
+
+appearance
+  data
+    colormap = "viridis"
+  labels
+    show_value_units = true
+    show_axis_units = true
+    show_long_name = true
+    display_decimals = 2
+
+composition
+  title = "GridMET minimum 2 m temperature | World map"
+  include_title = true
+  white_background = false
+
+world_map
+  time = 0
+  pinned = -1
+  encoding = "physical"
+  resolution_mode = "adaptive"
+  fixed_resolution = 100 %
+  pixel_style = "filled"
+  scan_filter = "both"
+  opacity = 0.8
+  show_pics = true
+  grid_labels = true
+  auto_fit = true
+  center_longitude = 0.0 deg
+  center_latitude = 0.0 deg
+  zoom = 1.0
+
+  range
+    range_mode = "auto"
+    range_source = "recomputed"
+    quartile_range = "q1_q3"
+    logarithmic = false
+
+  visibility
+    positive = true
+    zero = true
+    negative = true
+    nan = true
+    positive_inf = true
+    negative_inf = true
+    fill = false

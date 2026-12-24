@@ -4,23 +4,23 @@ format str = "h5jive.figure"
   !options ["h5jive.figure"]
 
 version int = 1
-  ?descr "Schema version. Version 1 is the initial scalar, RGB, and comparison recipe contract."
+  ?descr "Schema version. Version 1 covers scalar 2D, RGB, comparison, 1D profile, 3D projection, world map, and globe recipes."
   !condition ({.} == 1)
 
 kind str = "scalar_2d"
   ?descr "Stable figure output identifier selecting the active request block."
-  !options ["scalar_2d", "rgb", "value_comparison"]
-  !labels ["Scalar 2D", "RGB composite", "Value comparison"]
+  !options ["scalar_2d", "rgb", "value_comparison", "profile_1d", "spatial_3d", "world_map", "globe"]
+  !labels ["Scalar 2D", "RGB composite", "Value comparison", "1D profile", "3D projection", "World map", "Globe"]
   !setup
 
 application_version str = ""
   ?descr "Informational H5Jive version that wrote the recipe. Parsing never requires a matching application version."
 
 output str = ""
-  ?descr "Default figure output path with a .png, .jpg, .jpeg, or .pdf extension. Relative paths resolve from the recipe directory; an empty value requires --output."
+  ?descr "Default figure output path; its .png, .jpg, .jpeg, or .pdf extension selects the output image format. Relative paths resolve from the recipe directory; an empty value requires --output."
 
 inputs map : figure_input
-  ?descr "Input files keyed by stable IDs. scalar_2d and rgb require main; value_comparison requires left and right."
+  ?descr "Input files keyed by stable IDs. scalar_2d, rgb, profile_1d, spatial_3d, world_map, and globe require main; value_comparison requires left and right."
 
 canvas : figure_canvas
 
@@ -33,3 +33,11 @@ scalar_2d : scalar_2d_recipe
 rgb : rgb_recipe
 
 value_comparison : value_comparison_recipe
+
+profile_1d : profile_1d_recipe
+
+spatial_3d : spatial_3d_recipe
+
+world_map : world_map_recipe
+
+globe : globe_recipe

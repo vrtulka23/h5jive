@@ -1,9 +1,14 @@
 //! Windowless figure consumer over the shared preparation and drawing seams for recipes, CLI plotting, and regressions.
 use super::view_gpu::{OffscreenGpu, ViewTexture};
 use super::*;
+use crate::rendering::earth::{embedded_earth_rgba, globe_visible_bounds};
 use crate::rendering::layout::heatmap_axis_ticks;
-use crate::rendering::rgb::render_rgb_with_limits;
-use crate::rendering::textures::{upload_rgba_texture, RegisteredTexture, RgbaTextureUpload};
+use crate::rendering::rgb::{color_rgb_map, render_rgb_with_limits};
+use crate::rendering::textures::{
+    upload_earth_rgba, upload_rgba_texture, upload_volume_raster, RegisteredTexture,
+    RgbaTextureUpload,
+};
+use crate::rendering::volume::{render_exact_volume, VolumeRenderRequest, VolumeRotation};
 use dear_app::imgui::{ConfigFlags, Context, ThemePreset};
 use dear_imgui_wgpu::{FramebufferExtent, GammaMode, WgpuInitInfo, WgpuRenderer};
 use image::RgbaImage;
@@ -103,10 +108,95 @@ pub(crate) struct ValueComparisonFigureRequest {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Profile1dFigureRequest {
+    pub(crate) selection: Selection,
+    pub(crate) shape: Vec<usize>,
+    pub(crate) slice: ProfileSlice,
+    pub(crate) encoding: h5jive_data::ValueEncoding,
+    pub(crate) resolution: ProfileResolution,
+    pub(crate) viewport: ProfileViewport,
+    pub(crate) x_inverted: bool,
+    pub(crate) invert_value_axis: bool,
+    pub(crate) logarithmic: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Spatial3dFigureRequest {
+    pub(crate) selection: Selection,
+    pub(crate) shape: Vec<usize>,
+    pub(crate) slice: VolumeSlice,
+    pub(crate) encoding: h5jive_data::ValueEncoding,
+    pub(crate) resolution: VolumeResolution,
+    pub(crate) opacity: f32,
+    pub(crate) rotation: VolumeRotation,
+    pub(crate) axis_corner: [f32; 3],
+    pub(crate) zoom: f32,
+    pub(crate) pan: [f32; 2],
+    pub(crate) color_mode: ColorRangeMode,
+    pub(crate) quantiles: QuantileRanges,
+    pub(crate) logarithmic: bool,
+    pub(crate) visibility: ValueVisibility,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum GeoFigureView {
+    Map {
+        auto_fit: bool,
+        center: [f32; 2],
+        zoom: f32,
+        max_zoom: f32,
+    },
+    Globe {
+        auto_fit: bool,
+        yaw: f32,
+        pitch: f32,
+        zoom: f32,
+        zoom_min: f32,
+        zoom_max: f32,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum ResolvedGeoView {
+    Map(MapViewport),
+    Globe { yaw: f32, pitch: f32, zoom: f32 },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct GeoFigureRequest {
+    pub(crate) selection: Selection,
+    pub(crate) shape: Vec<usize>,
+    pub(crate) geolocation: Geolocation,
+    pub(crate) rgb: bool,
+    pub(crate) time: Option<usize>,
+    pub(crate) pinned: usize,
+    pub(crate) pixel_style: usize,
+    pub(crate) scan_filter: ScanFilter,
+    pub(crate) opacity: f32,
+    pub(crate) show_pics: bool,
+    pub(crate) grid_labels: bool,
+    pub(crate) max_points: usize,
+    pub(crate) encoding: h5jive_data::ValueEncoding,
+    pub(crate) color_mode: ColorRangeMode,
+    pub(crate) quantiles: QuantileRanges,
+    pub(crate) logarithmic: bool,
+    pub(crate) visibility: ValueVisibility,
+    pub(crate) rgb_display: RgbDisplayPreference,
+    pub(crate) rgb_stretch_sample_budget: usize,
+    pub(crate) rgb_show_missing: bool,
+    pub(crate) rgb_fill: [f32; 4],
+    pub(crate) view: GeoFigureView,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum FigureConsumerRequest {
     Scalar2d(Scalar2dFigureRequest),
     Rgb(RgbFigureRequest),
     ValueComparison(ValueComparisonFigureRequest),
+    Profile1d(Profile1dFigureRequest),
+    Spatial3d(Spatial3dFigureRequest),
+    WorldMap(GeoFigureRequest),
+    Globe(GeoFigureRequest),
 }
 
 #[derive(Clone, Debug)]
@@ -230,10 +320,328 @@ pub(crate) struct PreparedValueComparisonFigure {
     pub(crate) columns: usize,
 }
 
+pub(crate) struct PreparedProfile1dFigure {
+    pub(crate) request: Profile1dFigureRequest,
+    pub(crate) data: ProfileData,
+    pub(crate) domain: Option<ProfileData>,
+    pub(crate) axis_names: Vec<String>,
+    pub(crate) coordinate_axes: Vec<CoordinateAxis>,
+    pub(crate) x_coordinates: Vec<Option<f64>>,
+    pub(crate) y_coordinates: Vec<Option<f64>>,
+    pub(crate) label: DatasetLabelMetadata,
+}
+
+pub(crate) struct PreparedSpatial3dFigure {
+    pub(crate) request: Spatial3dFigureRequest,
+    pub(crate) data: Arc<ExactVolumeData>,
+    pub(crate) axis_names: Vec<String>,
+    pub(crate) coordinate_values: Vec<Vec<Option<f64>>>,
+    pub(crate) label: DatasetLabelMetadata,
+}
+
+pub(crate) struct PreparedGeoFigure {
+    pub(crate) request: GeoFigureRequest,
+    pub(crate) view: ResolvedGeoView,
+    pub(crate) data: MapData,
+    pub(crate) label: DatasetLabelMetadata,
+}
+
 pub(crate) enum PreparedFigure {
     Scalar2d(PreparedScalar2dFigure),
     Rgb(PreparedRgbFigure),
     ValueComparison(PreparedValueComparisonFigure),
+    Profile1d(PreparedProfile1dFigure),
+    Spatial3d(PreparedSpatial3dFigure),
+    WorldMap(PreparedGeoFigure),
+    Globe(PreparedGeoFigure),
+}
+
+fn prepare_geo(
+    file: &File,
+    request: &GeoFigureRequest,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<PreparedGeoFigure, String> {
+    if !(2..=4).contains(&request.shape.len()) {
+        return Err(
+            "Geographic figures require a numeric dataset with two to four dimensions".into(),
+        );
+    }
+    if request.max_points == 0 {
+        return Err("Geographic figures require a positive point budget".into());
+    }
+    if request.pixel_style > 2 {
+        return Err("Geographic figures require a supported pixel style".into());
+    }
+    if !request.opacity.is_finite() || !(0.0..=1.0).contains(&request.opacity) {
+        return Err("Geographic figure opacity must be between 0 and 1".into());
+    }
+    let path = request.selection.path.as_str();
+    let map_request = MapLoadRequest::new(
+        path,
+        &request.shape,
+        &request.geolocation,
+        request.max_points,
+    )
+    .time(request.time)
+    .spectral(request.pinned)
+    .encoding(request.encoding);
+    let mut data = load_map_data_with_cancel(file, &map_request, cancelled)
+        .map_err(|error| format!("Could not load geographic data: {error}"))?;
+    if request.rgb {
+        let display = resolve_rgb_display(file, path, request.rgb_display);
+        let stretch_key = RgbStretchSampleKey {
+            version: DatasetVersion {
+                revision: 0,
+                encoding: h5jive_data::ValueEncoding::Physical,
+            },
+            path: path.to_owned(),
+            max_cells: request.rgb_stretch_sample_budget,
+        };
+        let limits = rgb_stretch_limits(file, display, stretch_key, cancelled)?;
+        color_rgb_map(&mut data, display, limits, request.rgb_fill, cancelled)?;
+    }
+    let mut effective = request.clone();
+    if effective.rgb {
+        effective.visibility.encoding = h5jive_data::ValueEncoding::Physical;
+        effective.visibility.positive = true;
+        effective.visibility.zero = true;
+        effective.visibility.negative = true;
+        effective.visibility.nan = effective.rgb_show_missing;
+        effective.visibility.positive_inf = effective.rgb_show_missing;
+        effective.visibility.negative_inf = effective.rgb_show_missing;
+        effective.visibility.fill = effective.rgb_show_missing;
+    }
+    let extent = geospatial_extent(&data.points, effective.scan_filter);
+    let view = match effective.view {
+        GeoFigureView::Map {
+            auto_fit,
+            center,
+            zoom,
+            max_zoom,
+        } => {
+            if !zoom.is_finite() || zoom < 1.0 {
+                return Err("World map zoom must be at least 1.0".into());
+            }
+            let viewport = if auto_fit {
+                extent.as_ref().map_or_else(MapViewport::default, |extent| {
+                    MapViewport::fit(
+                        extent.center,
+                        extent.longitude_span,
+                        extent.latitude_span,
+                        max_zoom,
+                    )
+                })
+            } else {
+                let mut viewport = MapViewport { center, zoom };
+                viewport.clamp();
+                viewport
+            };
+            ResolvedGeoView::Map(viewport)
+        }
+        GeoFigureView::Globe {
+            auto_fit,
+            yaw,
+            pitch,
+            zoom,
+            zoom_min,
+            zoom_max,
+        } => {
+            if !zoom_min.is_finite()
+                || !zoom_max.is_finite()
+                || zoom_min <= 0.0
+                || zoom_min > zoom_max
+            {
+                return Err("Globe zoom limits are invalid".into());
+            }
+            let (yaw, pitch, zoom) = if auto_fit {
+                extent.as_ref().map_or_else(
+                    || (0.0, 0.0, 1.0_f32.clamp(zoom_min, zoom_max)),
+                    |extent| {
+                        (
+                            -extent.center[0].to_radians(),
+                            extent.center[1].to_radians().clamp(-1.5, 1.5),
+                            globe_fit_zoom(extent, zoom_min, zoom_max),
+                        )
+                    },
+                )
+            } else {
+                (yaw, pitch.clamp(-1.5, 1.5), zoom.clamp(zoom_min, zoom_max))
+            };
+            ResolvedGeoView::Globe { yaw, pitch, zoom }
+        }
+    };
+    let label = DatasetLabelMetadata::read(file, path).unwrap_or_default();
+    Ok(PreparedGeoFigure {
+        request: effective,
+        view,
+        data,
+        label,
+    })
+}
+
+fn prepare_profile1d(
+    file: &File,
+    request: &Profile1dFigureRequest,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<PreparedProfile1dFigure, String> {
+    let shape = request.shape.as_slice();
+    if shape.is_empty() || shape.len() > 4 {
+        return Err("Profile figures require a numeric dataset with one to four dimensions".into());
+    }
+    if request.slice.x_axis >= shape.len() {
+        return Err("The profile x axis is outside the dataset rank".into());
+    }
+    if let Some(axis) = request.slice.y_axis {
+        if axis >= shape.len() || axis == request.slice.x_axis {
+            return Err("The profile y axis is invalid for this dataset".into());
+        }
+    }
+    if request.slice.pinned.len() != shape.len() {
+        return Err("The profile pins do not match the dataset dimensions".into());
+    }
+    let x_len = shape[request.slice.x_axis];
+    let path = request.selection.path.as_str();
+    let visibility = ValueVisibility {
+        encoding: request.encoding,
+        ..ValueVisibility::default()
+    };
+    let full = load_profile_range_with_cancel(
+        file,
+        path,
+        shape,
+        &request.slice,
+        &visibility,
+        [0, x_len],
+        request.resolution.budget(),
+        cancelled,
+    )
+    .map_err(|error| format!("Could not load profile: {error}"))?;
+    if !full.min.is_finite() || !full.max.is_finite() {
+        return Err("No finite, non-fill values to plot in the selected profile".into());
+    }
+    if request.logarithmic && full.log_range.is_none() {
+        return Err(
+            "No positive finite values to plot logarithmically in the selected profile".into(),
+        );
+    }
+    let source = request.viewport.source_range(x_len);
+    let (data, domain) = if source != [0, x_len] {
+        let window = load_profile_range_with_cancel(
+            file,
+            path,
+            shape,
+            &request.slice,
+            &visibility,
+            source,
+            request.resolution.budget(),
+            cancelled,
+        )
+        .map_err(|error| format!("Could not load visible profile window: {error}"))?;
+        if !window.min.is_finite() || !window.max.is_finite() {
+            return Err("No finite, non-fill values in the visible profile window".into());
+        }
+        if request.logarithmic && window.log_range.is_none() {
+            return Err("No positive finite values in the visible profile window".into());
+        }
+        (window, Some(full))
+    } else {
+        (full, None)
+    };
+    let axis_names = file
+        .axis_names(path)
+        .ok()
+        .filter(|names| names.len() == shape.len())
+        .unwrap_or_default();
+    let coordinate_axes = file
+        .coordinate_axes(path)
+        .ok()
+        .filter(|axes| axes.len() == shape.len())
+        .unwrap_or_default();
+    let x_coordinates = load_coordinate_values(file, coordinate_axes.get(request.slice.x_axis));
+    let y_coordinates = request
+        .slice
+        .y_axis
+        .and_then(|axis| coordinate_axes.get(axis))
+        .map(|axis| load_coordinate_values(file, Some(axis)))
+        .unwrap_or_default();
+    let label = DatasetLabelMetadata::read(file, path).unwrap_or_default();
+    Ok(PreparedProfile1dFigure {
+        request: request.clone(),
+        data,
+        domain,
+        axis_names,
+        coordinate_axes,
+        x_coordinates,
+        y_coordinates,
+        label,
+    })
+}
+
+fn prepare_spatial3d(
+    file: &File,
+    request: &Spatial3dFigureRequest,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<PreparedSpatial3dFigure, String> {
+    let shape = request.shape.as_slice();
+    if shape.is_empty() || shape.len() > 4 {
+        return Err("3D figures require a numeric dataset with one to four dimensions".into());
+    }
+    if request.slice.ranges.len() != shape.len() {
+        return Err("The 3D crop does not match the dataset dimensions".into());
+    }
+    let mut visible_axes = Vec::new();
+    for axis in request.slice.axes.iter().flatten().copied() {
+        if axis >= shape.len() || visible_axes.contains(&axis) {
+            return Err("The 3D visible axes are invalid for this dataset".into());
+        }
+        visible_axes.push(axis);
+    }
+    if let Some(hidden) = request.slice.hidden {
+        if hidden >= shape.len() || visible_axes.contains(&hidden) {
+            return Err("The 3D hidden axis is invalid for this dataset".into());
+        }
+        if request.slice.pinned >= shape[hidden] {
+            return Err("The 3D pinned index is outside the hidden dimension".into());
+        }
+    }
+    for (axis, &[first, last]) in request.slice.ranges.iter().enumerate() {
+        if first > last || last >= shape[axis] {
+            return Err("A 3D crop range is outside the dataset dimensions".into());
+        }
+    }
+    let path = request.selection.path.as_str();
+    let data = load_volume_data_with_resolution_and_cancel(
+        file,
+        path,
+        shape,
+        &request.slice,
+        request.resolution,
+        request.encoding,
+        cancelled,
+    )
+    .map_err(|error| format!("Could not load 3D volume: {error}"))?;
+    let axis_names = file
+        .axis_names(path)
+        .ok()
+        .filter(|names| names.len() == shape.len())
+        .unwrap_or_default();
+    let coordinate_axes = file
+        .coordinate_axes(path)
+        .ok()
+        .filter(|axes| axes.len() == shape.len())
+        .unwrap_or_default();
+    let coordinate_values = coordinate_axes
+        .iter()
+        .map(|axis| load_coordinate_values(file, Some(axis)))
+        .collect();
+    let label = DatasetLabelMetadata::read(file, path).unwrap_or_default();
+    Ok(PreparedSpatial3dFigure {
+        request: request.clone(),
+        data: Arc::new(data),
+        axis_names,
+        coordinate_values,
+        label,
+    })
 }
 
 pub(crate) fn prepare_figure(
@@ -362,6 +770,38 @@ pub(crate) fn prepare_figure(
                     columns,
                 },
             ))
+        }
+        FigureConsumerRequest::Profile1d(request) => {
+            let file = files
+                .get(request.selection.file)
+                .ok_or("The selected profile file is not loaded")?;
+            Ok(PreparedFigure::Profile1d(prepare_profile1d(
+                file, request, cancelled,
+            )?))
+        }
+        FigureConsumerRequest::Spatial3d(request) => {
+            let file = files
+                .get(request.selection.file)
+                .ok_or("The selected 3D figure file is not loaded")?;
+            Ok(PreparedFigure::Spatial3d(prepare_spatial3d(
+                file, request, cancelled,
+            )?))
+        }
+        FigureConsumerRequest::WorldMap(request) => {
+            let file = files
+                .get(request.selection.file)
+                .ok_or("The selected map figure file is not loaded")?;
+            Ok(PreparedFigure::WorldMap(prepare_geo(
+                file, request, cancelled,
+            )?))
+        }
+        FigureConsumerRequest::Globe(request) => {
+            let file = files
+                .get(request.selection.file)
+                .ok_or("The selected globe figure file is not loaded")?;
+            Ok(PreparedFigure::Globe(prepare_geo(
+                file, request, cancelled,
+            )?))
         }
     }
 }
@@ -781,6 +1221,905 @@ fn draw_value_comparison(
     })
 }
 
+fn profile_pair_rect(rect: [f32; 4]) -> Option<[f32; 4]> {
+    (rect[2] > 0.0 && rect[3] > 0.0)
+        .then(|| [rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]])
+}
+
+fn draw_profile1d(
+    ui: &Ui,
+    settings: &Settings,
+    figure: &PreparedProfile1dFigure,
+) -> Result<FigureGeometry, String> {
+    let viewport = figure.request.viewport;
+    let decimals = settings.display_decimals;
+    let x_len = figure.data.x_len;
+    let visible_start = (viewport.x[0] * x_len as f64).floor() as usize;
+    let visible_end = (viewport.x[1] * x_len as f64).ceil().min(x_len as f64) as usize;
+    let visible_count = visible_end.saturating_sub(visible_start).max(1);
+    let mut x_labels = HashMap::new();
+    for tick_count in 1..=6 {
+        for index in axis_ticks(visible_count, tick_count)
+            .into_iter()
+            .map(|index| visible_start + index)
+        {
+            x_labels.entry(index).or_insert_with(|| {
+                coordinate_tick_label(
+                    index,
+                    figure.x_coordinates.get(index).copied().flatten(),
+                    decimals,
+                )
+            });
+        }
+    }
+    let line_labels = figure
+        .data
+        .lines
+        .iter()
+        .map(|line| {
+            figure.request.slice.y_axis.map_or_else(
+                || "Value".to_owned(),
+                |_| {
+                    coordinate_tick_label(
+                        line.index,
+                        figure.y_coordinates.get(line.index).copied().flatten(),
+                        decimals,
+                    )
+                },
+            )
+        })
+        .collect::<Vec<_>>();
+    let axis_names = (0..figure.request.shape.len())
+        .map(|axis| figure_axis_label(&figure.axis_names, &figure.coordinate_axes, axis, settings))
+        .collect::<Vec<_>>();
+    let value_label = figure.label.value_label(settings);
+    let domain = figure.domain.as_ref().unwrap_or(&figure.data);
+    let mut navigation = ProfileNavigation::default();
+    navigation.viewport = viewport;
+    let mut visibility = ValueVisibility {
+        encoding: figure.request.encoding,
+        ..ValueVisibility::default()
+    };
+    let mut logarithmic = figure.request.logarithmic;
+    let mut resolution = ResolutionState::default();
+    let mut figure_rect = [0.0; 4];
+    let mut figure_legend_rect = None;
+    let _ = draw_profile_plot(
+        ui,
+        &figure.data,
+        domain,
+        &figure.request.slice,
+        &axis_names,
+        &value_label,
+        &settings.palette,
+        &x_labels,
+        &line_labels,
+        decimals,
+        &mut navigation,
+        figure.request.x_inverted,
+        figure.request.invert_value_axis,
+        &mut visibility,
+        &mut logarithmic,
+        settings,
+        false,
+        &mut resolution,
+        true,
+        &mut figure_rect,
+        &mut figure_legend_rect,
+    );
+    let plot = profile_pair_rect(figure_rect)
+        .ok_or("The profile could not be laid out on this figure canvas")?;
+    let legend = figure_legend_rect.and_then(profile_pair_rect);
+    Ok(FigureGeometry {
+        plot: Some(plot),
+        legend,
+    })
+}
+
+#[derive(Clone, Copy, PartialEq)]
+struct Spatial3dRasterSignature {
+    size: [u32; 2],
+    render_size: [u32; 2],
+    center: [f32; 2],
+    scale: [f32; 3],
+    rotation: [f32; 4],
+    opacity: f32,
+    range: Option<(f64, f64)>,
+    logarithmic: bool,
+    visibility: ValueVisibility,
+}
+
+#[derive(Default)]
+struct Spatial3dRasterCache {
+    signature: Option<Spatial3dRasterSignature>,
+    texture: Option<RegisteredTexture<ViewTexture>>,
+}
+
+fn spatial_axis_marks(
+    ui: &Ui,
+    settings: &Settings,
+    figure: &PreparedSpatial3dFigure,
+    bounds: [[f32; 2]; 3],
+    center: [f32; 2],
+    scale: [f32; 3],
+) -> Vec<AxisMark> {
+    let request = &figure.request;
+    let mut marks = Vec::new();
+    for element in volume_axis_elements(
+        &request.slice,
+        &request.shape,
+        bounds,
+        request.rotation,
+        request.axis_corner,
+        center,
+        scale,
+    ) {
+        match element {
+            VolumeAxisElement::Line {
+                from,
+                to,
+                thickness,
+            } => marks.push(AxisMark::Line {
+                from,
+                to,
+                thickness,
+            }),
+            VolumeAxisElement::AxisName {
+                point,
+                outward,
+                slot,
+                axis,
+            } => {
+                let name = figure
+                    .axis_names
+                    .get(axis)
+                    .cloned()
+                    .unwrap_or_else(|| format!("Dimension {axis}"));
+                marks.push(AxisMark::AxisName {
+                    point,
+                    outward,
+                    label: format!("{}: {name}", ["X", "Y", "Z"][slot]),
+                });
+            }
+            VolumeAxisElement::Tick {
+                point,
+                outward,
+                slot,
+                index,
+            } => {
+                let Some(axis) = request.slice.axes[slot] else {
+                    continue;
+                };
+                marks.push(AxisMark::Tick { point, outward });
+                let value = figure
+                    .coordinate_values
+                    .get(axis)
+                    .and_then(|values| values.get(index))
+                    .copied()
+                    .flatten();
+                let label = coordinate_tick_label(index, value, settings.display_decimals);
+                marks.push(AxisMark::Text {
+                    point,
+                    outward,
+                    label: AxisTickLabel::new(index, &label).centered(ui),
+                });
+            }
+        }
+    }
+    marks
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_spatial3d(
+    ui: &Ui,
+    settings: &Settings,
+    figure: &PreparedSpatial3dFigure,
+    pixel_ratio: u32,
+    cache: &mut Spatial3dRasterCache,
+    gpu: &mut OffscreenGpu<'_>,
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<FigureGeometry, String> {
+    let layout = ImageFigureLayout::for_ui(ui, false);
+    let size = [layout.plot_width, (layout.available[1] - 2.0).max(1.0)];
+    if layout.plot_width < 180.0 || layout.available[1] < 150.0 {
+        return Err("Figure canvas is too small to lay out a 3D projection".into());
+    }
+    let origin = layout.panel_origin;
+    let request = &figure.request;
+    let shape = request.shape.as_slice();
+    let base_scale = size[0].min(size[1]) * 0.53 * request.zoom;
+    let scale = volume_axis_ratios(&request.slice, shape).map(|ratio| base_scale * ratio);
+    let bounds = volume_visible_bounds(&request.slice, shape);
+    let side = size[0].min(size[1]).max(1.0);
+    let screen_center = [
+        origin[0] + size[0] * 0.5 + request.pan[0] * side,
+        origin[1] + size[1] * 0.5 + request.pan[1] * side,
+    ];
+    let center = volume_projection_center(
+        screen_center,
+        volume_visible_center(&request.slice, shape),
+        scale,
+        request.rotation,
+    );
+    let mut colorbar = ColorbarState::from_mode(request.color_mode);
+    let auto_range = if request.logarithmic {
+        figure.data.log_color_range
+    } else {
+        figure.data.color_range
+    };
+    let mut logarithmic = request.logarithmic;
+    let mut resolved = colorbar.resolve(settings, auto_range, request.quantiles, logarithmic);
+    let range = resolved.range;
+    let logical_size = size.map(|value| value.ceil().max(1.0) as u32);
+    let render_size = logical_size.map(|value| value.saturating_mul(pixel_ratio.max(1)));
+    let relative_center = [center[0] - origin[0], center[1] - origin[1]];
+    let signature = Spatial3dRasterSignature {
+        size: logical_size,
+        render_size,
+        center: relative_center,
+        scale,
+        rotation: request.rotation.0,
+        opacity: request.opacity,
+        range,
+        logarithmic,
+        visibility: request.visibility,
+    };
+    if cache.signature != Some(signature) {
+        check_figure_cancel(cancelled)?;
+        let palette = &settings.palette;
+        let render_request = VolumeRenderRequest {
+            layers: vec![Arc::clone(&figure.data)],
+            layer_slices: vec![request.slice.clone()],
+            target_slice: request.slice.clone(),
+            size: logical_size,
+            render_size,
+            center: relative_center,
+            scale,
+            rotation: request.rotation.0,
+            opacity: request.opacity,
+            back_brightness: settings.volume_back_brightness,
+            range,
+            logarithmic,
+            visibility: request.visibility,
+            colors: std::array::from_fn(|index| {
+                continuous_color(index as f32 / 255.0, settings.data_colormap(), palette)
+            }),
+            special_colors: [
+                palette.fill,
+                palette.nan,
+                palette.positive_inf,
+                palette.negative_inf,
+            ],
+        };
+        let rgba = render_exact_volume(&render_request, cancelled);
+        check_figure_cancel(cancelled)?;
+        let texture = upload_volume_raster(gpu, render_size, &rgba)
+            .map_err(|_| "Could not upload the 3D volume raster".to_owned())?;
+        cache.signature = Some(signature);
+        cache.texture = Some(texture);
+    }
+    ui.set_cursor_screen_pos(origin);
+    let draw = ui.get_window_draw_list();
+    let clip = draw.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
+    draw_volume_box(
+        &draw,
+        center,
+        scale,
+        request.rotation,
+        bounds,
+        &settings.palette,
+        settings.volume_back_brightness,
+    );
+    if let Some(texture) = cache.texture.as_ref() {
+        draw.add_image(
+            texture.id(),
+            origin,
+            [origin[0] + size[0], origin[1] + size[1]],
+            [0.0, 0.0],
+            [1.0, 1.0],
+            [1.0; 4],
+        );
+    }
+    let axis_marks = spatial_axis_marks(ui, settings, figure, bounds, center, scale);
+    let hull = projected_volume_hull(bounds, center, scale, request.rotation);
+    let axis_positions = axis_label_positions(
+        &axis_marks,
+        center,
+        scale,
+        request.rotation,
+        &hull,
+        settings.volume_axis_label_gap,
+        |text| ui.calc_text_size(text),
+    );
+    draw_axis_marks(
+        &draw,
+        &axis_marks,
+        &axis_positions,
+        center,
+        scale,
+        request.rotation,
+        settings.palette.text,
+        settings.volume_axis_tick_length,
+    );
+    drop(clip);
+    drop(draw);
+    let value_name = figure.label.value_name(settings).to_owned();
+    let value_units = figure.label.display_units(settings).map(str::to_owned);
+    draw_value_badge(
+        ui,
+        &settings.palette,
+        origin,
+        [origin[0] + size[0], origin[1] + size[1]],
+        &value_name,
+        value_units.as_deref(),
+    );
+    let legend = layout.legend_geometry(layout.available[1] - 2.0, 0.0, 0.0, true);
+    let _ = draw_colorbar(
+        ui,
+        ColorbarDrawContext {
+            id: "figure_consumer_spatial3d",
+            origin: legend.origin,
+            size: legend.size,
+            value_units: value_units.as_deref(),
+            state: &mut colorbar,
+            resolved: &mut resolved,
+            logarithmic: &mut logarithmic,
+            pending: false,
+            presentation: ColorbarPresentation::from_settings(settings, false),
+        },
+    );
+    Ok(FigureGeometry {
+        plot: Some([
+            origin[0],
+            origin[1],
+            origin[0] + size[0],
+            origin[1] + size[1],
+        ]),
+        legend: Some(legend_rect(legend.origin, legend.size)),
+    })
+}
+
+#[derive(Default)]
+struct GeoEarthTextureCache {
+    texture: Option<RegisteredTexture<ViewTexture>>,
+}
+
+impl GeoEarthTextureCache {
+    fn texture_id(
+        &mut self,
+        gpu: &mut OffscreenGpu<'_>,
+    ) -> Result<dear_app::imgui::TextureId, String> {
+        if self.texture.is_none() {
+            let (width, height, rgba) = embedded_earth_rgba()?;
+            let texture = upload_earth_rgba(gpu, width, height, &rgba, "Figure Earth background")
+                .map_err(|error| match error {
+                crate::rendering::textures::TextureUploadError::InvalidSize => {
+                    "The Earth texture pixel buffer has an invalid size".to_owned()
+                }
+                crate::rendering::textures::TextureUploadError::Register => {
+                    "The GPU could not register the Earth texture".to_owned()
+                }
+                crate::rendering::textures::TextureUploadError::Resolve => {
+                    "The GPU could not resolve the Earth texture".to_owned()
+                }
+            })?;
+            self.texture = Some(texture);
+        }
+        Ok(self.texture.as_ref().expect("Earth texture uploaded").id())
+    }
+}
+
+fn draw_world_map(
+    ui: &Ui,
+    settings: &Settings,
+    figure: &PreparedGeoFigure,
+    earth_cache: &mut GeoEarthTextureCache,
+    gpu: &mut OffscreenGpu<'_>,
+) -> Result<FigureGeometry, String> {
+    let ResolvedGeoView::Map(view) = figure.view else {
+        return Err("World map figure resolved to a non-map view".into());
+    };
+    let layout = ImageFigureLayout::for_ui(ui, false);
+    if layout.plot_width < 180.0 || layout.available[1] < 150.0 {
+        return Err("Figure canvas is too small to lay out a geographic map".into());
+    }
+    let area = [layout.plot_width, (layout.available[1] - 2.0).max(1.0)];
+    let cursor = layout.panel_origin;
+    let map_width = area[0].min(area[1] * 2.0);
+    let map_size = [map_width, map_width * 0.5];
+    let origin = [
+        cursor[0] + (area[0] - map_width) * 0.5,
+        cursor[1] + (area[1] - map_size[1]) * 0.5,
+    ];
+    let (frame_min, frame_max) = visible_map_rect(origin, map_size, cursor, area, view);
+    let frame_size = [
+        (frame_max[0] - frame_min[0]).max(1.0),
+        (frame_max[1] - frame_min[1]).max(1.0),
+    ];
+    let request = &figure.request;
+    let palette = &settings.palette;
+    let earth_texture = earth_cache.texture_id(gpu)?;
+    let mut colorbar = ColorbarState::from_mode(request.color_mode);
+    let auto_range = figure.data.ranges.select(request.logarithmic);
+    let mut resolved =
+        colorbar.resolve(settings, auto_range, request.quantiles, request.logarithmic);
+    let range = resolved.range;
+    let mut logarithmic = request.logarithmic;
+    let value_name = figure.label.value_name(settings).to_owned();
+    let value_units = figure.label.display_units(settings).map(str::to_owned);
+
+    let draw = ui.get_window_draw_list();
+    let ocean = palette.panel;
+    draw.add_rect(frame_min, frame_max, ocean)
+        .filled(true)
+        .build();
+    let clip = draw.push_clip_rect(frame_min, frame_max, true);
+    draw.add_image(
+        earth_texture,
+        view.project(origin, map_size, -180.0, 90.0),
+        view.project(origin, map_size, 180.0, -90.0),
+        [0.0, 0.0],
+        [1.0, 1.0],
+        [1.0; 4],
+    );
+    let grid = mix_color(palette.border, palette.muted, 0.35);
+    let grid_step = if view.zoom >= 32.0 {
+        1
+    } else if view.zoom >= 8.0 {
+        5
+    } else if view.zoom >= 3.0 {
+        10
+    } else {
+        30
+    };
+    for lon in (-180..=180).step_by(grid_step) {
+        let x = view.project(origin, map_size, lon as f32, 0.0)[0];
+        draw.add_line([x, frame_min[1]], [x, frame_min[1] + frame_size[1]], grid)
+            .build();
+    }
+    for lat in (-90..=90).step_by(grid_step) {
+        let y = view.project(origin, map_size, 0.0, lat as f32)[1];
+        draw.add_line([frame_min[0], y], [frame_min[0] + frame_size[0], y], grid)
+            .build();
+    }
+    let shore = mix_color(palette.text, palette.muted, 0.45);
+    for path in coastlines() {
+        for segment in path.windows(2) {
+            if (segment[0][0] - segment[1][0]).abs() > 180.0 {
+                continue;
+            }
+            draw.add_line(
+                view.project(origin, map_size, segment[0][0], segment[0][1]),
+                view.project(origin, map_size, segment[1][0], segment[1][1]),
+                shore,
+            )
+            .thickness(1.1)
+            .build();
+        }
+    }
+    draw.add_rect(frame_min, frame_max, palette.border).build();
+
+    let filled_footprints = request.pixel_style == 2;
+    let stride = geo_render_stride(
+        figure.data.points.len(),
+        request.max_points,
+        request.pixel_style,
+        figure.data.has_footprints,
+    );
+    let dense = figure.data.points.len().div_ceil(stride) > DENSE_GEO_POINT_THRESHOLD;
+    let draw_points = || {
+        for special_pass in [false, true] {
+            for point in figure.data.points.iter().step_by(stride) {
+                if !request.scan_filter.allows(point.scan_direction) {
+                    continue;
+                }
+                if point.special.is_some() != special_pass {
+                    continue;
+                }
+                if !request.visibility.allows_class(point.value, point.special) {
+                    continue;
+                }
+                let p = view.project(origin, map_size, point.longitude, point.latitude);
+                let center_visible = p[0] >= frame_min[0] - 4.0
+                    && p[0] <= frame_min[0] + frame_size[0] + 4.0
+                    && p[1] >= frame_min[1] - 4.0
+                    && p[1] <= frame_min[1] + frame_size[1] + 4.0;
+                let polygon = if matches!(request.pixel_style, 1 | 2) {
+                    point.footprint.map(|footprint| {
+                        footprint.map(|corner| {
+                            view.project(
+                                origin,
+                                map_size,
+                                longitude_near(corner[0], point.longitude),
+                                corner[1],
+                            )
+                        })
+                    })
+                } else {
+                    None
+                };
+                if let Some(polygon) = polygon.as_ref() {
+                    let left = polygon.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min);
+                    let right = polygon
+                        .iter()
+                        .map(|p| p[0])
+                        .fold(f32::NEG_INFINITY, f32::max);
+                    let top = polygon.iter().map(|p| p[1]).fold(f32::INFINITY, f32::min);
+                    let bottom = polygon
+                        .iter()
+                        .map(|p| p[1])
+                        .fold(f32::NEG_INFINITY, f32::max);
+                    let outside = right < frame_min[0]
+                        || left > frame_min[0] + frame_size[0]
+                        || bottom < frame_min[1]
+                        || top > frame_min[1] + frame_size[1];
+                    if outside {
+                        continue;
+                    }
+                } else if !center_visible {
+                    continue;
+                }
+                let mut color =
+                    observation_color(point, range, settings, palette, request.logarithmic);
+                color[3] *= request.opacity;
+                match request.pixel_style {
+                    1 | 2 if polygon.is_some() => {
+                        let polygon = polygon.unwrap();
+                        if request.pixel_style == 2 {
+                            draw.add_quad_filled(
+                                polygon[0], polygon[1], polygon[2], polygon[3], color,
+                            );
+                        } else {
+                            draw.add_quad(
+                                polygon[0],
+                                polygon[1],
+                                polygon[2],
+                                polygon[3],
+                                color,
+                                1.0,
+                                dear_app::imgui::DrawFlags::NONE,
+                            );
+                        }
+                    }
+                    _ if filled_footprints && !dense => {
+                        draw.with_draw_flags(dear_app::imgui::DrawFlags::AA_FILL, true, || {
+                            draw_geo_point(&draw, p, settings.map_point_radius, color, false);
+                        });
+                    }
+                    _ => draw_geo_point(&draw, p, settings.map_point_radius, color, dense),
+                }
+            }
+        }
+    };
+    with_seamless_footprint_fills(&draw, filled_footprints, draw_points);
+    if request.grid_labels {
+        draw_world_grid_labels(
+            ui, &draw, frame_min, frame_size, origin, map_size, view, grid_step, palette,
+        );
+    }
+    drop(clip);
+    drop(draw);
+    if request.show_pics {
+        draw_map_pics_overlay(
+            ui,
+            origin,
+            map_size,
+            frame_min,
+            frame_size,
+            view,
+            &settings.pics_sites,
+            None,
+            0,
+            palette,
+            false,
+        );
+    }
+    draw_value_badge(
+        ui,
+        palette,
+        frame_min,
+        frame_max,
+        &value_name,
+        value_units.as_deref(),
+    );
+    let legend = layout.legend_geometry(layout.available[1] - 2.0, 0.0, 0.0, true);
+    if !request.rgb {
+        let _ = draw_colorbar(
+            ui,
+            ColorbarDrawContext {
+                id: "figure_consumer_world_map",
+                origin: legend.origin,
+                size: legend.size,
+                value_units: value_units.as_deref(),
+                state: &mut colorbar,
+                resolved: &mut resolved,
+                logarithmic: &mut logarithmic,
+                pending: false,
+                presentation: ColorbarPresentation::from_settings(settings, false),
+            },
+        );
+    }
+    Ok(FigureGeometry {
+        plot: Some([frame_min[0], frame_min[1], frame_max[0], frame_max[1]]),
+        legend: (!request.rgb).then(|| legend_rect(legend.origin, legend.size)),
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_globe(
+    ui: &Ui,
+    settings: &Settings,
+    figure: &PreparedGeoFigure,
+    earth_cache: &mut GeoEarthTextureCache,
+    gpu: &mut OffscreenGpu<'_>,
+    pixel_ratio: u32,
+) -> Result<FigureGeometry, String> {
+    let ResolvedGeoView::Globe { yaw, pitch, zoom } = figure.view else {
+        return Err("Globe figure resolved to a non-globe view".into());
+    };
+    let layout = ImageFigureLayout::for_ui(ui, false);
+    if layout.plot_width < 180.0 || layout.available[1] < 150.0 {
+        return Err("Figure canvas is too small to lay out a globe".into());
+    }
+    let area = [layout.plot_width, (layout.available[1] - 2.0).max(1.0)];
+    let cursor = layout.panel_origin;
+    let center = [cursor[0] + area[0] * 0.5, cursor[1] + area[1] * 0.5];
+    let radius = (area[0].min(area[1]) * 0.43 * zoom).max(10.0);
+    let request = &figure.request;
+    let palette = &settings.palette;
+    let ocean = palette.panel;
+    let earth_texture = earth_cache.texture_id(gpu)?;
+    let mut colorbar = ColorbarState::from_mode(request.color_mode);
+    let auto_range = figure.data.ranges.select(request.logarithmic);
+    let mut resolved =
+        colorbar.resolve(settings, auto_range, request.quantiles, request.logarithmic);
+    let range = resolved.range;
+    let mut logarithmic = request.logarithmic;
+    let value_name = figure.label.value_name(settings).to_owned();
+    let value_units = figure.label.display_units(settings).map(str::to_owned);
+
+    let projection = GlobeProjection {
+        center,
+        radius,
+        yaw,
+        pitch,
+    };
+    let visible = globe_visible_bounds(radius, area, yaw, pitch);
+    let texture_error = settings.globe_texture_error / (pixel_ratio.max(1) as f32);
+    let (longitudes, latitudes) = earth_texture_axes(None, visible, radius, texture_error);
+
+    let draw = ui.get_window_draw_list();
+    let clip = draw.push_clip_rect(cursor, [cursor[0] + area[0], cursor[1] + area[1]], true);
+    draw.add_circle(center, radius, ocean).filled(true).build();
+    draw.add_circle(center, radius, palette.border).build();
+    for latitude in latitudes.windows(2) {
+        let [south, north] = [latitude[0], latitude[1]];
+        for longitude in longitudes.windows(2) {
+            let [west, east] = [longitude[0], longitude[1]];
+            let u0 = (west as f32 + 180.0) / 360.0;
+            let u1 = (east as f32 + 180.0) / 360.0;
+            let v0 = (90.0 - north as f32) / 180.0;
+            let v1 = (90.0 - south as f32) / 180.0;
+            let corners = [
+                projection.project_f64(west, north),
+                projection.project_f64(east, north),
+                projection.project_f64(east, south),
+                projection.project_f64(west, south),
+            ];
+            draw_visible_texture_patch(
+                &draw,
+                earth_texture,
+                [
+                    TextureVertex {
+                        projected: corners[0],
+                        uv: [u0, v0],
+                    },
+                    TextureVertex {
+                        projected: corners[1],
+                        uv: [u1, v0],
+                    },
+                    TextureVertex {
+                        projected: corners[2],
+                        uv: [u1, v1],
+                    },
+                    TextureVertex {
+                        projected: corners[3],
+                        uv: [u0, v1],
+                    },
+                ],
+            );
+        }
+    }
+    let graticule = mix_color(palette.border, ocean, 0.25);
+    for lon in (-150..=180).step_by(30) {
+        let mut last = None;
+        for lat in (-90..=90).step_by(2) {
+            let p = projection.project(lon as f32, lat as f32);
+            if p.depth >= 0.0 {
+                if let Some(prev) = last {
+                    draw.add_line(prev, p.point, graticule).build();
+                }
+                last = Some(p.point);
+            } else {
+                last = None;
+            }
+        }
+    }
+    for lat in (-60..=60).step_by(30) {
+        let mut last = None;
+        for lon in (-180..=180).step_by(2) {
+            let p = projection.project(lon as f32, lat as f32);
+            if p.depth >= 0.0 {
+                if let Some(prev) = last {
+                    draw.add_line(prev, p.point, graticule).build();
+                }
+                last = Some(p.point);
+            } else {
+                last = None;
+            }
+        }
+    }
+    let shore = mix_color(palette.text, palette.muted, 0.35);
+    for line in coastlines() {
+        for seg in line.windows(2) {
+            let a = projection.project(seg[0][0], seg[0][1]);
+            let b = projection.project(seg[1][0], seg[1][1]);
+            if a.depth >= 0.0 && b.depth >= 0.0 {
+                draw.add_line(a.point, b.point, shore)
+                    .thickness(1.15)
+                    .build();
+            }
+        }
+    }
+
+    let filled_footprints = request.pixel_style == 2;
+    let stride = geo_render_stride(
+        figure.data.points.len(),
+        request.max_points,
+        request.pixel_style,
+        figure.data.has_footprints,
+    );
+    let dense = figure.data.points.len().div_ceil(stride) > DENSE_GEO_POINT_THRESHOLD;
+    let draw_points = || {
+        for point in figure.data.points.iter().step_by(stride) {
+            if !request.scan_filter.allows(point.scan_direction) {
+                continue;
+            }
+            if !request.visibility.allows_class(point.value, point.special) {
+                continue;
+            }
+            let p = projection.project(point.longitude, point.latitude);
+            if p.depth < 0.0
+                || (p.point[0] < cursor[0] - 32.0
+                    || p.point[0] > cursor[0] + area[0] + 32.0
+                    || p.point[1] < cursor[1] - 32.0
+                    || p.point[1] > cursor[1] + area[1] + 32.0)
+            {
+                continue;
+            }
+            let mut col = observation_color(point, range, settings, palette, request.logarithmic);
+            let brightness = 0.48 + 0.52 * p.depth.clamp(0.0, 1.0);
+            for channel in &mut col[..3] {
+                *channel *= brightness;
+            }
+            col[3] *= request.opacity;
+            let polygon = if request.pixel_style == 0 {
+                None
+            } else {
+                point.footprint.and_then(|corners| {
+                    let projected = corners.map(|corner| projection.project(corner[0], corner[1]));
+                    projected
+                        .iter()
+                        .all(|corner| corner.depth >= 0.0)
+                        .then(|| projected.map(|corner| corner.point))
+                })
+            };
+            if request.pixel_style == 0 || point.footprint.is_none() {
+                if filled_footprints && !dense {
+                    draw.with_draw_flags(dear_app::imgui::DrawFlags::AA_FILL, true, || {
+                        draw_geo_point(&draw, p.point, settings.map_point_radius, col, false);
+                    });
+                } else {
+                    draw_geo_point(&draw, p.point, settings.map_point_radius, col, dense);
+                }
+            } else if let Some(corners) = polygon {
+                if request.pixel_style == 2 {
+                    draw.add_quad_filled(corners[0], corners[1], corners[2], corners[3], col);
+                } else {
+                    draw.add_quad(
+                        corners[0],
+                        corners[1],
+                        corners[2],
+                        corners[3],
+                        col,
+                        1.0,
+                        dear_app::imgui::DrawFlags::NONE,
+                    );
+                }
+            } else {
+                continue;
+            }
+        }
+    };
+    with_seamless_footprint_fills(&draw, filled_footprints, draw_points);
+
+    if request.show_pics {
+        for site in &settings.pics_sites {
+            let p = projection.project(site.center[0], site.center[1]);
+            if p.depth < 0.0 {
+                continue;
+            }
+            for region in &site.regions {
+                let [w, s, e, n] = region.bounds;
+                let corners = [[w, s], [e, s], [e, n], [w, n]]
+                    .map(|corner| projection.project(corner[0], corner[1]));
+                if corners.iter().all(|corner| corner.depth >= 0.0) {
+                    let mut fill = palette.pics_region;
+                    fill[3] = 0.12;
+                    draw.add_quad_filled(
+                        corners[0].point,
+                        corners[1].point,
+                        corners[2].point,
+                        corners[3].point,
+                        fill,
+                    );
+                    draw.add_quad(
+                        corners[0].point,
+                        corners[1].point,
+                        corners[2].point,
+                        corners[3].point,
+                        palette.pics_region,
+                        1.4,
+                        dear_app::imgui::DrawFlags::NONE,
+                    );
+                }
+            }
+            draw.add_circle(p.point, 3.5, palette.accent)
+                .filled(true)
+                .build();
+        }
+    }
+    if request.grid_labels {
+        draw_globe_grid_labels(ui, &draw, cursor, area, center, radius, yaw, pitch, palette);
+    }
+    drop(clip);
+    drop(draw);
+    draw_value_badge(
+        ui,
+        palette,
+        cursor,
+        [cursor[0] + area[0], cursor[1] + area[1]],
+        &value_name,
+        value_units.as_deref(),
+    );
+    let legend = layout.legend_geometry(layout.available[1] - 2.0, 0.0, 0.0, true);
+    if !request.rgb {
+        let _ = draw_colorbar(
+            ui,
+            ColorbarDrawContext {
+                id: "figure_consumer_globe",
+                origin: legend.origin,
+                size: legend.size,
+                value_units: value_units.as_deref(),
+                state: &mut colorbar,
+                resolved: &mut resolved,
+                logarithmic: &mut logarithmic,
+                pending: false,
+                presentation: ColorbarPresentation::from_settings(settings, false),
+            },
+        );
+    }
+    Ok(FigureGeometry {
+        plot: Some([
+            cursor[0],
+            cursor[1],
+            cursor[0] + area[0],
+            cursor[1] + area[1],
+        ]),
+        legend: (!request.rgb).then(|| legend_rect(legend.origin, legend.size)),
+    })
+}
+
 fn render_rgb_pixels(
     figure: &PreparedRgbFigure,
     settings: &Settings,
@@ -813,17 +2152,24 @@ pub(crate) fn render_figure_with_deadline(
     prepared: &PreparedFigure,
     settings: &Settings,
     canvas: FigureCanvas,
-    cancelled: &dyn Fn() -> bool,
+    cancelled: &(dyn Fn() -> bool + Sync),
     deadline: Option<Instant>,
 ) -> Result<RenderedFigure, String> {
     check_figure_cancel(cancelled)?;
     check_figure_deadline(deadline, "Figure rendering timed out")?;
     let rgb_raster = match prepared {
         PreparedFigure::Rgb(figure) => Some(render_rgb_pixels(figure, settings, cancelled)?),
-        PreparedFigure::Scalar2d(_) | PreparedFigure::ValueComparison(_) => None,
+        PreparedFigure::Scalar2d(_)
+        | PreparedFigure::ValueComparison(_)
+        | PreparedFigure::Profile1d(_)
+        | PreparedFigure::Spatial3d(_)
+        | PreparedFigure::WorldMap(_)
+        | PreparedFigure::Globe(_) => None,
     };
     let mut texture = None;
     let mut insets = [0.0; 2];
+    let mut spatial_cache = Spatial3dRasterCache::default();
+    let mut geo_earth_cache = GeoEarthTextureCache::default();
     render_canvas(
         settings,
         canvas,
@@ -837,6 +2183,27 @@ pub(crate) fn render_figure_with_deadline(
                 PreparedFigure::ValueComparison(figure) => {
                     draw_value_comparison(ui, plot_ui, plot_context, settings, figure)?
                 }
+                PreparedFigure::Profile1d(figure) => draw_profile1d(ui, settings, figure)?,
+                PreparedFigure::Spatial3d(figure) => draw_spatial3d(
+                    ui,
+                    settings,
+                    figure,
+                    canvas.pixel_ratio,
+                    &mut spatial_cache,
+                    gpu,
+                    cancelled,
+                )?,
+                PreparedFigure::WorldMap(figure) => {
+                    draw_world_map(ui, settings, figure, &mut geo_earth_cache, gpu)?
+                }
+                PreparedFigure::Globe(figure) => draw_globe(
+                    ui,
+                    settings,
+                    figure,
+                    &mut geo_earth_cache,
+                    gpu,
+                    canvas.pixel_ratio,
+                )?,
                 PreparedFigure::Rgb(figure) => {
                     if texture.is_none() {
                         texture = Some(
@@ -871,7 +2238,7 @@ pub(crate) fn render_figure_with_deadline(
     )
 }
 
-fn check_figure_cancel(cancelled: &dyn Fn() -> bool) -> Result<(), String> {
+fn check_figure_cancel(cancelled: &(dyn Fn() -> bool + Sync)) -> Result<(), String> {
     if cancelled() {
         Err("Figure rendering cancelled".into())
     } else {
@@ -906,7 +2273,7 @@ fn remaining_readback_timeout(deadline: Option<Instant>) -> Result<Duration, Str
 fn render_canvas(
     settings: &Settings,
     canvas: FigureCanvas,
-    cancelled: &dyn Fn() -> bool,
+    cancelled: &(dyn Fn() -> bool + Sync),
     deadline: Option<Instant>,
     mut draw: impl FnMut(
         &Ui,
@@ -1069,7 +2436,7 @@ fn render_canvas(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use h5jive_data::{TempWorkspace, ValueEncoding};
+    use h5jive_data::{DerivedRecipe, TempWorkspace, ValueEncoding};
     use hdf5_metno::{types::VarLenUnicode, File as Hdf5File};
     use std::{collections::HashSet, str::FromStr};
 
@@ -1077,6 +2444,7 @@ mod tests {
         _workspace: TempWorkspace,
         files: Vec<File>,
         paths: Vec<PathBuf>,
+        rgb_geo: Vec<String>,
     }
 
     impl ConsumerFixture {
@@ -1090,6 +2458,8 @@ mod tests {
                     for (name, values, units) in [
                         ("scanline", [100.0, 200.0].as_slice(), "m"),
                         ("pixel", [2.0, 1.0, 0.0].as_slice(), "1"),
+                        ("lat", [50.0, 52.0].as_slice(), "degrees_north"),
+                        ("lon", [10.0, 12.0, 14.0].as_slice(), "degrees_east"),
                     ] {
                         let coordinate = file
                             .new_dataset::<f64>()
@@ -1118,6 +2488,23 @@ mod tests {
                     ] {
                         dataset
                             .new_attr::<VarLenUnicode>()
+                            .create(name)
+                            .unwrap()
+                            .write_scalar(&VarLenUnicode::from_str(text).unwrap())
+                            .unwrap();
+                    }
+                    let geo = file
+                        .new_dataset::<f64>()
+                        .shape([2, 3])
+                        .create("geo")
+                        .unwrap();
+                    geo.write_raw(&values).unwrap();
+                    for (name, text) in [
+                        ("coordinates", "lat lon"),
+                        ("long_name", "Geographic temperature"),
+                        ("units", "K"),
+                    ] {
+                        geo.new_attr::<VarLenUnicode>()
                             .create(name)
                             .unwrap()
                             .write_scalar(&VarLenUnicode::from_str(text).unwrap())
@@ -1170,13 +2557,29 @@ mod tests {
                         .unwrap()
                         .write_scalar(&VarLenUnicode::from_str("band scanline pixel").unwrap())
                         .unwrap();
+                    cube.new_attr::<VarLenUnicode>()
+                        .create("coordinates")
+                        .unwrap()
+                        .write_scalar(&VarLenUnicode::from_str("lat lon").unwrap())
+                        .unwrap();
                 }
                 paths.push(path);
             }
+            let mut files = Vec::new();
+            let mut rgb_geo = Vec::new();
+            for path in &paths {
+                let mut file = File::open(path).unwrap();
+                rgb_geo.push(
+                    file.add_derived_view(DerivedRecipe::rgb("/cube", [0, 1, 2]))
+                        .unwrap(),
+                );
+                files.push(file);
+            }
             Self {
                 _workspace: workspace,
-                files: paths.iter().map(|path| File::open(path).unwrap()).collect(),
+                files,
                 paths,
+                rgb_geo,
             }
         }
 
@@ -1266,6 +2669,150 @@ mod tests {
                 presentation: self.presentation([0.0, 3.0, 0.0, 2.0]),
             }
         }
+
+        fn profile_request(&self) -> Profile1dFigureRequest {
+            Profile1dFigureRequest {
+                selection: Selection {
+                    file: 0,
+                    path: "/temperature".into(),
+                },
+                shape: vec![2, 3],
+                slice: ProfileSlice {
+                    x_axis: 1,
+                    y_axis: Some(0),
+                    pinned: vec![0, 0],
+                    y_indexes: "0, 1".to_owned(),
+                },
+                encoding: ValueEncoding::Physical,
+                resolution: ProfileResolution::adaptive(64),
+                viewport: ProfileViewport {
+                    x: [0.0, 1.0],
+                    y: [0.0, 1.0],
+                },
+                x_inverted: false,
+                invert_value_axis: false,
+                logarithmic: false,
+            }
+        }
+
+        fn spatial_request(&self) -> Spatial3dFigureRequest {
+            Spatial3dFigureRequest {
+                selection: Selection {
+                    file: 0,
+                    path: "/temperature".into(),
+                },
+                shape: vec![2, 3],
+                slice: VolumeSlice {
+                    axes: [Some(0), Some(1), None],
+                    hidden: None,
+                    pinned: 0,
+                    ranges: vec![[0, 1], [0, 2]],
+                },
+                encoding: ValueEncoding::Physical,
+                resolution: VolumeResolution::adaptive(64),
+                opacity: 1.0,
+                rotation: VolumeRotation::from_angles(0.65, 0.45),
+                axis_corner: [0.5; 3],
+                zoom: 1.0,
+                pan: [0.0, 0.0],
+                color_mode: ColorRangeMode::Auto,
+                quantiles: QuantileRanges::default(),
+                logarithmic: false,
+                visibility: ValueVisibility::default(),
+            }
+        }
+
+        fn geo_request_for(
+            &self,
+            selection: Selection,
+            rgb: bool,
+            view: GeoFigureView,
+        ) -> GeoFigureRequest {
+            let mut geolocation = self.files[0].geolocation(&selection.path).unwrap().unwrap();
+            geolocation.deduce_bounds = true;
+            GeoFigureRequest {
+                selection,
+                shape: vec![2, 3],
+                geolocation,
+                rgb,
+                time: None,
+                pinned: 0,
+                pixel_style: 2,
+                scan_filter: ScanFilter::Both,
+                opacity: 0.8,
+                show_pics: true,
+                grid_labels: true,
+                max_points: 64,
+                encoding: ValueEncoding::Physical,
+                color_mode: ColorRangeMode::Auto,
+                quantiles: QuantileRanges::default(),
+                logarithmic: false,
+                visibility: ValueVisibility::default(),
+                rgb_display: RgbDisplayPreference {
+                    stretch: RgbStretchPreference::Fixed,
+                    lower_percentile: 2.0,
+                    upper_percentile: 98.0,
+                    fixed_lower: 0.0,
+                    fixed_upper: 1.0,
+                    transfer: RgbTransfer::Srgb,
+                    gamma: 2.2,
+                },
+                rgb_stretch_sample_budget: 64,
+                rgb_show_missing: true,
+                rgb_fill: [0.0; 4],
+                view,
+            }
+        }
+
+        fn map_request(&self) -> GeoFigureRequest {
+            self.geo_request_for(
+                Selection {
+                    file: 0,
+                    path: "/geo".into(),
+                },
+                false,
+                GeoFigureView::Map {
+                    auto_fit: false,
+                    center: [12.0, 51.0],
+                    zoom: 3.0,
+                    max_zoom: 4096.0,
+                },
+            )
+        }
+
+        fn globe_request(&self) -> GeoFigureRequest {
+            self.geo_request_for(
+                Selection {
+                    file: 0,
+                    path: "/geo".into(),
+                },
+                false,
+                GeoFigureView::Globe {
+                    auto_fit: false,
+                    yaw: 0.5,
+                    pitch: 0.2,
+                    zoom: 1.5,
+                    zoom_min: 0.55,
+                    zoom_max: 1024.0,
+                },
+            )
+        }
+
+        fn rgb_map_request(&self) -> GeoFigureRequest {
+            self.geo_request_for(
+                Selection {
+                    file: 0,
+                    path: self.rgb_geo[0].clone(),
+                },
+                true,
+                GeoFigureView::Map {
+                    auto_fit: false,
+                    center: [12.0, 51.0],
+                    zoom: 3.0,
+                    max_zoom: 4096.0,
+                },
+            )
+        }
     }
 
     #[test]
@@ -1326,6 +2873,159 @@ mod tests {
             ),
             Some("K")
         );
+
+        let profile = prepare_figure(
+            &FigureConsumerRequest::Profile1d(fixture.profile_request()),
+            &fixture.files,
+            &|| false,
+        )
+        .unwrap();
+        let PreparedFigure::Profile1d(profile) = profile else {
+            panic!("expected a profile figure");
+        };
+        assert_eq!(profile.data.lines.len(), 2);
+        assert_eq!(profile.data.lines[0].index, 0);
+        assert_eq!(profile.data.lines[1].index, 1);
+        assert_eq!(profile.data.min, 1.0);
+        assert_eq!(profile.data.max, 6.0);
+        assert_eq!(profile.axis_names, ["scanline", "pixel"]);
+        assert_eq!(profile.x_coordinates, [Some(2.0), Some(1.0), Some(0.0)]);
+        assert_eq!(profile.y_coordinates, [Some(100.0), Some(200.0)]);
+        assert_eq!(profile.label.long_name.as_deref(), Some("Temperature"));
+
+        let spatial = prepare_figure(
+            &FigureConsumerRequest::Spatial3d(fixture.spatial_request()),
+            &fixture.files,
+            &|| false,
+        )
+        .unwrap();
+        let PreparedFigure::Spatial3d(spatial) = spatial else {
+            panic!("expected a 3D figure");
+        };
+        assert_eq!(spatial.data.dimensions, [2, 3, 1]);
+        assert_eq!(spatial.data.color_range, Some((1.0, 6.0)));
+        assert_eq!(spatial.axis_names, ["scanline", "pixel"]);
+        assert_eq!(spatial.coordinate_values.len(), 2);
+        assert_eq!(spatial.coordinate_values[0], [Some(100.0), Some(200.0)]);
+        assert_eq!(
+            spatial.coordinate_values[1],
+            [Some(2.0), Some(1.0), Some(0.0)]
+        );
+        assert_eq!(spatial.label.long_name.as_deref(), Some("Temperature"));
+
+        let map = prepare_figure(
+            &FigureConsumerRequest::WorldMap(fixture.map_request()),
+            &fixture.files,
+            &|| false,
+        )
+        .unwrap();
+        let PreparedFigure::WorldMap(map) = map else {
+            panic!("expected a world map figure");
+        };
+        assert_eq!(map.data.points.len(), 6);
+        assert!(map
+            .data
+            .points
+            .iter()
+            .all(|point| point.footprint.is_some()));
+        assert!(map.data.points.iter().any(|point| point.value == 1.0));
+        assert!(map.data.points.iter().any(|point| point.value == 6.0));
+        assert_eq!(
+            map.view,
+            ResolvedGeoView::Map(MapViewport {
+                center: [12.0, 51.0],
+                zoom: 3.0,
+            })
+        );
+        assert_eq!(
+            map.label.long_name.as_deref(),
+            Some("Geographic temperature")
+        );
+        assert_eq!(map.label.units.as_deref(), Some("K"));
+
+        let mut auto_map = fixture.map_request();
+        auto_map.view = GeoFigureView::Map {
+            auto_fit: true,
+            center: [0.0, 0.0],
+            zoom: 1.0,
+            max_zoom: 4096.0,
+        };
+        let auto_map = prepare_figure(
+            &FigureConsumerRequest::WorldMap(auto_map),
+            &fixture.files,
+            &|| false,
+        )
+        .unwrap();
+        let PreparedFigure::WorldMap(auto_map) = auto_map else {
+            panic!("expected an auto-fit world map figure");
+        };
+        let ResolvedGeoView::Map(viewport) = auto_map.view else {
+            panic!("expected a resolved map viewport");
+        };
+        assert!(viewport.zoom > 1.0);
+        assert!((viewport.center[0] - 12.0).abs() < 1.0);
+        assert!((viewport.center[1] - 51.0).abs() < 1.0);
+
+        let globe = prepare_figure(
+            &FigureConsumerRequest::Globe(fixture.globe_request()),
+            &fixture.files,
+            &|| false,
+        )
+        .unwrap();
+        let PreparedFigure::Globe(globe) = globe else {
+            panic!("expected a globe figure");
+        };
+        assert_eq!(globe.data.points.len(), 6);
+        assert_eq!(
+            globe.view,
+            ResolvedGeoView::Globe {
+                yaw: 0.5,
+                pitch: 0.2,
+                zoom: 1.5,
+            }
+        );
+        assert_eq!(
+            globe.label.long_name.as_deref(),
+            Some("Geographic temperature")
+        );
+
+        let mut auto_globe = fixture.globe_request();
+        auto_globe.view = GeoFigureView::Globe {
+            auto_fit: true,
+            yaw: 0.0,
+            pitch: 0.0,
+            zoom: 1.0,
+            zoom_min: 0.55,
+            zoom_max: 1024.0,
+        };
+        let auto_globe = prepare_figure(
+            &FigureConsumerRequest::Globe(auto_globe),
+            &fixture.files,
+            &|| false,
+        )
+        .unwrap();
+        let PreparedFigure::Globe(auto_globe) = auto_globe else {
+            panic!("expected an auto-fit globe figure");
+        };
+        let ResolvedGeoView::Globe { yaw, pitch, zoom } = auto_globe.view else {
+            panic!("expected a resolved globe view");
+        };
+        assert!(yaw < 0.0);
+        assert!(pitch > 0.0);
+        assert!(zoom > 1.0);
+
+        let rgb_map = prepare_figure(
+            &FigureConsumerRequest::WorldMap(fixture.rgb_map_request()),
+            &fixture.files,
+            &|| false,
+        )
+        .unwrap();
+        let PreparedFigure::WorldMap(rgb_map) = rgb_map else {
+            panic!("expected an RGB world map figure");
+        };
+        assert!(rgb_map.request.rgb);
+        assert_eq!(rgb_map.data.points.len(), 6);
+        assert!(rgb_map.data.points.iter().all(|point| point.rgb.is_some()));
     }
 
     #[test]
@@ -1336,7 +3036,7 @@ mod tests {
     }
 
     #[test]
-    fn offscreen_consumer_renders_scalar_rgb_and_comparison_without_a_desktop_window() {
+    fn offscreen_consumer_renders_all_figure_kinds_without_a_desktop_window() {
         let fixture = ConsumerFixture::new();
         let settings = Settings::for_screenshot("").unwrap();
         if !graphics_available(&settings) {
@@ -1356,6 +3056,20 @@ mod tests {
             (
                 FigureConsumerRequest::ValueComparison(fixture.comparison_request()),
                 true,
+            ),
+            (
+                FigureConsumerRequest::Profile1d(fixture.profile_request()),
+                true,
+            ),
+            (
+                FigureConsumerRequest::Spatial3d(fixture.spatial_request()),
+                true,
+            ),
+            (FigureConsumerRequest::WorldMap(fixture.map_request()), true),
+            (FigureConsumerRequest::Globe(fixture.globe_request()), true),
+            (
+                FigureConsumerRequest::WorldMap(fixture.rgb_map_request()),
+                false,
             ),
         ];
         for (request, has_legend) in cases {

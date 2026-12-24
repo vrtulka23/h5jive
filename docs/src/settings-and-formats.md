@@ -262,6 +262,34 @@ Each graphical view also has `resolution_mode` (`adaptive` by default) and
 `fixed_resolution` (`100 %` by default) under its own view settings.
 Adaptive follows zoom; Fixed keeps a chosen percentage of native detail and
 does not adapt that percentage with zoom.
+`profile_1d` figure recipes expose the same resolution fields together with
+`logarithmic`, a normalized `viewport`, and `invert_value_axis`. Adaptive uses
+`viewer.views.profiles_1d.max_bins`; Fixed uses the requested percentage up to
+the compiled 65,536-bin ceiling. When exporting from the profile view,
+`invert_value_axis` comes from `viewer.views.profiles_1d.invert_value_axis` and
+`x_inverted` is recorded from the source coordinate order.
+`spatial_3d` figure recipes expose the same resolution fields together with
+axis selection, crop, hidden-axis pin, encoding, opacity, camera and pan, color
+range, and visibility. Adaptive uses
+`viewer.views.spatial_3d.preview_max_voxels`; Fixed requests a percentage of
+the cropped volume up to the compiled `volume_preview_max_voxels` ceiling.
+Camera zoom is also bounded by `viewer.views.spatial_3d.max_zoom`, and the
+inward axis tick and label-gap presentation uses
+`viewer.views.spatial_3d.axis_tick_length` and
+`viewer.views.spatial_3d.axis_label_gap` as in the interactive view.
+`world_map` and `globe` figure recipes expose the time and pinned selection,
+encoding, resolution mode and percentage, pixel style (`filled`, `outline`, or
+`points`), scan filter (`both`, `forward`, or `backward`), opacity (`0`–`1`),
+PICS and grid-label visibility, automatic or manual framing, color range, and
+value visibility. Fine map and globe display budgets come from
+`viewer.views.world_map.max_points`, `zoom_detail_factor`, and
+`screen_samples`; Fixed requests a percentage of the native geolocated samples
+in the visible source window, bounded by the compiled `map_render_max_points`
+ceiling and the screen-coverage cap. Manual map zoom is bounded by
+`viewer.views.world_map.max_zoom`; manual globe zoom is bounded by
+`viewer.views.globe.zoom_min` and `zoom_max`. These static recipes always draw
+the bundled Earth texture and do not read the interactive
+`viewer.views.earth_background` override.
 For the 2D slice, flat map, and globe, the percentage is relative to the native
 cells or samples in the visible window, and the slider allows 100%. A compiled
 view ceiling and, for map and globe, the current screen-coverage cap

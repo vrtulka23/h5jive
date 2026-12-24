@@ -8,6 +8,10 @@ window:
 cargo run -p h5jive -- plot examples/recipes/scalar_2d_tmmn.dip
 cargo run -p h5jive -- plot examples/recipes/rgb_value_demo.dip --output /tmp/rgb_value_demo.png
 cargo run -p h5jive -- plot examples/recipes/value_comparison_demo.dip --timeout "2 min"
+cargo run -p h5jive -- plot examples/recipes/profile_1d_tmmn.dip
+cargo run -p h5jive -- plot examples/recipes/spatial_3d_tmmn.dip
+cargo run -p h5jive -- plot examples/recipes/world_map_tmmn.dip
+cargo run -p h5jive -- plot examples/recipes/globe_tmmn.dip
 ```
 
 | Recipe | Kind | Inputs |
@@ -15,6 +19,10 @@ cargo run -p h5jive -- plot examples/recipes/value_comparison_demo.dip --timeout
 | [`scalar_2d_tmmn.dip`](scalar_2d_tmmn.dip) | Scalar 2D slice | [`../climate/tmmn_2025.nc`](../climate/tmmn_2025.nc), `/air_temperature` |
 | [`rgb_value_demo.dip`](rgb_value_demo.dip) | RGB composite | [`../plugins/value_comparison/value_demo_a.hdf5`](../plugins/value_comparison/value_demo_a.hdf5), `/field/cube` |
 | [`value_comparison_demo.dip`](value_comparison_demo.dip) | Value comparison | A and B `/field/plane` from the value comparison demo files |
+| [`profile_1d_tmmn.dip`](profile_1d_tmmn.dip) | 1D profile | [`../climate/tmmn_2025.nc`](../climate/tmmn_2025.nc), `/air_temperature` at three latitudes |
+| [`spatial_3d_tmmn.dip`](spatial_3d_tmmn.dip) | 3D projection | [`../climate/tmmn_2025.nc`](../climate/tmmn_2025.nc), `/air_temperature` cropped and axis-remapped |
+| [`world_map_tmmn.dip`](world_map_tmmn.dip) | Static world map | [`../climate/tmmn_2025.nc`](../climate/tmmn_2025.nc), `/air_temperature` day 1 |
+| [`globe_tmmn.dip`](globe_tmmn.dip) | Static globe | [`../climate/tmmn_2025.nc`](../climate/tmmn_2025.nc), `/air_temperature` day 1 |
 
 Input paths resolve relative to the recipe file, so the examples work from any
 working directory. Output paths in the recipes resolve from the recipe

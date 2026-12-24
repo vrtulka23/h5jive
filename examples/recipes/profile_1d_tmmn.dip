@@ -1,0 +1,46 @@
+# GridMET daily minimum 2 m temperature (day 1) along longitude at three latitudes.
+format = "h5jive.figure"
+version = 1
+kind = "profile_1d"
+output = "profile_1d_tmmn.png"
+
+inputs[main]
+  path = "../climate/tmmn_2025.nc"
+  dataset = "/air_temperature"
+
+canvas
+  width = 1200 px
+  height = 800 px
+  pixel_ratio = 1
+
+appearance
+  data
+    colormap = "viridis"
+  labels
+    show_value_units = true
+    show_axis_units = true
+    show_long_name = true
+    display_decimals = 2
+
+composition
+  title = "GridMET minimum 2 m temperature | 1D profile"
+  include_title = true
+  white_background = false
+
+profile_1d
+  x_axis = 2
+  y_axis = 1
+  pinned = [0, 0, 0]
+  y_indexes = "100, 292, 450"
+  encoding = "physical"
+  resolution_mode = "adaptive"
+  fixed_resolution = 100 %
+  logarithmic = false
+
+  viewport
+    x_min = 0.0
+    x_max = 1.0
+    y_min = 0.0
+    y_max = 1.0
+    x_inverted = false
+    invert_value_axis = false

@@ -1721,22 +1721,101 @@ A figure recipe is a versioned DIPL document (`format = "h5jive.figure"`,
 interactive application state. The embedded schema lives under
 `settings/recipes/schemas/` with `settings/recipes/DIPfile`; recipe loading
 never reads persistent user overrides, recent files, or machine-local
-catalogs. Three stable output identifiers are supported:
+catalogs. Seven stable output identifiers are supported:
 
 - `scalar_2d`: one numeric dataset slice with the shared scalar colormap.
 - `rgb`: one three-channel `[3, rows, columns]` dataset, including derived RGB
   paths restored from their canonical recipe before plotting.
 - `value_comparison`: left-minus-right or left-divided-by-right between two
   same-shaped numeric datasets.
+- `profile_1d`: one or more 1D profile lines from a numeric dataset, including
+  a single line when `y_axis = -1`.
+- `spatial_3d`: a scalar volume projection with explicit axis selection, crop,
+  hidden-dimension pin, camera, opacity, and color scale.
+- `world_map`: a static flat geographic map with recorded slice selection,
+  resolution and pixel presentation, scan filter, opacity, overlays, framing,
+  color range, and value visibility.
+- `globe`: a static globe figure with the same common map options and an
+  automatic fit or explicit yaw, pitch, and zoom camera.
 
 Filesystem input paths resolve from the directory containing the recipe, while
-dataset object paths remain object identifiers. A recipe records source
-dataset paths, row and column axes, pinned leading indexes, stored or physical
+dataset object paths remain object identifiers. Scalar 2D and Value Comparison
+recipes record row and column axes, pinned leading indexes, stored or physical
 encoding, an explicit or automatic sampling grid, viewport bounds and axis
-inversion, value-class visibility, and color-range policy. These are the same
-typed requests used by the GUI, so source samples, masks, fill precedence,
-coordinate order, and derived statistics are unchanged; the recipe renderer
-does not add interpolation or another scientific method. Scalar automatic
+inversion, value-class visibility, and color-range policy. A `profile_1d`
+recipe records `x_axis`, an optional comparison `y_axis`, `pinned`,
+comma-separated `y_indexes` (at most 16 lines and required when `y_axis` is
+set), encoding, `resolution_mode`, `fixed_resolution`, `logarithmic`, and a
+normalized viewport (`x_min`, `x_max`, `y_min`, `y_max` in `0`–`1`) with
+`x_inverted` and `invert_value_axis`. Defaults are `x_axis = 0`,
+`y_axis = -1` (a single line), `encoding = "physical"`,
+`resolution_mode = "adaptive"`, `fixed_resolution = 100 %` (allowed `1`–`100
+%`), `logarithmic = false`, a `[0, 1]` viewport on both axes, and disabled
+inversion. An empty `pinned` uses `viewer.data.pinned_default` (`start` by
+default). The profile viewport X fractions cover the source x-axis extent, and
+Y fractions cover the full finite (or positive logarithmic) value domain.
+
+A `spatial_3d` recipe records `x_axis`, `y_axis`, `z_axis`, `hidden_axis`,
+`pinned`, per-dimension `crop_start` and `crop_end`, encoding,
+`resolution_mode`, `fixed_resolution`, `opacity`, a camera orientation preset,
+`yaw`, `pitch`, `roll`, `zoom`, `pan_x`, and `pan_y`, plus a color range and
+value-class visibility. Missing visible axes auto-fill in ascending dataset
+dimension order while preserving explicitly assigned slots; an explicit
+`hidden_axis` pins one dimension and removes it from the volume. The defaults
+are `x_axis = 0`, missing `y_axis` and `z_axis`, `hidden_axis = -1`,
+`pinned = -1`, empty crops, `encoding = "physical"`, adaptive resolution,
+opacity `1.0`, the isometric camera (`37.242366 deg` yaw, `25.783101 deg`
+pitch, `0 deg` roll), zoom `1.0`, and centered pan. An empty pin uses
+`viewer.data.pinned_default`. Camera angles are recorded in degrees and
+converted to radians for the shared rotation. `zoom` is bounded by the runtime
+`viewer.views.spatial_3d.max_zoom` setting and the camera values must be
+finite.
+
+A `world_map` recipe records `time` and `pinned` slice selection, `encoding`,
+`resolution_mode`, `fixed_resolution`, `pixel_style`, `scan_filter`, `opacity`,
+`show_pics`, `grid_labels`, `auto_fit`, `center_longitude`, `center_latitude`,
+`zoom`, a color range, and value-class visibility. The defaults are
+`time = -1` (every leading slice), `pinned = -1` (the runtime
+`viewer.views.world_map.pinned_default`, `middle` by default),
+`encoding = "physical"`, adaptive resolution with a `100 %` fixed preference,
+filled footprints, both scan directions, opacity `0.8` (allowed `0`–`1`),
+PICS and grid labels shown, and `auto_fit = true`. Manual map framing uses
+`center_longitude` and `center_latitude` in degrees (default `0 deg`, allowed
+`-180`–`180` and `-90`–`90`) and `zoom` (default `1.0`, at least `1.0` and no
+higher than `viewer.views.world_map.max_zoom`, `4096` by default). `pixel_style`
+selects `filled` (default), `outline`, or `points`, and `scan_filter` selects
+`both` (default), `forward`, or `backward`.
+
+A `globe` recipe records the same common fields with `yaw` and `pitch` in
+degrees (default `0 deg`, finite; resolved pitch is clamped to the shared
+`±1.5 rad` camera range) and `zoom` (default `1.0`, positive and within
+`viewer.views.globe.zoom_min`–`zoom_max`, `0.55`–`1024` by default) when
+`auto_fit = false`. Its default pin uses
+`viewer.views.globe.pinned_default`. With `auto_fit = true`, both views frame
+the scanned geospatial extent and ignore the explicit center or camera values.
+Adaptive resolution uses `viewer.views.world_map.max_points`,
+`zoom_detail_factor`, and the screen-coverage `screen_samples` budget; Fixed
+requests a percentage of the native geolocated samples in the visible source
+window, capped by the compiled `map_render_max_points` ceiling and the current
+screen-coverage cap. RGB composites are accepted on both views only when
+`time = -1` and `pinned = -1`; the recipe records the derived RGB source and
+omits the scalar colorbar and legend.
+
+These are the same typed requests used by the GUI, so source samples, masks,
+fill precedence, coordinate order, and derived statistics are unchanged; the
+recipe renderer does not add interpolation or another scientific method. For
+1D profiles, the renderer uses the shared profile loader and drawing path:
+valid finite samples are included independently of other views' value-class
+filters, nonfinite and fill samples are omitted, and Log shows positive finite
+samples only. Bins preserve first, last, minimum, and maximum values rather
+than averaging. Adaptive resolution uses `viewer.views.profiles_1d.max_bins`;
+Fixed resolution uses the requested percentage of the native x-axis length,
+bounded by the compiled 65,536-bin ceiling. Resolution changes displayed bin
+detail, not source samples or derived statistics. Profile lines use the
+recorded categorical `appearance.data.series` colors; profile recipes have no
+colorbar or value-class visibility switches because those controls do not
+exist in the profile view. `x_inverted` records descending source coordinate
+order, and `y_axis = -1` represents a single profile line. Scalar automatic
 limits retain the GUI full-plane versus bounded-overview policy (`range_scan`
 defaults to `auto` and can force `full_plane` or `overview`), and comparison
 limits are computed from the comparison result rather than from either source
@@ -1751,6 +1830,40 @@ effective displayed range; frozen logarithmic limits must be positive.
 `logarithmic` defaults to `false`. Visible NaN, positive infinity, negative
 infinity, and fill classes use the recorded data colors and visibility flags
 instead of GUI chrome colors.
+
+The 3D recipe renderer reuses the shared volume loader, exact or bounded
+sampled preview policy, perspective camera, depth shading, axis placement, and
+`render_exact_volume` path. Adaptive resolution uses the runtime
+`viewer.views.spatial_3d.preview_max_voxels` budget subject to the compiled
+`volume_preview_max_voxels` ceiling; Fixed requests the recorded percentage of
+the cropped volume, capped by the same compiled ceiling. Sampled previews are
+display approximations and do not alter source samples or derived statistics.
+RGB composites are rejected because RGB is not offered in the 3D projection.
+The recipe renderer draws the same scene box, inward tick marks, axis labels,
+value badge, and colorbar as the interactive view, without hover or navigation
+controls.
+
+The world-map and globe recipe renderers reuse the shared geospatial loader
+(`MapLoadRequest`, `load_map_data_with_cancel`), display-cell aggregation,
+footprint-deduction rules, scan-direction filtering, RGB stretch, and color
+mapping, so recipes add no interpolation, area weighting, or other scientific
+method and never alter source statistics. The flat map draws the ocean, the
+bundled Natural Earth II texture, graticule, coastlines, frame, two-pass
+special-value points, footprints or point markers under the recorded opacity and
+scan filter, optional PICS site regions and centers, optional grid labels, the
+value badge, and a scalar colorbar. The globe draws the embedded Earth mesh
+through the shared visible-patch tessellator together with the graticule,
+coastlines, depth-tested footprints and points, PICS sites, grid labels, value
+badge, and scalar colorbar. Recipe figures are a single static preparation and
+draw pass: they do not reproduce post-render progressive detail refinement,
+interactive pan/zoom/rotation, satellite swath animation, or the interactive
+`viewer.views.earth_background` high-resolution override, and they always use
+only the bundled Earth texture. Main implementation:
+`crates/h5jive/src/app/figure_consumer.rs` together with the shared helpers in
+`crates/h5jive/src/core/geospatial.rs`,
+`crates/h5jive/src/app/inspector/views/world_map/mod.rs`,
+`crates/h5jive/src/app/inspector/views/globe/mod.rs`, and
+`crates/h5jive/src/rendering/earth.rs`.
 
 Appearance is resolved before rendering rather than recomputed from the active
 machine palette. A recipe records the GUI base (`dark` by default, or `light`
@@ -1776,14 +1889,21 @@ GUI recipe-export defaults come from `viewer.export.recipe_width`,
 `viewer.export.include_title`, and `viewer.export.white_background`.
 
 **Export figure recipe...** in the Files menu snapshots the active scalar 2D
-slice, RGB composite, or Value Comparison preview without changing the
-selection, controls, caches, or persistent settings. The action is available
-only for a ready selection and completed calculations; pending exports,
-unsettled RGB images, missing applied slices, dual view, and non-2D views
-explain the reason before writing. Additional reads use the established
-cancellable job and notice workflow. The exported recipe is parsed and
-validated before staged publication, and an existing destination is never
-overwritten.
+slice, RGB composite, ready 1D profile, ready 3D projection, ready world map,
+ready globe, or Value Comparison preview without changing the selection,
+controls, caches, or persistent settings. A world-map snapshot records the
+effective sampled center longitude, latitude, and zoom with `auto_fit = false`;
+a globe snapshot records the effective yaw, pitch, and zoom the same way, so
+the composited figure reproduces the current view rather than refitting.
+The action is available only for a ready selection and completed calculations;
+pending exports, unsettled RGB images, missing applied slices, pending profile
+or volume loads, pending map fits, pending globe centering, pending comparison
+previews, dual view, and unsupported views explain the reason before writing.
+Additional reads use the established cancellable job and notice workflow. The
+exported recipe is parsed and validated before staged publication, and an
+existing destination is never overwritten. The default recipe filename ends in
+`.dip`; the output image format is specified inside the recipe by the `output`
+extension (for example `.png`).
 
 `h5jive plot RECIPE [--output PATH] [--timeout DURATION]` renders the same
 recipe without opening a desktop window or modifying persistent user state.
@@ -1797,7 +1917,10 @@ or `45*s`, and a bare number is read as seconds. Exit code `0` means staged
 output was published, `1` means an input, preparation, renderer, or output
 failure, and `2` means a usage error such as a malformed option or a recipe
 with no output path and no `--output`. Staged files are removed on failure, and
-the command does not modify recent files, settings, caches, or downloads.
+the command does not modify recent files, settings, caches, or downloads. The
+command prints the resolved recipe, input files and datasets, output path and
+format, canvas dimensions, effective appearance and data settings, and timeout
+before rendering, then reports the final saved path.
 
 Windowless plotting does not promise a GPU-free renderer. It initializes the
 offscreen WGPU path shared with scripted screenshots and requires an available
@@ -1812,7 +1935,16 @@ validation, GUI snapshotting, and request planning are in
 `crates/h5jive/src/app/recipe.rs`; the CLI is in
 `crates/h5jive/src/app/plot.rs`; shared preparation and drawing are in
 `crates/h5jive/src/app/figure_consumer.rs`; and composition and encoding remain
-in `crates/h5jive/src/rendering/figure.rs`.
+in `crates/h5jive/src/rendering/figure.rs`. Profile loading, binning, viewport
+geometry, and drawing are shared through `crates/h5jive/src/core/model.rs`,
+`crates/h5jive/src/core/profile_view.rs`, and
+`crates/h5jive/src/app/inspector/views/profiles.rs`. Static map and globe
+preparation, embedded-Earth upload, and drawing live in
+`crates/h5jive/src/app/figure_consumer.rs` with shared helpers from
+`crates/h5jive/src/core/geospatial.rs`,
+`crates/h5jive/src/app/inspector/views/world_map/mod.rs`,
+`crates/h5jive/src/app/inspector/views/globe/mod.rs`, and
+`crates/h5jive/src/rendering/earth.rs`.
 
 Paired regressions invoke the actual scalar, RGB, and comparison GUI drawing
 functions with completed data, then compare them with the offscreen consumer.
@@ -1823,7 +1955,11 @@ data-interior samples allow one 8-bit channel step and plot edges allow one
 logical pixel; these tolerances do not excuse different scientific values or
 masks. RGB tests also assert native pixel aspect. Comparison checks cover the
 plot and its annotations, excluding the interactive plugin control rail from
-the figure. Cross-backend fonts and antialiasing are not pixel-identical.
+the figure. The offscreen consumer test also renders a profile prepared through
+the shared profile drawing path, a 3D projection prepared through the shared
+volume drawing path, and scalar map and globe figures plus an RGB map prepared
+through the shared geospatial path. Cross-backend fonts and antialiasing are
+not pixel-identical.
 
 Graphics tests explicitly report unavailable adapters; set
 `H5JIVE_REQUIRE_FIGURE_GPU=1` when running them to make missing graphics support
@@ -1831,11 +1967,14 @@ a failure. CPU regressions separately verify masks, metadata, full-plane versus
 overview extrema, recipe validation and round trips, relocated inputs, CLI
 argument handling and output policy, and applied range restoration.
 
-The supported output set is deliberately limited to `scalar_2d`, `rgb`, and
-`value_comparison`. Profiles, map/globe, volume, table, dual-pane composition,
-animation, batch expansion, custom plugin outputs, and vector-native output
-are not recipe outputs. Existing native view export continues to use
-`app/export.rs`; recipes are additive and never required for normal GUI use.
+The supported output set is `scalar_2d`, `rgb`, `value_comparison`,
+`profile_1d`, `spatial_3d`, `world_map`, and `globe`. Table, dual-pane
+composition, animation, batch expansion, custom plugin outputs, and
+vector-native output are not recipe outputs. Map and globe recipes are static
+figures: interactive post-render navigation and detail refinement, satellite
+swath animation, and external high-resolution Earth backgrounds are not recipe
+outputs. Existing native view export continues to use `app/export.rs`; recipes
+are additive and never required for normal GUI use.
 
 ## Interpretation limits
 
@@ -1870,7 +2009,7 @@ are not recipe outputs. Existing native view export continues to use
 | Spectral wavelength discovery and preset matching | `crates/data-source/src/derived/spectral.rs` |
 | Virtual RGB channel reads, stretch, and 2D view (including resolution bubble, plot styling, centered aspect fitting, right-side zoom controls with full-extent clamping, and coalesced navigation loading) | `crates/h5jive/src/core/rgb.rs`, `crates/h5jive/src/rendering/rgb.rs`, `crates/h5jive/src/app/background_job.rs`, `crates/h5jive/src/app/inspector/views/rgb.rs`, `crates/h5jive/src/app/inspector/views/slice2d/mod.rs`, `crates/h5jive/src/app/inspector/views/slice2d/layout.rs` |
 | Shared 2D framing, tick/label geometry, and prepared-heatmap drawing | `crates/h5jive/src/rendering/layout.rs`, `crates/h5jive/src/app/inspector/views/plot2d.rs`, `crates/h5jive/src/app/inspector/views/heatmap.rs` |
-| Typed 2D/RGB/comparison preparation requests and shared comparison calculations | `crates/h5jive/src/core/heatmap.rs`, `crates/h5jive/src/core/rgb.rs`, `crates/h5jive/src/core/value_comparison.rs` |
+| Typed 2D/RGB/comparison/1D profile/3D volume/map/globe preparation requests, loading, and shared comparison calculations | `crates/h5jive/src/core/heatmap.rs`, `crates/h5jive/src/core/rgb.rs`, `crates/h5jive/src/core/value_comparison.rs`, `crates/h5jive/src/core/model.rs`, `crates/h5jive/src/core/profile_view.rs`, `crates/h5jive/src/app/inspector/views/profiles.rs`, `crates/h5jive/src/rendering/volume.rs`, `crates/h5jive/src/app/figure_consumer.rs` |
 | Versioned figure recipes, GUI recipe export, and windowless `h5jive plot` | `crates/h5jive/src/app/recipe.rs`, `crates/h5jive/src/app/plot.rs`, `settings/recipes/`, `crates/h5jive/src/app/figure_consumer.rs`, `crates/h5jive/src/app/offscreen.rs`, `crates/h5jive/src/app/screenshots.rs` |
 | Automatic spectral grouping and cross-cube product recipes | `crates/data-source/src/derived/spectral.rs`, `crates/data-source/src/derived/mod.rs` |
 | RGB view availability and 1D/3D fallback | `crates/h5jive/src/app/settings.rs`, `crates/h5jive/src/app/inspector/jobs.rs`, `crates/h5jive/src/app/shell/layout.rs` |
