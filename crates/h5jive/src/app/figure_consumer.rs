@@ -1584,6 +1584,55 @@ struct GeoEarthTextureCache {
     texture: Option<RegisteredTexture<ViewTexture>>,
 }
 
+struct GeoFigureFooter<'a> {
+    colorbar_id: &'a str,
+    plot_rect: [f32; 4],
+    value_name: &'a str,
+    value_units: Option<&'a str>,
+    colorbar: &'a mut ColorbarState,
+    resolved: &'a mut ResolvedColorRange,
+    logarithmic: &'a mut bool,
+}
+
+fn finish_geo_figure(
+    ui: &Ui,
+    settings: &Settings,
+    request: &GeoFigureRequest,
+    layout: ImageFigureLayout,
+    footer: GeoFigureFooter<'_>,
+) -> FigureGeometry {
+    let plot_rect = footer.plot_rect;
+    draw_value_badge(
+        ui,
+        &settings.palette,
+        [plot_rect[0], plot_rect[1]],
+        [plot_rect[2], plot_rect[3]],
+        footer.value_name,
+        footer.value_units,
+    );
+    let legend = layout.legend_geometry(layout.available[1] - 2.0, 0.0, 0.0, true);
+    if !request.rgb {
+        let _ = draw_colorbar(
+            ui,
+            ColorbarDrawContext {
+                id: footer.colorbar_id,
+                origin: legend.origin,
+                size: legend.size,
+                value_units: footer.value_units,
+                state: footer.colorbar,
+                resolved: footer.resolved,
+                logarithmic: footer.logarithmic,
+                pending: false,
+                presentation: ColorbarPresentation::from_settings(settings, false),
+            },
+        );
+    }
+    FigureGeometry {
+        plot: Some(plot_rect),
+        legend: (!request.rgb).then(|| legend_rect(legend.origin, legend.size)),
+    }
+}
+
 impl GeoEarthTextureCache {
     fn texture_id(
         &mut self,
@@ -1814,35 +1863,21 @@ fn draw_world_map(
             false,
         );
     }
-    draw_value_badge(
+    Ok(finish_geo_figure(
         ui,
-        palette,
-        frame_min,
-        frame_max,
-        &value_name,
-        value_units.as_deref(),
-    );
-    let legend = layout.legend_geometry(layout.available[1] - 2.0, 0.0, 0.0, true);
-    if !request.rgb {
-        let _ = draw_colorbar(
-            ui,
-            ColorbarDrawContext {
-                id: "figure_consumer_world_map",
-                origin: legend.origin,
-                size: legend.size,
-                value_units: value_units.as_deref(),
-                state: &mut colorbar,
-                resolved: &mut resolved,
-                logarithmic: &mut logarithmic,
-                pending: false,
-                presentation: ColorbarPresentation::from_settings(settings, false),
-            },
-        );
-    }
-    Ok(FigureGeometry {
-        plot: Some([frame_min[0], frame_min[1], frame_max[0], frame_max[1]]),
-        legend: (!request.rgb).then(|| legend_rect(legend.origin, legend.size)),
-    })
+        settings,
+        request,
+        layout,
+        GeoFigureFooter {
+            colorbar_id: "figure_consumer_world_map",
+            plot_rect: [frame_min[0], frame_min[1], frame_max[0], frame_max[1]],
+            value_name: &value_name,
+            value_units: value_units.as_deref(),
+            colorbar: &mut colorbar,
+            resolved: &mut resolved,
+            logarithmic: &mut logarithmic,
+        },
+    ))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2084,40 +2119,26 @@ fn draw_globe(
     }
     drop(clip);
     drop(draw);
-    draw_value_badge(
+    Ok(finish_geo_figure(
         ui,
-        palette,
-        cursor,
-        [cursor[0] + area[0], cursor[1] + area[1]],
-        &value_name,
-        value_units.as_deref(),
-    );
-    let legend = layout.legend_geometry(layout.available[1] - 2.0, 0.0, 0.0, true);
-    if !request.rgb {
-        let _ = draw_colorbar(
-            ui,
-            ColorbarDrawContext {
-                id: "figure_consumer_globe",
-                origin: legend.origin,
-                size: legend.size,
-                value_units: value_units.as_deref(),
-                state: &mut colorbar,
-                resolved: &mut resolved,
-                logarithmic: &mut logarithmic,
-                pending: false,
-                presentation: ColorbarPresentation::from_settings(settings, false),
-            },
-        );
-    }
-    Ok(FigureGeometry {
-        plot: Some([
-            cursor[0],
-            cursor[1],
-            cursor[0] + area[0],
-            cursor[1] + area[1],
-        ]),
-        legend: (!request.rgb).then(|| legend_rect(legend.origin, legend.size)),
-    })
+        settings,
+        request,
+        layout,
+        GeoFigureFooter {
+            colorbar_id: "figure_consumer_globe",
+            plot_rect: [
+                cursor[0],
+                cursor[1],
+                cursor[0] + area[0],
+                cursor[1] + area[1],
+            ],
+            value_name: &value_name,
+            value_units: value_units.as_deref(),
+            colorbar: &mut colorbar,
+            resolved: &mut resolved,
+            logarithmic: &mut logarithmic,
+        },
+    ))
 }
 
 fn render_rgb_pixels(

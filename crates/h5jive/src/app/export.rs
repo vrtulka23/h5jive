@@ -418,30 +418,46 @@ pub(super) fn publish_export_image(
     output: image::RgbaImage,
 ) -> Result<(), String> {
     let bytes = encode_image(format, output)?;
-    let staged = StagedOutput::new(path, "figure", format.extension())
-        .map_err(|error| format!("Could not stage figure {}: {error}", display_path(path)))?;
+    publish_staged_bytes(path, "figure", format.extension(), &bytes, |error| {
+        error.to_string()
+    })
+}
+
+pub(super) fn publish_staged_bytes(
+    path: &std::path::Path,
+    purpose: &str,
+    extension: &str,
+    bytes: &[u8],
+    open_error: impl FnOnce(std::io::Error) -> String,
+) -> Result<(), String> {
+    let staged = StagedOutput::new(path, purpose, extension)
+        .map_err(|error| format!("Could not stage {purpose} {}: {error}", display_path(path)))?;
     let mut file = FileOptions::new()
         .write(true)
         .create_new(true)
         .open(staged.path())
-        .map_err(|error| error.to_string())?;
-    file.write_all(&bytes)
-        .map_err(|error| format!("Could not write figure {}: {error}", display_path(path)))?;
+        .map_err(open_error)?;
+    file.write_all(bytes)
+        .map_err(|error| format!("Could not write {purpose} {}: {error}", display_path(path)))?;
     file.sync_all()
-        .map_err(|error| format!("Could not sync figure {}: {error}", display_path(path)))?;
+        .map_err(|error| format!("Could not sync {purpose} {}: {error}", display_path(path)))?;
     drop(file);
-    staged
-        .publish_new(path)
-        .map_err(|error| format!("Could not publish figure {}: {error}", display_path(path)))
+    staged.publish_new(path).map_err(|error| {
+        format!(
+            "Could not publish {purpose} {}: {error}",
+            display_path(path)
+        )
+    })
 }
 
-pub(super) fn export_path_from_input(
+pub(super) fn resolve_input_path(
     input: &str,
     directory: &std::path::Path,
+    empty_message: &str,
 ) -> Result<PathBuf, String> {
     let input = input.trim();
     if input.is_empty() {
-        return Err("Enter a filename for the image.".into());
+        return Err(empty_message.to_owned());
     }
     let path = PathBuf::from(input);
     let path = if path.is_absolute() {
@@ -450,6 +466,13 @@ pub(super) fn export_path_from_input(
         directory.join(path)
     };
     Ok(canonical_path(&path))
+}
+
+pub(super) fn export_path_from_input(
+    input: &str,
+    directory: &std::path::Path,
+) -> Result<PathBuf, String> {
+    resolve_input_path(input, directory, "Enter a filename for the image.")
 }
 
 fn export_path_for_format(path: PathBuf, format: ExportFormat) -> Result<PathBuf, String> {
