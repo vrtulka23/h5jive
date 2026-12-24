@@ -646,6 +646,7 @@ mod tests {
             &|| true,
         )
         .is_err());
+        drop(second_file);
         drop(file);
         std::fs::remove_dir_all(directory).unwrap();
     }
