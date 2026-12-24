@@ -1232,29 +1232,19 @@ mod tests {
         compare_cell, comparison_quantile_ranges, comparison_special, count_specials,
     };
     use dear_app::imgui::{Condition, Context};
-    use h5jive_data::ValueEncoding;
+    use h5jive_data::{TempWorkspace, ValueEncoding};
     use hdf5_metno::{types::VarLenUnicode, File as Hdf5File};
     use std::str::FromStr;
 
     struct MetadataFixture {
         paths: [PathBuf; 2],
+        _workspace: TempWorkspace,
     }
 
     impl MetadataFixture {
         fn new() -> Self {
-            let suffix = format!(
-                "{}-{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            );
-            let paths = ["a", "b"].map(|slot| {
-                std::env::temp_dir().join(format!(
-                    "h5jive-value-comparison-metadata-{slot}-{suffix}.hdf5"
-                ))
-            });
+            let workspace = TempWorkspace::new("value-comparison-metadata").unwrap();
+            let paths = ["a", "b"].map(|slot| workspace.path().join(format!("{slot}.hdf5")));
             for (index, path) in paths.iter().enumerate() {
                 let file = Hdf5File::create(path).unwrap();
                 for (name, values, units) in [
@@ -1310,19 +1300,14 @@ mod tests {
                     .write_scalar(&1.0)
                     .unwrap();
             }
-            Self { paths }
+            Self {
+                paths,
+                _workspace: workspace,
+            }
         }
 
         fn files(&self) -> [File; 2] {
             self.paths.each_ref().map(|path| File::open(path).unwrap())
-        }
-    }
-
-    impl Drop for MetadataFixture {
-        fn drop(&mut self) {
-            for path in &self.paths {
-                let _ = std::fs::remove_file(path);
-            }
         }
     }
 
@@ -1386,11 +1371,8 @@ mod tests {
 
     #[test]
     fn left_dataset_dimension_names_label_the_axis_selectors() {
-        let path = std::env::temp_dir().join(format!(
-            "h5jive-value-comparison-axis-names-{}.hdf5",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_file(&path);
+        let workspace = TempWorkspace::new("value-comparison-axis-names").unwrap();
+        let path = workspace.path().join("values.hdf5");
         {
             let file = Hdf5File::create(&path).unwrap();
             let dataset = file
@@ -1423,7 +1405,6 @@ mod tests {
         assert_eq!(axis_name(&state.axis_names, 0), "time");
         assert_eq!(axis_name(&state.axis_names, 1), "latitude");
         drop(file);
-        let _ = std::fs::remove_file(path);
     }
 
     #[test]

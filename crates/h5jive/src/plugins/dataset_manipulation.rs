@@ -665,22 +665,13 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
 mod tests {
     use super::*;
     use dear_app::imgui::{Condition, Context};
+    use h5jive_data::TempWorkspace;
     use hdf5_metno::types::{FloatSize, IntSize, TypeDescriptor};
-    use std::{
-        path::Path,
-        time::{SystemTime, UNIX_EPOCH},
-    };
+    use std::path::Path;
 
-    fn fixture() -> (PathBuf, PathBuf, PathBuf) {
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let directory = std::env::temp_dir().join(format!(
-            "h5jive-manipulation-test-{}-{stamp}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&directory).unwrap();
+    fn fixture() -> (TempWorkspace, PathBuf, PathBuf) {
+        let workspace = TempWorkspace::new("manipulation-test").unwrap();
+        let directory = workspace.path();
         let a = directory.join("a.hdf5");
         let b = directory.join("b.hdf5");
         for (path, offset) in [(&a, 0_i16), (&b, 2_i16)] {
@@ -705,7 +696,7 @@ mod tests {
                 .write_raw(&vec![offset as f64 + 1.0; 12])
                 .unwrap();
         }
-        (directory, a, b)
+        (workspace, a, b)
     }
 
     fn spec(a: &Path, b: &Path, output: &Path, operation: Operation) -> DatasetOperationRequest {
@@ -734,7 +725,8 @@ mod tests {
 
     #[test]
     fn slice_preserves_integer_type_and_selected_indexes() {
-        let (directory, a, b) = fixture();
+        let (workspace, a, b) = fixture();
+        let directory = workspace.path();
         let output = directory.join("slice.hdf5");
         execute_dataset_operation(&spec(&a, &b, &output, Operation::Slice)).unwrap();
         let file = hdf5_metno::File::open(&output).unwrap();
@@ -747,12 +739,12 @@ mod tests {
         assert_eq!(dataset.read_raw::<i16>().unwrap(), vec![4, 6, 8, 10]);
         drop(dataset);
         drop(file);
-        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn integer_difference_stays_integer_and_ratio_becomes_float() {
-        let (directory, a, b) = fixture();
+        let (workspace, a, b) = fixture();
+        let directory = workspace.path();
         let difference = directory.join("difference.hdf5");
         execute_dataset_operation(&spec(&a, &b, &difference, Operation::Difference)).unwrap();
         let file = hdf5_metno::File::open(&difference).unwrap();
@@ -777,12 +769,12 @@ mod tests {
         assert!((values[1] - 1.0 / 3.0).abs() < 1e-12);
         drop(dataset);
         drop(file);
-        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn addition_and_multiplication_keep_integer_results() {
-        let (directory, a, b) = fixture();
+        let (workspace, a, b) = fixture();
+        let directory = workspace.path();
         for (operation, name, expected) in [
             (
                 Operation::Sum,
@@ -808,12 +800,12 @@ mod tests {
             );
             assert_eq!(dataset.read_raw::<i64>().unwrap(), expected);
         }
-        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn addition_and_multiplication_keep_float32_precision() {
-        let (directory, a, b) = fixture();
+        let (workspace, a, b) = fixture();
+        let directory = workspace.path();
         for (operation, name, expected) in [
             (Operation::Sum, "float_sum.hdf5", 4.0_f32),
             (Operation::Product, "float_product.hdf5", 3.0_f32),
@@ -831,12 +823,12 @@ mod tests {
             );
             assert_eq!(dataset.read_raw::<f32>().unwrap(), vec![expected; 12]);
         }
-        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn integer_arithmetic_rejects_results_outside_i64() {
-        let (directory, a, b) = fixture();
+        let (workspace, a, b) = fixture();
+        let directory = workspace.path();
         for (path, value) in [(&a, i64::MAX), (&b, 2_i64)] {
             let file = hdf5_metno::File::open_rw(path).unwrap();
             file.new_dataset::<i64>()
@@ -855,12 +847,12 @@ mod tests {
                 .unwrap_err()
                 .contains("i64 range"));
         }
-        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn floating_point_results_keep_the_higher_input_precision() {
-        let (directory, a, b) = fixture();
+        let (workspace, a, b) = fixture();
+        let directory = workspace.path();
         let f32_output = directory.join("f32.hdf5");
         let mut job = spec(&a, &b, &f32_output, Operation::Difference);
         job.left_path = "/float32".into();
@@ -891,12 +883,11 @@ mod tests {
             TypeDescriptor::Float(FloatSize::U8)
         );
         drop(file);
-        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn existing_output_paths_are_not_replaced() {
-        let (directory, a, b) = fixture();
+        let (_workspace, a, b) = fixture();
         let mut job = spec(&a, &b, &a, Operation::Slice);
         job.destination = DatasetOutputTarget::Existing(a.to_owned());
         job.output_path = "/x".into();
@@ -911,12 +902,11 @@ mod tests {
                 .unwrap_err()
                 .contains("already exists")
         );
-        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn result_can_be_added_to_an_existing_file() {
-        let (directory, a, b) = fixture();
+        let (_workspace, a, b) = fixture();
         let mut held_reader = File::open(&a).unwrap();
         held_reader.release_for_edit().unwrap();
         let mut job = spec(&a, &b, &a, Operation::Difference);
@@ -933,12 +923,11 @@ mod tests {
         );
         assert_eq!(file.dataset("/x").unwrap().read_raw::<i16>().unwrap()[0], 0);
         drop(file);
-        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn plugin_controls_render_with_independent_state() {
-        let (directory, a, b) = fixture();
+        let (_workspace, a, b) = fixture();
         let paths = [a, b];
         let mut files = paths.each_ref().map(|path| File::open(path).unwrap());
         let settings = Settings::load().unwrap();
@@ -1003,6 +992,5 @@ mod tests {
         );
         context.end_frame();
         drop(files);
-        std::fs::remove_dir_all(directory).unwrap();
     }
 }

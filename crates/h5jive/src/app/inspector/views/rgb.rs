@@ -674,12 +674,12 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use h5jive_data::DerivedSemantics;
+    use h5jive_data::{DerivedSemantics, TempWorkspace};
 
     #[test]
     fn virtual_rgb_tree_selection_loads_bounded_pixels_and_hides_missing_by_default() {
-        let dir = std::env::temp_dir().join(format!("h5jive-rgb-ui-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let workspace = TempWorkspace::new("rgb-ui-test").unwrap();
+        let dir = workspace.path();
         let path = dir.join("scene.bsq");
         std::fs::write(dir.join("scene.hdr"),"ENVI\nsamples = 2\nlines = 2\nbands = 5\ndata type = 4\ndata ignore value = 3\nwavelength = {479, 569, 658, 700, 847}\nwavelength units = nm\n").unwrap();
         std::fs::write(
@@ -706,7 +706,13 @@ mod tests {
                 "Moisture False Color"
             ]
         );
-        assert_eq!((settings.rgb.lower, settings.rgb.upper), (2.0, 98.0));
+        assert_eq!(
+            (
+                settings.rgb.display.lower_percentile,
+                settings.rgb.display.upper_percentile
+            ),
+            (2.0, 98.0)
+        );
         settings.heatmap_max_cells = 2;
         let file = File::open_with_options(
             &path,
@@ -848,7 +854,6 @@ mod tests {
         app.clear_selected_dataset_views();
         assert!(app.pane.rgb.cache.is_none());
         drop(app);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     fn draw_rgb_test_frame(
@@ -873,15 +878,8 @@ mod tests {
 
     #[test]
     fn virtual_rgb_zoom_coalesces_navigation_and_reloads_after_settling() {
-        let dir = std::env::temp_dir().join(format!(
-            "h5jive-rgb-zoom-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let workspace = TempWorkspace::new("rgb-zoom-test").unwrap();
+        let dir = workspace.path();
         let path = dir.join("scene.bsq");
         let (rows, columns, bands) = (40, 100, 5);
         std::fs::write(
@@ -1079,20 +1077,12 @@ mod tests {
         assert_ne!(reload_key.bounds, initial_key.bounds);
 
         drop(app);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn virtual_rgb_zoom_keeps_whole_dataset_stretch_limits() {
-        let dir = std::env::temp_dir().join(format!(
-            "h5jive-rgb-stable-stretch-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let workspace = TempWorkspace::new("rgb-stable-stretch-test").unwrap();
+        let dir = workspace.path();
         let path = dir.join("scene.bsq");
         let (rows, columns, bands) = (20, 40, 3);
         std::fs::write(
@@ -1239,20 +1229,12 @@ mod tests {
             "zooming into the dark half must keep the whole-dataset stretch instead of brightening it"
         );
         drop(app);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn virtual_rgb_aspect_fit_centers_inside_available_panel() {
-        let dir = std::env::temp_dir().join(format!(
-            "h5jive-rgb-center-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let workspace = TempWorkspace::new("rgb-center-test").unwrap();
+        let dir = workspace.path();
         let path = dir.join("scene.bsq");
         let (rows, columns, bands) = (10, 25, 5);
         std::fs::write(
@@ -1374,20 +1356,12 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         drop(app);
-        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn virtual_rgb_resolution_modes_change_the_grid_and_capture_hover() {
-        let dir = std::env::temp_dir().join(format!(
-            "h5jive-rgb-resolution-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let workspace = TempWorkspace::new("rgb-resolution-test").unwrap();
+        let dir = workspace.path();
         let path = dir.join("scene.bsq");
         let (rows, columns, bands) = (40, 100, 5);
         std::fs::write(
@@ -1619,6 +1593,5 @@ mod tests {
         assert!(partial_view_key.grid.iter().product::<usize>() <= 360);
 
         drop(app);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }

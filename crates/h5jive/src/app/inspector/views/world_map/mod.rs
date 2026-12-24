@@ -9,8 +9,6 @@ use crate::rendering::earth::{map_detail_pixels_per_degree, map_earth_detail_bou
 use std::sync::OnceLock;
 
 mod pics;
-#[cfg(test)]
-mod tests;
 pub(in crate::app) use pics::draw_pics_overlay;
 
 pub(crate) fn coastlines() -> &'static Vec<Vec<[f32; 2]>> {
@@ -865,3 +863,6 @@ impl App {
         self.pane.geo.map_footer_height = layout.footer_height(ui);
     }
 }
+
+#[cfg(test)]
+mod tests;

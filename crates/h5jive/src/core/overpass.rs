@@ -461,6 +461,7 @@ pub(crate) fn scan_overpasses(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use h5jive_data::TempWorkspace;
 
     #[test]
     fn longitude_wrap_and_area_bounds_are_handled() {
@@ -501,8 +502,7 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/satellite");
         let product_name = "gome2_band3_20130106_gome.nc";
         let product = root.join(product_name);
-        let temporary =
-            std::env::temp_dir().join(format!("h5jive_overpass_test_{}", std::process::id()));
+        let workspace = TempWorkspace::new("overpass-cache-test").unwrap();
         let source = DatasetSource {
             id: "test".into(),
             name: "Test".into(),
@@ -515,7 +515,7 @@ mod tests {
             tags: vec![],
             product_regex: "_gome[.]nc$".into(),
             path_fields: ProductFields::default(),
-            cache_path: temporary.join("index.json"),
+            cache_path: workspace.path().join("index.json"),
             overpass: OverpassDiscovery {
                 coordinate_group: "GEODATA".into(),
                 latitude: "latitude".into(),
@@ -560,6 +560,5 @@ mod tests {
             );
             assert!(scan.results[&product.relative_path].as_ref().unwrap()[0].hit);
         }
-        fs::remove_dir_all(temporary).unwrap();
     }
 }

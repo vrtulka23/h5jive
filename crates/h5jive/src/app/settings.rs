@@ -1348,14 +1348,8 @@ pub(super) struct RgbSettings {
     pub(super) enabled: bool,
     pub(super) presets: Vec<h5jive_data::RgbPreset>,
     pub(super) tolerance: f64,
-    pub(super) stretch: RgbStretchPreference,
-    pub(super) lower: f64,
-    pub(super) upper: f64,
+    pub(super) display: RgbDisplayPreference,
     pub(super) stretch_sample_values: usize,
-    pub(super) fixed_lower: f64,
-    pub(super) fixed_upper: f64,
-    pub(super) transfer: RgbTransfer,
-    pub(super) gamma: f64,
     pub(super) show_missing: bool,
 }
 
@@ -1368,15 +1362,7 @@ impl RgbSettings {
     }
 
     pub(super) fn rgb_display(&self) -> RgbDisplayPreference {
-        RgbDisplayPreference {
-            stretch: self.stretch,
-            lower_percentile: self.lower,
-            upper_percentile: self.upper,
-            fixed_lower: self.fixed_lower,
-            fixed_upper: self.fixed_upper,
-            transfer: self.transfer,
-            gamma: self.gamma,
-        }
+        self.display
     }
 }
 
@@ -1428,22 +1414,28 @@ fn read_rgb_settings(
         .expect("DIPL validates viewer.rgb.stretch");
     let transfer = RgbTransfer::from_key(&values.string("rgb.transfer")?)
         .expect("DIPL validates viewer.rgb.transfer");
+    let display = RgbDisplayPreference {
+        stretch,
+        lower_percentile: values.decimal("rgb.lower_percentile")?,
+        upper_percentile: values.decimal("rgb.upper_percentile")?,
+        fixed_lower: values.decimal("rgb.fixed_lower")?,
+        fixed_upper: values.decimal("rgb.fixed_upper")?,
+        transfer,
+        gamma: values.decimal("rgb.gamma")?,
+    };
+    display
+        .validate()
+        .map_err(|_| "Invalid RGB display settings")?;
     Ok(RgbSettings {
         enabled: values.boolean("rgb.enabled")?,
         presets: rgb_presets,
         tolerance: values.decimal("rgb.wavelength_tolerance")?,
-        stretch,
-        lower: values.decimal("rgb.lower_percentile")?,
-        upper: values.decimal("rgb.upper_percentile")?,
+        display,
         stretch_sample_values: bounded_count(
             values,
             "rgb.stretch_sample_values",
             compiled_limits::RESOURCE_LIMITS.slice_max_cells,
         )?,
-        fixed_lower: values.decimal("rgb.fixed_lower")?,
-        fixed_upper: values.decimal("rgb.fixed_upper")?,
-        transfer,
-        gamma: values.decimal("rgb.gamma")?,
         show_missing: values.boolean("rgb.show_missing")?,
     })
 }
@@ -2272,6 +2264,7 @@ mod settings_tests {
     };
     use crate::core::{RgbDisplayPreference, RgbStretchPreference, RgbTransfer};
     use dear_app::wgpu;
+    use h5jive_data::TempWorkspace;
     use scinumtools3::Project;
     use std::path::Path;
     use std::time::Duration;
@@ -2383,14 +2376,8 @@ mod settings_tests {
 
     #[test]
     fn earth_background_defaults_and_path_resolution_load_from_dipl() {
-        let root = std::env::temp_dir().join(format!(
-            "h5jive-earth-background-settings-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let workspace = TempWorkspace::new("earth-background-settings-test").unwrap();
+        let root = workspace.path();
         let home = root.join("home");
         std::fs::create_dir_all(&home).unwrap();
         let user_directory = root.join("user");
@@ -2444,19 +2431,12 @@ mod settings_tests {
             resolve_configured_file(&absolute.to_string_lossy(), Some(&home)),
             Some(super::canonical_path(&absolute))
         );
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn figure_export_directory_prefers_pictures_then_home() {
-        let root = std::env::temp_dir().join(format!(
-            "h5jive-export-directory-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let workspace = TempWorkspace::new("export-directory-test").unwrap();
+        let root = workspace.path();
         let home = root.join("home");
         let pictures = home.join("Pictures");
         std::fs::create_dir_all(&pictures).unwrap();
@@ -2473,8 +2453,6 @@ mod settings_tests {
             resolve_export_directory("figures/exports", Some(&home), Some(&pictures)),
             super::canonical_path(&home.join("figures/exports"))
         );
-
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -2504,15 +2482,9 @@ mod settings_tests {
 
     #[test]
     fn recent_files_cache_keeps_newest_unique_paths_up_to_the_limit() {
-        let root = std::env::temp_dir().join(format!(
-            "h5jive-recent-files-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let cache_path = recent_files_cache_path(&root);
+        let workspace = TempWorkspace::new("recent-files-test").unwrap();
+        let root = workspace.path();
+        let cache_path = recent_files_cache_path(root);
         let first = root.join("h5jive-recent-a.h5");
         let second = root.join("h5jive-recent-b.h5");
         let third = root.join("h5jive-recent-c.h5");
@@ -2540,7 +2512,6 @@ mod settings_tests {
                 super::canonical_path(&first),
             ]
         );
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -2578,14 +2549,23 @@ mod settings_tests {
     fn rgb_presets_are_loaded_from_the_dipl_collection() {
         let defaults = Settings::for_screenshot("").unwrap();
         assert!(!defaults.rgb.show_missing);
-        assert_eq!(defaults.rgb.stretch, RgbStretchPreference::Auto);
-        assert_eq!((defaults.rgb.lower, defaults.rgb.upper), (2.0, 98.0));
+        assert_eq!(defaults.rgb.display.stretch, RgbStretchPreference::Auto);
         assert_eq!(
-            (defaults.rgb.fixed_lower, defaults.rgb.fixed_upper),
+            (
+                defaults.rgb.display.lower_percentile,
+                defaults.rgb.display.upper_percentile
+            ),
+            (2.0, 98.0)
+        );
+        assert_eq!(
+            (
+                defaults.rgb.display.fixed_lower,
+                defaults.rgb.display.fixed_upper
+            ),
             (0.0, 1.0)
         );
-        assert_eq!(defaults.rgb.transfer, RgbTransfer::Srgb);
-        assert_eq!(defaults.rgb.gamma, 2.2);
+        assert_eq!(defaults.rgb.display.transfer, RgbTransfer::Srgb);
+        assert_eq!(defaults.rgb.display.gamma, 2.2);
         assert_eq!(defaults.rgb.stretch_sample_values, 65_536);
         let visible_fill = Settings::for_screenshot("viewer.rgb.show_missing = true\n").unwrap();
         assert!(visible_fill.rgb.show_missing);
@@ -2593,14 +2573,23 @@ mod settings_tests {
             "viewer.rgb.stretch = \"fixed\"\nviewer.rgb.lower_percentile = 1\nviewer.rgb.upper_percentile = 99\nviewer.rgb.stretch_sample_values = 1024\nviewer.rgb.fixed_lower = 0.05\nviewer.rgb.fixed_upper = 0.95\nviewer.rgb.transfer = \"gamma\"\nviewer.rgb.gamma = 1.0\n",
         )
         .unwrap();
-        assert_eq!(overridden.rgb.stretch, RgbStretchPreference::Fixed);
-        assert_eq!((overridden.rgb.lower, overridden.rgb.upper), (1.0, 99.0));
+        assert_eq!(overridden.rgb.display.stretch, RgbStretchPreference::Fixed);
         assert_eq!(
-            (overridden.rgb.fixed_lower, overridden.rgb.fixed_upper),
+            (
+                overridden.rgb.display.lower_percentile,
+                overridden.rgb.display.upper_percentile
+            ),
+            (1.0, 99.0)
+        );
+        assert_eq!(
+            (
+                overridden.rgb.display.fixed_lower,
+                overridden.rgb.display.fixed_upper
+            ),
             (0.05, 0.95)
         );
-        assert_eq!(overridden.rgb.transfer, RgbTransfer::Gamma);
-        assert_eq!(overridden.rgb.gamma, 1.0);
+        assert_eq!(overridden.rgb.display.transfer, RgbTransfer::Gamma);
+        assert_eq!(overridden.rgb.display.gamma, 1.0);
         assert_eq!(overridden.rgb.stretch_sample_values, 1024);
         assert!(Settings::for_screenshot("viewer.rgb.stretch_sample_values = 16").is_err());
         assert_eq!(
@@ -2719,14 +2708,8 @@ mod settings_tests {
 
     #[test]
     fn user_project_is_created_with_resource_and_override_examples() {
-        let root = std::env::temp_dir().join(format!(
-            "h5jive-user-dipfile-template-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let workspace = TempWorkspace::new("user-dipfile-template-test").unwrap();
+        let root = workspace.path();
         let runtime = root.join("runtime");
         let user = root.join("user");
         std::fs::create_dir_all(&runtime).unwrap();
@@ -2742,19 +2725,12 @@ mod settings_tests {
         assert!(user.join(".cache").is_dir());
         assert!(user.join("dataset/formats").is_dir());
         assert!(user.join("dataset/sources").is_dir());
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn renamed_override_paths_are_migrated() {
-        let root = std::env::temp_dir().join(format!(
-            "h5jive-renamed-override-migration-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let workspace = TempWorkspace::new("renamed-override-migration-test").unwrap();
+        let root = workspace.path();
         let runtime = root.join("runtime");
         let user = root.join("user");
         std::fs::create_dir_all(&runtime).unwrap();
@@ -2803,7 +2779,6 @@ mod settings_tests {
                 "dataset_sources[gome].enabled = false\n",
             )
         );
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -2851,7 +2826,7 @@ mod settings_tests {
             assert!(settings.rgb.show_missing);
             assert_eq!(settings.spectrum.width, 600.0);
             assert!((settings.spectrum.opacity - 0.8).abs() < 1e-6);
-            assert_eq!(settings.rgb.gamma, 1.4);
+            assert_eq!(settings.rgb.display.gamma, 1.4);
             let preset = settings
                 .rgb
                 .presets
@@ -3051,14 +3026,8 @@ mod settings_tests {
 
     #[test]
     fn first_install_seeds_all_bundled_source_switches_and_preserves_user_choices() {
-        let root = std::env::temp_dir().join(format!(
-            "h5jive-source-switches-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let workspace = TempWorkspace::new("source-switches-test").unwrap();
+        let root = workspace.path();
         let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime/DIPfile");
         let user = root.join("user");
         ensure_user_project(&runtime, &user).unwrap();
@@ -3100,19 +3069,12 @@ mod settings_tests {
             .as_bool()
             .unwrap());
         drop(project);
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn legacy_override_migrates_over_starter_but_preserves_user_edits() {
-        let root = std::env::temp_dir().join(format!(
-            "h5jive-user-override-migration-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let workspace = TempWorkspace::new("user-override-migration-test").unwrap();
+        let root = workspace.path();
         let runtime = root.join("runtime");
         let user = root.join("user");
         std::fs::create_dir_all(&runtime).unwrap();
@@ -3151,19 +3113,12 @@ mod settings_tests {
             std::fs::read_to_string(user.join("overrides.dip")).unwrap(),
             edited
         );
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn legacy_flat_install_moves_state_and_removes_old_runtime_files() {
-        let root = std::env::temp_dir().join(format!(
-            "h5jive-flat-layout-migration-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let workspace = TempWorkspace::new("flat-layout-migration-test").unwrap();
+        let root = workspace.path();
         let runtime = root.join("runtime");
         let user = root.join("user");
         std::fs::create_dir_all(runtime.join("schemas")).unwrap();
@@ -3184,19 +3139,12 @@ mod settings_tests {
         assert!(!root.join(".cache").exists());
         assert!(!root.join("DIPfile").exists());
         assert!(!root.join("viewer.dip").exists());
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn active_legacy_flat_project_keeps_its_override_file() {
-        let root = std::env::temp_dir().join(format!(
-            "h5jive-active-flat-settings-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let workspace = TempWorkspace::new("active-flat-settings-test").unwrap();
+        let root = workspace.path();
         let user = root.join("user");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(
@@ -3213,19 +3161,12 @@ mod settings_tests {
             "base = 7\n"
         );
         assert!(root.join("overrides.dip").is_file());
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn user_dipfile_registers_only_schema_aware_resources() {
-        let root = std::env::temp_dir().join(format!(
-            "h5jive-user-settings-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let workspace = TempWorkspace::new("user-settings-test").unwrap();
+        let root = workspace.path();
         let project_directory = root.join("project");
         let user_directory = root.join("user");
         std::fs::create_dir_all(&project_directory).unwrap();
@@ -3262,7 +3203,6 @@ mod settings_tests {
             5
         );
         assert!(project.node("stray").is_err());
-        std::fs::remove_dir_all(root).unwrap();
     }
 }
 
@@ -3303,6 +3243,7 @@ mod package_tests {
         write_globe_satellite_loop_override, write_profile_override,
         write_show_hidden_files_override, write_tutorial_tip_override,
     };
+    use h5jive_data::TempWorkspace;
 
     #[cfg(target_os = "macos")]
     #[test]
@@ -3323,14 +3264,8 @@ mod package_tests {
 
     #[test]
     fn tutorial_tip_choice_preserves_other_dipl_overrides() {
-        let path = std::env::temp_dir().join(format!(
-            "h5jive-tutorial-overrides-{}-{}.dip",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let workspace = TempWorkspace::new("tutorial-overrides-test").unwrap();
+        let path = workspace.path().join("overrides.dip");
         std::fs::write(&path, "# keep this\nviewer.appearance.profile = \"light\"\nviewer.application.tutorial_tips = true\n").unwrap();
         write_tutorial_tip_override(&path, false).unwrap();
         write_tutorial_tip_override(&path, true).unwrap();
@@ -3343,19 +3278,12 @@ mod package_tests {
                 .count(),
             1
         );
-        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
     fn hidden_file_choice_preserves_other_dipl_overrides() {
-        let path = std::env::temp_dir().join(format!(
-            "h5jive-hidden-file-overrides-{}-{}.dip",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let workspace = TempWorkspace::new("hidden-file-overrides-test").unwrap();
+        let path = workspace.path().join("overrides.dip");
         std::fs::write(
             &path,
             "# keep this\nviewer.appearance.profile = \"light\"\nviewer.application.show_hidden_files = false\n",
@@ -3372,19 +3300,12 @@ mod package_tests {
                 .count(),
             1
         );
-        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
     fn satellite_loop_choice_preserves_other_dipl_overrides() {
-        let path = std::env::temp_dir().join(format!(
-            "h5jive-satellite-loop-overrides-{}-{}.dip",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let workspace = TempWorkspace::new("satellite-loop-overrides-test").unwrap();
+        let path = workspace.path().join("overrides.dip");
         std::fs::write(
             &path,
             "# keep this\nviewer.appearance.profile = \"light\"\nviewer.views.globe.satellite_loop = false\n",
@@ -3400,19 +3321,12 @@ mod package_tests {
                 .count(),
             1
         );
-        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
     fn color_range_choice_persists_preferred_mode_and_quartile_span() {
-        let path = std::env::temp_dir().join(format!(
-            "h5jive-color-range-overrides-{}-{}.dip",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let workspace = TempWorkspace::new("color-range-overrides-test").unwrap();
+        let path = workspace.path().join("overrides.dip");
         std::fs::write(
             &path,
             "# keep this\nviewer.appearance.profile = \"dark\"\nviewer.views.slice_2d.range_mode = \"auto\"\n",
@@ -3483,19 +3397,12 @@ mod package_tests {
             1
         );
         assert!(result.contains("viewer.views.slice_2d.quartile_range = \"q1_q3\""));
-        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
     fn earth_background_selection_override_preserves_other_dipl_overrides() {
-        let path = std::env::temp_dir().join(format!(
-            "h5jive-earth-background-overrides-{}-{}.dip",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let workspace = TempWorkspace::new("earth-background-overrides-test").unwrap();
+        let path = workspace.path().join("overrides.dip");
         std::fs::write(
             &path,
             "# keep this\nviewer.appearance.profile = \"dark\"\nviewer.views.earth_background.path = \"/old/earth.tif\"\nviewer.views.earth_background.enabled = false\n",
@@ -3533,19 +3440,12 @@ mod package_tests {
             1
         );
         assert!(!result.contains("viewer.views.earth_background.enabled = true"));
-        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
     fn appearance_choice_preserves_other_dipl_overrides() {
-        let path = std::env::temp_dir().join(format!(
-            "h5jive-appearance-overrides-{}-{}.dip",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let workspace = TempWorkspace::new("appearance-overrides-test").unwrap();
+        let path = workspace.path().join("overrides.dip");
         std::fs::write(
             &path,
             "# keep this\nviewer.appearance.profile = \"dark\"\nviewer.application.tutorial_tips = false\n",
@@ -3566,19 +3466,12 @@ mod package_tests {
         );
         assert!(!result.contains("viewer.appearance.profile = \"light\""));
         assert!(!result.contains("viewer.appearance.profile = \"dark\""));
-        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
     fn data_color_choice_preserves_other_dipl_overrides() {
-        let path = std::env::temp_dir().join(format!(
-            "h5jive-data-color-overrides-{}-{}.dip",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let workspace = TempWorkspace::new("data-color-overrides-test").unwrap();
+        let path = workspace.path().join("overrides.dip");
         std::fs::write(
             &path,
             "# keep this\nviewer.appearance.profile = \"dark\"\nviewer.data_colors.profile = \"viridis_high_contrast\"\n",
@@ -3597,7 +3490,6 @@ mod package_tests {
         );
         assert!(!result.contains("viewer.data_colors.profile = \"viridis_high_contrast\""));
         assert!(!result.contains("viewer.data_colors.profile = \"plasma_high_contrast\""));
-        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
@@ -3721,14 +3613,8 @@ mod package_tests {
 
     #[test]
     fn packaged_defaults_update_without_replacing_user_overrides_or_cache() {
-        let root = std::env::temp_dir().join(format!(
-            "h5jive-package-settings-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let workspace = TempWorkspace::new("package-settings-test").unwrap();
+        let root = workspace.path();
         let source = root.join("source");
         let destination = root.join("user");
         std::fs::create_dir_all(source.join("runtime/schemas")).unwrap();
@@ -3774,6 +3660,5 @@ mod package_tests {
             std::fs::read_to_string(destination.join("user/dataset/sources/local.dip")).unwrap(),
             "local user source"
         );
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

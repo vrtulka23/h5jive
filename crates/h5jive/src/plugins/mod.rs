@@ -90,8 +90,40 @@ impl PluginLoadingTask {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PluginKind {
+    PathComparison,
+    ValueComparison,
+    DatasetManipulation,
+    SpatiotemporalSubset,
+    DiplDataPattern,
+}
+
+impl PluginKind {
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            Self::PathComparison => "path_comparison",
+            Self::ValueComparison => "value_comparison",
+            Self::DatasetManipulation => "dataset_manipulation",
+            Self::SpatiotemporalSubset => "spatiotemporal_subset",
+            Self::DiplDataPattern => "dipl_data_pattern",
+        }
+    }
+
+    fn from_key(value: &str) -> Option<Self> {
+        match value {
+            "path_comparison" => Some(Self::PathComparison),
+            "value_comparison" => Some(Self::ValueComparison),
+            "dataset_manipulation" => Some(Self::DatasetManipulation),
+            "spatiotemporal_subset" => Some(Self::SpatiotemporalSubset),
+            "dipl_data_pattern" => Some(Self::DiplDataPattern),
+            _ => None,
+        }
+    }
+}
+
 struct PluginDefinition {
-    key: &'static str,
+    kind: PluginKind,
     title: &'static str,
     description: &'static str,
     help: &'static str,
@@ -103,9 +135,12 @@ struct PluginDefinition {
 }
 
 pub(super) fn draw_help_details(key: &str, ui: &Ui, palette: &Palette) {
+    let Some(kind) = PluginKind::from_key(key) else {
+        return;
+    };
     if let Some(details) = PLUGINS
         .iter()
-        .find(|plugin| plugin.key == key)
+        .find(|plugin| plugin.kind == kind)
         .and_then(|plugin| plugin.help_details)
     {
         details(ui, palette);
@@ -154,7 +189,7 @@ fn draw_dipl_data_pattern(
 
 const PLUGINS: &[PluginDefinition] = &[
     PluginDefinition {
-        key: "path_comparison",
+        kind: PluginKind::PathComparison,
         title: "A/B path comparison",
         description: "Compare metadata paths in A and B, with optional on-demand dataset value checks.",
         help: "Compare matching paths and metadata in files A and B, then check or resolve selected differences on demand.",
@@ -164,7 +199,7 @@ const PLUGINS: &[PluginDefinition] = &[
         draw: draw_path_comparison,
     },
     PluginDefinition {
-        key: "value_comparison",
+        kind: PluginKind::ValueComparison,
         title: "Dataset value comparison",
         description: "Compare matching numeric arrays from A or B as a 2D difference or ratio.",
         help: "Compare two same-shaped numeric datasets as a 2D difference or ratio.",
@@ -174,7 +209,7 @@ const PLUGINS: &[PluginDefinition] = &[
         draw: value_comparison::draw,
     },
     PluginDefinition {
-        key: "dataset_manipulation",
+        kind: PluginKind::DatasetManipulation,
         title: "Dataset manipulation",
         description: "Create a new dataset from a slice or arithmetic on two datasets.",
         help: "Create a dataset from a slice or arithmetic and write it to a new path or file.",
@@ -184,7 +219,7 @@ const PLUGINS: &[PluginDefinition] = &[
         draw: draw_dataset_manipulation,
     },
     PluginDefinition {
-        key: "spatiotemporal_subset",
+        kind: PluginKind::SpatiotemporalSubset,
         title: "Spatiotemporal subset",
         description: "Preview product coverage and export geographic and time subsets to NetCDF-4.",
         help: "Select indexed products and export a geographic and time subset as NetCDF-4.",
@@ -194,7 +229,7 @@ const PLUGINS: &[PluginDefinition] = &[
         draw: draw_spatiotemporal_subset,
     },
     PluginDefinition {
-        key: "dipl_data_pattern",
+        kind: PluginKind::DiplDataPattern,
         title: "DIPL data pattern",
         description: "Export a strict DIPL data pattern or compare a selected file with one.",
         help: "Export HDF5 or NetCDF structure and selected metadata as a DIPL data pattern, then strictly compare another file with it.",
@@ -240,33 +275,37 @@ impl PluginLab {
         files: &[File],
         settings: &Settings,
     ) -> Result<(), String> {
+        let kind = PluginKind::from_key(&options.key)
+            .ok_or_else(|| format!("Screenshot plugin is unavailable: {}", options.key))?;
         self.selected = PLUGINS
             .iter()
             .filter(|plugin| (plugin.enabled)(settings))
-            .position(|plugin| plugin.key == options.key)
+            .position(|plugin| plugin.kind == kind)
             .ok_or_else(|| format!("Screenshot plugin is unavailable: {}", options.key))?;
-        match options.key.as_str() {
-            "path_comparison" if files.len() < 2 => {
+        match kind {
+            PluginKind::PathComparison if files.len() < 2 => {
                 return Err("Path comparison screenshot needs files A and B".into())
             }
-            "value_comparison" => self
+            PluginKind::ValueComparison => self
                 .value_comparison
                 .configure_snapshot(options, files, settings)?,
-            "dataset_manipulation" => self
+            PluginKind::DatasetManipulation => self
                 .dataset_manipulation
                 .configure_snapshot(options, files)?,
-            "spatiotemporal_subset" => self.spatiotemporal_subset.configure_snapshot(options),
-            "dipl_data_pattern" => self.dipl_data_pattern.configure(settings),
-            _ => {}
+            PluginKind::SpatiotemporalSubset => {
+                self.spatiotemporal_subset.configure_snapshot(options)
+            }
+            PluginKind::DiplDataPattern => self.dipl_data_pattern.configure(settings),
+            PluginKind::PathComparison => {}
         }
         Ok(())
     }
 
     pub(super) fn advance_snapshot(&mut self, options: &SnapshotOptions) -> Result<(), String> {
-        match options.key.as_str() {
-            "path_comparison" => self.comparison.expand_snapshot(options),
-            "dipl_data_pattern" => self.dipl_data_pattern.expand_snapshot(options),
-            "spatiotemporal_subset" => self
+        match PluginKind::from_key(&options.key) {
+            Some(PluginKind::PathComparison) => self.comparison.expand_snapshot(options),
+            Some(PluginKind::DiplDataPattern) => self.dipl_data_pattern.expand_snapshot(options),
+            Some(PluginKind::SpatiotemporalSubset) => self
                 .spatiotemporal_subset
                 .select_snapshot_variables(options),
             _ => Ok(()),
@@ -277,13 +316,15 @@ impl PluginLab {
         if !self.active_tasks().is_empty() {
             return false;
         }
-        match options.key.as_str() {
-            "path_comparison" => self.comparison.snapshot_ready(options),
-            "value_comparison" => self.value_comparison.snapshot_ready(),
-            "dataset_manipulation" => true,
-            "dipl_data_pattern" => self.dipl_data_pattern.snapshot_ready(options),
-            "spatiotemporal_subset" => self.spatiotemporal_subset.snapshot_ready(options),
-            _ => false,
+        match PluginKind::from_key(&options.key) {
+            Some(PluginKind::PathComparison) => self.comparison.snapshot_ready(options),
+            Some(PluginKind::ValueComparison) => self.value_comparison.snapshot_ready(),
+            Some(PluginKind::DatasetManipulation) => true,
+            Some(PluginKind::DiplDataPattern) => self.dipl_data_pattern.snapshot_ready(options),
+            Some(PluginKind::SpatiotemporalSubset) => {
+                self.spatiotemporal_subset.snapshot_ready(options)
+            }
+            None => false,
         }
     }
 
@@ -319,7 +360,7 @@ impl PluginLab {
             )
     }
     pub fn help_plugin_key(&self, settings: &Settings) -> Option<&'static str> {
-        self.help_plugin(settings).map(|plugin| plugin.key)
+        self.help_plugin(settings).map(|plugin| plugin.kind.key())
     }
     pub(super) fn value_comparison_export_snapshot(
         &self,
@@ -332,7 +373,9 @@ impl PluginLab {
     }
     #[cfg(test)]
     pub(in crate::app) fn select_plugin_for_test(&mut self, key: &str) {
-        if let Some(index) = PLUGINS.iter().position(|plugin| plugin.key == key) {
+        if let Some(index) = PluginKind::from_key(key)
+            .and_then(|kind| PLUGINS.iter().position(|plugin| plugin.kind == kind))
+        {
             self.selected = index;
         }
     }
@@ -446,7 +489,7 @@ impl PluginLab {
             .build(ui, || {
                 for (position, (_, plugin)) in available.iter().enumerate() {
                     let clicked = ui.invisible_button(
-                        format!("##plugin_{}", plugin.key),
+                        format!("##plugin_{}", plugin.kind.key()),
                         [
                             ui.content_region_avail()[0],
                             compiled_settings::PLUGIN_LAYOUT.button_height,

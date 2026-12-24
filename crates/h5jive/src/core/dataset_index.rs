@@ -563,23 +563,11 @@ pub(crate) fn scan_source(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use h5jive_data::TempWorkspace;
     use scinumtools3::Project;
     use std::path::Path;
 
     const ALL_FIELDS: &str = "^(?P<year>[0-9]{4})(?P<month>[0-9]{2})(?P<day>[0-9]{2})T(?P<hour>[0-9]{2})(?P<minute>[0-9]{2})(?P<second>[0-9]{2})_(?P<orbit>[0-9]+)_(?P<index>[0-9]+)[.]nc$";
-
-    fn temporary_root(label: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!(
-            "h5jive-{label}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::create_dir_all(&root).unwrap();
-        root
-    }
 
     fn fixture_source(root: &Path, regex: &str, fields: &str) -> DatasetSource {
         DatasetSource {
@@ -599,39 +587,50 @@ mod tests {
         }
     }
 
-    fn sources_with_override(text: &str) -> Result<Vec<DatasetSource>, Box<dyn std::error::Error>> {
+    fn sources_with_override(
+        user: &Path,
+        text: &str,
+    ) -> Result<Vec<DatasetSource>, Box<dyn std::error::Error>> {
         let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime");
-        let user = temporary_root("path-field-settings");
         fs::write(
             user.join("DIPfile"),
             "overrides[]\n  file = \"overrides.dip\"\n",
         )?;
         fs::write(user.join("overrides.dip"), text)?;
-        let result = (|| {
-            let mut project = Project::new()?;
-            project.add_project(runtime.join("DIPfile"))?;
-            project.add_project(user.join("DIPfile"))?;
-            project.parse()?;
-            read_dataset_sources(&project, &runtime, &user)
-        })();
-        fs::remove_dir_all(user).unwrap();
-        result
+        let mut project = Project::new()?;
+        project.add_project(runtime.join("DIPfile"))?;
+        project.add_project(user.join("DIPfile"))?;
+        project.parse()?;
+        read_dataset_sources(&project, &runtime, user)
     }
 
     #[test]
     fn dataset_tags_are_typed_arrays_and_preserve_commas_inside_items() {
-        let sources =
-            sources_with_override("dataset_sources[gome].tags = [\" Ocean,Color \", \" UVN \"]\n")
-                .unwrap();
+        let workspace = TempWorkspace::new("dataset-index-tags").unwrap();
+        let sources = sources_with_override(
+            workspace.path(),
+            "dataset_sources[gome].tags = [\" Ocean,Color \", \" UVN \"]\n",
+        )
+        .unwrap();
         let source = sources.iter().find(|source| source.id == "gome").unwrap();
         assert_eq!(source.tags, ["ocean,color", "uvn"]);
-        assert!(sources_with_override("dataset_sources[gome].tags = \"uvn,local\"\n").is_err());
-        assert!(sources_with_override("dataset_sources[gome].tags = [[\"nested\"]]\n").is_err());
+        assert!(sources_with_override(
+            workspace.path(),
+            "dataset_sources[gome].tags = \"uvn,local\"\n"
+        )
+        .is_err());
+        assert!(sources_with_override(
+            workspace.path(),
+            "dataset_sources[gome].tags = [[\"nested\"]]\n"
+        )
+        .is_err());
     }
 
     #[test]
     fn dipl_concatenated_regex_keeps_captures_and_validates_field_declarations() {
+        let workspace = TempWorkspace::new("dataset-index-regex").unwrap();
         let sources = sources_with_override(
+            workspace.path(),
             r#"
 dataset_sources[gome].product_regex = (
   "^"
@@ -652,15 +651,23 @@ dataset_sources[gome].path_fields = "date,time,index"
         assert_eq!(source.path_fields.time, Some(TimePrecision::Second));
         assert!(source.path_fields.index && !source.path_fields.orbit);
 
-        let missing =
-            sources_with_override("dataset_sources[gome].path_fields = \"index\"\n").unwrap_err();
+        let missing = sources_with_override(
+            workspace.path(),
+            "dataset_sources[gome].path_fields = \"index\"\n",
+        )
+        .unwrap_err();
         assert!(
             missing.to_string().contains("no named index capture"),
             "{missing}"
         );
-        assert!(sources_with_override("dataset_sources[gome].path_fields = \"banana\"\n").is_err());
+        assert!(sources_with_override(
+            workspace.path(),
+            "dataset_sources[gome].path_fields = \"banana\"\n"
+        )
+        .is_err());
 
         let literal = sources_with_override(
+            workspace.path(),
             r##"
 dataset_sources[gome].product_regex = (
   "^frame "
@@ -723,7 +730,8 @@ dataset_sources[gome].path_fields = "index"
 
     #[test]
     fn scan_and_cache_preserve_independent_date_time_orbit_and_index() {
-        let root = temporary_root("product-fields");
+        let workspace = TempWorkspace::new("dataset-index-product-fields").unwrap();
+        let root = workspace.path();
         for (regex, name, date, time, orbit, index) in [
             ("^(?P<year>[0-9]{4})[.]nc$", "2026.nc", "2026", "", "", ""),
             ("^(?P<orbit>[0-9]+)[.]nc$", "00042.nc", "—", "", "00042", ""),
@@ -746,7 +754,7 @@ dataset_sources[gome].path_fields = "index"
             ),
         ] {
             fs::write(root.join(name), b"path metadata needs no file open").unwrap();
-            let source = fixture_source(&root, regex, "auto");
+            let source = fixture_source(root, regex, "auto");
             let products = scan_source(&source, &|| false, &|_| {}).unwrap();
             assert_eq!(products.len(), 1);
             assert_eq!(products[0].date_label(), date);
@@ -759,17 +767,17 @@ dataset_sources[gome].path_fields = "index"
             assert_eq!(cached[0].time, time);
             fs::remove_file(root.join(name)).unwrap();
         }
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn scan_progress_reports_visited_files_and_found_products() {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
-        let root = temporary_root("scan-progress");
+        let workspace = TempWorkspace::new("dataset-index-scan-progress").unwrap();
+        let root = workspace.path();
         fs::write(root.join("2026.nc"), b"product").unwrap();
         fs::write(root.join("notes.txt"), b"not a product").unwrap();
-        let source = fixture_source(&root, "^(?P<year>[0-9]{4})[.]nc$", "auto");
+        let source = fixture_source(root, "^(?P<year>[0-9]{4})[.]nc$", "auto");
         let latest_found = AtomicUsize::new(0);
         let latest_visited = AtomicUsize::new(0);
         let products = scan_source(&source, &|| false, &|progress| {
@@ -780,7 +788,6 @@ dataset_sources[gome].path_fields = "index"
         assert_eq!(products.len(), 1);
         assert_eq!(latest_found.load(Ordering::Relaxed), 1);
         assert_eq!(latest_visited.load(Ordering::Relaxed), 2);
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -918,8 +925,8 @@ dataset_sources[gome].path_fields = "index"
 
     #[test]
     fn legacy_date_orbit_caches_remain_valid_but_new_fields_require_refresh() {
-        let root = temporary_root("legacy-index-fields");
-        let mut source = fixture_source(&root, ALL_FIELDS, "date,orbit");
+        let workspace = TempWorkspace::new("dataset-index-legacy-fields").unwrap();
+        let mut source = fixture_source(workspace.path(), ALL_FIELDS, "date,orbit");
         let product = Product {
             year: "2026".into(),
             orbit: "42".into(),
@@ -948,14 +955,13 @@ dataset_sources[gome].path_fields = "index"
         assert!(read_cache(&source).is_none());
         write_cache(&source, &[product]).unwrap();
         assert_eq!(read_cache(&source).unwrap()[0].time, "08:30:15");
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn metadata_fallback_reads_time_from_coverage_start() {
         use std::str::FromStr;
-        let root = temporary_root("metadata-time");
-        let path = root.join("product.h5");
+        let workspace = TempWorkspace::new("dataset-index-metadata-time").unwrap();
+        let path = workspace.path().join("product.h5");
         let file = hdf5_metno::File::create(&path).unwrap();
         let start = hdf5_metno::types::VarLenUnicode::from_str("2026-11-30T08:30:15Z").unwrap();
         file.new_attr::<hdf5_metno::types::VarLenUnicode>()
@@ -966,28 +972,20 @@ dataset_sources[gome].path_fields = "index"
         drop(file);
         let fields = read_product_metadata(&path).unwrap();
         assert_eq!(fields, ["2026", "11", "30", "", "08:30:15"]);
-        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn disabled_sources_are_omitted() {
         let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime");
-        let root = std::env::temp_dir().join(format!(
-            "h5jive-disabled-source-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let user = root.join("user");
-        std::fs::create_dir_all(&user).unwrap();
-        std::fs::write(
+        let workspace = TempWorkspace::new("dataset-index-disabled-source").unwrap();
+        let user = workspace.path().join("user");
+        fs::create_dir_all(&user).unwrap();
+        fs::write(
             user.join("DIPfile"),
             "overrides[]\n  file = \"overrides.dip\"\n",
         )
         .unwrap();
-        std::fs::write(
+        fs::write(
             user.join("overrides.dip"),
             "dataset_sources[gome].enabled = false\n",
         )
@@ -1001,6 +999,5 @@ dataset_sources[gome].path_fields = "index"
 
         assert!(sources.iter().any(|source| source.id == "s5p"));
         assert!(!sources.iter().any(|source| source.id == "gome"));
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

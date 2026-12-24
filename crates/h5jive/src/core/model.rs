@@ -81,7 +81,62 @@ pub(crate) struct RgbDisplayPreference {
     pub(crate) gamma: f64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RgbDisplayValidationError {
+    Percentiles,
+    FixedRange,
+    Gamma,
+}
+
+fn validate_rgb_values(
+    lower_percentile: f64,
+    upper_percentile: f64,
+    fixed_lower: f64,
+    fixed_upper: f64,
+    gamma: f64,
+) -> Result<(), RgbDisplayValidationError> {
+    if !lower_percentile.is_finite()
+        || !upper_percentile.is_finite()
+        || lower_percentile < 0.0
+        || upper_percentile > 100.0
+        || lower_percentile >= upper_percentile
+    {
+        return Err(RgbDisplayValidationError::Percentiles);
+    }
+    if !fixed_lower.is_finite() || !fixed_upper.is_finite() || fixed_lower >= fixed_upper {
+        return Err(RgbDisplayValidationError::FixedRange);
+    }
+    if !gamma.is_finite() || !(0.1..=5.0).contains(&gamma) {
+        return Err(RgbDisplayValidationError::Gamma);
+    }
+    Ok(())
+}
+
+impl Default for RgbDisplayPreference {
+    fn default() -> Self {
+        Self {
+            stretch: RgbStretchPreference::Auto,
+            lower_percentile: 2.0,
+            upper_percentile: 98.0,
+            fixed_lower: 0.0,
+            fixed_upper: 1.0,
+            transfer: RgbTransfer::Srgb,
+            gamma: 2.2,
+        }
+    }
+}
+
 impl RgbDisplayPreference {
+    pub(crate) fn validate(self) -> Result<(), RgbDisplayValidationError> {
+        validate_rgb_values(
+            self.lower_percentile,
+            self.upper_percentile,
+            self.fixed_lower,
+            self.fixed_upper,
+            self.gamma,
+        )
+    }
+
     pub(crate) fn resolve(self, reflectance: bool) -> RgbDisplay {
         let stretch = match self.stretch {
             RgbStretchPreference::Auto if reflectance => RgbStretch::Fixed,
@@ -125,6 +180,18 @@ pub(crate) struct RgbDisplay {
     pub(crate) fixed_upper: f64,
     pub(crate) transfer: RgbTransfer,
     pub(crate) gamma: f64,
+}
+
+impl RgbDisplay {
+    pub(crate) fn validate(self) -> Result<(), RgbDisplayValidationError> {
+        validate_rgb_values(
+            self.lower_percentile,
+            self.upper_percentile,
+            self.fixed_lower,
+            self.fixed_upper,
+            self.gamma,
+        )
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

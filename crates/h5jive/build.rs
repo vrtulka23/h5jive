@@ -46,6 +46,80 @@ fn format_dip_settings() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+fn quoted_assignment(line: &str, key: &str) -> Option<String> {
+    let rest = line.strip_prefix(key)?.trim_start();
+    let rest = rest.strip_prefix('=')?.trim();
+    let value = rest.strip_prefix('"')?;
+    let (value, _) = value.rsplit_once('"')?;
+    Some(value.to_owned())
+}
+
+fn recipe_schema_entries(
+    dipfile: &Path,
+) -> Result<Vec<(String, String)>, Box<dyn std::error::Error>> {
+    let source = fs::read_to_string(dipfile)?;
+    let mut entries = Vec::new();
+    let mut current_name = None;
+    let mut in_schemas = false;
+    for line in source.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('?') || line.starts_with('!') {
+            continue;
+        }
+        if line == "schemas[]" {
+            in_schemas = true;
+            current_name = None;
+            continue;
+        }
+        if line.ends_with("[]") {
+            in_schemas = false;
+            current_name = None;
+            continue;
+        }
+        if !in_schemas {
+            continue;
+        }
+        if let Some(name) = quoted_assignment(line, "name") {
+            current_name = Some(name);
+        } else if let Some(file) = quoted_assignment(line, "file") {
+            let name = current_name.take().ok_or_else(|| {
+                format!("Recipe schema entry in {} has no name", dipfile.display())
+            })?;
+            entries.push((name, file));
+        }
+    }
+    if entries.is_empty() {
+        return Err(format!("No recipe schemas declared in {}", dipfile.display()).into());
+    }
+    Ok(entries)
+}
+
+fn generate_recipe_schemas() -> Result<(), Box<dyn std::error::Error>> {
+    let recipes = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/recipes");
+    let dipfile = recipes.join("DIPfile");
+    println!("cargo:rerun-if-changed={}", dipfile.display());
+    let entries = recipe_schema_entries(&dipfile)?;
+    let mut generated = format!(
+        "const RECIPE_SCHEMAS: [(&str, &str); {}] = [\n",
+        entries.len()
+    );
+    for (name, file) in entries {
+        let schema = recipes.join(&file);
+        if !schema.is_file() {
+            return Err(format!("Recipe schema file does not exist: {}", schema.display()).into());
+        }
+        println!("cargo:rerun-if-changed={}", schema.display());
+        generated.push_str(&format!(
+            "    (\n        {name:?},\n        include_str!(concat!(\n            env!(\"CARGO_MANIFEST_DIR\"),\n            \"/../../settings/recipes/{file}\"\n        )),\n    ),\n"
+        ));
+    }
+    generated.push_str("];\n");
+    fs::write(
+        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("compiled_recipe_schemas.rs"),
+        generated,
+    )?;
+    Ok(())
+}
+
 #[cfg(unix)]
 fn generate_settings_report() {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../generate-settings-report.sh");
@@ -131,6 +205,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     bundle_runtime_icon()?;
     embed_windows_icon()?;
     format_dip_settings()?;
+    generate_recipe_schemas()?;
     generate_settings_report();
     Config::new("../../settings/build/DIPfile")
         .rust_struct("crate::app::plugins::PluginLayout")

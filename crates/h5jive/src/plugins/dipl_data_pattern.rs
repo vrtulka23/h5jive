@@ -3,6 +3,7 @@ use crate::platform::directories::user_home_directory;
 use h5jive_data::{
     canonical_path, display_path, DataPatternAttribute, DataPatternDimension, DataPatternFlags,
     DataPatternGroup, DataPatternOptions, DataPatternType, DataPatternValue, DiplDataPattern,
+    PublishPolicy, StagedOutput,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -1058,9 +1059,18 @@ fn draw_controls_panel(ui: &Ui, state: &mut State, context: &mut PluginContext<'
                         }
                         let output =
                             super::common::resolve_output_path(&output, user_home_directory());
-                        std::fs::write(&output, source).map_err(|error| {
+                        let staged =
+                            StagedOutput::new(&output, "data-pattern", "dip").map_err(|error| {
+                                format!("Could not stage {}: {error}", display_path(&output))
+                            })?;
+                        staged.write_bytes(source.as_bytes()).map_err(|error| {
                             format!("Could not write {}: {error}", display_path(&output))
                         })?;
+                        staged
+                            .publish(&output, PublishPolicy::Replace)
+                            .map_err(|error| {
+                                format!("Could not publish {}: {error}", display_path(&output))
+                            })?;
                         Ok(format!(
                             "Saved DIPL data pattern to {}",
                             display_path(&output)

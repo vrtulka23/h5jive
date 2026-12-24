@@ -104,7 +104,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), PlotError> {
     let cancelled = || Instant::now() >= deadline;
     let recipe_dir = recipe_path.parent().unwrap_or_else(|| Path::new("."));
     let plan = recipe
-        .build_plan(recipe_dir, &cancelled)
+        .build_plan_with_settings(recipe_dir, settings, &cancelled)
         .map_err(|error| finish_error(error, &cancelled, timeout))?;
     for line in summary_lines(
         &recipe,
@@ -314,9 +314,9 @@ fn recipe_view_text(recipe: &FigureRecipe) -> Option<String> {
             let spec = &recipe.rgb;
             format!(
                 "stretch {}, transfer {}, gamma {:.2}, bounds {:?}, grid {:?}",
-                spec.stretch.key(),
-                spec.transfer.key(),
-                spec.gamma,
+                spec.display.stretch.key(),
+                spec.display.transfer.key(),
+                spec.display.gamma,
                 spec.bounds,
                 spec.grid
             )

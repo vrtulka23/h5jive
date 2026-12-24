@@ -17,6 +17,7 @@ use hdf5_metno_sys::{
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
+    io::Write,
     ops::Deref,
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard},
@@ -628,6 +629,80 @@ pub fn dataset_path_parts(path: &str) -> Result<(&str, &str)> {
     Ok((if parent.is_empty() { "/" } else { parent }, name))
 }
 
+/// How a staged output becomes visible at its destination.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PublishPolicy {
+    /// Fail if a file appeared at the destination after staging began.
+    CreateNew,
+    /// Replace an existing destination only after staging succeeds.
+    Replace,
+}
+
+/// A temporary sibling of an output file, removed unless published.
+pub struct StagedOutput {
+    path: PathBuf,
+}
+
+impl StagedOutput {
+    pub fn new(destination: &Path, purpose: &str, extension: &str) -> Result<Self> {
+        let parent = destination
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        if !parent.is_dir() {
+            return Err(error("Output directory does not exist"));
+        }
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(error)?
+            .as_nanos();
+        let path = parent.join(format!(
+            ".h5jive-{purpose}-{}-{stamp}.{extension}",
+            std::process::id()
+        ));
+        Ok(Self { path })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Write bytes to the staged sibling and flush them before publication.
+    pub fn write_bytes(&self, bytes: &[u8]) -> Result<()> {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&self.path)
+            .map_err(error)?;
+        file.write_all(bytes).map_err(error)?;
+        file.sync_all().map_err(error)
+    }
+
+    /// Publish without replacing a file that appeared after staging began.
+    pub fn publish_new(&self, destination: &Path) -> Result<()> {
+        std::fs::hard_link(&self.path, destination).map_err(error)
+    }
+
+    /// Publish by replacing the destination after staging succeeded.
+    pub fn publish_replace(&self, destination: &Path) -> Result<()> {
+        std::fs::rename(&self.path, destination).map_err(error)
+    }
+
+    /// Publish using the caller's overwrite policy.
+    pub fn publish(&self, destination: &Path, policy: PublishPolicy) -> Result<()> {
+        match policy {
+            PublishPolicy::CreateNew => self.publish_new(destination),
+            PublishPolicy::Replace => self.publish_replace(destination),
+        }
+    }
+}
+
+impl Drop for StagedOutput {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
 #[cfg(test)]
 mod copy_tests {
     use super::*;
@@ -660,45 +735,64 @@ mod copy_tests {
             );
         }
     }
-}
 
-/// A temporary sibling of an output file, removed unless published.
-pub struct StagedOutput {
-    path: PathBuf,
-}
-
-impl StagedOutput {
-    pub fn new(destination: &Path, purpose: &str, extension: &str) -> Result<Self> {
-        let parent = destination
-            .parent()
-            .filter(|path| !path.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        if !parent.is_dir() {
-            return Err(error("Output directory does not exist"));
-        }
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(error)?
-            .as_nanos();
-        let path = parent.join(format!(
-            ".h5jive-{purpose}-{}-{stamp}.{extension}",
-            std::process::id()
-        ));
-        Ok(Self { path })
+    fn names(directory: &Path) -> Vec<String> {
+        let mut names = std::fs::read_dir(directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        names.sort();
+        names
     }
 
-    pub fn path(&self) -> &Path {
-        &self.path
+    #[test]
+    fn staged_output_publishes_new_files_and_refuses_overwrite() {
+        let workspace = crate::TempWorkspace::new("staged-output-new-test").unwrap();
+        let destination = workspace.path().join("output.bin");
+
+        let first = StagedOutput::new(&destination, "output", "bin").unwrap();
+        first.write_bytes(b"first").unwrap();
+        first
+            .publish(&destination, PublishPolicy::CreateNew)
+            .unwrap();
+        drop(first);
+        assert_eq!(std::fs::read(&destination).unwrap(), b"first");
+
+        let second = StagedOutput::new(&destination, "output", "bin").unwrap();
+        second.write_bytes(b"second").unwrap();
+        assert!(second
+            .publish(&destination, PublishPolicy::CreateNew)
+            .is_err());
+        drop(second);
+
+        assert_eq!(std::fs::read(&destination).unwrap(), b"first");
+        assert_eq!(names(workspace.path()), vec!["output.bin"]);
     }
 
-    /// Publish without replacing a file that appeared after staging began.
-    pub fn publish_new(&self, destination: &Path) -> Result<()> {
-        std::fs::hard_link(&self.path, destination).map_err(error)
-    }
-}
+    #[test]
+    fn staged_output_replaces_only_after_the_staged_file_is_ready() {
+        let workspace = crate::TempWorkspace::new("staged-output-replace-test").unwrap();
+        let destination = workspace.path().join("output.bin");
 
-impl Drop for StagedOutput {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
+        let initial = StagedOutput::new(&destination, "output", "bin").unwrap();
+        initial.write_bytes(b"old").unwrap();
+        initial
+            .publish(&destination, PublishPolicy::CreateNew)
+            .unwrap();
+        drop(initial);
+
+        let replacement = StagedOutput::new(&destination, "output", "bin").unwrap();
+        replacement.write_bytes(b"new").unwrap();
+        drop(replacement);
+        assert_eq!(std::fs::read(&destination).unwrap(), b"old");
+
+        let replacement = StagedOutput::new(&destination, "output", "bin").unwrap();
+        replacement.write_bytes(b"new").unwrap();
+        replacement
+            .publish(&destination, PublishPolicy::Replace)
+            .unwrap();
+
+        assert_eq!(std::fs::read(&destination).unwrap(), b"new");
+        assert_eq!(names(workspace.path()), vec!["output.bin"]);
     }
 }

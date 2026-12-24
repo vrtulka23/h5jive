@@ -206,12 +206,12 @@ fn prune_cache(directory: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use h5jive_data::TempWorkspace;
 
     #[test]
     fn plane_cache_preserves_explicit_validity_for_fill_collisions() {
-        let directory =
-            std::env::temp_dir().join(format!("h5jive-map-cache-validity-{}", std::process::id()));
-        fs::create_dir_all(&directory).unwrap();
+        let workspace = TempWorkspace::new("map-cache-validity-test").unwrap();
+        let directory = workspace.path().to_path_buf();
         let source = directory.join("source.nc");
         fs::write(&source, b"source").unwrap();
         let key = MapPlaneCacheKey {
@@ -243,14 +243,12 @@ mod tests {
         bytes[..8].copy_from_slice(b"H5JMAP02");
         fs::write(&path, bytes).unwrap();
         assert!(load_map_plane_at(&directory, &key).is_none());
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn plane_cache_round_trips_and_invalidates_changed_source() {
-        let directory =
-            std::env::temp_dir().join(format!("h5jive-map-cache-{}", std::process::id()));
-        fs::create_dir_all(&directory).unwrap();
+        let workspace = TempWorkspace::new("map-cache-roundtrip-test").unwrap();
+        let directory = workspace.path().to_path_buf();
         let source = directory.join("source.nc");
         fs::write(&source, b"source").unwrap();
         let key = MapPlaneCacheKey {
@@ -275,14 +273,12 @@ mod tests {
         assert_eq!(loaded.data[0], 1.0);
         fs::write(&source, b"source changed").unwrap();
         assert!(load_map_plane_at(&directory, &key).is_none());
-        fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn plane_cache_separates_stored_and_physical_planes() {
-        let directory =
-            std::env::temp_dir().join(format!("h5jive-map-cache-encoding-{}", std::process::id()));
-        fs::create_dir_all(&directory).unwrap();
+        let workspace = TempWorkspace::new("map-cache-encoding-test").unwrap();
+        let directory = workspace.path().to_path_buf();
         let source = directory.join("source.nc");
         fs::write(&source, b"source").unwrap();
         let mut key = MapPlaneCacheKey {
@@ -319,6 +315,5 @@ mod tests {
             load_map_plane_at(&directory, &key).unwrap().data,
             vec![831.0]
         );
-        fs::remove_dir_all(directory).unwrap();
     }
 }

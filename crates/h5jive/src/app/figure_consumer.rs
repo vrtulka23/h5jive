@@ -3384,9 +3384,9 @@ mod tests {
     fn rgb_offscreen_matches_settled_gui_pixel_aspect_and_zoom() {
         let fixture = ConsumerFixture::new();
         let mut settings = Settings::for_screenshot("").unwrap();
-        settings.rgb.stretch = fixture.rgb_request().rgb.display.stretch;
-        settings.rgb.fixed_lower = 0.0;
-        settings.rgb.fixed_upper = 1.0;
+        settings.rgb.display.stretch = fixture.rgb_request().rgb.display.stretch;
+        settings.rgb.display.fixed_lower = 0.0;
+        settings.rgb.display.fixed_upper = 1.0;
         if !graphics_available(&settings) {
             return;
         }

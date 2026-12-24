@@ -165,18 +165,9 @@ pub(crate) fn load_rgb_samples(
 }
 
 pub(crate) fn validate_rgb_display(display: RgbDisplay) -> Result<(), String> {
-    let percentiles_valid = (0.0..=100.0).contains(&display.lower_percentile)
-        && (0.0..=100.0).contains(&display.upper_percentile)
-        && display.lower_percentile < display.upper_percentile;
-    let fixed_valid = display.fixed_lower.is_finite()
-        && display.fixed_upper.is_finite()
-        && display.fixed_lower < display.fixed_upper;
-    let gamma_valid = display.gamma.is_finite() && (0.1..=5.0).contains(&display.gamma);
-    if percentiles_valid && fixed_valid && gamma_valid {
-        Ok(())
-    } else {
-        Err("Invalid RGB display settings".into())
-    }
+    display
+        .validate()
+        .map_err(|_| "Invalid RGB display settings".into())
 }
 
 pub(crate) fn rgb_channel_limits(
@@ -310,13 +301,12 @@ pub(crate) fn rgb_stretch_limits(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use h5jive_data::{nearest_spectral_band, DerivedRecipe, DerivedSemantics};
+    use h5jive_data::{nearest_spectral_band, DerivedRecipe, DerivedSemantics, TempWorkspace};
 
     #[test]
     fn derived_rgb_map_preserves_channels_collocation_and_cancellation() {
-        let dir =
-            std::env::temp_dir().join(format!("h5jive-derived-rgb-map-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let workspace = TempWorkspace::new("derived-rgb-map-test").unwrap();
+        let dir = workspace.path();
         let path = dir.join("colors.bsq");
         std::fs::write(
             dir.join("colors.hdr"),
@@ -365,14 +355,12 @@ mod tests {
         assert_eq!(samples.values[3], [-999.0; 3]);
         assert!(load_map_data_with_cancel(&file, &request, &|| true).is_err());
         drop(file);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn derived_rgb_map_aggregates_across_chunk_boundaries() {
-        let dir =
-            std::env::temp_dir().join(format!("h5jive-derived-rgb-chunks-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let workspace = TempWorkspace::new("derived-rgb-chunks-test").unwrap();
+        let dir = workspace.path();
         let path = dir.join("chunks.bsq");
         std::fs::write(
             dir.join("chunks.hdr"),
@@ -418,7 +406,6 @@ mod tests {
         );
         assert_eq!(samples.missing, [false; 4]);
         drop(file);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -432,8 +419,8 @@ mod tests {
 
     #[test]
     fn rgb_samples_are_collocated_bounded_and_cancellable() {
-        let dir = std::env::temp_dir().join(format!("h5jive-rgb-samples-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let workspace = TempWorkspace::new("rgb-samples-test").unwrap();
+        let dir = workspace.path();
         let path = dir.join("rgb.bsq");
         std::fs::write(dir.join("rgb.hdr"),"ENVI\nsamples = 3\nlines = 2\nbands = 3\ndata type = 2\nbyte order = 0\ndata ignore value = -999\n").unwrap();
         std::fs::write(
@@ -461,7 +448,6 @@ mod tests {
             load_rgb_samples(&file, &recipe.path(), [0, 2, 0, 3], [1, 2], 2, &|| true).is_err()
         );
         drop(file);
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -519,9 +505,8 @@ mod tests {
             RgbStretch::PerChannelPercentile
         );
 
-        let directory =
-            std::env::temp_dir().join(format!("h5jive-rgb-reflectance-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).unwrap();
+        let workspace = TempWorkspace::new("rgb-reflectance-test").unwrap();
+        let directory = workspace.path();
         let path = directory.join("reflectance.h5");
         {
             let file = hdf5_metno::File::create(&path).unwrap();
@@ -565,14 +550,12 @@ mod tests {
         let display = resolve_rgb_display(&file, &radiance.path(), shared);
         assert_eq!(display.stretch, RgbStretch::SharedPercentile);
         drop(file);
-        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn rgb_stretch_limits_sample_the_whole_dataset_and_reuse_the_cache() {
-        let directory =
-            std::env::temp_dir().join(format!("h5jive-rgb-stretch-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).unwrap();
+        let workspace = TempWorkspace::new("rgb-stretch-test").unwrap();
+        let directory = workspace.path();
         let path = directory.join("stretch.h5");
         {
             let file = hdf5_metno::File::create(&path).unwrap();
@@ -648,7 +631,6 @@ mod tests {
         .is_err());
         drop(second_file);
         drop(file);
-        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

@@ -1012,6 +1012,7 @@ impl DatasetBrowser {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use h5jive_data::TempWorkspace;
     use std::fs;
 
     fn fields_for_mask(mask: usize) -> ProductFields {
@@ -1488,8 +1489,8 @@ mod tests {
 
     #[test]
     fn cached_products_survive_a_missing_mount() {
-        let base =
-            std::env::temp_dir().join(format!("h5jive_dataset_mount_test_{}", std::process::id()));
+        let workspace = TempWorkspace::new("dataset-mount-test").unwrap();
+        let base = workspace.path();
         let root = base.join("mounted");
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("2020_42.nc"), b"mock").unwrap();
@@ -1514,15 +1515,12 @@ mod tests {
         let browser = DatasetBrowser::new(&[source]);
         assert_eq!(browser.sources[0].products.len(), 1);
         assert!(!browser.sources[0].scan_job.is_busy());
-        fs::remove_dir_all(base).unwrap();
     }
 
     #[test]
     fn uncached_registration_waits_for_explicit_scan() {
-        let base = std::env::temp_dir().join(format!(
-            "h5jive_dataset_initial_scan_{}",
-            std::process::id()
-        ));
+        let workspace = TempWorkspace::new("dataset-initial-scan-test").unwrap();
+        let base = workspace.path();
         let root = base.join("repository");
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("product.nc"), b"mock").unwrap();
@@ -1559,19 +1557,17 @@ mod tests {
         }
         assert_eq!(browser.sources[0].products.len(), 1);
         assert!(source.cache_path.exists());
-        fs::remove_dir_all(base).unwrap();
     }
 
     #[test]
     fn cache_write_failure_is_reported() {
-        let base =
-            std::env::temp_dir().join(format!("h5jive_cache_failure_test_{}", std::process::id()));
-        fs::create_dir_all(&base).unwrap();
+        let workspace = TempWorkspace::new("cache-failure-test").unwrap();
+        let base = workspace.path();
         fs::write(base.join("blocked"), b"file").unwrap();
         let source = DatasetSource {
             id: "cache_failure_test".into(),
             name: "Cache failure test".into(),
-            root: base.clone(),
+            root: base.to_path_buf(),
             format: "gome_l1b".into(),
             platform: String::new(),
             sensor: String::new(),
@@ -1594,24 +1590,21 @@ mod tests {
                         .message
                         .contains("Could not save dataset index cache")
             }) {
-                fs::remove_dir_all(base).unwrap();
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        fs::remove_dir_all(base).unwrap();
         panic!("cache write failure did not reach the notice stack");
     }
 
     #[test]
     fn newer_cache_snapshot_is_saved_after_an_inflight_write() {
-        let base =
-            std::env::temp_dir().join(format!("h5jive_cache_update_test_{}", std::process::id()));
-        fs::create_dir_all(&base).unwrap();
+        let workspace = TempWorkspace::new("cache-update-test").unwrap();
+        let base = workspace.path();
         let source = DatasetSource {
             id: "cache_update_test".into(),
             name: "Cache update test".into(),
-            root: base.clone(),
+            root: base.to_path_buf(),
             format: "gome_l1b".into(),
             platform: String::new(),
             sensor: String::new(),
@@ -1642,12 +1635,10 @@ mod tests {
             browser.poll(&[source.clone()], &mut NoticeCenter::default());
             if !browser.sources[0].cache_dirty && !browser.sources[0].cache_write_job.is_busy() {
                 assert_eq!(read_cache(&source).unwrap().len(), 1);
-                fs::remove_dir_all(base).unwrap();
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        fs::remove_dir_all(base).unwrap();
         panic!("newer cache snapshot was not saved");
     }
 

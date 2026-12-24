@@ -1310,17 +1310,12 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
 mod tests {
     use super::*;
     use dear_app::imgui::{Condition, Context};
+    use h5jive_data::TempWorkspace;
 
     #[test]
     fn default_output_path_prefers_pictures_then_home() {
-        let root = std::env::temp_dir().join(format!(
-            "h5jive-subset-output-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let workspace = TempWorkspace::new("subset-output-test").unwrap();
+        let root = workspace.path();
         let home = root.join("home");
         let pictures = home.join("Pictures");
         std::fs::create_dir_all(&pictures).unwrap();
@@ -1334,12 +1329,12 @@ mod tests {
             display_path(&home.join("subset.nc"))
         );
         assert_eq!(default_output_path(None), "subset.nc");
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
     fn relative_output_path_resolves_against_the_user_home_directory() {
-        let home = std::env::temp_dir();
+        let workspace = TempWorkspace::new("subset-relative-output-test").unwrap();
+        let home = workspace.path().to_owned();
         assert_eq!(
             resolve_output_path("mosaic.nc", Some(home.clone())),
             canonical_path(&home.join("mosaic.nc"))

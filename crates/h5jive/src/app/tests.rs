@@ -14,7 +14,7 @@ use super::{
     ValueVisibility, ViewMode, VolumeSlice, WorkspaceMode, WorkspaceState, NOTICE_DISPLAY,
 };
 use dear_app::{wgpu, RedrawMode};
-use h5jive_data::ScanDirectionClass;
+use h5jive_data::{ScanDirectionClass, TempWorkspace};
 use scinumtools3::Project;
 use std::{
     path::Path,
@@ -116,7 +116,8 @@ fn rgb_composites_disable_profiles_and_3d_projection() {
 #[cfg(test)]
 #[test]
 fn numeric_views_classify_all_missing_markers_like_statistics() {
-    let path = std::env::temp_dir().join(format!("h5jive-view-missing-{}.h5", std::process::id()));
+    let workspace = TempWorkspace::new("view-missing-test").unwrap();
+    let path = workspace.path().join("missing.h5");
     {
         let file = hdf5_metno::File::create(&path).unwrap();
         let dataset = file
@@ -176,19 +177,12 @@ fn numeric_views_classify_all_missing_markers_like_statistics() {
     let statistics = file.statistics("/values", 10).unwrap();
     assert_eq!((statistics.fill, statistics.valid), (2, 2));
     drop(file);
-    std::fs::remove_file(path).unwrap();
 }
 
 #[test]
 fn canonical_path_removes_parent_segments() {
-    let root = std::env::temp_dir().join(format!(
-        "h5jive-canonical-path-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+    let workspace = TempWorkspace::new("canonical-path-test").unwrap();
+    let root = workspace.path();
     let nested = root.join("nested");
     std::fs::create_dir_all(&nested).unwrap();
     let file = root.join("sample.nc");
@@ -200,10 +194,6 @@ fn canonical_path_removes_parent_segments() {
     assert!(!resolved
         .components()
         .any(|part| part == std::path::Component::ParentDir));
-
-    std::fs::remove_file(file).unwrap();
-    std::fs::remove_dir(nested).unwrap();
-    std::fs::remove_dir(root).unwrap();
 }
 
 #[test]
@@ -607,15 +597,9 @@ fn s5p_radiance_reads_a_zoomed_2d_tile_when_available() {
 #[test]
 fn dataset_format_schema_rejects_invalid_scan_values_and_depth() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime");
-    let temporary = std::env::temp_dir().join(format!(
-        "h5jive-schema-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    copy_settings_for_schema_test(&source, &temporary);
+    let workspace = TempWorkspace::new("dataset-format-schema-test").unwrap();
+    let temporary = workspace.path();
+    copy_settings_for_schema_test(&source, temporary);
     assert!(Project::load(temporary.join("DIPfile")).is_ok());
     let format_file = temporary.join("dataset/formats/gome2_l1b.dip");
     let original = std::fs::read_to_string(&format_file).unwrap();
@@ -651,21 +635,14 @@ fn dataset_format_schema_rejects_invalid_scan_values_and_depth() {
         Project::load(temporary.join("DIPfile")).is_err(),
         "DIPL accepted overpass_group_depth = 9"
     );
-    std::fs::remove_dir_all(temporary).unwrap();
 }
 
 #[test]
 fn viewer_schema_bounds_hover_tooltip_delay() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime");
-    let temporary = std::env::temp_dir().join(format!(
-        "h5jive-viewer-schema-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    copy_settings_for_schema_test(&source, &temporary);
+    let workspace = TempWorkspace::new("viewer-schema-test").unwrap();
+    let temporary = workspace.path();
+    copy_settings_for_schema_test(&source, temporary);
     let viewer = temporary.join("viewer.dip");
     let original = std::fs::read_to_string(&viewer).unwrap();
     assert!(Project::load(temporary.join("DIPfile")).is_ok());
@@ -689,7 +666,6 @@ fn viewer_schema_bounds_hover_tooltip_delay() {
             "viewer.labels.hover_tooltip_delay = {value}"
         );
     }
-    std::fs::remove_dir_all(temporary).unwrap();
 }
 
 #[test]
@@ -1074,15 +1050,9 @@ fn pics_catalog_loads_reference_and_additional_regions() {
 #[test]
 fn pics_schema_rejects_cnes_region_outside_ceos_region() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/runtime");
-    let temporary = std::env::temp_dir().join(format!(
-        "h5jive-pics-schema-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    copy_settings_for_schema_test(&source, &temporary);
+    let workspace = TempWorkspace::new("pics-schema-test").unwrap();
+    let temporary = workspace.path();
+    copy_settings_for_schema_test(&source, temporary);
     let catalog = temporary.join("pics/ceos_reference.dip");
     let original = std::fs::read_to_string(&catalog).unwrap();
     assert!(Project::load(temporary.join("DIPfile")).is_ok());
@@ -1099,7 +1069,6 @@ fn pics_schema_rejects_cnes_region_outside_ceos_region() {
             "DIPL accepted {invalid}"
         );
     }
-    std::fs::remove_dir_all(temporary).unwrap();
 }
 
 #[test]

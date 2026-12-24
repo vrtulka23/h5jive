@@ -2283,6 +2283,7 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
 mod tests {
     use super::*;
     use dear_app::imgui::{Condition, Context};
+    use h5jive_data::TempWorkspace;
 
     #[cfg(windows)]
     type TestReference = hdf5_metno::ObjectReference2;
@@ -2453,17 +2454,10 @@ mod tests {
 
     #[test]
     fn hides_root_when_groups_are_hidden_and_root_has_no_attributes() {
-        let suffix = format!(
-            "{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        );
+        let workspace = TempWorkspace::new("path-comparison-root-empty").unwrap();
         let paths = [
-            std::env::temp_dir().join(format!("h5jive_root_empty_a_{suffix}.hdf5")),
-            std::env::temp_dir().join(format!("h5jive_root_empty_b_{suffix}.hdf5")),
+            workspace.path().join("a.hdf5"),
+            workspace.path().join("b.hdf5"),
         ];
         for path in &paths {
             let file = hdf5_metno::File::create(path).unwrap();
@@ -2478,25 +2472,15 @@ mod tests {
         assert!(rows.iter().all(|row| row.path != "/"));
         assert!(rows.iter().any(|row| row.path == "/value"));
         drop((a, b));
-        for path in paths {
-            std::fs::remove_file(path).unwrap();
-        }
     }
 
     #[test]
     fn copies_an_individual_root_attribute() {
         let (examples, _) = demo_files();
-        let suffix = format!(
-            "{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        );
+        let workspace = TempWorkspace::new("path-comparison-root-copy").unwrap();
         let paths = [
-            std::env::temp_dir().join(format!("h5jive_root_copy_a_{suffix}.hdf5")),
-            std::env::temp_dir().join(format!("h5jive_root_copy_b_{suffix}.hdf5")),
+            workspace.path().join("a.hdf5"),
+            workspace.path().join("b.hdf5"),
         ];
         for index in 0..2 {
             std::fs::copy(&examples[index], &paths[index]).unwrap();
@@ -2549,9 +2533,6 @@ mod tests {
                 .value,
             "H5Jive path comparison demo"
         );
-        for path in paths {
-            std::fs::remove_file(path).unwrap();
-        }
     }
 
     #[test]
@@ -2687,17 +2668,10 @@ mod tests {
     #[test]
     fn copies_missing_objects_both_ways_without_replacing_existing_paths() {
         let (examples, _) = demo_files();
-        let suffix = format!(
-            "{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        );
+        let workspace = TempWorkspace::new("path-comparison-sync").unwrap();
         let paths = [
-            std::env::temp_dir().join(format!("h5jive_sync_a_{suffix}.hdf5")),
-            std::env::temp_dir().join(format!("h5jive_sync_b_{suffix}.hdf5")),
+            workspace.path().join("a.hdf5"),
+            workspace.path().join("b.hdf5"),
         ];
         for index in 0..2 {
             std::fs::copy(&examples[index], &paths[index]).unwrap();
@@ -2746,23 +2720,13 @@ mod tests {
             copy_missing_objects(&paths[0], &paths[1], &a_to_b).copied,
             0
         );
-        for path in paths {
-            std::fs::remove_file(path).unwrap();
-        }
     }
 
     #[test]
     fn copied_dataset_references_still_resolve() {
-        let suffix = format!(
-            "{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        );
-        let source_path = std::env::temp_dir().join(format!("h5jive_ref_source_{suffix}.h5"));
-        let target_path = std::env::temp_dir().join(format!("h5jive_ref_target_{suffix}.h5"));
+        let workspace = TempWorkspace::new("path-comparison-references").unwrap();
+        let source_path = workspace.path().join("source.h5");
+        let target_path = workspace.path().join("target.h5");
         let source = hdf5_metno::File::create(&source_path).unwrap();
         source
             .new_dataset_builder()
@@ -2801,24 +2765,15 @@ mod tests {
         ));
         drop(references);
         drop(target);
-        std::fs::remove_file(source_path).unwrap();
-        std::fs::remove_file(target_path).unwrap();
     }
 
     #[test]
     fn resolves_different_datasets_and_groups_in_both_directions() {
         let (examples, _) = demo_files();
-        let suffix = format!(
-            "{}_{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        );
+        let workspace = TempWorkspace::new("path-comparison-resolve").unwrap();
         let paths = [
-            std::env::temp_dir().join(format!("h5jive_resolve_a_{suffix}.hdf5")),
-            std::env::temp_dir().join(format!("h5jive_resolve_b_{suffix}.hdf5")),
+            workspace.path().join("a.hdf5"),
+            workspace.path().join("b.hdf5"),
         ];
         for index in 0..2 {
             std::fs::copy(&examples[index], &paths[index]).unwrap();
@@ -2892,9 +2847,6 @@ mod tests {
         assert!(a.dataset("/structure_variant").is_ok());
         assert!(a.group("/structure_variant").is_err());
         drop(a);
-        for path in paths {
-            std::fs::remove_file(path).unwrap();
-        }
     }
 
     #[test]

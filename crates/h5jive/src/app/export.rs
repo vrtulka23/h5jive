@@ -3,8 +3,7 @@ use crate::platform::capture::capture_current_window;
 use crate::rendering::figure::{
     compose_image, encode_image, ExportFormat, FigureCompositionRequest,
 };
-use h5jive_data::StagedOutput;
-use std::{fs::OpenOptions as FileOptions, io::Write as IoWrite};
+use h5jive_data::{PublishPolicy, StagedOutput};
 
 pub(super) struct ExportDialog {
     pub(super) path: String,
@@ -418,36 +417,14 @@ pub(super) fn publish_export_image(
     output: image::RgbaImage,
 ) -> Result<(), String> {
     let bytes = encode_image(format, output)?;
-    publish_staged_bytes(path, "figure", format.extension(), &bytes, |error| {
-        error.to_string()
-    })
-}
-
-pub(super) fn publish_staged_bytes(
-    path: &std::path::Path,
-    purpose: &str,
-    extension: &str,
-    bytes: &[u8],
-    open_error: impl FnOnce(std::io::Error) -> String,
-) -> Result<(), String> {
-    let staged = StagedOutput::new(path, purpose, extension)
-        .map_err(|error| format!("Could not stage {purpose} {}: {error}", display_path(path)))?;
-    let mut file = FileOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(staged.path())
-        .map_err(open_error)?;
-    file.write_all(bytes)
-        .map_err(|error| format!("Could not write {purpose} {}: {error}", display_path(path)))?;
-    file.sync_all()
-        .map_err(|error| format!("Could not sync {purpose} {}: {error}", display_path(path)))?;
-    drop(file);
-    staged.publish_new(path).map_err(|error| {
-        format!(
-            "Could not publish {purpose} {}: {error}",
-            display_path(path)
-        )
-    })
+    let staged = StagedOutput::new(path, "figure", format.extension())
+        .map_err(|error| format!("Could not stage figure {}: {error}", display_path(path)))?;
+    staged
+        .write_bytes(&bytes)
+        .map_err(|error| format!("Could not write figure {}: {error}", display_path(path)))?;
+    staged
+        .publish(path, PublishPolicy::CreateNew)
+        .map_err(|error| format!("Could not publish figure {}: {error}", display_path(path)))
 }
 
 pub(super) fn resolve_input_path(
@@ -580,15 +557,8 @@ mod tests {
 
     #[test]
     fn export_format_controls_the_output_extension() {
-        let directory = std::env::temp_dir().join(format!(
-            "h5jive-export-format-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&directory).unwrap();
+        let workspace = h5jive_data::TempWorkspace::new("export-format-test").unwrap();
+        let directory = workspace.path();
 
         let png = export_path_for_format(directory.join("figure"), ExportFormat::Png).unwrap();
         assert_eq!(png, canonical_path(&directory.join("figure.png")));
@@ -596,21 +566,12 @@ mod tests {
             export_path_for_format(directory.join("figure.jpeg"), ExportFormat::Jpeg).unwrap();
         assert_eq!(jpeg, canonical_path(&directory.join("figure.jpeg")));
         assert!(export_path_for_format(directory.join("figure.png"), ExportFormat::Pdf).is_err());
-
-        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn export_paths_resolve_relative_names_in_the_configured_directory() {
-        let directory = std::env::temp_dir().join(format!(
-            "h5jive-export-path-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&directory).unwrap();
+        let workspace = h5jive_data::TempWorkspace::new("export-path-test").unwrap();
+        let directory = workspace.path();
 
         assert_eq!(
             export_path_from_input("figures/plot.png", &directory).unwrap(),
@@ -622,7 +583,5 @@ mod tests {
             canonical_path(&absolute)
         );
         assert!(export_path_from_input("  ", &directory).is_err());
-
-        std::fs::remove_dir_all(directory).unwrap();
     }
 }

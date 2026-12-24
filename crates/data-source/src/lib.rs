@@ -69,7 +69,7 @@ pub use dipl_data_pattern::{
 };
 pub use file_operations::{
     copy_hdf5_object, copy_missing_objects, copy_plan, dataset_path_parts, replace_hdf5_object,
-    same_file, CopyItem, CopyOutcome, Hdf5ObjectKind, StagedOutput, WritableFile,
+    same_file, CopyItem, CopyOutcome, Hdf5ObjectKind, PublishPolicy, StagedOutput, WritableFile,
 };
 pub use find_replace::{
     NumericMatch, NumericReplaceOutcome, NumericSearchMatch, NumericSearchSummary,

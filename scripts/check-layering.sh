@@ -236,6 +236,48 @@ def cfg_is_test(tokens):
     return evaluate(predicate)
 
 
+def test_module_paths(text, path):
+    """Return external module files declared under #[cfg(test)]."""
+    tokens, _ = tokenize(text)
+    modules = set()
+    index = 0
+    while index < len(tokens):
+        value = tokens[index][0]
+        if value == "#" and index + 1 < len(tokens) and tokens[index + 1][0] == "[":
+            closing = matching_token(tokens, index + 1, "[", "]")
+            attribute = tokens[index + 2 : closing]
+            if cfg_is_test(attribute):
+                cursor = closing + 1
+                while (
+                    cursor + 1 < len(tokens)
+                    and tokens[cursor][0] == "#"
+                    and tokens[cursor + 1][0] == "["
+                ):
+                    cursor = matching_token(tokens, cursor + 1, "[", "]") + 1
+                scan = cursor
+                while scan < len(tokens) and tokens[scan][0] not in {";", "{"}:
+                    scan += 1
+                if scan < len(tokens) and tokens[scan][0] == ";":
+                    declaration = [token[0] for token in tokens[cursor:scan]]
+                    if len(declaration) >= 2 and declaration[-2] == "mod":
+                        module_name = declaration[-1]
+                        if path.stem in {"lib", "main", "mod"}:
+                            module_dir = path.parent
+                        else:
+                            module_dir = path.parent / path.stem
+                        for candidate in (
+                            module_dir / f"{module_name}.rs",
+                            module_dir / module_name / "mod.rs",
+                        ):
+                            if candidate.is_file():
+                                modules.add(candidate.resolve())
+                    cursor = scan
+                index = cursor
+                continue
+        index += 1
+    return modules
+
+
 def production_mask(text):
     """Mask comments, literals, and cfg(test) items while keeping newlines."""
     tokens, masked = tokenize(text)
@@ -350,7 +392,14 @@ for directory_name, _ in source_directories:
     directory = source_root / directory_name
     if not directory.is_dir():
         continue
-    for path in sorted(directory.rglob("*.rs")):
+    files = sorted(directory.rglob("*.rs"))
+    test_only_files = set()
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        test_only_files.update(test_module_paths(text, path))
+    for path in files:
+        if path.resolve() in test_only_files:
+            continue
         text = path.read_text(encoding="utf-8")
         source = production_mask(text)
         relative = path.relative_to(source_root)

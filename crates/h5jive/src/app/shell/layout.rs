@@ -2420,6 +2420,7 @@ mod file_picker_tests {
         create_file_picker_folder, delete_file_picker_selection, file_picker_directory,
         is_supported_input_file, make_file_picker_state, FilePickerTarget,
     };
+    use h5jive_data::TempWorkspace;
     use std::path::Path;
 
     #[test]
@@ -2460,7 +2461,8 @@ mod file_picker_tests {
         assert!(!FilePickerTarget::ManipulationOutput.accepts(Path::new("derived.png")));
         assert!(FilePickerTarget::SubsetOutput.accepts(Path::new("subset.nc")));
         assert!(!FilePickerTarget::SubsetOutput.accepts(Path::new("subset.h5")));
-        let folder = std::env::temp_dir();
+        let workspace = TempWorkspace::new("picker-target-test").unwrap();
+        let folder = workspace.path().to_owned();
         let picker = make_file_picker_state(
             FilePickerTarget::SubsetOutput,
             folder,
@@ -2473,23 +2475,16 @@ mod file_picker_tests {
 
     #[test]
     fn new_folder_is_created_and_visible_to_shared_picker() {
-        let root = std::env::temp_dir().join(format!(
-            "h5jive-picker-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir(&root).unwrap();
-        assert!(create_file_picker_folder(&root, "../bad").is_err());
-        let created = create_file_picker_folder(&root, " New folder ").unwrap();
+        let workspace = TempWorkspace::new("picker-test").unwrap();
+        let root = workspace.path();
+        assert!(create_file_picker_folder(root, "../bad").is_err());
+        let created = create_file_picker_folder(root, " New folder ").unwrap();
         assert_eq!(created.file_name().unwrap(), "New folder");
         assert!(created.is_dir());
         assert!(create_file_picker_folder(&root, "New folder").is_err());
         let picker = make_file_picker_state(
             FilePickerTarget::SubsetOutput,
-            root.clone(),
+            root.to_path_buf(),
             String::new(),
             false,
         );
@@ -2497,21 +2492,12 @@ mod file_picker_tests {
             .entries
             .iter()
             .any(|entry| entry.path == created && entry.is_directory));
-        std::fs::remove_dir(created).unwrap();
-        std::fs::remove_dir(root).unwrap();
     }
 
     #[test]
     fn shared_picker_hides_dot_prefixed_entries_by_default() {
-        let root = std::env::temp_dir().join(format!(
-            "h5jive-picker-hidden-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir(&root).unwrap();
+        let workspace = TempWorkspace::new("picker-hidden-test").unwrap();
+        let root = workspace.path();
         let visible_file = root.join("visible.nc");
         let hidden_file = root.join(".hidden.nc");
         let hidden_directory = root.join(".hidden-directory");
@@ -2521,7 +2507,7 @@ mod file_picker_tests {
 
         let picker = make_file_picker_state(
             FilePickerTarget::SubsetOutput,
-            root.clone(),
+            root.to_path_buf(),
             String::new(),
             false,
         );
@@ -2538,7 +2524,7 @@ mod file_picker_tests {
 
         let picker = make_file_picker_state(
             FilePickerTarget::SubsetOutput,
-            root.clone(),
+            root.to_path_buf(),
             String::new(),
             true,
         );
@@ -2547,19 +2533,12 @@ mod file_picker_tests {
             .entries
             .iter()
             .any(|entry| entry.path == hidden_directory));
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn file_picker_prefers_home_when_current_path_has_no_directory() {
-        let root = std::env::temp_dir().join(format!(
-            "h5jive-picker-home-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let workspace = TempWorkspace::new("picker-home-test").unwrap();
+        let root = workspace.path();
         let home = root.join("home");
         let cwd = root.join("cwd");
         std::fs::create_dir_all(&home).unwrap();
@@ -2572,19 +2551,12 @@ mod file_picker_tests {
         );
 
         assert_eq!(directory, home);
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn relative_picker_paths_fall_back_to_home_instead_of_the_working_directory() {
-        let root = std::env::temp_dir().join(format!(
-            "h5jive-picker-relative-home-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let workspace = TempWorkspace::new("picker-relative-home-test").unwrap();
+        let root = workspace.path();
         let home = root.join("home");
         let cwd = root.join("cwd");
         std::fs::create_dir_all(&home).unwrap();
@@ -2597,13 +2569,13 @@ mod file_picker_tests {
                 "current picker path: {current:?}"
             );
         }
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[cfg(unix)]
     #[test]
     fn filesystem_root_is_not_used_as_a_picker_default() {
-        let home = std::env::temp_dir();
+        let workspace = TempWorkspace::new("picker-root-test").unwrap();
+        let home = workspace.path().to_owned();
         for current in [Path::new("/"), Path::new("/missing.nc")] {
             assert_eq!(
                 file_picker_directory(current, Some(home.clone()), None),
@@ -2615,42 +2587,31 @@ mod file_picker_tests {
 
     #[test]
     fn file_picker_keeps_an_existing_parent_directory() {
-        let root = std::env::temp_dir().join(format!(
-            "h5jive-picker-parent-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let workspace = TempWorkspace::new("picker-parent-test").unwrap();
+        let root = workspace.path();
         let parent = root.join("data");
         let home = root.join("home");
         std::fs::create_dir_all(&parent).unwrap();
         std::fs::create_dir_all(&home).unwrap();
 
-        let directory =
-            file_picker_directory(&parent.join("missing.nc"), Some(home), Some(root.clone()));
+        let directory = file_picker_directory(
+            &parent.join("missing.nc"),
+            Some(home),
+            Some(root.to_path_buf()),
+        );
 
         assert_eq!(directory, parent);
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn selected_file_requires_confirmation_and_cannot_be_open_in_h5jive() {
-        let root = std::env::temp_dir().join(format!(
-            "h5jive-delete-test-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir(&root).unwrap();
+        let workspace = TempWorkspace::new("picker-delete-test").unwrap();
+        let root = workspace.path();
         let file = root.join("sample.nc");
         std::fs::write(&file, b"temporary test file").unwrap();
         let mut picker = make_file_picker_state(
             FilePickerTarget::SubsetOutput,
-            root.clone(),
+            root.to_path_buf(),
             String::new(),
             false,
         );
@@ -2664,13 +2625,13 @@ mod file_picker_tests {
         assert!(file.exists());
         delete_file_picker_selection(&picker, &file, &[], &[None, None]).unwrap();
         assert!(!file.exists());
-        std::fs::remove_dir(root).unwrap();
     }
 }
 
 #[cfg(test)]
 mod dual_view_tests {
     use super::*;
+    use h5jive_data::TempWorkspace;
     use std::path::Path;
 
     fn test_app(selection: Option<Selection>) -> App {
@@ -2871,16 +2832,9 @@ mod dual_view_tests {
             .any(|notice| notice.kind == NoticeKind::Error));
     }
 
-    fn mutation_fixture() -> (App, PathBuf) {
-        let directory = std::env::temp_dir().join(format!(
-            "h5jive-mutation-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir(&directory).unwrap();
+    fn mutation_fixture() -> (App, TempWorkspace) {
+        let workspace = TempWorkspace::new("mutation-test").unwrap();
+        let directory = workspace.path();
         let mut app = test_app_with_file_count(None, 0);
         for slot in 0..2 {
             let path = directory.join(format!("{slot}.h5"));
@@ -2899,7 +2853,7 @@ mod dual_view_tests {
             path: "/values".into(),
         });
         app.refresh_selection();
-        (app, directory)
+        (app, workspace)
     }
 
     fn finish_plugin_write(app: &mut App) {
@@ -2915,7 +2869,8 @@ mod dual_view_tests {
 
     #[test]
     fn plugin_writes_only_reload_the_destination_and_survive_invalidation() {
-        let (mut app, directory) = mutation_fixture();
+        let (mut app, workspace) = mutation_fixture();
+        let directory = workspace.path();
         app.workspace.dual_selections[1] = Some(Selection {
             file: 1,
             path: "/values".into(),
@@ -2974,12 +2929,11 @@ mod dual_view_tests {
             })
         );
         drop(app);
-        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn removed_objects_do_not_return_from_pane_selection_history() {
-        let (mut app, directory) = mutation_fixture();
+        let (mut app, _workspace) = mutation_fixture();
         let selection = Selection {
             file: 1,
             path: "/values".into(),
@@ -3005,12 +2959,11 @@ mod dual_view_tests {
         assert_eq!(app.workspace.mirror_selections[1], [None, None]);
         assert!(app.workspace.dual_view.as_ref().unwrap().selections[0].is_some());
         drop(app);
-        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn failed_operations_reopen_and_invalidate_partially_modified_files() {
-        let (mut app, directory) = mutation_fixture();
+        let (mut app, _workspace) = mutation_fixture();
         let revision = app.session.file_revisions[0];
         let a = app.session.file_paths[0].clone();
         app.start_plugin_mutation(PluginMutationRequest {
@@ -3043,12 +2996,11 @@ mod dual_view_tests {
             .any(|notice| notice.kind == NoticeKind::Error
                 && notice.message.contains("partial write")));
         drop(app);
-        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn mutation_admission_rejects_duplicate_slots_and_pending_edits() {
-        let (mut app, directory) = mutation_fixture();
+        let (mut app, _workspace) = mutation_fixture();
         app.dataset.pending_cell_edits.insert(
             CellKey {
                 file: 0,
@@ -3071,12 +3023,12 @@ mod dual_view_tests {
             "1"
         );
         drop(app);
-        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
     fn mutation_reopen_failure_is_reported_without_claiming_a_new_revision() {
-        let (mut app, directory) = mutation_fixture();
+        let (mut app, workspace) = mutation_fixture();
+        let directory = workspace.path();
         let revision = app.session.file_revisions[0];
         let mutation = app.prepare_file_mutation(0, false, false).unwrap();
         let (_, completed) =
@@ -3090,7 +3042,6 @@ mod dual_view_tests {
             .any(|notice| notice.kind == NoticeKind::Error
                 && notice.message.contains("Could not reopen")));
         drop(app);
-        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]
@@ -3170,7 +3121,8 @@ mod dual_view_tests {
     fn cancelling_a_file_load_restores_the_loaded_slot() {
         let mut app = test_app(None);
         let original_input = app.session.file_path_inputs[0].clone();
-        let pending = std::env::temp_dir().join("h5jive-cancelled-load.h5");
+        let workspace = TempWorkspace::new("cancelled-load-test").unwrap();
+        let pending = workspace.path().join("cancelled-load.h5");
         app.session.file_open_jobs[0].start(pending, |cancelled| {
             while !cancelled() {
                 std::thread::sleep(Duration::from_millis(1));
@@ -3196,7 +3148,8 @@ mod dual_view_tests {
     #[test]
     fn new_loading_work_waits_for_the_flash_grace_period() {
         let mut app = test_app(None);
-        let pending = std::env::temp_dir().join("h5jive-delayed-load.h5");
+        let workspace = TempWorkspace::new("delayed-load-test").unwrap();
+        let pending = workspace.path().join("delayed-load.h5");
         app.session.file_open_jobs[0].start(pending, |cancelled| {
             while !cancelled() {
                 std::thread::sleep(Duration::from_millis(1));
