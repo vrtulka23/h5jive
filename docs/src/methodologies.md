@@ -992,15 +992,18 @@ source dataset metadata for a surface-reflectance declaration: `units`
 containing `reflectance` or equal to `1`, `dimensionless`, or `unitless`, or a
 `short_name`, `standard_name`, `long_name`, `data format`, or `title` containing
 `reflectance`. Declared surface reflectance uses a fixed physical `0` to `1`
-range; all other inputs use a shared percentile range. Explicit settings are
-always available: `shared_percentile` applies one lower/upper percentile range
-to all three channels, preserving their ratios and avoiding color-balance
-shifts; `per_channel_percentile` stretches each channel independently for
-maximum contrast but can shift color balance; and `fixed` applies
-`fixed_lower` to `fixed_upper` to all channels.
+range; all other inputs use a per-channel percentile stretch, the conventional
+quicklook normalization when band-dependent illumination and atmospheric path
+terms dominate raw radiance. Explicit settings are always available:
+`shared_percentile` applies one lower/upper percentile range to all three
+channels without independent channel gain changes (when the lower limit is
+nonzero this is a common contrast offset, not a ratio-preserving radiometric
+scaling); `per_channel_percentile` stretches each channel independently for
+contrast but can shift color balance; and `fixed` applies `fixed_lower` to
+`fixed_upper` to all channels.
 
 Percentile stretches use linear-interpolated quantiles over samples valid in
-all three channels (defaults 2% and 98%). The shared percentile helper uses
+all three channels (defaults 2% and 98%). The percentile helper uses
 weighted endpoints when an interpolation crosses zero, avoiding overflow
 even between `-f64::MAX` and `f64::MAX`; same-sign endpoints use their finite
 difference. This preserves finite stretch limits and display contrast for
@@ -1034,9 +1037,10 @@ Automatic behavior is not a claim of colorimetric or surface-reflectance
 processing. AVUELO L2B declares surface reflectance, so automatic fixed `0` to
 `1` plus sRGB presents the product's calibrated reflectance without
 per-channel range shifts. EnMAP L1C headers provide at-sensor radiance, not
-surface reflectance, so automatic shared-percentile plus sRGB is a documented
-display transform; atmospheric and solar effects remain in the data, and true
-surface color requires an atmospheric-correction product.
+surface reflectance, so automatic per-channel-percentile plus sRGB is a
+documented quicklook display transform; atmospheric and solar effects remain
+in the data, per-channel normalization can shift calibrated color balance, and
+true surface color requires an atmospheric-correction product.
 
 Missing pixels in 2D RGB images are transparent by default.
 `viewer.rgb.show_missing` (default `false`) can show them in the active

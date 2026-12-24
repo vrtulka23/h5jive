@@ -498,8 +498,13 @@ mod tests {
         assert_eq!(preference.resolve(true).stretch, RgbStretch::Fixed);
         assert_eq!(
             preference.resolve(false).stretch,
-            RgbStretch::SharedPercentile
+            RgbStretch::PerChannelPercentile
         );
+        let shared = RgbDisplayPreference {
+            stretch: RgbStretchPreference::SharedPercentile,
+            ..preference
+        };
+        assert_eq!(shared.resolve(false).stretch, RgbStretch::SharedPercentile);
         let fixed = RgbDisplayPreference {
             stretch: RgbStretchPreference::Fixed,
             ..preference
@@ -534,6 +539,19 @@ mod tests {
                     &hdf5_metno::types::VarLenAscii::from_ascii("surface_reflectance").unwrap(),
                 )
                 .unwrap();
+
+            let dataset = file
+                .new_dataset::<f32>()
+                .shape([3, 1, 1])
+                .create("radiance")
+                .unwrap();
+            dataset.write_raw(&[0.1_f32, 0.2, 0.3]).unwrap();
+            dataset
+                .new_attr::<hdf5_metno::types::VarLenAscii>()
+                .create("units")
+                .unwrap()
+                .write_scalar(&hdf5_metno::types::VarLenAscii::from_ascii("W/m^2/sr/nm").unwrap())
+                .unwrap();
         }
         let file = File::open(&path).unwrap();
         let recipe = DerivedRecipe::rgb("/reflectance", [0, 1, 2]);
@@ -541,6 +559,11 @@ mod tests {
         assert_eq!(display.stretch, RgbStretch::Fixed);
         assert_eq!(display.fixed_lower, 0.0);
         assert_eq!(display.fixed_upper, 1.0);
+        let radiance = DerivedRecipe::rgb("/radiance", [0, 1, 2]);
+        let display = resolve_rgb_display(&file, &radiance.path(), preference);
+        assert_eq!(display.stretch, RgbStretch::PerChannelPercentile);
+        let display = resolve_rgb_display(&file, &radiance.path(), shared);
+        assert_eq!(display.stretch, RgbStretch::SharedPercentile);
         drop(file);
         std::fs::remove_dir_all(directory).unwrap();
     }

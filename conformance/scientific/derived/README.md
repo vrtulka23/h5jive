@@ -10,7 +10,7 @@ requirement to repository implementation files and named tests:
 | H5-DER-001 | Canonical `/<source>/@h5jive/<operation>/<args>` recipes, including source-anchored percent-encoded multi-source product arguments; unknown, noncanonical, and derived-of-derived recipes rejected; native names preserved | `derived-registry`, `native-namespace`, `spectral-discovery` |
 | H5-DER-002 | On-demand physical values, masks, statistics, attributes, axes, and geolocation; read-only; no file writes | `virtual-reads`, `native-namespace` |
 | H5-DER-003 | RGB, named-preset RGB, and cross-cube `rgb_product` `[3, row, column]` plans, channel order, canonical labels, region bounds, source validation, and invalid recipe rejection | `rgb-shape-order`, `spectral-discovery` |
-| H5-DER-004 | Physical RGB reads with ENVI/EnMAP gain/offset calibration; automatic reflectance detection selecting fixed 0-1 or shared percentile stretch; explicit shared-percentile, per-channel-percentile, and fixed modes; whole-dataset bounded overview quantiles cached and reused across zoom, 2D, map, globe, and 3D views; midpoint constant channels, overflow-safe clamping, IEC 61966-2-1 sRGB, linear, or gamma transfer; caller-selected missing-pixel RGBA; and unchanged source samples | `rgb-stretch`, `rgb-stretch-cache`, `rgb-stretch-cache-before-limits`, `rgb-stable-stretch`, `rgb-reflectance-auto`, `spectral-presets` |
+| H5-DER-004 | Physical RGB reads with ENVI/EnMAP gain/offset calibration; automatic reflectance detection selecting fixed 0-1 or per-channel percentile stretch; explicit shared-percentile, per-channel-percentile, and fixed modes; whole-dataset bounded overview quantiles cached and reused across zoom, 2D, map, globe, and 3D views; midpoint constant channels, overflow-safe clamping, IEC 61966-2-1 sRGB, linear, or gamma transfer; caller-selected missing-pixel RGBA; and unchanged source samples | `rgb-stretch`, `rgb-stretch-cache`, `rgb-stretch-cache-before-limits`, `rgb-stable-stretch`, `rgb-reflectance-auto`, `spectral-presets` |
 | H5-DER-005 | Bounded 2D RGB loads; shared scalar/RGB Adaptive/Fixed resolution relative to the visible window, with the preferred Fixed percentage retained across temporary caps, Overview for capped or sampled windows, and Native only when fully sampled; centered native pixel-aspect plot fitting, transparent missing pixels by default through runtime settings, right-side zoom/reset controls with full-extent zoom-out clamping, debounced/coalesced navigation loading, source row/column axis labels, plot frame styling, and edge-clamped ticks; joint single-pass RGB map/globe loading with channel collocation, unchanged display-cell sampling and per-channel aggregation across chunk boundaries, source-window detail refinement with aligned channels, and independent RGB visibility with NaN, infinities, and fill hidden by default; 1D/3D RGB view restrictions and switch-to-2D behavior; cancellation, view cache cleanup, and retained internal planar-kernel regression coverage | `rgb-bounded`, `rgb-map-collocation`, `rgb-map-chunk-aggregation`, `rgb-map-window`, `map-sampling-budget`, `rgb-missing-visibility`, `rgb-view`, `rgb-resolution`, `slice2d-resolution`, `rgb-centering`, `rgb-navigation`, `rgb-job-coalescing`, `rgb-frame-style`, `rgb-view-availability`, `rgb-3d-plane`, `figure-layout-geometry` |
 | H5-DER-006 | Compatible multi-cube grouping into a root `/@h5jive/views` Derived group; product-agnostic matching of configurable product-level named RGB presets across the combined bands within tolerance; micrometre conversion; three-band ENVI/GeoTIFF RGB fallback; DIPL override loading; and malformed-metadata resilience | `spectral-presets`, `spectral-discovery`, `wavelength-match`, `malformed-wavelength` |
 | H5-DER-007 | Preserved RGB coordinate axes, projected-axis geolocation, matching row/column shapes and compatible spatial coordinates for product sources, and rejection of band-varying coordinates on every source | `projected-axes`, `derived-product-coordinates` |
@@ -66,10 +66,10 @@ The five bundled RGB preset combinations are product configuration in
 percentile interpolation, automatic reflectance detection, stretch selection,
 display-transfer encoding, fill color, masks, preset list, and tolerance
 settings are product choices defined here. Automatic stretch uses a fixed 0-1
-physical range for metadata-declared surface reflectance and a shared 2%-98%
-percentile range otherwise. The default transfer is exact IEC 61966-2-1 sRGB
-encoding; `linear` is available for already display-encoded RGB, and `gamma`
-applies 1/gamma for explicit power-law compatibility.
+physical range for metadata-declared surface reflectance and a per-channel
+2%-98% percentile range otherwise. The default transfer is exact IEC 61966-2-1
+sRGB encoding; `linear` is available for already display-encoded RGB, and
+`gamma` applies 1/gamma for explicit power-law compatibility.
 
 ## Supported
 
@@ -100,18 +100,20 @@ strings, array values, and unrelated paths intact.
   physical source values, and existing missing markers.
 - Display-only RGB composites in the 2D slice, World map, and Globe. Physical
   reads apply ENVI/EnMAP per-band gain and offset calibration. Automatic stretch
-  uses fixed `0-1` when the source declares surface reflectance and a shared
+  uses fixed `0-1` when the source declares surface reflectance and a per-channel
   percentile range otherwise; explicit shared-percentile, per-channel-percentile,
   and fixed-range modes are configurable. Shared-percentile stretching uses one
-  range over samples jointly valid across all channels and preserves channel
-  ratios, while per-channel stretching maximizes contrast and can shift color
-  balance. Percentile limits use a bounded whole-dataset overview grid
+  range over samples jointly valid across all channels without independent channel
+  gain changes; because the lower limit can be nonzero, it is a common contrast
+  mapping rather than a ratio-preserving radiometric normalization. Per-channel
+  stretching maximizes contrast and can shift color balance relative to
+  calibrated radiance. Percentile limits use a bounded whole-dataset overview grid
   (`viewer.rgb.stretch_sample_values`, default 65,536 pixels) cached per
   dataset version and budget, so zoom and region changes keep the same stretch
   across 2D, map, globe, and 3D views. The display transfer is exact IEC
   61966-2-1 sRGB by default, linear passthrough, or 1/gamma. ENMAP L1C is
-  at-sensor radiance, so its automatic shared-percentile plus sRGB rendering is
-  a display transform rather than atmospheric correction. The 2D slice shares
+  at-sensor radiance, so its automatic per-channel-percentile plus sRGB rendering
+  is a display transform rather than atmospheric correction. The 2D slice shares
   Adaptive/Fixed resolution (Fixed is relative to the visible row/column
   window, retains the preferred percentage across temporary compiled view caps,
   and reports Native only when that window is fully sampled), the resolution bubble, plot frame

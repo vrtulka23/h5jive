@@ -85,9 +85,8 @@ impl RgbDisplayPreference {
     pub(crate) fn resolve(self, reflectance: bool) -> RgbDisplay {
         let stretch = match self.stretch {
             RgbStretchPreference::Auto if reflectance => RgbStretch::Fixed,
-            RgbStretchPreference::Auto | RgbStretchPreference::SharedPercentile => {
-                RgbStretch::SharedPercentile
-            }
+            RgbStretchPreference::Auto => RgbStretch::PerChannelPercentile,
+            RgbStretchPreference::SharedPercentile => RgbStretch::SharedPercentile,
             RgbStretchPreference::PerChannelPercentile => RgbStretch::PerChannelPercentile,
             RgbStretchPreference::Fixed => RgbStretch::Fixed,
         };

@@ -183,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn rgb_shared_percentile_preserves_ratios_and_fixed_range_clamps() {
+    fn rgb_shared_percentile_uses_common_limits_and_fixed_range_clamps() {
         let samples = RgbSamples {
             bounds: [0, 1, 0, 2],
             grid: [1, 2],

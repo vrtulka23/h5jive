@@ -8,7 +8,7 @@ grid int[:] = []
   !condition (~has_negative({.}))
 
 stretch str = "auto"
-  ?descr "RGB stretch applied before transfer. Automatic uses a 0-1 range when source metadata declares reflectance and a shared percentile stretch otherwise."
+  ?descr "RGB stretch applied before transfer. Automatic uses a 0-1 range when source metadata declares reflectance and a per-channel percentile stretch otherwise."
   !options ["auto", "shared_percentile", "per_channel_percentile", "fixed"]
   !labels ["Automatic", "Shared percentile", "Per-channel percentile", "Fixed range"]
 

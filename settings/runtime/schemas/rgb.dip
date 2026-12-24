@@ -9,7 +9,7 @@ wavelength_tolerance float = 30 nm
   !condition (all_finite({.}) && {.} >= 0 nm)
 
 stretch str = "auto"
-  ?descr "Choose the RGB stretch applied before display transfer. Automatic uses a fixed 0-1 range when the source dataset declares surface reflectance and a shared percentile stretch otherwise. Shared percentile applies one range to all three channels, preserving channel ratios. Per-channel percentile stretches each channel independently for maximum contrast but can shift color balance. Fixed applies fixed_lower and fixed_upper to all channels."
+  ?descr "Choose the RGB stretch applied before display transfer. Automatic uses a fixed 0-1 range when the source dataset declares surface reflectance and a per-channel percentile stretch otherwise for an interpretable non-reflectance quicklook. Shared percentile applies one range to all three channels without independent channel gain changes; a nonzero shared lower limit is a common contrast offset, not a ratio-preserving radiometric scaling. Per-channel percentile stretches each channel independently for maximum contrast but can shift calibrated radiance balance. Fixed applies fixed_lower and fixed_upper to all channels."
   !options ["auto", "shared_percentile", "per_channel_percentile", "fixed"]
   !labels ["Automatic", "Shared percentile", "Per-channel percentile", "Fixed range"]
   !setup

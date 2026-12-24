@@ -218,7 +218,7 @@ settings change their initial state or advanced behavior.
 | `viewer.rgb.wavelength_tolerance` | `30 nm` | Maximum difference between a target wavelength and an available band center |
 | `viewer.rgb.presets[key]` | five bundled presets | Named RGB target wavelengths; add entries in `settings/user/overrides.dip` without Rust changes |
 | `viewer.rgb.presets[key].enabled` / `label` | `true` / map key | Enable or disable one preset and set its Derived tree display name; an empty label uses the map key |
-| `viewer.rgb.stretch` | `auto` | RGB stretch mode: automatic (`fixed` 0-1 when surface reflectance is declared, shared percentile otherwise), `shared_percentile`, `per_channel_percentile`, or `fixed` |
+| `viewer.rgb.stretch` | `auto` | RGB stretch mode: automatic (`fixed` 0-1 when surface reflectance is declared, per-channel percentile otherwise), `shared_percentile`, `per_channel_percentile`, or `fixed` |
 | `viewer.rgb.lower_percentile` / `upper_percentile` | `2 %` / `98 %` | RGB percentile stretch bounds over jointly valid samples in the whole-dataset overview for automatic non-reflectance, shared-percentile, and per-channel-percentile modes |
 | `viewer.rgb.stretch_sample_values` | `65536` | Whole-dataset RGB pixels sampled on a bounded grid for percentile stretch limits; cached and reused across zoom levels and views so colors stay stable |
 | `viewer.rgb.fixed_lower` / `fixed_upper` | `0.0` / `1.0` | Physical RGB display range for `fixed` and automatic declared-reflectance stretches |
