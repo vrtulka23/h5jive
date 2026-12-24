@@ -12,6 +12,10 @@ with the runtime project at startup.
 README and website screenshot automation. It is never loaded as runtime or user
 configuration and does not affect an installed application.
 
+[recipes](recipes/README.md) owns the embedded `h5jive.figure` schema used by
+versioned figure recipes and windowless plotting. It is not composed with the
+runtime or user project and never reads persistent overrides.
+
 The build project's resource limits cap the matching runtime budgets; an
 override above a compiled ceiling prevents startup and identifies the setting.
 Release packages use the same `settings/runtime/` and `settings/user/` layout as

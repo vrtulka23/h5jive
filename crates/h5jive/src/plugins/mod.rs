@@ -321,6 +321,34 @@ impl PluginLab {
     pub fn help_plugin_key(&self, settings: &Settings) -> Option<&'static str> {
         self.help_plugin(settings).map(|plugin| plugin.key)
     }
+    pub(super) fn value_comparison_export_snapshot(
+        &self,
+        settings: &Settings,
+    ) -> Result<value_comparison::ValueComparisonExportSnapshot, String> {
+        self.value_comparison.export_snapshot(settings)
+    }
+    pub(super) fn value_comparison_preview_ready(&self) -> bool {
+        self.value_comparison.snapshot_ready()
+    }
+    #[cfg(test)]
+    pub(in crate::app) fn select_plugin_for_test(&mut self, key: &str) {
+        if let Some(index) = PLUGINS.iter().position(|plugin| plugin.key == key) {
+            self.selected = index;
+        }
+    }
+    #[cfg(test)]
+    pub(in crate::app) fn set_value_comparison_preview_for_test(
+        &mut self,
+        paths: &[PathBuf],
+        settings: &Settings,
+        left: DatasetChoice,
+        right: DatasetChoice,
+        grid: [usize; 2],
+    ) -> Result<(), String> {
+        self.select_plugin_for_test("value_comparison");
+        self.value_comparison
+            .set_ready_preview_for_test(paths, settings, left, right, grid)
+    }
     fn help_plugin(&self, settings: &Settings) -> Option<&PluginDefinition> {
         let available: Vec<_> = PLUGINS
             .iter()

@@ -19,6 +19,7 @@ failed checks and incomplete coverage.
 | Native spectrum viewer contract | Five scoped requirements for original-cube pixel/area spectra, physical masks, exact counts, native geographic picking, cancellable pane jobs, and CSV publication | [Spectrum methods and named regressions](https://github.com/vrtulka23/h5jive/tree/main/conformance/scientific/spectrum) |
 | Reproducible export provenance | Five required provenance invariants covering version, revision, timestamp, selection, per-source SHA-256 identity, mode-specific settings, and real-product validation | [Provenance contract and independent check](https://github.com/vrtulka23/h5jive/tree/main/conformance/scientific/reproducibility) |
 | Independent reference validation | Six required invariants covering high-offset statistics, deterministic sampling, committed real-product statistics/exports, and GOME-2 discovery | [Reference-validation contract and independent ncdump check](https://github.com/vrtulka23/h5jive/tree/main/conformance/scientific/reference-validation) |
+| Figure recipe and windowless plotting | Seven scoped requirements covering versioned `h5jive.figure` recipes, validation and CIELAB data colors, range semantics, GUI snapshots, portable inputs, staged publication, and `h5jive plot` CLI behavior | [Figure-recipe contract and exact tests](https://github.com/vrtulka23/h5jive/tree/main/conformance/scientific/figure-recipes) |
 
 CF conformance applies to files. H5Jive's product contract covers interpretation
 for workflows the application provides, rather than every construct CF permits.
@@ -80,6 +81,7 @@ python3 conformance/verify.py hdf5-backend-1
 python3 conformance/verify.py netcdf-model-1
 python3 conformance/verify.py geotiff-1
 python3 conformance/verify.py envi-raster-1
+python3 conformance/verify.py scientific-figure-recipes
 ```
 
 The HDF5, NetCDF, raster, and real-product catalogs also require the
@@ -116,6 +118,15 @@ GridMET, and GOME-2 examples: provenance, statistics, native, combined-series,
 and mosaic exports, and output coordinate/count grids. It rejects zero-point
 runs and unexpected failures and records raw ncdump output, tool versions, and
 the generated H5Jive results below `independent-real-products/`.
+
+The figure-recipe catalog executes twenty named CPU Rust tests covering recipe
+round trips and validation, recomputed versus frozen range limits, CIELAB
+special-value color validation, relocated relative inputs, GUI snapshot
+equivalence for scalar 2D, RGB, and Value Comparison, pending-state refusal,
+staged no-overwrite publication, and CLI argument, timeout, output, and exit
+code behavior. It has no independent external checker. The GPU-tolerant
+windowless render test is excluded from the deterministic catalog; run the Rust
+suite with `H5JIVE_REQUIRE_FIGURE_GPU=1` to require an actual offscreen render.
 
 PASS means the reviewed, explicitly scoped inventory has passing evidence for
 all required items or documented applicability exemptions. FAIL means evidence

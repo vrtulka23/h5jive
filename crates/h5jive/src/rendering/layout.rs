@@ -1,4 +1,4 @@
-//! Pure figure geometry shared by inspector views and internal figure consumers.
+//! Pure figure geometry shared by inspector views, figure recipes, and windowless plotting.
 use crate::core::{axis_ticks, fixed_sample_grid, ResolutionMode};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

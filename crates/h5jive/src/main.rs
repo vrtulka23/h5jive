@@ -22,6 +22,13 @@ fn main() {
         }
         return;
     }
+    if args.first().is_some_and(|argument| argument == "plot") {
+        if let Err(error) = app::run_plot(&args[1..]) {
+            eprintln!("H5Jive plot: {}", error.message);
+            std::process::exit(error.code);
+        }
+        return;
+    }
     if let Err(error) = app::run() {
         if args
             .first()

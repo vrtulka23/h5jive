@@ -20,6 +20,13 @@ pub(in crate::app) struct RgbImage {
     samples: RgbSamples,
     rgba: Vec<u8>,
 }
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::app) struct RgbExportSnapshot {
+    pub(in crate::app) bounds: [usize; 4],
+    pub(in crate::app) grid: [usize; 2],
+    pub(in crate::app) display: RgbDisplayPreference,
+    pub(in crate::app) view_limits: Option<[f64; 4]>,
+}
 pub(in crate::app) struct RgbState {
     pub(in crate::app) job: BackgroundJob<RgbKey, RgbImage>,
     cache: Option<(RgbKey, Result<RgbImage, String>)>,
@@ -101,6 +108,29 @@ impl RgbState {
 
     pub(in crate::app) fn has_ready_image(&self) -> bool {
         self.cache.as_ref().is_some_and(|(_, image)| image.is_ok())
+    }
+
+    pub(in crate::app) fn export_snapshot(&self) -> Result<RgbExportSnapshot, String> {
+        if self.job.is_busy() {
+            return Err(
+                "The RGB composite is still loading. Try exporting again when it is ready.".into(),
+            );
+        }
+        let Some((key, result)) = self.cache.as_ref() else {
+            return Err(
+                "The RGB composite has not finished preparing yet. Try again when it is ready."
+                    .into(),
+            );
+        };
+        if let Err(error) = result {
+            return Err(format!("The RGB composite could not be prepared: {error}"));
+        }
+        Ok(RgbExportSnapshot {
+            bounds: key.bounds,
+            grid: key.grid,
+            display: key.display,
+            view_limits: self.view_limits,
+        })
     }
 
     #[cfg(test)]

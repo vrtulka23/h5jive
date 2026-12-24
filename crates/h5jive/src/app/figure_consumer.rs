@@ -1,4 +1,4 @@
-//! Internal, windowless figure consumer over the shared preparation and drawing seams.
+//! Windowless figure consumer over the shared preparation and drawing seams for recipes, CLI plotting, and regressions.
 use super::view_gpu::{OffscreenGpu, ViewTexture};
 use super::*;
 use crate::rendering::layout::heatmap_axis_ticks;
@@ -17,11 +17,7 @@ pub(crate) struct FigureCanvas {
 }
 
 impl FigureCanvas {
-    pub(crate) fn from_logical(
-        width: u32,
-        height: u32,
-        pixel_ratio: u32,
-    ) -> Result<Self, String> {
+    pub(crate) fn from_logical(width: u32, height: u32, pixel_ratio: u32) -> Result<Self, String> {
         if width == 0 || height == 0 || pixel_ratio == 0 {
             return Err("Figure canvas dimensions must be nonzero".into());
         }
@@ -38,7 +34,7 @@ impl FigureCanvas {
         })
     }
 
-    fn logical_size(self) -> [f32; 2] {
+    pub(crate) fn logical_size(self) -> [f32; 2] {
         let scale = self.pixel_ratio.max(1) as f32;
         [self.width as f32 / scale, self.height as f32 / scale]
     }
@@ -61,6 +57,7 @@ pub(crate) struct HeatmapFigurePresentation {
 }
 
 impl HeatmapFigurePresentation {
+    #[cfg(test)]
     pub(crate) fn capture(
         viewport: FigureViewport,
         colorbar: &ColorbarState,
@@ -803,6 +800,7 @@ fn render_rgb_pixels(
     )
 }
 
+#[cfg(test)]
 pub(crate) fn render_figure(
     prepared: &PreparedFigure,
     settings: &Settings,
@@ -832,43 +830,43 @@ pub(crate) fn render_figure_with_deadline(
         cancelled,
         deadline,
         |ui, plot_ui, plot_context, gpu| {
-        let geometry = match prepared {
-            PreparedFigure::Scalar2d(figure) => {
-                draw_scalar2d(ui, plot_ui, plot_context, settings, figure)?
-            }
-            PreparedFigure::ValueComparison(figure) => {
-                draw_value_comparison(ui, plot_ui, plot_context, settings, figure)?
-            }
-            PreparedFigure::Rgb(figure) => {
-                if texture.is_none() {
-                    texture = Some(
-                        upload_rgba_texture(
-                            gpu,
-                            RgbaTextureUpload {
-                                label: "Figure RGB",
-                                width: figure.prepared.samples.grid[1] as u32,
-                                height: figure.prepared.samples.grid[0] as u32,
-                                rgba: rgb_raster.as_ref().expect("RGB pixels were prepared"),
-                                format: wgpu::TextureFormat::Rgba8Unorm,
-                            },
-                        )
-                        .map_err(|error| format!("Could not upload RGB texture: {error:?}"))?,
-                    );
+            let geometry = match prepared {
+                PreparedFigure::Scalar2d(figure) => {
+                    draw_scalar2d(ui, plot_ui, plot_context, settings, figure)?
                 }
-                let before = insets;
-                let geometry = draw_rgb(
-                    ui,
-                    plot_ui,
-                    settings,
-                    figure,
-                    texture.as_ref().unwrap(),
-                    &mut insets,
-                )?;
-                let ready = before.iter().zip(insets).all(|(a, b)| (a - b).abs() < 0.01);
-                return Ok((geometry, ready));
-            }
-        };
-        Ok((geometry, true))
+                PreparedFigure::ValueComparison(figure) => {
+                    draw_value_comparison(ui, plot_ui, plot_context, settings, figure)?
+                }
+                PreparedFigure::Rgb(figure) => {
+                    if texture.is_none() {
+                        texture = Some(
+                            upload_rgba_texture(
+                                gpu,
+                                RgbaTextureUpload {
+                                    label: "Figure RGB",
+                                    width: figure.prepared.samples.grid[1] as u32,
+                                    height: figure.prepared.samples.grid[0] as u32,
+                                    rgba: rgb_raster.as_ref().expect("RGB pixels were prepared"),
+                                    format: wgpu::TextureFormat::Rgba8Unorm,
+                                },
+                            )
+                            .map_err(|error| format!("Could not upload RGB texture: {error:?}"))?,
+                        );
+                    }
+                    let before = insets;
+                    let geometry = draw_rgb(
+                        ui,
+                        plot_ui,
+                        settings,
+                        figure,
+                        texture.as_ref().unwrap(),
+                        &mut insets,
+                    )?;
+                    let ready = before.iter().zip(insets).all(|(a, b)| (a - b).abs() < 0.01);
+                    return Ok((geometry, ready));
+                }
+            };
+            Ok((geometry, true))
         },
     )
 }
@@ -897,7 +895,9 @@ fn remaining_readback_timeout(deadline: Option<Instant>) -> Result<Duration, Str
     if remaining.is_zero() {
         Err("Figure rendering timed out".into())
     } else {
-        Ok(remaining.min(Duration::from_secs(30)).max(Duration::from_millis(1)))
+        Ok(remaining
+            .min(Duration::from_secs(30))
+            .max(Duration::from_millis(1)))
     }
 }
 
@@ -1052,9 +1052,8 @@ fn render_canvas(
             {
                 check_figure_cancel(cancelled)?;
                 let timeout = remaining_readback_timeout(deadline)?;
-                let image = super::offscreen::readback_gui_with_timeout(
-                    &device, &queue, &target, timeout,
-                )?;
+                let image =
+                    super::offscreen::readback_gui_with_timeout(&device, &queue, &target, timeout)?;
                 return Ok(RenderedFigure { image, geometry });
             }
             previous_geometry = ready.then_some(geometry);
@@ -1616,22 +1615,29 @@ mod tests {
                 unreachable!()
             };
             assert_eq!(scalar.image.specials, expected_specials);
-            let gui = render_canvas(&settings, canvas, |ui, plot_ui, plot_context, _| {
-                app.pane.heatmap.tick_view = Some((key.clone(), limits));
-                app.pane.heatmap.nav_override = Some((key.clone(), limits));
-                let bounds = app.draw_heatmap(ui, plot_ui, plot_context, &selection, &[2, 3]);
-                let legend = app
-                    .pane
-                    .figure_legend_rect
-                    .map(|r| [r[0], r[1], r[0] + r[2], r[1] + r[3]]);
-                Ok((
-                    FigureGeometry {
-                        plot: bounds.map(|(a, b)| pair_rect(a, b)),
-                        legend,
-                    },
-                    !app.pane.heatmap.tile_job.is_busy() && !app.pane.heatmap.range_job.is_busy(),
-                ))
-            })
+            let gui = render_canvas(
+                &settings,
+                canvas,
+                &|| false,
+                None,
+                |ui, plot_ui, plot_context, _| {
+                    app.pane.heatmap.tick_view = Some((key.clone(), limits));
+                    app.pane.heatmap.nav_override = Some((key.clone(), limits));
+                    let bounds = app.draw_heatmap(ui, plot_ui, plot_context, &selection, &[2, 3]);
+                    let legend = app
+                        .pane
+                        .figure_legend_rect
+                        .map(|r| [r[0], r[1], r[0] + r[2], r[1] + r[3]]);
+                    Ok((
+                        FigureGeometry {
+                            plot: bounds.map(|(a, b)| pair_rect(a, b)),
+                            legend,
+                        },
+                        !app.pane.heatmap.tile_job.is_busy()
+                            && !app.pane.heatmap.range_job.is_busy(),
+                    ))
+                },
+            )
             .unwrap();
             let consumer = render_figure(&prepared, &settings, canvas).unwrap();
             compare_plots(&gui, &consumer);
@@ -1673,14 +1679,14 @@ mod tests {
             let PreparedFigure::Rgb(ref rgb) = prepared else {
                 unreachable!()
             };
-            let rgba = render_rgb_pixels(rgb, &settings).unwrap();
+            let rgba = render_rgb_pixels(rgb, &settings, &|| false).unwrap();
             app.pane.rgb.set_prepared_figure_for_test(
                 &request.rgb,
                 rgb.prepared.samples.clone(),
                 rgba,
                 [0.0; 4],
             );
-            let gui = render_canvas(&settings, canvas, |ui, plot_ui, _, gpu| {
+            let gui = render_canvas(&settings, canvas, &|| false, None, |ui, plot_ui, _, gpu| {
                 app.pane.rgb.set_viewport_for_test(limits);
                 app.poll_rgb_raster(gpu);
                 let bounds = app.draw_rgb_view(ui, plot_ui, &selection, &[3, 2, 3]);
@@ -1754,25 +1760,31 @@ mod tests {
                 &|| false,
             )
             .unwrap();
-            let gui = render_canvas(&settings, canvas, |ui, plot_ui, plot_context, _| {
-                let bounds = plugin.draw(
-                    ui,
-                    plot_ui,
-                    plot_context,
-                    &settings,
-                    &mut colorbar,
-                    &mut visibility,
-                    &mut logarithmic,
-                    limits,
-                );
-                Ok((
-                    FigureGeometry {
-                        plot: bounds.map(|(a, b)| pair_rect(a, b)),
-                        legend: None,
-                    },
-                    true,
-                ))
-            })
+            let gui = render_canvas(
+                &settings,
+                canvas,
+                &|| false,
+                None,
+                |ui, plot_ui, plot_context, _| {
+                    let bounds = plugin.draw(
+                        ui,
+                        plot_ui,
+                        plot_context,
+                        &settings,
+                        &mut colorbar,
+                        &mut visibility,
+                        &mut logarithmic,
+                        limits,
+                    );
+                    Ok((
+                        FigureGeometry {
+                            plot: bounds.map(|(a, b)| pair_rect(a, b)),
+                            legend: None,
+                        },
+                        true,
+                    ))
+                },
+            )
             .unwrap();
             let consumer = render_figure(&prepared, &settings, canvas).unwrap();
             compare_plots(&gui, &consumer);

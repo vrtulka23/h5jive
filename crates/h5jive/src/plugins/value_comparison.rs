@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::figure_consumer::FigureViewport;
 use crate::core::{
     comparison_auto_range, comparison_grid, prepare_value_comparison, PreparedValueComparison,
     ValueComparisonOperation as Operation, ValueComparisonRequest,
@@ -9,6 +10,20 @@ use std::{
 };
 
 type PreviewKey = ValueComparisonRequest;
+
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::app) struct ValueComparisonExportSnapshot {
+    pub(in crate::app) left: DatasetChoice,
+    pub(in crate::app) right: DatasetChoice,
+    pub(in crate::app) slice: TableSlice,
+    pub(in crate::app) operation: Operation,
+    pub(in crate::app) grid: [usize; 2],
+    pub(in crate::app) encoding: h5jive_data::ValueEncoding,
+    pub(in crate::app) visibility: ValueVisibility,
+    pub(in crate::app) color_mode: ColorRangeMode,
+    pub(in crate::app) logarithmic: bool,
+    pub(in crate::app) viewport: FigureViewport,
+}
 
 struct Preview {
     data: PreparedValueComparison,
@@ -60,6 +75,102 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(in crate::app) fn export_snapshot(
+        &self,
+        settings: &Settings,
+    ) -> Result<ValueComparisonExportSnapshot, String> {
+        if self.job.is_busy() {
+            return Err(
+                "The value comparison preview is still running. Try exporting again when it is ready."
+                    .into(),
+            );
+        }
+        let Some((key, result)) = self.preview.as_ref() else {
+            return Err(
+                "The value comparison preview is not ready. Try exporting again when it is ready."
+                    .into(),
+            );
+        };
+        if let Err(error) = result {
+            return Err(format!(
+                "The value comparison preview could not be prepared: {error}"
+            ));
+        }
+        if self.left.as_ref() != Some(&key.left)
+            || self.right.as_ref() != Some(&key.right)
+            || self.slice.as_ref() != Some(&key.slice)
+            || self.operation != key.operation
+            || self.visibility.encoding != key.encoding
+        {
+            return Err(
+                "The value comparison is still updating. Try exporting again when it is ready."
+                    .into(),
+            );
+        }
+        let rows = key.slice.rows(&key.left.shape);
+        let columns = key.slice.columns(&key.left.shape);
+        let full_limits = [0.0, columns as f64, 0.0, rows as f64];
+        let limits = self
+            .tick_view
+            .as_ref()
+            .filter(|(cached, _)| cached == key)
+            .map(|(_, limits)| *limits)
+            .unwrap_or(full_limits);
+        let x_inverted = coordinate_is_descending(self.coordinate_axes.get(key.slice.column_axis));
+        let y_inverted = settings.heatmap_invert_row_axis;
+        Ok(ValueComparisonExportSnapshot {
+            left: key.left.clone(),
+            right: key.right.clone(),
+            slice: key.slice.clone(),
+            operation: key.operation,
+            grid: key.grid,
+            encoding: key.encoding,
+            visibility: self.visibility,
+            color_mode: self.colorbar.selected_mode(settings),
+            logarithmic: self.log_scale,
+            viewport: FigureViewport {
+                limits,
+                x_inverted,
+                y_inverted,
+            },
+        })
+    }
+
+    #[cfg(test)]
+    pub(in crate::app) fn set_ready_preview_for_test(
+        &mut self,
+        paths: &[PathBuf],
+        settings: &Settings,
+        left: DatasetChoice,
+        right: DatasetChoice,
+        grid: [usize; 2],
+    ) -> Result<(), String> {
+        let slice = TableSlice::new(&left.shape, settings.pinned_default);
+        let key = PreviewKey {
+            left: left.clone(),
+            right: right.clone(),
+            slice: slice.clone(),
+            operation: Operation::Difference,
+            grid,
+            encoding: h5jive_data::ValueEncoding::Physical,
+        };
+        let preview = load_preview(
+            &paths[key.left.file],
+            &paths[key.right.file],
+            &[],
+            &key,
+            &|| false,
+        )?;
+        self.left = Some(left);
+        self.right = Some(right);
+        self.slice = Some(slice);
+        self.operation = Operation::Difference;
+        self.visibility.encoding = key.encoding;
+        self.preview = Some((key, Ok(preview)));
+        self.encoding_initialized = true;
+        Ok(())
+    }
+
     pub(super) fn configure_snapshot(
         &mut self,
         options: &super::SnapshotOptions,

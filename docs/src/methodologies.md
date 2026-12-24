@@ -1529,12 +1529,12 @@ masks, and derived statistics are unchanged. Implementation:
   axis backgrounds, matching scalar 2D slices, and the physical right-edge
   horizontal tick label is clamped inside the plot and aligned with the table
   end. Scalar slices, RGB composites, the value-comparison plugin, and the
-  internal offscreen figure consumer share pure 2D framing geometry in
+  figure recipe renderer share pure 2D framing geometry in
   `crates/h5jive/src/rendering/layout.rs` and the ImGui/ImPlot axis adapter in
   `crates/h5jive/src/app/inspector/views/plot2d.rs` (tick positions and labels,
   axis flags, limits/zoom constraints, plot bounds, and edge tick-label
-  clamping). Scalar slices, the comparison plugin, and the internal consumer
-  also share prepared-heatmap drawing in
+  clamping). Scalar slices, the comparison plugin, and the figure recipe
+  renderer also share prepared-heatmap drawing in
   `crates/h5jive/src/app/inspector/views/heatmap.rs`, including the active data
   colormap, special-value colors and fallback via the source fill marker,
   class visibility filtering, and clip rectangle. Shared drawing iterates only
@@ -1626,7 +1626,7 @@ the displayed operation direction and primary metadata change with them.
 Comparison arithmetic, special classification, fill and zero-denominator
 handling, preview sampling, quantiles, and automatic ranges are computed in
 `crates/h5jive/src/core/value_comparison.rs` and shared by the plugin and the
-internal figure consumer; the plugin retains its applied controls,
+figure recipe renderer; the plugin retains its applied controls,
 `BackgroundJob`, cache admission, and notices.
 
 In the inspector 2D slice, 3D projection, world-map, and globe views for scalar
@@ -1714,43 +1714,128 @@ and failure cleanup. Native capture is in `platform/capture.rs`, composition
 and image/PDF encoding in `rendering/figure.rs`, and dialog validation, capture
 timing, notices, and file publication in `app/export.rs`.
 
-### Internal offscreen figure consumer
+### Figure recipes and windowless plotting
 
-An internal, test-only consumer in
-`crates/h5jive/src/app/figure_consumer.rs` exercises typed scalar-2D, RGB, and
-value-comparison requests through the shared preparation and drawing helpers,
-without a native desktop window. Requests carry the applied viewport, both
-axis directions, logarithmic mode, class visibility, and the selected automatic,
-quartile, or custom color-range mode, without transient drag/editor state.
-Scalar requests explicitly retain the GUI range policy: smaller planes use
-full-plane extrema; large planes use their bounded overview extrema. The
-request supplies the existing statistics quantiles when needed. This changes
-neither source samples nor derived statistics and adds no runtime setting.
+A figure recipe is a versioned DIPL document (`format = "h5jive.figure"`,
+`version = 1`) describing one supported figure independently of the
+interactive application state. The embedded schema lives under
+`settings/recipes/schemas/` with `settings/recipes/DIPfile`; recipe loading
+never reads persistent user overrides, recent files, or machine-local
+catalogs. Three stable output identifiers are supported:
 
-The headless WGPU device, target, and readback helpers in
-`crates/h5jive/src/app/offscreen.rs` are also used by scripted screenshots.
-RGB layout measures axis insets and fits the inner image to the native pixel
-aspect, matching the GUI. Capture requires prepared data, ready resources, and
-stable measured geometry across consecutive frames. A bounded convergence loop
-reports failure instead of publishing an unsettled frame; it uses no sleeps.
+- `scalar_2d`: one numeric dataset slice with the shared scalar colormap.
+- `rgb`: one three-channel `[3, rows, columns]` dataset, including derived RGB
+  paths restored from their canonical recipe before plotting.
+- `value_comparison`: left-minus-right or left-divided-by-right between two
+  same-shaped numeric datasets.
+
+Filesystem input paths resolve from the directory containing the recipe, while
+dataset object paths remain object identifiers. A recipe records source
+dataset paths, row and column axes, pinned leading indexes, stored or physical
+encoding, an explicit or automatic sampling grid, viewport bounds and axis
+inversion, value-class visibility, and color-range policy. These are the same
+typed requests used by the GUI, so source samples, masks, fill precedence,
+coordinate order, and derived statistics are unchanged; the recipe renderer
+does not add interpolation or another scientific method. Scalar automatic
+limits retain the GUI full-plane versus bounded-overview policy (`range_scan`
+defaults to `auto` and can force `full_plane` or `overview`), and comparison
+limits are computed from the comparison result rather than from either source
+alone.
+
+Color limits distinguish recomputed limits from frozen effective values.
+`range_mode` selects `auto` (data extrema), `quartile` (`q1_q3` by default or
+`p2_p98`), or `custom`. `range_source` is `recomputed` for auto and quartile
+ranges and must be `frozen` for custom ranges. A GUI snapshot writes auto and
+quartile ranges as recomputed and Custom limits as frozen, preserving the
+effective displayed range; frozen logarithmic limits must be positive.
+`logarithmic` defaults to `false`. Visible NaN, positive infinity, negative
+infinity, and fill classes use the recorded data colors and visibility flags
+instead of GUI chrome colors.
+
+Appearance is resolved before rendering rather than recomputed from the active
+machine palette. A recipe records the GUI base (`dark` by default, or `light`
+or `classic`), rounding, chrome colors, a concrete continuous data colormap
+(`viridis` by default; `plasma`, `cividis`, `rdbu`, `spectral`, or `greys`),
+special-value colors, categorical series colors, and label controls. The
+special-value colors are validated in CIELAB against the sampled active
+colormap and against each other using `min_special_chroma` (default `30`,
+allowed `20`–`100`) through the shared data-color profile validator. RGB
+recipes record stretch (`auto` by default, `shared_percentile`,
+`per_channel_percentile`, or `fixed`), percentile or fixed limits, transfer
+(`srgb` by default, `linear`, or `gamma`), gamma, missing-pixel visibility, and
+a bounded stretch sample population; these affect presentation only, not
+stored or calibrated scientific values.
+
+Canvas geometry is explicit: `width` (`1200 px` default, `180`–`8192 px`),
+`height` (`800 px` default, `150`–`8192 px`), and integer `pixel_ratio` (`1`
+default, `1`–`4`). A compiled 64-megapixel ceiling bounds the offscreen
+framebuffer, and RGB textures use a compiled 8192 px dimension limit.
+Composition controls the optional title, caption lines, and white background.
+GUI recipe-export defaults come from `viewer.export.recipe_width`,
+`viewer.export.recipe_height`, `viewer.export.recipe_pixel_ratio`,
+`viewer.export.include_title`, and `viewer.export.white_background`.
+
+**Export figure recipe...** in the Files menu snapshots the active scalar 2D
+slice, RGB composite, or Value Comparison preview without changing the
+selection, controls, caches, or persistent settings. The action is available
+only for a ready selection and completed calculations; pending exports,
+unsettled RGB images, missing applied slices, dual view, and non-2D views
+explain the reason before writing. Additional reads use the established
+cancellable job and notice workflow. The exported recipe is parsed and
+validated before staged publication, and an existing destination is never
+overwritten.
+
+`h5jive plot RECIPE [--output PATH] [--timeout DURATION]` renders the same
+recipe without opening a desktop window or modifying persistent user state.
+Relative `--output` paths resolve from the shell working directory and relative
+recipe `output` paths resolve from the recipe directory. PNG, JPEG, and PDF are
+selected by the output extension; an omitted extension uses
+`viewer.export.format`. Existing output files are never overwritten.
+`viewer.export.plot_timeout` sets the default timeout (`120 s`, allowed
+`1`–`3600 s`); `--timeout` accepts PUQ time quantities such as `30 s`, `2 min`,
+or `45*s`, and a bare number is read as seconds. Exit code `0` means staged
+output was published, `1` means an input, preparation, renderer, or output
+failure, and `2` means a usage error such as a malformed option or a recipe
+with no output path and no `--output`. Staged files are removed on failure, and
+the command does not modify recent files, settings, caches, or downloads.
+
+Windowless plotting does not promise a GPU-free renderer. It initializes the
+offscreen WGPU path shared with scripted screenshots and requires an available
+hardware or software adapter; unavailable graphics support produces a clear
+terminal error and exit code `1`. The headless device, target, and readback
+helpers live in `crates/h5jive/src/app/offscreen.rs`. RGB layout measures axis
+insets and fits the inner image to the native pixel aspect, matching the GUI.
+Capture requires prepared data, ready resources, and stable measured geometry
+across consecutive frames; a bounded convergence loop reports failure instead
+of publishing an unsettled frame and uses no sleeps. Recipe parsing,
+validation, GUI snapshotting, and request planning are in
+`crates/h5jive/src/app/recipe.rs`; the CLI is in
+`crates/h5jive/src/app/plot.rs`; shared preparation and drawing are in
+`crates/h5jive/src/app/figure_consumer.rs`; and composition and encoding remain
+in `crates/h5jive/src/rendering/figure.rs`.
 
 Paired regressions invoke the actual scalar, RGB, and comparison GUI drawing
-functions with completed data, then compare them with the independent consumer.
-They cover custom limits, zoom, descending coordinates, row inversion, logarithmic
-color mapping, and visible/hidden NaN, infinity, and fill cells. Scalar export
-legend geometry is compared separately. Same-backend data-interior samples allow
-one 8-bit channel step and plot edges allow one logical pixel; these tolerances
-do not excuse different scientific values or masks. RGB tests also assert native
-pixel aspect. Comparison checks cover the plot and its annotations, excluding
-the interactive plugin control rail from the figure. Cross-backend fonts and
-antialiasing are not claimed to be pixel-identical.
+functions with completed data, then compare them with the offscreen consumer.
+They cover custom limits, zoom, descending coordinates, row inversion,
+logarithmic color mapping, and visible/hidden NaN, infinity, and fill cells.
+Scalar export legend geometry is compared separately. Same-backend
+data-interior samples allow one 8-bit channel step and plot edges allow one
+logical pixel; these tolerances do not excuse different scientific values or
+masks. RGB tests also assert native pixel aspect. Comparison checks cover the
+plot and its annotations, excluding the interactive plugin control rail from
+the figure. Cross-backend fonts and antialiasing are not pixel-identical.
 
 Graphics tests explicitly report unavailable adapters; set
 `H5JIVE_REQUIRE_FIGURE_GPU=1` when running them to make missing graphics support
 a failure. CPU regressions separately verify masks, metadata, full-plane versus
-overview extrema, and applied range restoration. This consumer remains regression
-infrastructure: there is no public `plot` command or recipe format, and existing
-GUI exports continue to use native capture and `app/export.rs`.
+overview extrema, recipe validation and round trips, relocated inputs, CLI
+argument handling and output policy, and applied range restoration.
+
+The supported output set is deliberately limited to `scalar_2d`, `rgb`, and
+`value_comparison`. Profiles, map/globe, volume, table, dual-pane composition,
+animation, batch expansion, custom plugin outputs, and vector-native output
+are not recipe outputs. Existing native view export continues to use
+`app/export.rs`; recipes are additive and never required for normal GUI use.
 
 ## Interpretation limits
 
@@ -1786,7 +1871,7 @@ GUI exports continue to use native capture and `app/export.rs`.
 | Virtual RGB channel reads, stretch, and 2D view (including resolution bubble, plot styling, centered aspect fitting, right-side zoom controls with full-extent clamping, and coalesced navigation loading) | `crates/h5jive/src/core/rgb.rs`, `crates/h5jive/src/rendering/rgb.rs`, `crates/h5jive/src/app/background_job.rs`, `crates/h5jive/src/app/inspector/views/rgb.rs`, `crates/h5jive/src/app/inspector/views/slice2d/mod.rs`, `crates/h5jive/src/app/inspector/views/slice2d/layout.rs` |
 | Shared 2D framing, tick/label geometry, and prepared-heatmap drawing | `crates/h5jive/src/rendering/layout.rs`, `crates/h5jive/src/app/inspector/views/plot2d.rs`, `crates/h5jive/src/app/inspector/views/heatmap.rs` |
 | Typed 2D/RGB/comparison preparation requests and shared comparison calculations | `crates/h5jive/src/core/heatmap.rs`, `crates/h5jive/src/core/rgb.rs`, `crates/h5jive/src/core/value_comparison.rs` |
-| Internal offscreen figure consumer (regression infrastructure; not a public CLI or recipe feature) | `crates/h5jive/src/app/figure_consumer.rs`, `crates/h5jive/src/app/offscreen.rs`, `crates/h5jive/src/app/screenshots.rs` |
+| Versioned figure recipes, GUI recipe export, and windowless `h5jive plot` | `crates/h5jive/src/app/recipe.rs`, `crates/h5jive/src/app/plot.rs`, `settings/recipes/`, `crates/h5jive/src/app/figure_consumer.rs`, `crates/h5jive/src/app/offscreen.rs`, `crates/h5jive/src/app/screenshots.rs` |
 | Automatic spectral grouping and cross-cube product recipes | `crates/data-source/src/derived/spectral.rs`, `crates/data-source/src/derived/mod.rs` |
 | RGB view availability and 1D/3D fallback | `crates/h5jive/src/app/settings.rs`, `crates/h5jive/src/app/inspector/jobs.rs`, `crates/h5jive/src/app/shell/layout.rs` |
 | Internal planar RGB volume kernel (not exposed in 3D projection) | `crates/h5jive/src/core/model.rs`, `crates/h5jive/src/rendering/volume.rs`, `crates/h5jive/src/app/volume_raycast.rs`, `crates/h5jive/src/app/inspector/views/spatial3d/tests.rs` |

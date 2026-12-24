@@ -1,0 +1,205 @@
+{
+  "schema_version": 1,
+  "id": "scientific-figure-recipes",
+  "title": "Versioned figure recipes and windowless plotting contract",
+  "category": "scientific",
+  "target": "H5Jive figure recipes 1",
+  "scope": "Self-defined H5Jive product contract for versioned h5jive.figure DIPL recipes, GUI snapshot export, and the windowless h5jive plot command. Covers the three supported output identifiers scalar_2d, rgb, and value_comparison; DIPL schema validation and floating-point round trips; recomputed versus frozen color-limit semantics; CIELAB data-color validation; portable relative input resolution; GUI readiness and pending-state handling; staged no-overwrite publication; CLI argument, timeout, output, and exit-code behavior; and the release-settings-only boundary. It does not claim pixel-identical cross-backend fonts or antialiasing, GPU-free rendering, profiles, map/globe, volume, table, dual-pane, animation, batch, custom plugin, or vector-native output.",
+  "inventory_reviewed": true,
+  "sources": [],
+  "requirements": [
+    {
+      "id": "H5-FIG-001",
+      "level": "required",
+      "statement": "Recipes use format h5jive.figure and version 1, accept only the stable output identifiers scalar_2d, rgb, and value_comparison, embed their DIPL schemas without reading persistent user overrides or machine-local catalogs, and preserve full floating-point precision across DIPL round trips.",
+      "status": "implemented",
+      "implementation": [
+        "crates/h5jive/src/app/recipe.rs",
+        "settings/recipes/DIPfile",
+        "settings/recipes/schemas/figure_recipe.dip",
+        "settings/recipes/schemas/scalar_2d_recipe.dip",
+        "settings/recipes/schemas/rgb_recipe.dip",
+        "settings/recipes/schemas/value_comparison_recipe.dip"
+      ],
+      "checks": [
+        "recipe-contract"
+      ]
+    },
+    {
+      "id": "H5-FIG-002",
+      "level": "required",
+      "statement": "Recipe validation rejects unsupported output extensions, invalid GUI bases, rounding, hex colors, non-concrete or aliased colormaps, out-of-range minimum special chroma, decimal counts above 10, and special-value colors that fail the shared CIELAB separation against the active colormap or each other; an empty recipe output is accepted and requires a CLI output override.",
+      "status": "implemented",
+      "implementation": [
+        "crates/h5jive/src/app/recipe.rs",
+        "crates/h5jive/src/app/settings.rs",
+        "settings/recipes/schemas/figure_data_colors.dip",
+        "settings/recipes/schemas/figure_gui_colors.dip",
+        "settings/recipes/schemas/figure_labels.dip"
+      ],
+      "checks": [
+        "recipe-contract"
+      ]
+    },
+    {
+      "id": "H5-FIG-003",
+      "level": "required",
+      "statement": "Recomputed automatic or quartile limits are distinct from frozen effective limits: range_source recomputed is accepted only with range_mode auto or quartile, range_source frozen is accepted only with range_mode custom, frozen logarithmic limits must be positive, custom frozen limits produce a Custom color range request, and automatic recipes produce an Auto request.",
+      "status": "implemented",
+      "implementation": [
+        "crates/h5jive/src/app/recipe.rs",
+        "settings/recipes/schemas/figure_range.dip",
+        "crates/h5jive/src/core/heatmap.rs"
+      ],
+      "checks": [
+        "recipe-contract"
+      ]
+    },
+    {
+      "id": "H5-FIG-004",
+      "level": "required",
+      "statement": "Filesystem inputs resolve relative to the recipe directory and continue to resolve after relocating the recipe and its inputs, dataset object paths remain object identifiers, checked-in examples for scalar_2d, rgb, and value_comparison parse and build plans with relative inputs, and derived RGB recipe paths are restored as virtual derived views before lookup.",
+      "status": "implemented",
+      "implementation": [
+        "crates/h5jive/src/app/recipe.rs",
+        "crates/data-source/src/derived/mod.rs",
+        "examples/recipes/scalar_2d_tmmn.dip",
+        "examples/recipes/rgb_value_demo.dip",
+        "examples/recipes/value_comparison_demo.dip"
+      ],
+      "checks": [
+        "recipe-contract"
+      ]
+    },
+    {
+      "id": "H5-FIG-005",
+      "level": "required",
+      "statement": "GUI export snapshots applied scalar 2D, RGB composite, and Value Comparison state into an equivalent shared request without mutating the selection, controls, or persistent settings; unsupported views, dual view, pending exports, unsettled RGB images, missing applied slices, and pending comparison previews are refused with explanatory messages before writing; exported recipes are re-parsed and published through staged no-overwrite output.",
+      "status": "implemented",
+      "implementation": [
+        "crates/h5jive/src/app/recipe.rs",
+        "crates/h5jive/src/app/shell/layout.rs",
+        "crates/h5jive/src/app/shell/layout/file_picker_ui.rs",
+        "crates/h5jive/src/app/view_state.rs"
+      ],
+      "checks": [
+        "recipe-contract",
+        "export-publication"
+      ]
+    },
+    {
+      "id": "H5-FIG-006",
+      "level": "required",
+      "statement": "h5jive plot RECIPE is an explicit CLI launch mode that stays attached to its terminal or parent console, parses optional output and timeout arguments, accepts PUQ time quantities from 1 s to 3600 s with bare numbers as seconds, resolves output extensions and relative roots, rejects duplicate or empty options, missing recipes, missing outputs, and nonexistent folders, exits 2 for usage errors and 1 for runtime failures, and never overwrites an existing output file.",
+      "status": "implemented",
+      "implementation": [
+        "crates/h5jive/src/app/plot.rs",
+        "crates/h5jive/src/main.rs",
+        "crates/h5jive/src/app.rs",
+        "settings/runtime/schemas/viewer.dip"
+      ],
+      "checks": [
+        "plot-cli-contract",
+        "export-publication"
+      ]
+    },
+    {
+      "id": "H5-FIG-007",
+      "level": "required",
+      "statement": "Windowless plotting uses release runtime settings only, shares typed scalar, RGB, and comparison preparation and offscreen rendering with the GUI regression consumer, composes and encodes the figure before staged publication, removes failed staged output, and reports unavailable offscreen graphics support as a clear nonzero terminal error rather than opening a window.",
+      "status": "implemented",
+      "implementation": [
+        "crates/h5jive/src/app/plot.rs",
+        "crates/h5jive/src/app/export.rs",
+        "crates/h5jive/src/app/figure_consumer.rs",
+        "crates/h5jive/src/app/offscreen.rs",
+        "crates/h5jive/src/rendering/figure.rs",
+        "crates/h5jive/src/core/rgb.rs",
+        "crates/h5jive/src/core/value_comparison.rs"
+      ],
+      "checks": [
+        "plot-cli-contract",
+        "export-publication"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "recipe-contract",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::recipe::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::recipe::tests::figure_recipe_checked_in_examples_parse_and_plan",
+        "app::recipe::tests::figure_recipe_dipl_roundtrip_preserves_precision",
+        "app::recipe::tests::figure_recipe_pending_states_explain_before_writing",
+        "app::recipe::tests::figure_recipe_range_source_semantics",
+        "app::recipe::tests::figure_recipe_relocated_relative_inputs_resolve",
+        "app::recipe::tests::figure_recipe_rgb_gui_snapshot_roundtrips_to_equivalent_plan",
+        "app::recipe::tests::figure_recipe_scalar_gui_snapshot_roundtrips_to_equivalent_plan",
+        "app::recipe::tests::figure_recipe_staged_publication_refuses_overwrite",
+        "app::recipe::tests::figure_recipe_validation_rejects_invalid_contracts",
+        "app::recipe::tests::figure_recipe_value_comparison_snapshot_roundtrips_to_equivalent_plan"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/recipe.rs"
+      ]
+    },
+    {
+      "id": "plot-cli-contract",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::plot::tests::plot_",
+        "--",
+        "--test-threads=1",
+        "--skip",
+        "plot_windowless_render_publishes_and_refuses_overwrite"
+      ],
+      "expected_tests": [
+        "app::plot::tests::plot_cli_accepts_help_and_rejects_usage_errors",
+        "app::plot::tests::plot_cli_parses_recipe_output_and_timeout",
+        "app::plot::tests::plot_cli_rejects_duplicate_and_empty_option_values",
+        "app::plot::tests::plot_existing_output_and_missing_folder_fail_before_loading_data",
+        "app::plot::tests::plot_missing_recipe_fails_with_exit_code_one",
+        "app::plot::tests::plot_output_destination_rejects_existing_file_and_missing_folder",
+        "app::plot::tests::plot_output_paths_resolve_extensions_and_relative_roots",
+        "app::plot::tests::plot_recipe_without_output_requires_cli_output_before_loading_data",
+        "app::plot::tests::plot_timeout_uses_puq_units_and_enforces_bounds"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/plot.rs"
+      ]
+    },
+    {
+      "id": "export-publication",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::export::tests::published_export_refuses_to_overwrite_an_existing_file",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::export::tests::published_export_refuses_to_overwrite_an_existing_file"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/export.rs"
+      ]
+    }
+  ]
+}

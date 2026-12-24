@@ -346,6 +346,8 @@ fn parent_console_is_used_only_for_cli_invocations() {
     assert!(console(&["--settings-help", "DIPfile"]));
     assert!(console(&["--inspect", "file.h5"]));
     assert!(console(&["--screenshots", "scenes.dip"]));
+    assert!(console(&["plot", "figure.dip"]));
+    assert!(console(&["plot", "--help"]));
     assert!(!console(&[]));
     assert!(!console(&["file.h5"]));
     assert!(!console(&["--", "--inspect"]));
@@ -696,6 +698,9 @@ fn dimensional_settings_declare_dipl_units() {
     let runtime = Project::load(root.join("settings/runtime/DIPfile")).unwrap();
     for (path, unit) in [
         ("viewer.graphics.forwarded_x11_redraw_rate", "Hz"),
+        ("viewer.export.plot_timeout", "s"),
+        ("viewer.export.recipe_width", "px"),
+        ("viewer.export.recipe_height", "px"),
         ("viewer.layout.sidebar_width", "px"),
         ("viewer.labels.hover_tooltip_delay", "ms"),
         ("viewer.views.data.table.row_header_width", "px"),
@@ -725,6 +730,7 @@ fn dimensional_settings_declare_dipl_units() {
         "data_color_profiles[viridis_high_contrast].min_special_chroma",
         "dataset_formats[gridmet].default_time",
         "viewer.layout.details_fraction",
+        "viewer.export.recipe_pixel_ratio",
         "viewer.views.slice_2d.value_min",
         "viewer.views.globe.satellite_max_samples",
         "viewer.views.globe.satellite_radius_factor",

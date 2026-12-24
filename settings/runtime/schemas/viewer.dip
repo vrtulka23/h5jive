@@ -55,6 +55,18 @@ export
     ?descr "Default maximum time for the windowless plot command, including data preparation, offscreen rendering, and output encoding. Override per invocation with --timeout."
     !condition ({.} >= 1 s && {.} <= 3600 s)
 
+  recipe_width int = 1200 px
+    ?descr "Logical canvas width used when exporting a figure recipe from the GUI."
+    !condition ({.} >= 180 px && {.} <= 8192 px)
+
+  recipe_height int = 800 px
+    ?descr "Logical canvas height used when exporting a figure recipe from the GUI."
+    !condition ({.} >= 150 px && {.} <= 8192 px)
+
+  recipe_pixel_ratio int = 1
+    ?descr "Integer output density multiplier recorded in GUI-exported figure recipes; the compiled ceiling bounds total framebuffer pixels."
+    !condition ({.} >= 1 && {.} <= 4)
+
 graphics
   backend str = "auto"
     ?descr "WGPU backend: auto selects a native backend, or OpenGL for forwarded X11"

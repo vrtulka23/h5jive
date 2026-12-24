@@ -40,6 +40,10 @@
     {
       "id": "scientific-spectrum",
       "path": "scientific/spectrum/requirements.json"
+    },
+    {
+      "id": "scientific-figure-recipes",
+      "path": "scientific/figure-recipes/requirements.json"
     }
   ]
 }

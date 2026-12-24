@@ -8,8 +8,10 @@ mod lifecycle;
 mod model;
 mod mutations;
 mod offscreen;
+mod plot;
 #[path = "plugins/mod.rs"]
 mod plugins;
+mod recipe;
 mod resolution;
 mod screenshots;
 mod settings;
@@ -29,6 +31,7 @@ use geo_texture::*;
 use inspector::*;
 use model::*;
 use mutations::*;
+pub(crate) use plot::run as run_plot;
 use plugins::PluginLoadingTask;
 use resolution::*;
 use settings::*;
@@ -408,6 +411,7 @@ enum FilePickerTarget {
     Input(usize),
     SpectrumExport(usize),
     ViewExport,
+    RecipeExport,
     ManipulationOutput,
     SubsetOutput,
     DataPatternInput,
@@ -423,6 +427,7 @@ impl FilePickerTarget {
             Self::Input(0) => "Open File A",
             Self::Input(_) => "Open File B",
             Self::ViewExport => "Choose figure path",
+            Self::RecipeExport => "Choose figure recipe path",
             Self::SpectrumExport(_) => "Choose spectrum CSV path",
             Self::ManipulationOutput => "Choose HDF5 path",
             Self::SubsetOutput => "Choose NetCDF path",
@@ -445,6 +450,7 @@ impl FilePickerTarget {
             Some("h5" | "hdf5") if self == Self::ManipulationOutput => true,
             Some("nc") if self == Self::SubsetOutput => true,
             Some("dip") if matches!(self, Self::DataPatternInput | Self::DataPatternOutput) => true,
+            Some("dip") if self == Self::RecipeExport => true,
             _ => false,
         }
     }
@@ -470,7 +476,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        println!("H5Jive [--inspect] [--view-VIEW] [FILE_A[:/DATASET]] [FILE_B[:/DATASET]]\nH5Jive update [--version TAG]\nH5Jive --settings-help DIPL_PATH\nH5Jive --screenshots SCENES.dip [--scene NAME]\nH5Jive -v|--version\nVIEW: data, 1d-profiles, 2d-slice, 3d, world-map, globe (requires :/DATASET)\nReads HDF5, NetCDF, ENVI, and GeoTIFF files. DIPL: settings/runtime/DIPfile; local overrides and resources are registered in settings/user/");
+        println!("H5Jive [--inspect] [--view-VIEW] [FILE_A[:/DATASET]] [FILE_B[:/DATASET]]\nH5Jive update [--version TAG]\nH5Jive plot RECIPE [--output PATH] [--timeout DURATION]\nH5Jive --settings-help DIPL_PATH\nH5Jive --screenshots SCENES.dip [--scene NAME]\nH5Jive -v|--version\nVIEW: data, 1d-profiles, 2d-slice, 3d, world-map, globe (requires :/DATASET)\nReads HDF5, NetCDF, ENVI, and GeoTIFF files. DIPL: settings/runtime/DIPfile; local overrides and resources are registered in settings/user/");
         return Ok(());
     }
     if args.first().is_some_and(|arg| arg == "--settings-help") {
@@ -628,6 +634,9 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(any(target_os = "windows", target_os = "linux", test))]
 pub(crate) fn uses_parent_console(args: &[String]) -> bool {
     if args.first().is_some_and(|argument| argument == "update") {
+        return true;
+    }
+    if args.first().is_some_and(|argument| argument == "plot") {
         return true;
     }
     if args

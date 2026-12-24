@@ -324,6 +324,22 @@ impl App {
                     if self.workspace.workspace_mode == WorkspaceMode::DataInspector {
                         item_tip(ui, tutorial_tips, "", "Export the active view as an image.");
                     }
+                    if self.figure_recipe_export_supported() {
+                        let recipe_ready = self.figure_recipe_export_available();
+                        if ui.menu_item_enabled_selected_no_shortcut(
+                            "Export figure recipe...",
+                            false,
+                            recipe_ready,
+                        ) {
+                            self.open_export_recipe_dialog();
+                        }
+                        let tip = if recipe_ready {
+                            "Export the active 2D slice, RGB composite, or value comparison as a versioned DIPL recipe for windowless plotting."
+                        } else {
+                            "The active figure is still preparing. Wait for it to finish before exporting a recipe."
+                        };
+                        item_tip_allowing_disabled(ui, tutorial_tips, tip, "");
+                    }
                 }
                 if let Some(_menu) = ui.begin_menu("Appearance") {
                     if let Some(_gui_menu) = ui.begin_menu("GUI colors") {
@@ -1000,6 +1016,7 @@ impl App {
             self.draw_metadata_delete_dialog(ui);
             self.draw_file_picker(ui);
             self.draw_export_dialog(ui);
+            self.draw_export_recipe_dialog(ui);
             self.draw_global_status_overlays(ui, size);
             self.draw_file_drop_overlay(ui, size);
         }

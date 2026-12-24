@@ -6,9 +6,28 @@ If H5Jive cannot load its DIPL settings or start the main window, it shows a
 native error dialog with the full error chain. Startup diagnostics are also
 written to standard error where available. Windows GUI launches do not attach
 to the launching terminal, and Linux GUI launches start in a new session and
-detach from it. Explicit CLI modes such as `--inspect` and `--version` remain
-attached to their terminal or parent console. For DIPL errors, check
+detach from it. Explicit CLI modes such as `plot`, `--inspect`, and `--version`
+remain attached to their terminal or parent console. For DIPL errors, check
 `settings/runtime/DIPfile` and the machine-local `settings/user/` project.
+
+## `h5jive plot` fails with an offscreen graphics error
+
+`h5jive plot` renders figure recipes without opening a window, but it still
+needs a working offscreen WGPU graphics adapter. If it exits with status `1`
+and reports **No offscreen graphics adapter is available** or **Could not create
+an offscreen graphics device**, no usable hardware or software adapter is
+visible to the process. Check the graphics driver or install a software Vulkan
+or OpenGL implementation such as Mesa llvmpipe, and make sure the process can
+access the required device nodes or display-independent libraries. Running
+under a remote or headless session may require configuring the vendor's
+offscreen device instead of a display server.
+
+`h5jive plot` uses release runtime settings only and ignores
+`settings/user/overrides.dip`. Exit status `2` indicates a command-line usage
+error or a recipe with no output path and no `--output`; an unsupported output
+extension is also reported as usage when given through `--output`. Exit status
+`1` indicates an input, preparation, rendering, timeout, or output failure. An
+existing output file is never overwritten.
 
 ## Linux application-menu entry or icon is missing
 

@@ -1,0 +1,55 @@
+# GridMET daily minimum 2 m temperature (day 1) as a scalar 2D slice.
+format = "h5jive.figure"
+version = 1
+kind = "scalar_2d"
+output = "scalar_2d_tmmn.png"
+
+inputs[main]
+  path = "../climate/tmmn_2025.nc"
+  dataset = "/air_temperature"
+
+canvas
+  width = 1200 px
+  height = 800 px
+  pixel_ratio = 1
+
+appearance
+  data
+    colormap = "viridis"
+  labels
+    show_value_units = true
+    show_axis_units = true
+    show_long_name = true
+    display_decimals = 2
+
+composition
+  title = "GridMET minimum 2 m temperature | 2D slice"
+  include_title = true
+  white_background = false
+
+scalar_2d
+  row_axis = 1
+  column_axis = 2
+  pinned = [0, 0, 0]
+  encoding = "physical"
+  range_scan = "auto"
+
+  viewport
+    limits = []
+    x_inverted = false
+    y_inverted = true
+
+  range
+    range_mode = "auto"
+    range_source = "recomputed"
+    quartile_range = "q1_q3"
+    logarithmic = false
+
+  visibility
+    positive = true
+    zero = true
+    negative = true
+    nan = true
+    positive_inf = true
+    negative_inf = true
+    fill = false

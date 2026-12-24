@@ -8,6 +8,7 @@ range_source str = "recomputed"
   ?descr "Recomputed limits are derived by the plot pipeline; frozen limits preserve the effective GUI values. Frozen recipes require range_mode custom."
   !options ["recomputed", "frozen"]
   !labels ["Recomputed", "Frozen effective limits"]
+  !condition ({.} == "recomputed" && {.range_mode} != "custom" || {.} == "frozen" && {.range_mode} == "custom")
 
 range_min float = 0.0
   ?descr "Lower custom or frozen limit. Used only when range_mode is custom and range_source is frozen."

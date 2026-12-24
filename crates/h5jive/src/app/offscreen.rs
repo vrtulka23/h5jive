@@ -1,4 +1,4 @@
-//! Shared headless WGPU device, target, and readback helpers for internal consumers.
+//! Shared headless WGPU device, target, and readback helpers for windowless plotting and scripted renders.
 use dear_app::wgpu;
 use image::RgbaImage;
 use std::sync::{

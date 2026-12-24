@@ -42,7 +42,7 @@ On Linux, the installer also registers a desktop entry at
 H5Jive icon with it. H5Jive then appears in the application menu and can be
 pinned there. GUI launches from a terminal detach and return the shell prompt,
 so closing the terminal does not close the viewer. Explicit CLI modes such as
-`update`, `--inspect`, `--version`, `--help`, `--settings-help`, and
+`update`, `plot`, `--inspect`, `--version`, `--help`, `--settings-help`, and
 `--screenshots` stay attached to the terminal.
 No administrator permission is needed for either installer. A specific release
 can be selected on macOS or Linux with:
@@ -169,6 +169,12 @@ cells. The bundled `examples/rasters/geotiff_utm.tif` contains a synthetic
 single-band WGS 84 / UTM zone 32N scene with nodata cells. Both open in the 2D,
 world map, and globe views. See their
 [data licence](https://github.com/vrtulka23/h5jive/blob/main/examples/rasters/LICENSE.md).
+
+Versioned figure recipes can be saved with **Files → Export figure recipe...**
+and rendered without a window through the explicit `h5jive plot` CLI mode, for
+example `h5jive plot examples/recipes/scalar_2d_tmmn.dip`. See
+[Export a figure](views.md#export-a-figure) and `examples/recipes/README.md` for
+supported outputs, output formats, overwrite policy, and timeout units.
 
 ## Requirements
 

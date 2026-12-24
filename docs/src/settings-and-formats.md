@@ -249,10 +249,14 @@ settings change their initial state or advanced behavior.
 | `viewer.views.globe.satellite_loop` | `false` | Restart satellite playback from the beginning after reaching the end; also controlled by the **Loop** checkbox |
 | `viewer.views.globe.satellite_max_samples` | `20000` | Maximum valid satellite samples retained; larger swaths use deterministic uniform reservoir subsampling across the whole track |
 | `viewer.views.globe.satellite_marker_radius` | `5 px` | Satellite icon reference radius in logical pixels |
-| `viewer.export.format` | schema default | Default figure format for **Save current view...** |
+| `viewer.export.format` | schema default | Default figure format for **Save current view...**, **Export figure recipe...**, and `h5jive plot` output without an extension |
 | `viewer.export.white_background` | schema default | Default background choice for exported figures |
 | `viewer.export.include_title` | schema default | Default title inclusion for exported figures |
 | `viewer.export.figure_directory` | empty | Destination for exported figures; empty uses the system Pictures folder, falling back to your home folder |
+| `viewer.export.plot_timeout` | `120 s` | Default maximum time for `h5jive plot` data preparation, offscreen rendering, and encoding, from `1 s` to `3600 s`; `--timeout` overrides it per invocation |
+| `viewer.export.recipe_width` | `1200 px` | Logical canvas width recorded by **Export figure recipe...**, from `180 px` to `8192 px` |
+| `viewer.export.recipe_height` | `800 px` | Logical canvas height recorded by **Export figure recipe...**, from `150 px` to `8192 px` |
+| `viewer.export.recipe_pixel_ratio` | `1` | Integer output density multiplier recorded by **Export figure recipe...**, from `1` to `4`; a compiled 64-megapixel ceiling bounds the framebuffer |
 
 Each graphical view also has `resolution_mode` (`adaptive` by default) and
 `fixed_resolution` (`100 %` by default) under its own view settings.

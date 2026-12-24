@@ -17,6 +17,7 @@ The [guide](../docs/src/conformance.md) gives a shorter overview.
 | [Virtual derived-dataset contract](scientific/derived/README.md) | Registry-backed recipes, physical-value reads, RGB stretch, planar 3D rendering, and collocation, product-agnostic spectral matching with configurable named RGB presets, and geolocation transformations | 7 scoped requirements with 39 named Rust checks covering the data-source, settings, rendering, and view layers. Not a general spectral-index or dynamic-plugin contract |
 | [Reproducible export provenance](scientific/reproducibility/README.md) | H5Jive subset-export version, revision, timestamp, selection, source hashes, and mode-specific settings | 5 scoped requirements with named Rust checks and an independent real-product provenance check. Not arbitrary source-metadata validation |
 | [Independent reference validation](scientific/reference-validation/README.md) | Numerical reference behavior and independent ncdump recomputation of committed real-product statistics, exports, and GOME-2 satellite geometry | 7 scoped requirements with named Rust checks and a seven-fixture independent real-product adapter. Not NIST StRD certification or a universal dataset guarantee |
+| [Figure recipe and windowless plotting](scientific/figure-recipes/README.md) | Versioned `h5jive.figure` recipes, GUI snapshot export, range policy, and the `h5jive plot` CLI | 7 scoped requirements with 20 named CPU Rust tests across recipe, CLI, and publication checks. Not universal figure support or GPU-free rendering |
 
 ## Verify a checkout
 
@@ -51,6 +52,7 @@ python3 conformance/verify.py hdf5-backend-1
 python3 conformance/verify.py netcdf-model-1
 python3 conformance/verify.py geotiff-1
 python3 conformance/verify.py envi-raster-1
+python3 conformance/verify.py scientific-figure-recipes
 ```
 
 `verify.py cf-1.13` executes 100 Rust checks (151 distinct named tests) plus the `ioos-json`
@@ -102,6 +104,17 @@ data-source integration tests and the app settings, rendering, spectral, and 3D
 volume unit tests. It has no independent external checker. The five bundled RGB
 preset combinations are documented product configuration in the runtime DIPL
 settings, and user overrides can add more, not a standard-prescribed list.
+
+`verify.py scientific-figure-recipes` executes 20 named CPU Rust tests across
+the recipe, `plot` CLI, and export-publication unit modules. The deterministic
+evidence covers DIPL round trips and validation, recomputed versus frozen range
+semantics, relocated inputs, GUI snapshot equivalence for all three supported
+outputs, pending-state refusal, CLI parsing and exit-code classification,
+output resolution and no-overwrite policy, and staged recipe publication. The
+GPU-tolerant windowless render test is deliberately excluded because it may
+report unavailable graphics support on headless machines; set
+`H5JIVE_REQUIRE_FIGURE_GPU=1` when running the Rust suite to require an actual
+offscreen render.
 
 The verifier writes JSON reports and complete check logs under
 `conformance/results/`. Reports identify the commit, local modifications,

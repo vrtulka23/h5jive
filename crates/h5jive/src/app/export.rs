@@ -3,6 +3,7 @@ use crate::platform::capture::capture_current_window;
 use crate::rendering::figure::{
     compose_image, encode_image, ExportFormat, FigureCompositionRequest,
 };
+use h5jive_data::StagedOutput;
 use std::{fs::OpenOptions as FileOptions, io::Write as IoWrite};
 
 pub(super) struct ExportDialog {
@@ -411,24 +412,27 @@ fn compose_captured_export(
     compose_image(&composition, screenshot)
 }
 
-fn publish_export_image(
+pub(super) fn publish_export_image(
     path: &std::path::Path,
     format: ExportFormat,
     output: image::RgbaImage,
 ) -> Result<(), String> {
+    let bytes = encode_image(format, output)?;
+    let staged = StagedOutput::new(path, "figure", format.extension())
+        .map_err(|error| format!("Could not stage figure {}: {error}", display_path(path)))?;
     let mut file = FileOptions::new()
         .write(true)
         .create_new(true)
-        .open(path)
+        .open(staged.path())
         .map_err(|error| error.to_string())?;
-    let result = encode_image(format, output)
-        .and_then(|bytes| file.write_all(&bytes).map_err(|error| error.to_string()));
-    if let Err(error) = result {
-        drop(file);
-        let _ = std::fs::remove_file(path);
-        return Err(error);
-    }
-    Ok(())
+    file.write_all(&bytes)
+        .map_err(|error| format!("Could not write figure {}: {error}", display_path(path)))?;
+    file.sync_all()
+        .map_err(|error| format!("Could not sync figure {}: {error}", display_path(path)))?;
+    drop(file);
+    staged
+        .publish_new(path)
+        .map_err(|error| format!("Could not publish figure {}: {error}", display_path(path)))
 }
 
 pub(super) fn export_path_from_input(
@@ -523,6 +527,11 @@ mod tests {
         let first = std::fs::read(&path).unwrap();
         assert!(publish_export_image(&path, ExportFormat::Png, image).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), first);
+        let leftovers = std::fs::read_dir(workspace.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(leftovers, vec![path.file_name().unwrap().to_string_lossy()]);
     }
 
     #[test]

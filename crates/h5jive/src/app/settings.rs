@@ -506,7 +506,7 @@ impl DataColorProfile {
     }
 }
 
-fn apply_data_colors(palette: &mut Palette, profile: &DataColorProfile) {
+pub(super) fn apply_data_colors(palette: &mut Palette, profile: &DataColorProfile) {
     palette.series = profile.series;
     palette.nan = profile.nan;
     palette.positive_inf = profile.positive_inf;
@@ -1260,6 +1260,10 @@ mod compiled_limits {
     include!(concat!(env!("OUT_DIR"), "/compiled_limits.rs"));
 }
 
+pub(super) fn compiled_slice_max_cells() -> usize {
+    compiled_limits::RESOURCE_LIMITS.slice_max_cells
+}
+
 pub(super) struct ResourceLimits {
     pub(super) tree_max_depth: usize,
     pub(super) tree_max_objects: usize,
@@ -1468,6 +1472,9 @@ pub(super) struct Settings {
     pub(super) figure_export_white_background: bool,
     pub(super) figure_export_include_title: bool,
     pub(super) figure_plot_timeout: Duration,
+    pub(super) recipe_canvas_width: u32,
+    pub(super) recipe_canvas_height: u32,
+    pub(super) recipe_pixel_ratio: u32,
     user_override_path: PathBuf,
     user_directory: PathBuf,
     pub(super) recent_files: Vec<PathBuf>,
@@ -2319,6 +2326,18 @@ impl Settings {
                     .try_into()
                     .map_err(|_| "viewer.export.plot_timeout exceeds the supported duration")?,
             ),
+            recipe_canvas_width: values
+                .count("export.recipe_width")?
+                .try_into()
+                .map_err(|_| "viewer.export.recipe_width exceeds the supported canvas width")?,
+            recipe_canvas_height: values
+                .count("export.recipe_height")?
+                .try_into()
+                .map_err(|_| "viewer.export.recipe_height exceeds the supported canvas height")?,
+            recipe_pixel_ratio: values
+                .count("export.recipe_pixel_ratio")?
+                .try_into()
+                .map_err(|_| "viewer.export.recipe_pixel_ratio exceeds the supported density")?,
             user_override_path: user_directory.join(USER_OVERRIDE),
             user_directory: canonical_path(&user_directory),
             recent_files,

@@ -291,6 +291,11 @@ impl App {
                         dialog.path = display_path(&path);
                     }
                 }
+                FilePickerTarget::RecipeExport => {
+                    if let Some(dialog) = self.session.export_recipe_dialog.as_mut() {
+                        dialog.path = display_path(&path);
+                    }
+                }
                 FilePickerTarget::SpectrumExport(pane) => {
                     if pane == self.pane.spectrum.id {
                         self.pane.spectrum.export_path = display_path(&path);

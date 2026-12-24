@@ -33,6 +33,15 @@ impl RgbStretchPreference {
             _ => None,
         }
     }
+
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::SharedPercentile => "shared_percentile",
+            Self::PerChannelPercentile => "per_channel_percentile",
+            Self::Fixed => "fixed",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +58,14 @@ impl RgbTransfer {
             "linear" => Some(Self::Linear),
             "gamma" => Some(Self::Gamma),
             _ => None,
+        }
+    }
+
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::Srgb => "srgb",
+            Self::Linear => "linear",
+            Self::Gamma => "gamma",
         }
     }
 }

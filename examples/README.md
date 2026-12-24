@@ -15,6 +15,7 @@ Examples are grouped by their purpose:
 | [`plugins/value_comparison/`](plugins/value_comparison/) | Numeric arrays with known differences and ratios |
 | [`plugins/dataset_manipulation/`](plugins/dataset_manipulation/) | Reproducible slices and arithmetic operations |
 | [`plugins/spatiotemporal_subset/`](plugins/spatiotemporal_subset/README.md) | Synthetic North Sea swaths and a [real ERA5 sample](plugins/spatiotemporal_subset/era5/LICENSE.md) for NetCDF subsetting |
+| [`recipes/`](recipes/README.md) | Versioned DIPL figure recipes for windowless scalar 2D, RGB, and value comparison plots |
 
 Each plugin directory has its own README and generator command.
 

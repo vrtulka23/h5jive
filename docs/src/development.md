@@ -40,6 +40,14 @@
   shell delegates state to cohesive groups in `app/view_state.rs`: session,
   workspace, dataset inspector, 2D heatmap/slice, profile, volume, and
   geospatial state. Add fields to the owning group rather than to `App`.
+  `app/recipe.rs` owns the embedded `h5jive.figure` DIPL schemas, validation,
+  GUI recipe snapshots, portable path resolution, and request planning;
+  `app/plot.rs` owns the explicit windowless `h5jive plot` CLI mode, argument
+  and PUQ timeout parsing, output resolution, no-overwrite policy, and exit
+  codes. Both reuse the typed requests and drawing helpers in
+  `app/figure_consumer.rs` and the headless WGPU path in `app/offscreen.rs`.
+  `main.rs` treats `plot` as an explicit CLI launch mode so it stays attached
+  to the terminal or parent console instead of detaching as a GUI launch.
   Keyed job slots execute at most one worker at a time and retain only the
   newest pending request. Rapid input changes coalesce instead of spawning a
   thread per replacement, preventing uncancellable setup work such as opening
@@ -67,6 +75,8 @@
   `examples/rasters/`, `examples/satellite/`, `examples/climate/`, and
   `examples/plugins/` keep the general, metadata-editor, scaling, synthetic
   raster, spaceborne, climate, and Plugin Lab fixtures separate.
+  `examples/recipes/` contains the checked-in `h5jive.figure` examples for
+  scalar 2D, RGB, and Value Comparison windowless plotting.
   Release packaging copies this directory beside the executable and settings
   tree; **Files → Example files** resolves that copy so installed builds can
   open samples without embedding data in the executable.
