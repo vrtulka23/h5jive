@@ -15,6 +15,8 @@
       "status": "implemented",
       "implementation": [
         "crates/h5jive/src/app/recipe.rs",
+        "crates/h5jive/src/app/recipe/parsing.rs",
+        "crates/h5jive/src/app/recipe/serialization.rs",
         "settings/recipes/DIPfile",
         "settings/recipes/schemas/figure_recipe.dip",
         "settings/recipes/schemas/scalar_2d_recipe.dip",
@@ -37,6 +39,7 @@
       "status": "implemented",
       "implementation": [
         "crates/h5jive/src/app/recipe.rs",
+        "crates/h5jive/src/app/recipe/validation.rs",
         "crates/h5jive/src/app/settings.rs",
         "settings/recipes/schemas/figure_data_colors.dip",
         "settings/recipes/schemas/figure_gui_colors.dip",
@@ -53,6 +56,8 @@
       "status": "implemented",
       "implementation": [
         "crates/h5jive/src/app/recipe.rs",
+        "crates/h5jive/src/app/recipe/validation.rs",
+        "crates/h5jive/src/app/recipe/planning.rs",
         "settings/recipes/schemas/figure_range.dip",
         "crates/h5jive/src/core/heatmap.rs"
       ],
@@ -67,6 +72,7 @@
       "status": "implemented",
       "implementation": [
         "crates/h5jive/src/app/recipe.rs",
+        "crates/h5jive/src/app/recipe/planning.rs",
         "crates/data-source/src/derived/mod.rs",
         "examples/recipes/scalar_2d_tmmn.dip",
         "examples/recipes/rgb_value_demo.dip",
@@ -87,6 +93,10 @@
       "status": "implemented",
       "implementation": [
         "crates/h5jive/src/app/recipe.rs",
+        "crates/h5jive/src/app/recipe/snapshot.rs",
+        "crates/h5jive/src/app/recipe/ui.rs",
+        "crates/h5jive/src/app/recipe/serialization.rs",
+        "crates/h5jive/src/app/recipe/planning.rs",
         "crates/h5jive/src/app/shell/layout.rs",
         "crates/h5jive/src/app/shell/layout/file_picker_ui.rs",
         "crates/h5jive/src/app/view_state.rs",
@@ -122,6 +132,7 @@
       "implementation": [
         "crates/h5jive/src/app/plot.rs",
         "crates/h5jive/src/app/export.rs",
+        "crates/h5jive/src/app/recipe/planning.rs",
         "crates/h5jive/src/app/figure_consumer.rs",
         "crates/h5jive/src/app/offscreen.rs",
         "crates/h5jive/src/rendering/figure.rs",
@@ -178,7 +189,7 @@
         "app::recipe::tests::figure_recipe_world_map_plan_builds_view_and_options"
       ],
       "test_files": [
-        "crates/h5jive/src/app/recipe.rs"
+        "crates/h5jive/src/app/recipe/tests.rs"
       ]
     },
     {

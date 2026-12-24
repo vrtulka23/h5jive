@@ -49,19 +49,12 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(v.classify(catalog, {"a": {"passed": True}})[0], "PASS")
 
     def test_published_catalogs_have_traceable_code_and_tests(self):
-        for name in [
-            "standards/cf-1.13/requirements.json",
-            "standards/cf-1.13/reference-inventory.json",
-            "standards/hdf5-backend-1/requirements.json",
-            "standards/netcdf-model-1/requirements.json",
-            "standards/geotiff-1/requirements.json",
-            "standards/envi-raster-1/requirements.json",
-            "scientific/numeric/requirements.json",
-            "scientific/derived/requirements.json",
-            "scientific/reproducibility/requirements.json",
-            "scientific/reference-validation/requirements.json",
-        ]:
-            v.load_catalog(v.BASE / name)
+        registry = json.loads((v.BASE / "registry.json").read_text())
+        for entry in registry["catalogs"]:
+            with self.subTest(catalog=entry["id"]):
+                catalog = v.load_catalog(v.BASE / entry["path"])
+                self.assertEqual(catalog["id"], entry["id"])
+        v.load_catalog(v.BASE / "standards/cf-1.13/reference-inventory.json")
 
     def test_incomplete_or_altered_evidence_is_rejected(self):
         original = json.loads((v.BASE / "standards/cf-1.13/requirements.json").read_text())
