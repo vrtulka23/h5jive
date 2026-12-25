@@ -1101,7 +1101,6 @@ impl App {
                         cursor[0] + area[0],
                         cursor[1] + area[1],
                     ],
-                    layout.spectrum_badge_rect(),
                     source.geolocation.clone(),
                     SpectrumProjection::Globe(GlobeProjection {
                         center,

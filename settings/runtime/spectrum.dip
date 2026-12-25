@@ -12,3 +12,10 @@ max_bands int = 8192
 pick_radius float = 12
 
 hover_radius float = 6.0
+
+# Per-side fractions of the plotted range, shared by every spatial view.
+x_padding float = 0.02
+
+y_padding float = 0.05
+
+badge_corner str = "bottom_right"

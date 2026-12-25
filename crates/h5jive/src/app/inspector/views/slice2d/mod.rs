@@ -341,15 +341,12 @@ impl App {
         let value_name = self.value_name();
         let value_units = self.value_units();
         let encoding_supported = self.pane.numeric_packing.is_some();
-        let spectrum_slot = spectrum_spatial_slice(&slice, shape);
-        let layout = ImageFigureLayout::for_ui(ui, spectrum_slot);
+        let layout = ImageFigureLayout::for_ui(ui);
         let available = layout.available;
         let legend_width = layout.legend_width;
         let plot_width = layout.plot_width;
         let panel_origin = layout.panel_origin;
-        let spectrum_rail = layout.spectrum_rail;
         let figure_bounds = layout.figure_bounds((available[1] - 2.0).max(1.0));
-        let spectrum_badge = layout.spectrum_badge_rect();
         if plot_width < 180.0 || available[1] < 150.0 {
             self.pane.hover_tip.reset();
             empty_state(
@@ -780,7 +777,6 @@ impl App {
                                 Some(super::spectrum::SpectrumCanvas::image(
                                     [figure_min[0], figure_min[1], figure_max[0], figure_max[1]],
                                     figure_bounds,
-                                    spectrum_badge,
                                     x,
                                     y,
                                     slice.row_axis.unwrap(),
@@ -892,7 +888,7 @@ impl App {
         let legend = layout.legend_geometry(
             (available[1] - 2.0).max(1.0),
             plot_frame_bottom.unwrap_or(panel_origin[1] + available[1]),
-            plot_nav_height(encoding_supported, false) + spectrum_rail.offset(),
+            plot_nav_height(encoding_supported, false),
             exporting,
         );
         self.pane.figure_legend_rect = Some(legend.export_rect);

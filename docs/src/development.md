@@ -118,9 +118,12 @@ are two-segment selectors: both options stay visible, the selected segment is
 highlighted, and clicking either segment selects it directly; the spectrum
 bubble's Pixel/Area, Physical/Stored, and Linear/Log controls use the same
 paired-segment pattern. All five figure views share a fixed-width value/control
-panel. The spectrum bubble shares `SpectrumRailLayout` and `SpectrumCanvas`
-picking/overlay helpers across 2D, RGB, World map, and Globe views so badge,
-rail, and selection behavior stay consistent.
+panel. The spectrum bubble shares `SpectrumCanvas` picking/overlay helpers and
+the common figure badge surface across 2D, RGB, World map, and Globe views.
+Its badge is an overlay child on the main figure, so nested RGB panels cannot
+obscure it; it does not reserve a right-rail slot. New successful read results
+mark the stable spectrum plot for one padded axis refit, while ordinary frames
+preserve user navigation.
 `gui_spacing.plot_value_panel_width`
 defaults to 107 px as a floor; the panel grows only to the font-derived minimum
 needed for both full labels and the global button padding. The panel never

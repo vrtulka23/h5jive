@@ -538,7 +538,6 @@ impl App {
             if source.spectrum_canvas_eligible() {
                 self.pane.spectrum.canvas = Some(super::spectrum::SpectrumCanvas::geographic(
                     [frame_min[0], frame_min[1], frame_max[0], frame_max[1]],
-                    layout.spectrum_badge_rect(),
                     source.geolocation.clone(),
                     SpectrumProjection::Map {
                         origin,

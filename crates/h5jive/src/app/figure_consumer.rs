@@ -882,7 +882,7 @@ fn draw_scalar2d(
     settings: &Settings,
     figure: &PreparedScalar2dFigure,
 ) -> Result<FigureGeometry, String> {
-    let layout = ImageFigureLayout::for_ui(ui, false);
+    let layout = ImageFigureLayout::for_ui(ui);
     if layout.plot_width < 180.0 || layout.available[1] < 150.0 {
         return Err("Figure canvas is too small to lay out a 2D plot".into());
     }
@@ -1012,7 +1012,7 @@ fn draw_rgb(
     texture: &RegisteredTexture<ViewTexture>,
     insets: &mut [f32; 2],
 ) -> Result<FigureGeometry, String> {
-    let layout = ImageFigureLayout::for_ui(ui, false);
+    let layout = ImageFigureLayout::for_ui(ui);
     if layout.plot_width < 180.0 || layout.available[1] < 150.0 {
         return Err("Figure canvas is too small to lay out an RGB plot".into());
     }
@@ -1103,7 +1103,7 @@ fn draw_value_comparison(
     settings: &Settings,
     figure: &PreparedValueComparisonFigure,
 ) -> Result<FigureGeometry, String> {
-    let layout = ImageFigureLayout::for_ui(ui, false);
+    let layout = ImageFigureLayout::for_ui(ui);
     if layout.plot_width < 180.0 || layout.available[1] < 150.0 {
         return Err("Figure canvas is too small to lay out a comparison plot".into());
     }
@@ -1433,7 +1433,7 @@ fn draw_spatial3d(
     gpu: &mut OffscreenGpu<'_>,
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<FigureGeometry, String> {
-    let layout = ImageFigureLayout::for_ui(ui, false);
+    let layout = ImageFigureLayout::for_ui(ui);
     let size = [layout.plot_width, (layout.available[1] - 2.0).max(1.0)];
     if layout.plot_width < 180.0 || layout.available[1] < 150.0 {
         return Err("Figure canvas is too small to lay out a 3D projection".into());
@@ -1682,7 +1682,7 @@ fn draw_world_map(
     let ResolvedGeoView::Map(view) = figure.view else {
         return Err("World map figure resolved to a non-map view".into());
     };
-    let layout = ImageFigureLayout::for_ui(ui, false);
+    let layout = ImageFigureLayout::for_ui(ui);
     if layout.plot_width < 180.0 || layout.available[1] < 150.0 {
         return Err("Figure canvas is too small to lay out a geographic map".into());
     }
@@ -1906,7 +1906,7 @@ fn draw_globe(
     let ResolvedGeoView::Globe { yaw, pitch, zoom } = figure.view else {
         return Err("Globe figure resolved to a non-globe view".into());
     };
-    let layout = ImageFigureLayout::for_ui(ui, false);
+    let layout = ImageFigureLayout::for_ui(ui);
     if layout.plot_width < 180.0 || layout.available[1] < 150.0 {
         return Err("Figure canvas is too small to lay out a globe".into());
     }
@@ -2476,13 +2476,24 @@ pub(crate) fn render_annotation_test(
     height: u32,
     mut draw: impl FnMut(&Ui),
 ) -> Result<RgbaImage, String> {
+    render_plot_overlay_test(settings, width, height, |ui, _| draw(ui))
+}
+
+/// Shared native plot and overlay renderer for interactive-view regressions.
+#[cfg(test)]
+pub(crate) fn render_plot_overlay_test(
+    settings: &Settings,
+    width: u32,
+    height: u32,
+    mut draw: impl FnMut(&Ui, &PlotUi<'_>),
+) -> Result<RgbaImage, String> {
     render_canvas(
         settings,
         FigureCanvas::from_logical(width, height, 1)?,
         &|| false,
         None,
-        |ui, _, _, _| {
-            draw(ui);
+        |ui, plot_ui, _, _| {
+            draw(ui, plot_ui);
             Ok((
                 FigureGeometry {
                     plot: Some([0., 0., width as f32, height as f32]),

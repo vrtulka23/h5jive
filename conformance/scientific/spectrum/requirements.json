@@ -66,7 +66,7 @@
     {
       "id": "H5-SPC-004",
       "level": "required",
-      "statement": "Spectrum reads have configurable band and selected-pixel budgets capped by compiled safety ceilings, tile contiguous native reads, and honor cancellation. A keyed asynchronous preflight validates source support before the Spectrum control enables; checking and unsupported states disable the control and expose the reason through its tooltip, and no spectrum bands are read until support is confirmed. In 2D, World map, and Globe views the Spectrum control sits in the same right-hand control rail outside the figure and remains clickable above a nested RGB panel while the figure beneath remains interactive; the geographic rail reserves its slot above navigation and the legend. Shared rail-layout and canvas picking/selection helpers keep 2D scalar, 2D RGB, World map, and Globe geometry and selection behavior consistent. The bubble can move and resize across the whole 2D figure panel (or geographic figure bounds), and its plot adds a small axis buffer so the full curve remains visible. Pixel/Area, Physical/Stored, and Linear/Log are paired segmented selectors separated by a clear control-group gap, with the active segment highlighted in the shared orange control style. The pane-local movable/resizable bubble starts off with a configurable translucent panel background (default 96%) drawn in the panel's own draw list above the 2D heatmap child, reads only on an explicit click or completed area selection, always retains the full curve and controls, cancels read work when closed or leaving a supported view, and invalidates on source, version, or view changes. Work uses shared keyed background jobs and failures/loading use the shared notice stack; hovering and bubble interaction do not read spectra.",
+      "statement": "Spectrum reads have configurable band and selected-pixel budgets capped by compiled safety ceilings, tile contiguous native reads, and honor cancellation. A keyed asynchronous preflight validates source support before the Spectrum control enables; checking and unsupported states disable the control and expose the reason through its tooltip, and no spectrum bands are read until support is confirmed. In 2D, World map, and Globe views the Spectrum control is a shared rounded badge on the main figure, bottom right by default with runtime-selectable corners, and remains clickable above a nested RGB panel while the figure beneath remains interactive; navigation and legend retain their normal right-rail positions without a reserved spectrum slot. Shared figure-badge and canvas picking/selection helpers keep 2D scalar, 2D RGB, World map, and Globe geometry and selection behavior consistent. The bubble can move and resize across the whole 2D figure panel (or geographic figure bounds), and its plot adds configurable per-side padding (default 2% wavelength, 5% value range, log-space on Log). Every successful selection completion and scale change refits both axes against the new curve; showing the previous curve during a pending read does not consume that refit, ordinary frames preserve user navigation, and returning from Log explicitly restores Linear scale. No values, statistics or exports change. Pixel/Area, Physical/Stored, and Linear/Log are paired segmented selectors separated by a clear control-group gap, with the active segment highlighted in the shared orange control style. The pane-local movable/resizable bubble starts off with a configurable translucent panel background (default 96%) drawn in the panel's own draw list above the 2D heatmap child, reads only on an explicit click or completed area selection, always retains the full curve and controls, cancels read work when closed or leaving a supported view, and invalidates on source, version, or view changes. Work uses shared keyed background jobs and failures/loading use the shared notice stack; hovering and bubble interaction do not read spectra.",
       "status": "implemented",
       "implementation": [
         "crates/h5jive/src/core/spectrum.rs",
@@ -75,7 +75,16 @@
         "crates/h5jive/src/app/shell/layout.rs",
         "crates/h5jive/src/app/background_job.rs",
         "crates/h5jive/src/app/lifecycle.rs",
-        "crates/h5jive/src/app/inspector/jobs.rs"
+        "crates/h5jive/src/app/inspector/jobs.rs",
+        "crates/h5jive/src/app/inspector/views/figure_layout.rs",
+        "crates/h5jive/src/app/inspector/views/geo_figure.rs",
+        "crates/h5jive/src/app/inspector/views/rgb.rs",
+        "crates/h5jive/src/app/inspector/views/slice2d/mod.rs",
+        "crates/h5jive/src/app/inspector/views/world_map/mod.rs",
+        "crates/h5jive/src/app/inspector/views/globe/mod.rs",
+        "crates/h5jive/src/rendering/layout.rs",
+        "settings/runtime/spectrum.dip",
+        "settings/runtime/schemas/spectrum.dip"
       ],
       "checks": [
         "limits-cancel-axes",
@@ -91,14 +100,17 @@
         "panel-background-order",
         "selection-background",
         "paired-mode-controls",
-    "shared-layout",
-    "shared-picking",
+        "shared-layout",
+        "shared-picking",
         "geographic-rail",
         "bubble-cursor-bounds",
         "area-resize",
         "pane-cancellation",
         "view-switch",
-        "runtime-settings"
+        "runtime-settings",
+        "completed-selection-refit",
+        "geographic-overlay-badges",
+        "native-plot-overlay"
       ]
     },
     {
@@ -627,13 +639,13 @@
         "--locked",
         "-p",
         "h5jive",
-        "app::inspector::views::spectrum::tests::spectrum_2d_badge_sits_outside_figure_and_bubble_uses_full_figure_bounds",
+        "app::inspector::views::spectrum::tests::spectrum_2d_badge_overlays_figure_and_bubble_uses_full_figure_bounds",
         "--",
         "--exact",
         "--test-threads=1"
       ],
       "expected_tests": [
-        "app::inspector::views::spectrum::tests::spectrum_2d_badge_sits_outside_figure_and_bubble_uses_full_figure_bounds"
+        "app::inspector::views::spectrum::tests::spectrum_2d_badge_overlays_figure_and_bubble_uses_full_figure_bounds"
       ],
       "test_files": [
         "crates/h5jive/src/app/inspector/views/spectrum.rs"
@@ -727,13 +739,13 @@
         "--locked",
         "-p",
         "h5jive",
-        "app::inspector::views::spectrum::tests::spectrum_shared_rail_and_control_layouts_are_consistent",
+        "app::inspector::views::spectrum::tests::spectrum_badge_and_control_layouts_are_consistent",
         "--",
         "--exact",
         "--test-threads=1"
       ],
       "expected_tests": [
-        "app::inspector::views::spectrum::tests::spectrum_shared_rail_and_control_layouts_are_consistent"
+        "app::inspector::views::spectrum::tests::spectrum_badge_and_control_layouts_are_consistent"
       ],
       "test_files": [
         "crates/h5jive/src/app/inspector/views/spectrum.rs"
@@ -767,16 +779,76 @@
         "--locked",
         "-p",
         "h5jive",
-        "app::inspector::views::geo_figure::tests::geographic_spectrum_badge_uses_right_rail_above_navigation_and_legend",
+        "app::inspector::views::geo_figure::tests::geographic_spectrum_overlay_keeps_navigation_and_legend_unshifted",
         "--",
         "--exact",
         "--test-threads=1"
       ],
       "expected_tests": [
-        "app::inspector::views::geo_figure::tests::geographic_spectrum_badge_uses_right_rail_above_navigation_and_legend"
+        "app::inspector::views::geo_figure::tests::geographic_spectrum_overlay_keeps_navigation_and_legend_unshifted"
       ],
       "test_files": [
         "crates/h5jive/src/app/inspector/views/geo_figure.rs"
+      ]
+    },
+    {
+      "id": "completed-selection-refit",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_axes_refit_each_completed_selection_after_drawing_old_data",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_axes_refit_each_completed_selection_after_drawing_old_data"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "geographic-overlay-badges",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_map_and_globe_badges_overlay_the_main_figure_and_open_without_picking",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_map_and_globe_badges_overlay_the_main_figure_and_open_without_picking"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "native-plot-overlay",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::spectrum::tests::spectrum_overlay_and_padded_plot_render_with_native_graphics",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::spectrum::tests::spectrum_overlay_and_padded_plot_render_with_native_graphics"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/spectrum.rs"
       ]
     }
   ]

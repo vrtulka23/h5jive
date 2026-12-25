@@ -363,17 +363,13 @@ impl GeoFigureLayout {
         self.figure.legend_geometry(
             self.area[1],
             self.cursor[1] + self.area[1],
-            plot_nav_height(encoding_supported, true) + self.figure.spectrum_rail.offset(),
+            plot_nav_height(encoding_supported, true),
             exporting,
         )
     }
 
     pub(super) fn navigation_origin(&self) -> [f32; 2] {
         self.figure.navigation_origin()
-    }
-
-    pub(super) fn spectrum_badge_rect(&self) -> [f32; 4] {
-        self.figure.spectrum_badge_rect()
     }
 
     pub(super) fn footer_height(&self, ui: &Ui) -> f32 {
@@ -408,13 +404,7 @@ pub(super) fn geo_figure_layout(
     let plot_width = (available[0] - legend_width - PANEL_GAP).max(1.0);
     let area = [plot_width, (available[1] - controls_height).max(1.0)];
     let cursor = ui.cursor_screen_pos();
-    let figure = ImageFigureLayout::new(
-        available,
-        legend_width,
-        plot_width,
-        cursor,
-        source.is_some_and(GeoSource::spectrum_canvas_eligible),
-    );
+    let figure = ImageFigureLayout::new(available, legend_width, plot_width, cursor);
     Some(GeoFigureLayout {
         available: figure.available,
         legend_width: figure.legend_width,
@@ -1713,7 +1703,7 @@ mod tests {
     }
 
     #[test]
-    fn geographic_spectrum_badge_uses_right_rail_above_navigation_and_legend() {
+    fn geographic_spectrum_overlay_keeps_navigation_and_legend_unshifted() {
         let settings = Settings::load().unwrap();
         let mut context = Context::create();
         context.set_ini_filename(None::<String>).unwrap();
@@ -1742,25 +1732,18 @@ mod tests {
                         layout.cursor,
                         layout.area,
                         layout.legend_width,
-                        layout.spectrum_badge_rect(),
                         layout.navigation_origin(),
                         layout.legend_geometry(true, false),
                     ));
                 });
         }
         context.end_frame();
-        let (cursor, area, legend_width, badge, nav, legend) =
-            measured.expect("layout was evaluated");
+        let (cursor, area, _legend_width, nav, legend) = measured.expect("layout was evaluated");
         let area_right = cursor[0] + area[0];
-        assert!(
-            badge[0] >= area_right + PANEL_GAP - 0.5,
-            "spectrum badge must sit outside the figure: badge={badge:?} area_right={area_right}"
-        );
-        assert!((badge[2] - badge[0] - legend_width).abs() < 0.5);
-        assert!(badge[1] >= cursor[1]);
-        assert!(
-            nav[1] >= badge[3] + PLOT_CONTROL_GAP - 0.5,
-            "navigation must start below the spectrum badge: badge={badge:?} nav={nav:?}"
+        assert!((nav[0] - area_right - PANEL_GAP).abs() < 0.5);
+        assert_eq!(
+            nav[1], cursor[1],
+            "spectrum overlay must not reserve navigation space"
         );
         assert!(
             legend.origin[1] >= nav[1],

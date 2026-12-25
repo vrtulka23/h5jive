@@ -6,6 +6,7 @@ pub(crate) enum FigureBadgeCorner {
     TopLeft,
     TopRight,
     BottomLeft,
+    BottomRight,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -208,6 +209,7 @@ pub(crate) fn figure_badge_rect(
         FigureBadgeCorner::TopLeft => [figure_min[0] + inset, top],
         FigureBadgeCorner::TopRight => [figure_max[0] - inset - badge_size[0], top],
         FigureBadgeCorner::BottomLeft => [figure_min[0] + inset, bottom],
+        FigureBadgeCorner::BottomRight => [figure_max[0] - inset - badge_size[0], bottom],
     };
     Some((min, [min[0] + badge_size[0], min[1] + badge_size[1]]))
 }

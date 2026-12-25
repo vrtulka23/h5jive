@@ -1226,28 +1226,37 @@ propagated invalid-value class.
 The source arrays and statistics are never modified, and the stretch may change
 as zoom or the sampled region changes.
 
-An RGB entry in the 2D view shows the **Spectrum** button in the right-hand
-control rail outside the figure when the asynchronous spectral preflight
-confirms support. The figure picking layer remains interactive over the RGB
-panel, and a selected pixel reads every band of the original participating
-source cube or validated cross-cube product rather than the three displayed RGB
-channels.
+An RGB entry in the 2D view shows a **Spectrum** badge on the main figure when
+asynchronous spectral preflight confirms support. It reads every band of the
+original participating source cube or validated cross-cube product rather than
+the three displayed RGB channels.
 
 ### Native spectrum bubble
 
-In a spatial 2D image the **Spectrum** button sits in the right-hand control
-rail outside the figure, and the movable, resizable bubble may be placed across
-the whole 2D figure panel, including margins around an aspect-fitted RGB image.
-The World map and Globe place the button in the same right-hand control rail
-outside the figure, reserving its slot above navigation and the legend, and
-clamp the bubble to the figure bounds. The bubble starts off and uses a
+The **Spectrum** badge overlays the main 2D image, World map, or Globe with the
+same rounded surface and accent title as **Satellite swath**. Its default
+bottom-right placement keeps it separate from that bottom-left globe badge;
+`viewer.spectrum.badge_corner` also accepts `top_left`, `top_right`, or
+`bottom_left`. A separate overlay child keeps it clickable above a nested RGB
+panel. Navigation and the legend keep their normal positions in the right-hand
+control rail, with no spectrum slot reserved there. The movable, resizable
+bubble can occupy the whole 2D figure panel, including margins around an
+aspect-fitted image; geographic bubbles remain within their figure bounds.
+The bubble starts off and uses a
 translucent panel background configured by `viewer.spectrum.opacity`
 (default `0.96`) that is drawn in the bubble's own draw list above the 2D
 heatmap child; controls and plot marks remain opaque, and the plot background
 stays transparent so the translucent surface shows through. The spectrum plot
-expands the wavelength limits by 2% on each side and the value limits by 5% on
-each side (in log space when logarithmic) so endpoints and markers remain fully
-visible. Paired **Pixel**/**Area**, **Physical**/**Stored**, and
+expands wavelength limits by a per-side fraction `viewer.spectrum.x_padding`
+(default `0.02`, or 2%) and value limits by `viewer.spectrum.y_padding`
+(default `0.05`, or 5%; measured in log space when logarithmic). Each successful
+new pixel or area result refits both axes using that curve's full finite extent
+and the selected padding, including when the preceding curve was displayed
+while the read was pending. Scale changes also refit; otherwise user zoom/pan
+is preserved. A stable plot identity prevents a pending request from consuming
+the next curve's initial fit. Fractions may be set to zero to disable padding;
+representational overflow can prevent a finite axis expansion at f64 limits.
+These presentation limits do not alter source values, statistics or exports. Paired **Pixel**/**Area**, **Physical**/**Stored**, and
 **Linear**/**Log** segmented selectors show both options joined together with
 the active segment in the standard orange control color. **Pixel** reads a
 spectrum on a click; **Area** reads one when a rectangle drag finishes. Hovering alone does not read data.
@@ -1261,8 +1270,7 @@ micrometres. Micrometres are converted to nanometres for the numeric horizontal
 axis. Spatial row/column axes may be swapped or inverted. In a 2D slice the
 Spectrum control appears only when both displayed axes are spatial; a
 wavelength-displayed slice does not show it. A 2D RGB composite uses its
-spatial row/column grid and therefore shows the Spectrum control in the
-right-hand control rail outside the figure. H5Jive asynchronously preflights
+spatial row/column grid and therefore shows the Spectrum badge on the figure. H5Jive asynchronously preflights
 source support whenever the selection, dataset version, view, or configured
 band limit changes. The control is disabled while checking and when the source
 is unsupported, with the reason in its tooltip; no spectrum bands are read

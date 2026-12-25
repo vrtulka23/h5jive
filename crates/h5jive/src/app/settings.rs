@@ -1368,6 +1368,9 @@ impl RgbSettings {
 
 #[derive(Clone, Debug)]
 pub(super) struct SpectrumSettings {
+    pub(super) badge_corner: crate::rendering::layout::FigureBadgeCorner,
+    pub(super) x_padding: f64,
+    pub(super) y_padding: f64,
     pub(super) width: f32,
     pub(super) height: f32,
     pub(super) opacity: f32,
@@ -1444,6 +1447,14 @@ fn read_spectrum_settings(
     values: &ViewerValues<'_>,
 ) -> Result<SpectrumSettings, Box<dyn std::error::Error>> {
     Ok(SpectrumSettings {
+        badge_corner: match values.string("spectrum.badge_corner")?.as_str() {
+            "top_left" => crate::rendering::layout::FigureBadgeCorner::TopLeft,
+            "top_right" => crate::rendering::layout::FigureBadgeCorner::TopRight,
+            "bottom_left" => crate::rendering::layout::FigureBadgeCorner::BottomLeft,
+            _ => crate::rendering::layout::FigureBadgeCorner::BottomRight,
+        },
+        x_padding: values.decimal("spectrum.x_padding")?,
+        y_padding: values.decimal("spectrum.y_padding")?,
         width: values.fraction("spectrum.width")?,
         height: values.fraction("spectrum.height")?,
         opacity: values.fraction("spectrum.opacity")?,

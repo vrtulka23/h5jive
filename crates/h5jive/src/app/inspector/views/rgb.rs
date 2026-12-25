@@ -224,7 +224,7 @@ impl App {
         let preferred_percent = self.pane.heatmap.resolution.percent;
         let captured = resolution_captures_pointer(ui, &self.pane.heatmap.resolution)
             || self.pane.spectrum.captures_pointer(ui);
-        let layout = ImageFigureLayout::for_ui(ui, true);
+        let layout = ImageFigureLayout::for_ui(ui);
         let available = layout.available;
         let legend_width = layout.legend_width;
         let plot_width = layout.plot_width;
@@ -240,7 +240,6 @@ impl App {
         }
         let image_aspect = columns as f32 / rows.max(1) as f32;
         let figure_panel_bounds = layout.figure_bounds(available[1]);
-        let spectrum_badge = layout.spectrum_badge_rect();
         let figure_rect = layout.aspect_fitted_rect(
             available[1],
             image_aspect,
@@ -363,7 +362,6 @@ impl App {
                         self.pane.spectrum.canvas = Some(super::spectrum::SpectrumCanvas::image(
                             [figure_min[0], figure_min[1], figure_max[0], figure_max[1]],
                             figure_panel_bounds,
-                            spectrum_badge,
                             x,
                             y,
                             1,

@@ -7,16 +7,11 @@ use std::path::PathBuf;
 pub(in crate::app) struct SpectrumCanvasFrame {
     rect: [f32; 4],
     bounds: [f32; 4],
-    badge: [f32; 4],
 }
 
 impl SpectrumCanvasFrame {
-    fn new(rect: [f32; 4], bounds: [f32; 4], badge: [f32; 4]) -> Self {
-        Self {
-            rect,
-            bounds,
-            badge,
-        }
+    fn new(rect: [f32; 4], bounds: [f32; 4]) -> Self {
+        Self { rect, bounds }
     }
 }
 
@@ -77,14 +72,13 @@ impl SpectrumCanvas {
     pub(in crate::app) fn image(
         rect: [f32; 4],
         bounds: [f32; 4],
-        badge: [f32; 4],
         x: SpectrumImageAxis,
         y: SpectrumImageAxis,
         row_axis: usize,
         shape: [usize; 2],
     ) -> Self {
         Self::Image {
-            frame: SpectrumCanvasFrame::new(rect, bounds, badge),
+            frame: SpectrumCanvasFrame::new(rect, bounds),
             x,
             y,
             row_axis,
@@ -94,12 +88,11 @@ impl SpectrumCanvas {
 
     pub(in crate::app) fn geographic(
         rect: [f32; 4],
-        badge: [f32; 4],
         geolocation: Geolocation,
         projection: SpectrumProjection,
     ) -> Self {
         Self::Geographic {
-            frame: SpectrumCanvasFrame::new(rect, rect, badge),
+            frame: SpectrumCanvasFrame::new(rect, rect),
             geolocation,
             projection,
         }
@@ -117,10 +110,6 @@ impl SpectrumCanvas {
 
     fn bounds(&self) -> [f32; 4] {
         self.frame().bounds
-    }
-
-    fn badge_rect(&self) -> [f32; 4] {
-        self.frame().badge
     }
 
     fn pick(
@@ -250,6 +239,7 @@ pub(in crate::app) struct SpectrumState {
     error: Option<String>,
     sequence: u64,
     resize: bool,
+    fit_plot: bool,
     resize_drag: bool,
     hover: HoverTooltipState,
 }
@@ -276,6 +266,7 @@ impl Default for SpectrumState {
             error: None,
             sequence: 0,
             resize: true,
+            fit_plot: true,
             resize_drag: false,
             hover: HoverTooltipState::default(),
         }
@@ -287,6 +278,7 @@ impl SpectrumState {
         self.availability_job.reset();
         self.availability = None;
         self.data = None;
+        self.fit_plot = true;
         self.request = None;
         self.canvas = None;
         self.press = None;
@@ -300,6 +292,7 @@ impl SpectrumState {
         self.availability_job.reset();
         self.availability = None;
         self.data = None;
+        self.fit_plot = true;
         self.request = None;
         self.canvas = None;
         self.press = None;
@@ -348,8 +341,16 @@ fn spectrum_surface_color(mut color: [f32; 4], opacity: f32) -> [f32; 4] {
     color
 }
 
-const SPECTRUM_X_PADDING: f64 = 0.02;
-const SPECTRUM_Y_PADDING: f64 = 0.05;
+fn spectrum_badge_rect(ui: &Ui, rect: [f32; 4], corner: FigureBadgeCorner) -> Option<[f32; 4]> {
+    let text = ui.calc_text_size(SPECTRUM_TITLE);
+    figure_badge_rect(
+        [rect[0], rect[1]],
+        [rect[2], rect[3]],
+        [text[0] + 2. * PLOT_BADGE_PADDING, text[1] + 14.],
+        corner,
+    )
+    .map(|(min, max)| [min[0], min[1], max[0], max[1]])
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct SpectrumControlLayout {
@@ -439,7 +440,12 @@ fn padded_log_limits(min: f64, max: f64, fraction: f64) -> (f64, f64) {
     }
 }
 
-fn spectrum_plot_limits(data: &SpectrumData, log: bool) -> Option<[f64; 4]> {
+fn spectrum_plot_limits(
+    data: &SpectrumData,
+    log: bool,
+    x_padding: f64,
+    y_padding: f64,
+) -> Option<[f64; 4]> {
     let mut xmin = f64::INFINITY;
     let mut xmax = f64::NEG_INFINITY;
     let mut ymin = f64::INFINITY;
@@ -467,11 +473,11 @@ fn spectrum_plot_limits(data: &SpectrumData, log: bool) -> Option<[f64; 4]> {
             ymax = hi;
         }
     }
-    let (xmin, xmax) = padded_linear_limits(xmin, xmax, SPECTRUM_X_PADDING);
+    let (xmin, xmax) = padded_linear_limits(xmin, xmax, x_padding);
     let (ymin, ymax) = if log {
-        padded_log_limits(ymin, ymax, SPECTRUM_Y_PADDING)
+        padded_log_limits(ymin, ymax, y_padding)
     } else {
-        padded_linear_limits(ymin, ymax, SPECTRUM_Y_PADDING)
+        padded_linear_limits(ymin, ymax, y_padding)
     };
     Some([xmin, xmax, ymin, ymax])
 }
@@ -545,6 +551,7 @@ impl App {
             match result {
                 Ok(data) => {
                     self.pane.spectrum.data = Some(Arc::new(data));
+                    self.pane.spectrum.fit_plot = true;
                     self.pane.spectrum.error = None;
                 }
                 Err(e) => {
@@ -640,7 +647,11 @@ impl App {
             ),
         };
         let old_cursor = ui.cursor_screen_pos();
-        let badge = canvas.badge_rect();
+        let Some(badge) = spectrum_badge_rect(ui, rect, self.settings.spectrum.badge_corner) else {
+            self.pane.spectrum.badge = None;
+            self.pane.spectrum.panel = None;
+            return;
+        };
         let size = [badge[2] - badge[0], badge[3] - badge[1]];
         self.pane.spectrum.badge = Some(badge);
         ui.set_cursor_screen_pos([badge[0], badge[1]]);
@@ -657,8 +668,29 @@ impl App {
             .build(ui, || {
                 let clicked = {
                     let _disabled = ui.begin_disabled_with_cond(!available);
-                    ui.button_with_size(SPECTRUM_TITLE, size)
+                    ui.invisible_button("##spectrum_toggle", size)
                 };
+                {
+                    let draw = ui.get_window_draw_list();
+                    draw_figure_badge_surface(
+                        &draw,
+                        &self.settings.palette,
+                        [badge[0], badge[1]],
+                        [badge[2], badge[3]],
+                    );
+                    draw.add_text(
+                        [badge[0] + PLOT_BADGE_PADDING, badge[1] + 7.],
+                        if available {
+                            self.settings.palette.accent
+                        } else {
+                            self.settings.palette.muted
+                        },
+                        SPECTRUM_TITLE,
+                    );
+                }
+                if available && ui.is_item_hovered() {
+                    ui.set_mouse_cursor(Some(MouseCursor::Hand));
+                }
                 if available {
                     item_tip(
                         ui,
@@ -938,14 +970,16 @@ impl App {
                         refresh = true;
                     }
                 }
-                draw_color_scale_toggle(
+                if draw_color_scale_toggle(
                     ui,
                     "spectrum_scale",
                     control_layout.scale_origin,
                     scale_width,
                     &mut self.pane.spectrum.logarithmic,
                     tutorial_tips,
-                );
+                ) {
+                    self.pane.spectrum.fit_plot = true;
+                }
                 ui.set_cursor_screen_pos([controls_origin[0], control_layout.next_row_y]);
                 ui.separator();
 
@@ -1005,7 +1039,7 @@ impl App {
                     );
                     let plot_size = ui.content_region_avail();
                     if plot_size[1] >= 40.0 {
-                        self.draw_spectrum_plot(
+                        let _ = self.draw_spectrum_plot(
                             ui,
                             plot_ui,
                             &data,
@@ -1089,7 +1123,7 @@ impl App {
         plot_ui: &PlotUi<'_>,
         data: &SpectrumData,
         size: [f32; 2],
-    ) {
+    ) -> Option<[f64; 4]> {
         let log = self.pane.spectrum.logarithmic;
         let y_label = if data.encoding == h5jive_data::ValueEncoding::Stored {
             "Stored value".to_owned()
@@ -1101,11 +1135,18 @@ impl App {
                     None => "Physical value".into(),
                 })
         };
-        let Some([xmin, xmax, ymin, ymax]) = spectrum_plot_limits(data, log) else {
+        let Some([xmin, xmax, ymin, ymax]) = spectrum_plot_limits(
+            data,
+            log,
+            self.settings.spectrum.x_padding,
+            self.settings.spectrum.y_padding,
+        ) else {
             ui.text_wrapped("No finite values on this scale.");
-            return;
+            return None;
         };
-        let plot_id = format!("{}-{log}", self.pane.spectrum.sequence);
+        let fit = self.pane.spectrum.fit_plot;
+        let mut rendered_limits = None;
+        let plot_id = format!("spectrum-{}", self.pane.spectrum.id);
         let _plot_id = ui.push_id(&plot_id);
         let mut hovered = None;
         let mut inside = false;
@@ -1125,12 +1166,30 @@ impl App {
                                 AxisFlags::empty(),
                                 AxisFlags::empty(),
                             );
-                            if log {
-                                setup.setup_y_axis_scale(YAxis::Y1, dear_implot::AxisScale::Log10);
-                            }
-                            setup.setup_axes_limits(xmin, xmax, ymin, ymax, PlotCond::Once);
+                            setup.setup_y_axis_scale(
+                                YAxis::Y1,
+                                if log {
+                                    dear_implot::AxisScale::Log10
+                                } else {
+                                    dear_implot::AxisScale::Linear
+                                },
+                            );
+                            setup.setup_axes_limits(
+                                xmin,
+                                xmax,
+                                ymin,
+                                ymax,
+                                if fit {
+                                    PlotCond::Always
+                                } else {
+                                    PlotCond::Once
+                                },
+                            );
                         },
                         |plot| {
+                            let limits = plot.plot_limits_axes(XAxis::X1, YAxis::Y1);
+                            rendered_limits =
+                                Some([limits.X.Min, limits.X.Max, limits.Y.Min, limits.Y.Max]);
                             let draw = ui.get_window_draw_list();
                             let p = plot.plot_pos();
                             let s = plot.plot_size();
@@ -1205,6 +1264,9 @@ impl App {
                 },
             )
         });
+        if rendered_limits.is_some() {
+            self.pane.spectrum.fit_plot = false;
+        }
         show_hover_tip(
             &mut self.pane.spectrum.hover,
             ui,
@@ -1212,6 +1274,7 @@ impl App {
             hovered.as_deref(),
             self.settings.hover_tooltip_delay,
         );
+        rendered_limits
     }
 
     fn export_spectrum(&mut self) {
@@ -1248,7 +1311,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::inspector::views::figure_layout::SpectrumRailLayout;
+    use crate::app::inspector::views::figure_layout::ImageFigureLayout;
     use h5jive_data::TempWorkspace;
     use std::sync::atomic::AtomicBool;
 
@@ -1311,7 +1374,6 @@ mod tests {
                             app.pane.spectrum.canvas = Some(SpectrumCanvas::image(
                                 [20., 20., 1100., 700.],
                                 [20., 20., 1100., 700.],
-                                [1108., 20., 1180., 46.],
                                 SpectrumImageAxis::new(0.0, 20.0, 1.0, 120.0).unwrap(),
                                 SpectrumImageAxis::new(0.0, 20.0, 1.0, 120.0).unwrap(),
                                 1,
@@ -1680,7 +1742,6 @@ mod tests {
         let canvas = SpectrumCanvas::image(
             [0.0, 0.0, 400.0, 300.0],
             [0.0, 0.0, 400.0, 300.0],
-            [408.0, 0.0, 470.0, 26.0],
             SpectrumImageAxis::new(0.0, 380.0, 3.0, 80.0).unwrap(),
             SpectrumImageAxis::new(0.0, 40.0, 2.0, 240.0).unwrap(),
             2,
@@ -1691,28 +1752,14 @@ mod tests {
     }
 
     #[test]
-    fn spectrum_shared_rail_and_control_layouts_are_consistent() {
+    fn spectrum_badge_and_control_layouts_are_consistent() {
         let origin = [30.0, 40.0];
         let figure_width = 500.0;
-        let legend_width = 110.0;
-        let rail_x = origin[0] + figure_width + PANEL_GAP;
-        let reserved = SpectrumRailLayout::beside(origin, figure_width, legend_width, true);
+        let layout = ImageFigureLayout::new([620., 400.], 110., figure_width, origin);
         assert_eq!(
-            reserved.badge_rect(),
-            [
-                rail_x,
-                origin[1],
-                rail_x + legend_width,
-                origin[1] + PLOT_BUTTON_HEIGHT,
-            ]
+            layout.navigation_origin(),
+            [origin[0] + figure_width + PANEL_GAP, origin[1]]
         );
-        assert_eq!(
-            reserved.navigation_origin(),
-            [rail_x, origin[1] + PLOT_BUTTON_HEIGHT + PLOT_CONTROL_GAP]
-        );
-        let plain = SpectrumRailLayout::beside(origin, figure_width, legend_width, false);
-        assert_eq!(plain.offset(), 0.0);
-        assert_eq!(plain.navigation_origin(), [rail_x, origin[1]]);
 
         let controls_origin = [10.0, 20.0];
         let row_step = PLOT_BUTTON_HEIGHT + PLOT_CONTROL_GAP;
@@ -1754,11 +1801,93 @@ mod tests {
     }
 
     #[test]
+    fn spectrum_map_and_globe_badges_overlay_the_main_figure_and_open_without_picking() {
+        for view in [ViewMode::WorldMap, ViewMode::Globe] {
+            let (_workspace, mut app) = app();
+            app.pane.view = view;
+            let mut ctx = context();
+            let plot = PlotContext::create(&ctx);
+            let rect = [20., 20., 1100., 700.];
+            let geolocation = Geolocation {
+                latitude: "/latitude".into(),
+                longitude: "/longitude".into(),
+                latitude_bounds: None,
+                longitude_bounds: None,
+                projected: None,
+                scan_direction: None,
+                satellite: None,
+                deduce_bounds: false,
+                default_time: 0,
+            };
+            let projection = if view == ViewMode::WorldMap {
+                SpectrumProjection::Map {
+                    origin: [20., 20.],
+                    size: [1080., 680.],
+                    view: MapViewport::default(),
+                }
+            } else {
+                SpectrumProjection::Globe(GlobeProjection {
+                    center: [560., 360.],
+                    radius: 300.,
+                    yaw: 0.,
+                    pitch: 0.,
+                })
+            };
+            let canvas = SpectrumCanvas::geographic(rect, geolocation, projection);
+            let draw = |ctx: &mut dear_app::imgui::Context, app: &mut App| {
+                {
+                    let ui = ctx.frame();
+                    let _style = apply_gui_style(ui, &app.settings);
+                    let plot_ui = plot.get_plot_ui(ui);
+                    ui.window("Geographic spectrum badge")
+                        .position([0., 0.], Condition::Always)
+                        .size([1200., 850.], Condition::Always)
+                        .build(|| {
+                            app.pane.spectrum.canvas = Some(canvas.clone());
+                            app.draw_spectrum_bubble(ui, &plot_ui);
+                        });
+                }
+                ctx.end_frame();
+            };
+            for _ in 0..200 {
+                draw(&mut ctx, &mut app);
+                if matches!(
+                    app.pane.spectrum.availability.as_ref(),
+                    Some((_, SpectrumAvailability::Supported))
+                ) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            let badge = app.pane.spectrum.badge.unwrap();
+            assert!(contains(rect, [badge[0], badge[1]]) && contains(rect, [badge[2], badge[3]]));
+            assert!((rect[2] - badge[2] - PLOT_BADGE_INSET).abs() < 0.5);
+            assert!((rect[3] - badge[3] - PLOT_BADGE_INSET).abs() < 0.5);
+            ctx.io_mut()
+                .add_mouse_pos_event([(badge[0] + badge[2]) / 2., (badge[1] + badge[3]) / 2.]);
+            draw(&mut ctx, &mut app);
+            ctx.io_mut().add_mouse_button_event(MouseButton::Left, true);
+            draw(&mut ctx, &mut app);
+            ctx.io_mut()
+                .add_mouse_button_event(MouseButton::Left, false);
+            draw(&mut ctx, &mut app);
+            assert!(
+                app.pane.spectrum.enabled,
+                "{view:?} badge must open the bubble"
+            );
+            assert!(!app.pane.spectrum.job.is_busy());
+            assert!(
+                app.pane.spectrum.request.is_none(),
+                "opening the badge must not pick a spectrum"
+            );
+        }
+    }
+
+    #[test]
     fn spectrum_canvas_picking_is_shared_by_image_and_geographic_views() {
         let image = SpectrumCanvas::image(
             [0.0, 0.0, 300.0, 200.0],
             [0.0, 0.0, 300.0, 200.0],
-            [308.0, 0.0, 380.0, 26.0],
             SpectrumImageAxis::new(0.0, 0.0, 2.0, 300.0).unwrap(),
             SpectrumImageAxis::new(0.0, 0.0, 1.0, 200.0).unwrap(),
             1,
@@ -1789,7 +1918,6 @@ mod tests {
         };
         let geographic = SpectrumCanvas::geographic(
             [0.0, 0.0, 300.0, 200.0],
-            [308.0, 0.0, 380.0, 26.0],
             geolocation,
             SpectrumProjection::Map {
                 origin: [0.0, 0.0],
@@ -1839,12 +1967,17 @@ mod tests {
             markers: Vec::new(),
             encoding: h5jive_data::ValueEncoding::Physical,
         };
-        let [xmin, xmax, ymin, ymax] = spectrum_plot_limits(&data, false).unwrap();
+        let [xmin, xmax, ymin, ymax] = spectrum_plot_limits(&data, false, 0.02, 0.05).unwrap();
         assert!(xmin < 450.0 && xmax > 850.0, "{xmin}..{xmax}");
         assert!(ymin < 1.0 && ymax > 4.0, "{ymin}..{ymax}");
-        let [xmin, xmax, ymin, ymax] = spectrum_plot_limits(&data, true).unwrap();
+        let [xmin, xmax, ymin, ymax] = spectrum_plot_limits(&data, true, 0.02, 0.05).unwrap();
         assert!(xmin < 450.0 && xmax > 850.0, "{xmin}..{xmax}");
         assert!(ymin > 0.0 && ymin < 1.0 && ymax > 4.0, "{ymin}..{ymax}");
+
+        let custom = spectrum_plot_limits(&data, false, 0.1, 0.2).unwrap();
+        for (actual, expected) in custom.into_iter().zip([410., 890., 0.4, 4.6]) {
+            assert!((actual - expected).abs() < 1e-12);
+        }
 
         let constant = SpectrumData {
             curves: vec![SpectrumCurve {
@@ -1860,13 +1993,92 @@ mod tests {
             markers: Vec::new(),
             encoding: h5jive_data::ValueEncoding::Stored,
         };
-        let [xmin, xmax, ymin, ymax] = spectrum_plot_limits(&constant, false).unwrap();
+        let [xmin, xmax, ymin, ymax] = spectrum_plot_limits(&constant, false, 0.02, 0.05).unwrap();
         assert!(xmin < 550.0 && xmax > 550.0, "{xmin}..{xmax}");
         assert!(ymin < 7.0 && ymax > 7.0, "{ymin}..{ymax}");
     }
 
     #[test]
-    fn spectrum_2d_badge_sits_outside_figure_and_bubble_uses_full_figure_bounds() {
+    fn spectrum_axes_refit_each_completed_selection_after_drawing_old_data() {
+        let (_workspace, mut app) = app();
+        app.workspace.workspace_mode = WorkspaceMode::DataInspector;
+        let mut ctx = context();
+        let plot = PlotContext::create(&ctx);
+        let read = |app: &mut App, bounds| {
+            app.request_spectrum(SpectrumRequest {
+                path: "/scene/data".into(),
+                pick: SpectrumPick::Image(bounds),
+                encoding: h5jive_data::ValueEncoding::Physical,
+                max_bands: 32,
+                max_cells: 32,
+            });
+        };
+        let finish = |app: &mut App| {
+            for _ in 0..500 {
+                app.poll_spectrum_jobs();
+                if !app.pane.spectrum.job.is_busy() {
+                    assert!(
+                        app.pane.spectrum.error.is_none(),
+                        "{:?}",
+                        app.pane.spectrum.error
+                    );
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            panic!("spectrum job did not finish");
+        };
+        let draw = |ctx: &mut dear_app::imgui::Context, app: &mut App| {
+            let mut limits = None;
+            {
+                let ui = ctx.frame();
+                let _style = apply_gui_style(ui, &app.settings);
+                let plot_ui = plot.get_plot_ui(ui);
+                let data = app.pane.spectrum.data.clone().unwrap();
+                ui.window("Spectrum refit regression")
+                    .position([0., 0.], Condition::Always)
+                    .size([800., 500.], Condition::Always)
+                    .build(|| limits = app.draw_spectrum_plot(ui, &plot_ui, &data, [700., 400.]));
+            }
+            ctx.end_frame();
+            limits.unwrap()
+        };
+        read(&mut app, [0, 1, 0, 1]);
+        finish(&mut app);
+        let first = draw(&mut ctx, &mut app);
+        assert!(first[0] < 450. && first[1] > 850. && first[2] < 1. && first[3] > 13.);
+        assert!(!app.pane.spectrum.fit_plot);
+        // Force a frame with old data under the new request: this triggered the bug.
+        read(&mut app, [1, 2, 2, 3]);
+        assert_eq!(draw(&mut ctx, &mut app), first);
+        finish(&mut app);
+        assert!(app.pane.spectrum.fit_plot);
+        let second = draw(&mut ctx, &mut app);
+        assert!(second[2] < 6. && second[3] > 18., "{second:?}");
+        assert!(second[2] > first[2] && second[3] > first[3]);
+        // A subsequent lower spectrum must shrink again and keep the same padding.
+        read(&mut app, [0, 1, 0, 1]);
+        assert_eq!(draw(&mut ctx, &mut app), second);
+        finish(&mut app);
+        let third = draw(&mut ctx, &mut app);
+        for (a, b) in first.into_iter().zip(third) {
+            assert!((a - b).abs() < 1e-8);
+        }
+        app.pane.spectrum.logarithmic = true;
+        app.pane.spectrum.fit_plot = true;
+        let logarithmic = draw(&mut ctx, &mut app);
+        assert!(logarithmic[2] > 0. && logarithmic[2] < 1. && logarithmic[3] > 13.);
+        let mut negative = (*app.pane.spectrum.data.clone().unwrap()).clone();
+        negative.curves[0].values = vec![Some(-5.), Some(0.), Some(5.)];
+        app.pane.spectrum.data = Some(Arc::new(negative));
+        app.pane.spectrum.logarithmic = false;
+        app.pane.spectrum.fit_plot = true;
+        let linear = draw(&mut ctx, &mut app);
+        assert!(linear[2] < -5. && linear[3] > 5., "{linear:?}");
+    }
+
+    #[test]
+    fn spectrum_2d_badge_overlays_figure_and_bubble_uses_full_figure_bounds() {
         let (_workspace, mut app) = app();
         let mut ctx = context();
         let plot = PlotContext::create(&ctx);
@@ -1876,7 +2088,6 @@ mod tests {
         );
         let image = [120.0, 100.0, 620.0, 500.0];
         let bounds = [20.0, 20.0, 1100.0, 700.0];
-        let badge_slot = [1108.0, 20.0, 1180.0, 46.0];
         let draw = |ctx: &mut dear_app::imgui::Context, app: &mut App| {
             {
                 let ui = ctx.frame();
@@ -1893,7 +2104,6 @@ mod tests {
                                 app.pane.spectrum.canvas = Some(SpectrumCanvas::image(
                                     image,
                                     bounds,
-                                    badge_slot,
                                     SpectrumImageAxis::new(0.0, 120.0, 1.0, 620.0).unwrap(),
                                     SpectrumImageAxis::new(0.0, 100.0, 1.0, 500.0).unwrap(),
                                     1,
@@ -1907,8 +2117,10 @@ mod tests {
         };
         draw(&mut ctx, &mut app);
         let badge = app.pane.spectrum.badge.expect("2D spectrum badge");
-        assert_eq!(badge, badge_slot);
-        assert!(badge[0] >= image[2] && badge[0] >= bounds[2]);
+        assert!(badge[0] > image[0] && badge[1] > image[1]);
+        assert!(badge[2] < image[2] && badge[3] < image[3]);
+        assert!((image[2] - badge[2] - PLOT_BADGE_INSET).abs() < 0.5);
+        assert!((image[3] - badge[3] - PLOT_BADGE_INSET).abs() < 0.5);
 
         let badge_center = [(badge[0] + badge[2]) * 0.5, (badge[1] + badge[3]) * 0.5];
         ctx.io_mut().add_mouse_pos_event(badge_center);
@@ -1920,7 +2132,7 @@ mod tests {
         draw(&mut ctx, &mut app);
         assert!(
             app.pane.spectrum.enabled,
-            "side-rail badge must open the bubble"
+            "figure badge must open the bubble"
         );
 
         let panel = app.pane.spectrum.panel.expect("opened spectrum bubble");
@@ -1976,7 +2188,6 @@ mod tests {
                     app.pane.spectrum.canvas = Some(SpectrumCanvas::image(
                         [20.0, 20.0, 500.0, 500.0],
                         [20.0, 20.0, 500.0, 500.0],
-                        [508.0, 20.0, 580.0, 46.0],
                         SpectrumImageAxis::new(0.0, 20.0, 1.0, 120.0).unwrap(),
                         SpectrumImageAxis::new(0.0, 20.0, 1.0, 120.0).unwrap(),
                         1,
@@ -2023,7 +2234,6 @@ mod tests {
                             app.pane.spectrum.canvas = Some(SpectrumCanvas::image(
                                 [20.0, 20.0, 1100.0, 700.0],
                                 [20.0, 20.0, 1100.0, 700.0],
-                                [1108.0, 20.0, 1180.0, 46.0],
                                 SpectrumImageAxis::new(0.0, 20.0, 1.0, 120.0).unwrap(),
                                 SpectrumImageAxis::new(0.0, 20.0, 1.0, 120.0).unwrap(),
                                 1,
@@ -2205,8 +2415,9 @@ mod tests {
         let canvas = app.pane.spectrum.canvas.clone().expect("RGB canvas");
         let badge = app.pane.spectrum.badge.expect("RGB spectrum badge");
         assert!(
-            badge[0] >= canvas.rect()[2] && badge[0] >= canvas.bounds()[2],
-            "RGB spectrum badge must sit in the side rail outside the figure: badge={badge:?} bounds={:?}",
+            contains(canvas.rect(), [badge[0], badge[1]])
+                && contains(canvas.rect(), [badge[2], badge[3]]),
+            "RGB spectrum badge must overlay the figure: badge={badge:?} bounds={:?}",
             canvas.bounds()
         );
         let badge_center = [(badge[0] + badge[2]) * 0.5, (badge[1] + badge[3]) * 0.5];
@@ -2508,6 +2719,81 @@ mod tests {
     }
 
     #[test]
+    fn spectrum_overlay_and_padded_plot_render_with_native_graphics() {
+        let (_workspace, mut app) = app();
+        let settings = Settings::for_screenshot("").unwrap();
+        app.workspace.workspace_mode = WorkspaceMode::DataInspector;
+        let selection = app.session.selection.clone().unwrap();
+        let version = app.dataset_version(selection.file);
+        app.pane.spectrum.source = Some((selection.clone(), version.clone(), app.pane.view));
+        app.pane.spectrum.availability = Some((
+            SpectrumAvailabilityKey {
+                selection,
+                version,
+                view: app.pane.view,
+                max_bands: app.settings.spectrum.max_bands.min(SPECTRUM_BAND_CEILING),
+            },
+            SpectrumAvailability::Supported,
+        ));
+        app.pane.spectrum.enabled = true;
+        let request = SpectrumRequest {
+            path: "/scene/data".into(),
+            pick: SpectrumPick::Image([1, 2, 2, 3]),
+            encoding: h5jive_data::ValueEncoding::Physical,
+            max_bands: 32,
+            max_cells: 32,
+        };
+        app.pane.spectrum.data = Some(Arc::new(
+            load_spectrum(&app.session.files[0], &request, &|| false).unwrap(),
+        ));
+        let rect = [20., 20., 1000., 680.];
+        let image = crate::app::figure_consumer::render_plot_overlay_test(
+            &settings,
+            1100,
+            720,
+            |ui, plot_ui| {
+                ui.set_cursor_screen_pos([20., 20.]);
+                ui.child_window("Synthetic RGB figure")
+                    .size([980., 660.])
+                    .build(ui, || {
+                        let draw = ui.get_window_draw_list();
+                        draw.add_rect([20., 20.], [1000., 680.], settings.palette.panel)
+                            .filled(true)
+                            .build();
+                    });
+                app.pane.spectrum.canvas = Some(SpectrumCanvas::image(
+                    rect,
+                    rect,
+                    SpectrumImageAxis::new(0., 20., 3., 1000.).unwrap(),
+                    SpectrumImageAxis::new(0., 20., 2., 680.).unwrap(),
+                    1,
+                    [2, 3],
+                ));
+                app.draw_spectrum_bubble(ui, plot_ui);
+            },
+        );
+        let image = match image {
+            Ok(image) => image,
+            Err(error) if error.starts_with("No offscreen graphics adapter is available: ") => {
+                assert!(
+                    std::env::var_os("H5JIVE_REQUIRE_FIGURE_GPU").is_none(),
+                    "{error}"
+                );
+                eprintln!("Skipping graphics comparison: {error}");
+                return;
+            }
+            Err(error) => panic!("{error}"),
+        };
+        let badge = app.pane.spectrum.badge.unwrap();
+        assert!(contains(rect, [badge[0], badge[1]]) && contains(rect, [badge[2], badge[3]]));
+        assert!(app.pane.spectrum.panel.is_some());
+        if let Some(path) = std::env::var_os("H5JIVE_SPECTRUM_TEST_IMAGE") {
+            // Synthetic values and neutral dataset paths; no home-directory text.
+            image.save(path).unwrap();
+        }
+    }
+
+    #[test]
     fn spectrum_runtime_settings_have_valid_units_and_limits() {
         let settings = Settings::for_screenshot("").unwrap();
         assert!(settings.spectrum.width >= 260.);
@@ -2517,6 +2803,12 @@ mod tests {
         assert!((1..=SPECTRUM_BAND_CEILING).contains(&settings.spectrum.max_bands));
         assert!((settings.spectrum.pick_radius - 12.0).abs() < 1e-6);
         assert!((settings.spectrum.hover_radius - 6.0).abs() < 1e-6);
+        assert_eq!(
+            settings.spectrum.badge_corner,
+            FigureBadgeCorner::BottomRight
+        );
+        assert_eq!(settings.spectrum.x_padding, 0.02);
+        assert_eq!(settings.spectrum.y_padding, 0.05);
         let schema = include_str!("../../../../../../settings/runtime/schemas/spectrum.dip");
         assert!(schema.contains("width float = 480 px"));
         assert!(schema.contains("height float = 340 px"));

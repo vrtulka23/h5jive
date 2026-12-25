@@ -27,3 +27,15 @@ pick_radius float = 12 px
 hover_radius float = 6.0 px
   ?descr "Maximum pointer distance from a rendered spectrum point or curve for a value tooltip, in logical pixels."
   !condition (all_finite({.}) && {.} >= 1 px && {.} <= 64 px)
+
+x_padding float = 0.02
+  ?descr "Per-side spectrum wavelength padding as a fraction of its range, reapplied for each newly loaded selection."
+  !condition (all_finite({.}) && {.} >= 0 && {.} <= 0.5)
+
+y_padding float = 0.05
+  ?descr "Per-side spectrum value padding as a fraction of its range, measured in logarithmic space on Log scale; reapplied for each newly loaded selection."
+  !condition (all_finite({.}) && {.} >= 0 && {.} <= 1)
+
+badge_corner str = "bottom_right"
+  ?descr "Corner of the main image, map or globe containing the Spectrum badge. Bottom right keeps it separate from the globe's bottom-left Satellite swath badge."
+  !options ["top_left", "top_right", "bottom_left", "bottom_right"]
