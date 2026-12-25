@@ -1,5 +1,6 @@
 //! Numeric metadata shared by backend reads and derived exports.
 use crate::{NumericPacking, Region, ValueEncoding};
+pub(crate) mod accumulation;
 pub(crate) mod integer;
 
 pub(crate) struct NumericMetadata {

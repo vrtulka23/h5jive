@@ -421,6 +421,7 @@ pub(crate) struct RgbRecipeSpec {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ValueComparisonRecipeSpec {
+    pub(crate) mode: h5jive_data::ComparisonMode,
     pub(crate) heatmap: HeatmapRecipeSpec,
     pub(crate) operation: ValueComparisonOperation,
 }

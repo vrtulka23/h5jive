@@ -37,3 +37,5 @@ for defaults, scientific methods, settings, and limitations, and
 ```sh
 python3 conformance/verify.py scientific-figure-recipes
 ```
+
+H5-FIG-008 records comparison admission mode independently of value encoding. New exports write Physical or Index explicitly; old version-1 recipes lacking the mode leaf retain index semantics. Physical replay uses the same strict admission as interactive comparison.

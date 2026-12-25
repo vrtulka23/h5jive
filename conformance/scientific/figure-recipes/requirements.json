@@ -152,6 +152,24 @@
         "plot-cli-contract",
         "export-publication"
       ]
+    },
+    {
+      "id": "H5-FIG-008",
+      "level": "required",
+      "statement": "Comparison recipes explicitly round-trip Physical or Index admission independently of Stored/Physical value encoding; legacy version-1 recipes without the mode leaf default to index semantics. GUI snapshots and preparation retain the selected mode.",
+      "status": "implemented",
+      "implementation": [
+        "crates/h5jive/src/app/recipe.rs",
+        "crates/h5jive/src/app/recipe/parsing.rs",
+        "crates/h5jive/src/app/recipe/serialization.rs",
+        "crates/h5jive/src/app/recipe/planning.rs",
+        "crates/h5jive/src/app/recipe/snapshot.rs",
+        "settings/recipes/schemas/value_comparison_recipe.dip"
+      ],
+      "checks": [
+        "comparison-mode-recipe",
+        "recipe-contract"
+      ]
     }
   ],
   "checks": [
@@ -241,6 +259,25 @@
       ],
       "test_files": [
         "crates/h5jive/src/app/export.rs"
+      ]
+    },
+    {
+      "id": "comparison-mode-recipe",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::recipe::tests::figure_recipe_comparison_mode_roundtrips_and_legacy_defaults_to_index",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::recipe::tests::figure_recipe_comparison_mode_roundtrips_and_legacy_defaults_to_index"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/recipe/tests.rs"
       ]
     }
   ]

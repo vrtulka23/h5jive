@@ -951,6 +951,8 @@ fn hdf5_cell_edit_and_slice_preserve_type_and_untouched_values() {
     assert!(stale.error.unwrap().contains("changed on disk"));
 
     execute_dataset_operation(&DatasetOperationRequest {
+        mode: h5jive_data::ComparisonMode::Index,
+        encoding: h5jive_data::ValueEncoding::Stored,
         left_file: path.path().to_path_buf(),
         left_path: "/values".into(),
         right: None,

@@ -1,4 +1,6 @@
 //! Produce deterministic H5Jive statistics and exports for committed real products.
+#[path = "real_product_reference/scientific.rs"]
+mod scientific;
 use h5jive_data::{
     export_subset, inspect_subset_product, File, MosaicMethod, MosaicSampling, ScanFilter,
     SubsetBounds, SubsetMode, SubsetRequest, ValueEncoding,
@@ -107,6 +109,7 @@ fn main() -> Result<(), String> {
         geolocation_rules: Vec::new(),
     })?;
 
+    scientific::generate(&output_dir)?;
     let era5_reader = File::open(&era5).map_err(|error| error.to_string())?;
     let gridmet_reader = File::open(&gridmet).map_err(|error| error.to_string())?;
     let mut json = String::from("{\n  \"outputs\": {");

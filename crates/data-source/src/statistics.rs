@@ -162,7 +162,7 @@ fn calculate_with_sample(
     let limit = sample_limit.max(1);
     let mut sample = Vec::with_capacity((result.info.elements.min(limit as u128)) as usize);
     let mut random_state = 0x9E37_79B9_7F4A_7C15_u64;
-    let mut squared_deviations = 0.0_f64;
+    let mut moments = crate::numeric::accumulation::Moments::default();
     for_each_value(
         file,
         path,
@@ -189,10 +189,7 @@ fn calculate_with_sample(
                 }
                 result.min = Some(result.min.map_or(value, |current| current.min(value)));
                 result.max = Some(result.max.map_or(value, |current| current.max(value)));
-                let mean = result.mean.get_or_insert(0.0);
-                let delta = value - *mean;
-                *mean += delta / result.valid as f64;
-                squared_deviations += delta * (value - *mean);
+                moments.push(value);
                 if sample.len() < limit {
                     sample.push(value);
                 } else {
@@ -207,11 +204,7 @@ fn calculate_with_sample(
             }
         },
     )?;
-    if result.valid > 0 {
-        let variance = (squared_deviations / result.valid as f64).max(0.0);
-        result.variance = Some(variance);
-        result.standard_deviation = Some(variance.sqrt());
-    }
+    (result.mean, result.variance, result.standard_deviation) = moments.finish();
     if sample.is_empty() {
         return Ok((result, sample));
     }

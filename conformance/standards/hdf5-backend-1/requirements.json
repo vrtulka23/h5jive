@@ -133,12 +133,14 @@
         "crates/data-source/src/backends/hdf5/values.rs",
         "crates/data-source/src/lib.rs",
         "crates/data-source/src/file_operations.rs",
-        "crates/data-source/src/file.rs"
+        "crates/data-source/src/file.rs",
+        "crates/data-source/src/dataset_operations/scientific.rs"
       ],
       "checks": [
         "hdf5-mutations",
         "independent-hdf5",
-        "hdf5-write-locks"
+        "hdf5-write-locks",
+        "scientific-workflows"
       ]
     },
     {
@@ -581,6 +583,33 @@
       ],
       "test_files": [
         "crates/data-source/tests/editing.rs"
+      ]
+    },
+    {
+      "id": "scientific-workflows",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "scientific_workflows",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "mosaic_packed_coordinates_and_bounds_match_unpacked_outputs",
+        "mosaic_invalid_footprints_are_excluded_without_mixing_unit_and_area_weights",
+        "scientific_slice_retains_native_packing_masks_coordinates_and_bounds",
+        "scientific_arithmetic_decodes_once_and_publishes_consistent_metadata",
+        "physical_comparison_checks_full_coordinates_units_quantity_and_calendars",
+        "mosaic_time_order_decodes_negative_packing_and_refuses_missing_times",
+        "scientific_failures_do_not_publish_and_raw_slices_remain_explicit",
+        "physical_admission_does_not_treat_matching_unknown_coordinate_units_as_evidence"
+      ],
+      "test_files": [
+        "crates/data-source/tests/scientific_workflows.rs"
       ]
     }
   ]

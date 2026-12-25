@@ -75,6 +75,21 @@
       "checks": [
         "real-product-provenance"
       ]
+    },
+    {
+      "id": "H5-REP-006",
+      "level": "required",
+      "statement": "Dataset operation provenance records mode, encoding, slice ranges, software revision and operand paths and SHA-256 digests; mosaic outputs record actual weighting and geometry exclusions. Dirty source-revision metadata is recomputed when tracked build inputs change.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/dataset_operations/scientific.rs",
+        "crates/data-source/src/subset/mosaic.rs",
+        "crates/data-source/build.rs"
+      ],
+      "checks": [
+        "scientific-workflows",
+        "independent-scientific-counterexamples"
+      ]
     }
   ],
   "checks": [
@@ -135,6 +150,49 @@
       "test_files": [
         "conformance/independent/real-products/run.py",
         "crates/data-source/examples/real_product_reference.rs"
+      ]
+    },
+    {
+      "id": "scientific-workflows",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "scientific_workflows",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "mosaic_packed_coordinates_and_bounds_match_unpacked_outputs",
+        "mosaic_invalid_footprints_are_excluded_without_mixing_unit_and_area_weights",
+        "scientific_slice_retains_native_packing_masks_coordinates_and_bounds",
+        "scientific_arithmetic_decodes_once_and_publishes_consistent_metadata",
+        "physical_comparison_checks_full_coordinates_units_quantity_and_calendars",
+        "mosaic_time_order_decodes_negative_packing_and_refuses_missing_times",
+        "scientific_failures_do_not_publish_and_raw_slices_remain_explicit",
+        "physical_admission_does_not_treat_matching_unknown_coordinate_units_as_evidence"
+      ],
+      "test_files": [
+        "crates/data-source/tests/scientific_workflows.rs"
+      ]
+    },
+    {
+      "id": "independent-scientific-counterexamples",
+      "adapter": "real-products-json",
+      "command": [
+        "python3",
+        "conformance/independent/real-products/run.py"
+      ],
+      "expected_tests": [
+        "packed_coordinate_mosaic",
+        "packed_mask_arithmetic"
+      ],
+      "test_files": [
+        "conformance/independent/real-products/run.py",
+        "crates/data-source/examples/real_product_reference/scientific.rs"
       ]
     }
   ]

@@ -252,3 +252,44 @@ fn gome2_satellite_track_matches_real_geolocation_and_metadata() {
     assert!(middle.solar_azimuth_angle.is_some());
     assert!(middle.satellite_azimuth_angle.is_some());
 }
+
+#[test]
+fn statistics_extreme_finite_values_do_not_fabricate_zero_variance() {
+    let work = h5jive_data::TempWorkspace::new("extreme-statistics").unwrap();
+    let path = work.path().join("moments.h5");
+    let file = H5File::create(&path).unwrap();
+    for (name, values) in [
+        ("extreme", vec![1e308, -1e308]),
+        ("large", vec![1e155, -1e155]),
+        ("constant", vec![1e308; 4]),
+        ("ordinary", vec![1., 2., 3., 4.]),
+        ("singleton", vec![f64::MIN_POSITIVE]),
+    ] {
+        file.new_dataset::<f64>()
+            .shape([values.len()])
+            .create(name)
+            .unwrap()
+            .write_raw(&values)
+            .unwrap();
+    }
+    drop(file);
+    let file = File::open(&path).unwrap();
+    for (name, deviation) in [("extreme", 1e308), ("large", 1e155)] {
+        let stats = file.statistics(name, 100).unwrap();
+        assert_eq!(stats.mean, Some(0.));
+        assert_eq!(
+            stats.variance, None,
+            "unrepresentable variance must be explicit"
+        );
+        assert!((stats.standard_deviation.unwrap() / deviation - 1.).abs() <= 4. * f64::EPSILON);
+    }
+    let constant = file.statistics("constant", 100).unwrap();
+    assert_eq!(constant.mean, Some(1e308));
+    assert_eq!(constant.variance, Some(0.));
+    let ordinary = file.statistics("ordinary", 100).unwrap();
+    assert_eq!(ordinary.mean, Some(2.5));
+    assert_eq!(ordinary.variance, Some(1.25));
+    let singleton = file.statistics("singleton", 1).unwrap();
+    assert_eq!(singleton.mean, Some(f64::MIN_POSITIVE));
+    assert_eq!(singleton.variance, Some(0.));
+}

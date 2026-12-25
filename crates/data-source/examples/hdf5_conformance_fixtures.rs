@@ -407,6 +407,8 @@ fn make_mutation_result(path: &Path, root: &Path) -> Result<(), Box<dyn Error>> 
         },
     )?;
     execute_dataset_operation(&DatasetOperationRequest {
+        mode: h5jive_data::ComparisonMode::Index,
+        encoding: h5jive_data::ValueEncoding::Stored,
         left_file: path.to_path_buf(),
         left_path: "/values".into(),
         right: None,

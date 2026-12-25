@@ -1765,3 +1765,24 @@ fn figure_recipe_export_names_keep_only_the_dip_extension() {
         "temperature.v1.pdf"
     );
 }
+
+#[test]
+fn figure_recipe_comparison_mode_roundtrips_and_legacy_defaults_to_index() {
+    for mode in [
+        h5jive_data::ComparisonMode::Physical,
+        h5jive_data::ComparisonMode::Index,
+    ] {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples/recipes/value_comparison_demo.dip");
+        let mut recipe = FigureRecipe::parse_file(&root).unwrap();
+        assert_eq!(
+            recipe.value_comparison.mode,
+            h5jive_data::ComparisonMode::Index
+        );
+        recipe.value_comparison.mode = mode;
+        let text = recipe.to_dipl().unwrap();
+        assert!(text.contains(&format!("mode = {:?}", mode.key())));
+        let parsed = FigureRecipe::parse_str(&text).unwrap();
+        assert_eq!(parsed.value_comparison.mode, mode);
+    }
+}

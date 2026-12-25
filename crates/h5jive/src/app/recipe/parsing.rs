@@ -374,6 +374,11 @@ impl FigureRecipe {
         let comparison_prefix = format!("{prefix}.value_comparison");
         let operation = node_string(project, &format!("{comparison_prefix}.operation"))?;
         let value_comparison = ValueComparisonRecipeSpec {
+            mode: h5jive_data::ComparisonMode::from_key(&node_string(
+                project,
+                &format!("{comparison_prefix}.mode"),
+            )?)
+            .ok_or("Invalid comparison mode")?,
             heatmap: read_heatmap_spec(project, &comparison_prefix)?,
             operation: parse_enum(
                 &operation,

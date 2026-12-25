@@ -15,10 +15,12 @@
       "status": "implemented",
       "implementation": [
         "crates/data-source/src/statistics.rs",
-        "crates/data-source/src/traversal.rs"
+        "crates/data-source/src/traversal.rs",
+        "crates/data-source/src/numeric/accumulation.rs"
       ],
       "checks": [
-        "high-precision"
+        "high-precision",
+        "extreme-moments"
       ]
     },
     {
@@ -107,6 +109,19 @@
       ],
       "checks": [
         "gome2-satellite-track"
+      ]
+    },
+    {
+      "id": "H5-REF-008",
+      "level": "required",
+      "statement": "Independent ncdump inspection verifies analytically known persisted packed-coordinate mosaics and packed-mask arithmetic, including decoded coordinate positions, values, missing/contributing counts, result units, packing omission and independently recomputed operand source hashes.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/examples/real_product_reference/scientific.rs",
+        "conformance/independent/real-products/run.py"
+      ],
+      "checks": [
+        "independent-scientific-counterexamples"
       ]
     }
   ],
@@ -268,6 +283,43 @@
       "test_files": [
         "conformance/independent/real-products/run.py",
         "crates/data-source/examples/real_product_reference.rs"
+      ]
+    },
+    {
+      "id": "independent-scientific-counterexamples",
+      "adapter": "real-products-json",
+      "command": [
+        "python3",
+        "conformance/independent/real-products/run.py"
+      ],
+      "expected_tests": [
+        "packed_coordinate_mosaic",
+        "packed_mask_arithmetic"
+      ],
+      "test_files": [
+        "conformance/independent/real-products/run.py",
+        "crates/data-source/examples/real_product_reference/scientific.rs"
+      ]
+    },
+    {
+      "id": "extreme-moments",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "reference_validation_conformance",
+        "statistics_extreme_finite_values_do_not_fabricate_zero_variance",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "statistics_extreme_finite_values_do_not_fabricate_zero_variance"
+      ],
+      "test_files": [
+        "crates/data-source/tests/reference_validation_conformance.rs"
       ]
     }
   ]

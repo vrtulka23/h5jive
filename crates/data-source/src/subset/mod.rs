@@ -697,7 +697,6 @@ fn time_window(
         &attr_string(&v, "units"),
         &attr_string(&v, "calendar"),
     )?;
-    let numeric = crate::numeric::NumericMetadata::from_netcdf(&v)?;
     let from_time = if from.trim().is_empty() {
         f64::NEG_INFINITY
     } else {
@@ -715,15 +714,13 @@ fn time_window(
     let mut last = 0;
     for start in (0..len).step_by(4096) {
         let count = (len - start).min(4096);
-        let times = v
-            .get_values::<f64, _>((vec![start], vec![count]))
-            .map_err(err)?;
+        let times = physical_values(&v, (vec![start], vec![count]))?;
         for (offset, time) in times.into_iter().enumerate() {
             let i = start + offset;
-            if numeric.is_missing(time) {
+            if !time.is_finite() {
                 return Err("CF time coordinate contains missing values".into());
             }
-            let time = axis.epoch_seconds(numeric.decode(time, crate::ValueEncoding::Physical))?;
+            let time = axis.epoch_seconds(time)?;
             if time >= from_time && time < through_time {
                 first.get_or_insert(i);
                 last = i + 1;
@@ -1068,11 +1065,22 @@ pub fn export_subset_with_options(
             channels,
             used,
         )?;
+        let excluded = out
+            .attribute("H5Jive_mosaic_excluded_invalid_footprints")
+            .map(|a| a.value())
+            .transpose()
+            .map_err(err)?;
+        let diagnostics = match excluded {
+            Some(Attr::Ulonglong(n)) if n > 0 => {
+                format!("; excluded {n} invalid footprints (details recorded in output metadata)")
+            }
+            _ => String::new(),
+        };
         out.close().map_err(err)?;
         dependencies::validate(staged_output.path())?;
         staged_output.publish_new(&request.output).map_err(err)?;
         Ok(format!(
-            "Exported {used} products to {}",
+            "Exported {used} products to {}{diagnostics}",
             display_path(&request.output)
         ))
     })();

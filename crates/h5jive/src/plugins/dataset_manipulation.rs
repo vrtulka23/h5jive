@@ -22,6 +22,9 @@ pub(super) struct State {
     restore_left: Option<(usize, String)>,
     restore_right: Option<(usize, String)>,
     operation: Operation,
+    mode: h5jive_data::ComparisonMode,
+    encoding: h5jive_data::ValueEncoding,
+    initialized: bool,
     destination: Destination,
     ranges: Vec<[String; 3]>,
     output_path: String,
@@ -40,6 +43,9 @@ impl Default for State {
             restore_left: None,
             restore_right: None,
             operation: Operation::Slice,
+            mode: h5jive_data::ComparisonMode::Physical,
+            encoding: h5jive_data::ValueEncoding::Physical,
+            initialized: false,
             destination: Destination::A,
             ranges: Vec::new(),
             output_path: "/result".into(),
@@ -163,7 +169,7 @@ pub(super) fn draw_help_details(ui: &Ui, palette: &Palette) {
     help_paragraph(
         ui,
         palette,
-        "The new dataset is written under the requested path in file A, file B, or a new HDF5 file. Existing datasets and files are never overwritten. Source metadata attributes are not copied. Inputs can be HDF5 or NetCDF-4; classic NetCDF inputs need conversion to HDF5 first.",
+        "The new dataset is written under the requested path in file A, file B, or a new HDF5 file. Existing datasets and files are never overwritten. Scientific slices retain numeric interpretation and supported one-dimensional coordinates and bounds. Unsupported auxiliary grids or relationships are rejected; select Raw index array to deliberately write an unannotated array. Physical arithmetic verifies quantity, identical recognized units and complete coordinate arrays. Unit conversion is not implemented. Nonfinite results and missing operands are written as NaN. Raw stored integer arithmetic is checked for overflow. Output records operands, encoding, ranges and source hashes. Inputs can be HDF5 or NetCDF-4; classic NetCDF inputs need conversion to HDF5 first.",
     );
 }
 
@@ -354,6 +360,11 @@ pub(super) fn segmented_control<T: Copy + PartialEq>(
 
 pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> Option<Selection> {
     let state = &mut lab.dataset_manipulation;
+    if !state.initialized {
+        state.mode = context.settings.dataset_manipulation_mode;
+        state.encoding = context.settings.dataset_manipulation_encoding;
+        state.initialized = true;
+    }
     if state.choices.is_empty() {
         state.choices = numeric_datasets(context.files, 1);
         if let Some((file, path)) = state.restore_left.take() {
@@ -386,6 +397,36 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
     }
     state.left = state.left.min(state.choices.len() - 1);
     state.right = state.right.min(state.choices.len() - 1);
+    let mut mode = usize::from(state.mode == h5jive_data::ComparisonMode::Index);
+    if fit_combo(
+        ui,
+        "Interpretation##manipulation_mode",
+        &mut mode,
+        &["Scientific metadata", "Raw index array (unverified)"],
+    ) {
+        state.mode = if mode == 0 {
+            h5jive_data::ComparisonMode::Physical
+        } else {
+            h5jive_data::ComparisonMode::Index
+        };
+    }
+    item_tip(ui,context.settings.tutorial_tips,"Scientific mode retains supported metadata and validates units and coordinates. Raw mode writes an unannotated array with explicit unverified assumptions in provenance.","Choose a scientific product or an explicitly unannotated raw array.");
+    if state.operation != Operation::Slice {
+        let mut encoding = usize::from(state.encoding == h5jive_data::ValueEncoding::Stored);
+        if fit_combo(
+            ui,
+            "Arithmetic values##manipulation_encoding",
+            &mut encoding,
+            &["Physical values", "Stored numbers"],
+        ) {
+            state.encoding = if encoding == 0 {
+                h5jive_data::ValueEncoding::Physical
+            } else {
+                h5jive_data::ValueEncoding::Stored
+            };
+        }
+        item_tip(ui,context.settings.tutorial_tips,"Physical values apply packing once after masking. Stored arithmetic requires raw index mode.","Choose decoded physical values or deliberate stored-number arithmetic.");
+    }
     if let Some(_table) = ui.begin_table("manipulation_inputs", 2) {
         ui.table_setup_column_fixed_width("Operation", TableColumnFlags::NONE, 160.0);
         ui.table_setup_column_stretch_weight("Datasets", TableColumnFlags::NONE, 1.0);
@@ -640,6 +681,8 @@ pub(super) fn draw(lab: &mut PluginLab, ui: &Ui, context: PluginContext<'_>) -> 
                     Destination::NewFile => DatasetOutputTarget::NewFile(destination_file),
                 };
                 Ok(DatasetOperationRequest {
+                    mode: state.mode,
+                    encoding: state.encoding,
                     left_file: context.file_paths[left.file].clone(),
                     left_path: left.path.clone(),
                     right,
@@ -701,6 +744,8 @@ mod tests {
 
     fn spec(a: &Path, b: &Path, output: &Path, operation: Operation) -> DatasetOperationRequest {
         DatasetOperationRequest {
+            mode: h5jive_data::ComparisonMode::Index,
+            encoding: h5jive_data::ValueEncoding::Stored,
             left_file: a.to_owned(),
             left_path: "/x".into(),
             right: (operation != Operation::Slice).then(|| (b.to_owned(), "/x".into())),

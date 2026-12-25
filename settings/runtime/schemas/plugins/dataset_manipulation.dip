@@ -2,3 +2,11 @@
 chunk_elements int = 65536
   ?descr "Maximum values processed in one tile while writing the result."
   !condition ({.} >= 1024 && {.} <= 1048576)
+
+mode str = "physical"
+  ?descr "Preserve supported scientific metadata and require verified physical alignment, or explicitly create an unannotated raw array using index arithmetic."
+  !options ["physical", "index"]
+
+encoding str = "physical"
+  ?descr "Decode valid packed observations for arithmetic, or deliberately calculate stored numbers in raw index mode. Slices always retain stored values and datatype."
+  !options ["physical", "stored"]

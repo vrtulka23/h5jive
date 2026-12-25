@@ -30,3 +30,7 @@ viewport : figure_viewport
 range : figure_range
 
 visibility : figure_visibility
+
+mode str = "index"
+  ?descr "Physical verifies quantity, units and complete coordinates. Index preserves legacy recipe arithmetic without a physical collocation claim."
+  !options ["physical", "index"]

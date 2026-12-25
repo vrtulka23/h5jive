@@ -200,6 +200,25 @@ class IndependentAdapterTests(unittest.TestCase):
         self.assertIsNone(runner.allowed_failure("§3.1 Units", "invalid units"))
 
 
+class RealProductParserTests(unittest.TestCase):
+    def test_ncdump_string_metadata_and_wide_unsigned_counts_are_retained(self):
+        spec = importlib.util.spec_from_file_location(
+            "real_products_runner", v.BASE / "independent/real-products/run.py"
+        )
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        header = runner.parse_header('netcdf example {\n'
+            'double result(x);\n'
+            'string result:units = "m";\n'
+            'string result:H5Jive_value_encoding = "physical";\n'
+            ':H5Jive_mosaic_excluded_invalid_footprints = 0ULL;\n'
+            ':large_count = 9007199254740993ULL;\n' + '}')
+        self.assertEqual(header["variable_attributes"]["result"]["units"], "m")
+        self.assertEqual(header["variable_attributes"]["result"]["H5Jive_value_encoding"], "physical")
+        self.assertEqual(header["global_attributes"]["H5Jive_mosaic_excluded_invalid_footprints"], 0)
+        self.assertEqual(header["global_attributes"]["large_count"], 9007199254740993)
+
+
 class GdalAdapterTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -289,6 +308,8 @@ BACKEND_FIXTURES = {
         "era5_series",
         "era5_mosaic",
         "gridmet_native",
+        "packed_coordinate_mosaic",
+        "packed_mask_arithmetic",
     ),
     "gdal-json": (
         "envi_bsq",

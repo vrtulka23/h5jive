@@ -1126,6 +1126,17 @@ fn draw_value_comparison(
     let y_name = figure
         .axes
         .figure_axis_label(figure.axes.row_axis, settings);
+    let index_mode = figure.request.comparison.mode == h5jive_data::ComparisonMode::Index;
+    let x_name = if index_mode {
+        format!("Left axis (unverified): {x_name}")
+    } else {
+        x_name
+    };
+    let y_name = if index_mode {
+        format!("Left axis (unverified): {y_name}")
+    } else {
+        y_name
+    };
     let operation = figure.request.comparison.operation;
     let auto_range = comparison_auto_range(&figure.preview, operation, presentation.logarithmic);
     let mut colorbar = ColorbarState::from_mode(presentation.color_mode);
@@ -1138,9 +1149,12 @@ fn draw_value_comparison(
     let range = resolved.range.unwrap_or((0.0, 1.0));
     let mut logarithmic = presentation.logarithmic;
     let value_name = figure.left_label.value_name(settings).to_owned();
-    let value_units =
-        comparison_result_unit(&figure.left_label, &figure.right_label, operation, settings)
-            .map(str::to_owned);
+    let value_units = (!index_mode)
+        .then(|| {
+            comparison_result_unit(&figure.left_label, &figure.right_label, operation, settings)
+        })
+        .flatten()
+        .map(str::to_owned);
     let colormap = registered_data_colormap(settings, plot_context);
     let mut plot = None;
     ui.set_cursor_screen_pos(layout.panel_origin);
@@ -2680,6 +2694,7 @@ mod tests {
             let slice = TableSlice::new(&shape, PinnedDefault::Start);
             ValueComparisonFigureRequest {
                 comparison: ValueComparisonRequest {
+                    mode: h5jive_data::ComparisonMode::Index,
                     left,
                     right,
                     slice: slice.clone(),

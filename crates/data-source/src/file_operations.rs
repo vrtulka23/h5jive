@@ -264,7 +264,24 @@ pub fn copy_hdf5_object(
 
 #[allow(deprecated)]
 fn copy_h5_attributes(source: &Location, destination: &Location) -> Result<()> {
-    for name in source.attr_names().map_err(error)? {
+    copy_h5_attributes_filtered(source, destination, |_| true)
+}
+
+/// Reuse typed string and fixed-size attribute copying for reconstructed products.
+#[allow(deprecated)]
+pub(crate) fn copy_h5_attributes_filtered(
+    source: &Location,
+    destination: &Location,
+    keep: impl Fn(&str) -> bool,
+) -> Result<()> {
+    let names = source
+        .attr_names()
+        .map_err(error)?
+        .into_iter()
+        .filter(|name| keep(name))
+        .collect::<Vec<_>>();
+    validate_attribute_references(names.clone(), |name| source.attr(name), &source.name())?;
+    for name in names {
         if destination.attr(&name).is_ok() {
             destination.delete_attr(&name).map_err(error)?;
         }

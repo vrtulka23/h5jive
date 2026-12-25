@@ -318,3 +318,5 @@ labels, preserve original object names and paths, obey the long-name preference,
 and treat absolute-reflectance unity units as absent in displayed unit lines.
 The data-source `enmap-quantity-metadata` check in the ENVI catalog independently
 covers levels, explicit units, calibration and masks.
+
+Scientific corrections: mosaics decode each coordinate/bounds/time variable with its own packing and validity rules. Unsupported footprints and resource exhaustion are refused without center fallback; individual invalid footprints are excluded and reported. Physical comparison does not imply general CF or UDUNITS support: unequal units, unsupported calendars/CRSs and unverifiable alignment are refused. Scientific HDF5 dataset operations support one-dimensional coordinate/bounds dependencies; auxiliary-grid and CRS export remains with the existing subset workflows. See the central methodology reference for the spherical straight-coordinate-edge area model and its limitations.

@@ -46,3 +46,5 @@ committed real-product exports.
 
 - Provenance for non-subset operations such as metadata editing or figure export.
 - Cryptographic signatures, remote provenance services, or W3C PROV serialization.
+
+H5-REP-006 covers scientific dataset-operation provenance and mosaic weighting/exclusion diagnostics. Source revision dirtiness is refreshed when tracked build inputs change. The independent synthetic fixtures recompute operand file digests.

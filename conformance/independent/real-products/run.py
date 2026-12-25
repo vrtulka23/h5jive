@@ -33,6 +33,8 @@ FIXTURES = [
     "era5_series",
     "era5_mosaic",
     "gridmet_native",
+    "packed_coordinate_mosaic",
+    "packed_mask_arithmetic",
 ]
 
 
@@ -130,7 +132,7 @@ def parse_attribute(raw):
             return json.loads(raw)
         except json.JSONDecodeError:
             return raw[1:-1].replace('\\"', '"').replace("\\\\", "\\")
-    cleaned = re.sub(r"(?:[fF]|[uU]?[sS]|[lL]{1,2})$", "", raw)
+    cleaned = re.sub(r"(?:[fF]|[uU]?[sS]|[uU]?[lL]{1,2})$", "", raw)
     if cleaned.lower() == "nan":
         return float("nan")
     if cleaned.lower() in {"inf", "+inf", "infinity", "+infinity"}:
@@ -138,7 +140,7 @@ def parse_attribute(raw):
     if cleaned.lower() in {"-inf", "-infinity"}:
         return float("-inf")
     try:
-        return float(cleaned)
+        return int(cleaned) if re.fullmatch(r"[+-]?\d+", cleaned) else float(cleaned)
     except ValueError:
         return raw
 
@@ -160,10 +162,10 @@ def parse_header(text):
     for match in re.finditer(r"(?m)^\s*[A-Za-z_][\w ]*?\s+([A-Za-z_]\w*)\s*;", text):
         scalars.add(match.group(1))
     global_attributes = {}
-    for match in re.finditer(r"(?m)^\s*:([^ =]+)\s*=\s*(.*?)\s*;", root_text):
+    for match in re.finditer(r"(?m)^\s*(?:string\s+)?:([^ =]+)\s*=\s*(.*?)\s*;", root_text):
         global_attributes[match.group(1)] = parse_attribute(match.group(2))
     variable_attributes = {}
-    for match in re.finditer(r"(?m)^\s*([A-Za-z_]\w*):([^ =]+)\s*=\s*(.*?)\s*;", text):
+    for match in re.finditer(r"(?m)^\s*(?:string\s+)?([A-Za-z_]\w*):([^ =]+)\s*=\s*(.*?)\s*;", text):
         variable_attributes.setdefault(match.group(1), {})[match.group(2)] = (
             parse_attribute(match.group(3))
         )
@@ -207,7 +209,7 @@ def ncdump_values(tools, path, variable, log_path=None):
         if token in {"_", "NaN", "nan"}:
             values.append(None)
             continue
-        cleaned = re.sub(r"(?:[fF]|[uU]?[sS]|[lL]{1,2})$", "", token)
+        cleaned = re.sub(r"(?:[fF]|[uU]?[sS]|[uU]?[lL]{1,2})$", "", token)
         try:
             values.append(float(cleaned))
         except ValueError as error:
@@ -626,6 +628,49 @@ def verify_provenance(
     return headers
 
 
+def verify_scientific_counterexamples(checks, tools, output_dir, report_dir):
+    check = checks["packed_coordinate_mosaic"]
+    output = output_dir / "packed_grid_mosaic.nc"
+    compare_values(check, "decoded grid occupies every half-degree output cell",
+                   ncdump_values(tools, output, "values", report_dir / "packed_grid.ncdump.txt"),
+                   [10, 10, 20, 20] * 2 + [30, 30, 40, 40] * 2)
+    compare_values(check, "per-cell contribution counts",
+                   ncdump_values(tools, output, "values_count"), [1] * 16)
+    compare_values(check, "physical latitude centers", ncdump_values(tools, output, "latitude"),
+                   [0.25, 0.75, 1.25, 1.75])
+    compare_values(check, "physical longitude centers", ncdump_values(tools, output, "longitude"),
+                   [0.75, 1.25, 1.75, 2.25])
+    header = parse_header(ncdump(tools, ["-h", str(output)]))
+    check.check("actual spherical weighting is recorded",
+                "unit-sphere" in header["global_attributes"].get("H5Jive_mosaic_weighting", ""))
+    check.check("invalid footprint exclusions are explicit",
+                header["global_attributes"].get("H5Jive_mosaic_excluded_invalid_footprints") == 0)
+
+    check = checks["packed_mask_arithmetic"]
+    output = output_dir / "packed_mask_arithmetic.h5"
+    compare_values(check, "missing mask survives decoded fill collision in persisted arithmetic",
+                   ncdump_values(tools, output, "result", report_dir / "packed_arithmetic.ncdump.txt"),
+                   [None, -7, -6, -5])
+    header = parse_header(ncdump(tools, ["-h", str(output)]))
+    attributes = header["variable_attributes"].get("result", {})
+    check.check("physical result units", attributes.get("units") == "m")
+    check.check("stale packing and source quantity are absent",
+                not any(name in attributes for name in ("scale_factor", "add_offset", "standard_name", "actual_range")))
+    check.check("physical encoding and admission mode are recorded",
+                attributes.get("H5Jive_value_encoding") == "physical" and
+                attributes.get("H5Jive_operation_mode") == "physical")
+    for role in ("left", "right"):
+        source = output_dir / f"packed_mask_{role}.nc"
+        check.check(f"{role} source digest independently matches persisted provenance",
+                    attributes.get(f"H5Jive_{role}_sha256") == hashlib.sha256(source.read_bytes()).hexdigest())
+    for index, expected in [(0, [0.5, 1.5]), (1, [1, 2])]:
+        name = f"axis_{index}"
+        raw = ncdump_values(tools, output, f"/result_coordinates/{name}")
+        metadata = header["variable_attributes"].get(name, {})
+        physical = [value * metadata.get("scale_factor", 1) + metadata.get("add_offset", 0) for value in raw]
+        compare_values(check, f"copied physical axis {index} coordinates", physical, expected)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -649,6 +694,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix="h5jive-real-products-") as temp:
             output_dir = Path(temp)
             results = generate_h5jive_outputs(output_dir)
+            verify_scientific_counterexamples(checks, tools, output_dir, args.report_dir)
             (args.report_dir / "h5jive_results.json").write_text(
                 json.dumps(results, indent=2) + "\n", encoding="utf-8"
             )

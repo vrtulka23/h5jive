@@ -134,7 +134,11 @@ impl App {
                 detail_row(
                     ui,
                     "Variance",
-                    format_stat(statistics.variance, self.settings.display_decimals),
+                    if statistics.valid > 0 && statistics.variance.is_none() {
+                        "Unrepresentable in f64".into()
+                    } else {
+                        format_stat(statistics.variance, self.settings.display_decimals)
+                    },
                 );
                 let qualifier = if statistics.approximate_quartiles {
                     " (approx.)"

@@ -1,7 +1,7 @@
 # Scientific numeric contract 1
 
 This is a scoped H5Jive contract, not an external certification or a claim of
-complete CF support. [requirements.json](requirements.json) defines eight
+complete CF support. [requirements.json](requirements.json) defines twelve
 required invariants with direct code and test links:
 
 | ID | Invariant | Check |
@@ -14,6 +14,16 @@ required invariants with direct code and test links:
 | SCI-NUM-006 | NetCDF implicit fill/validity rules do not change plain HDF5 semantics | `default-fill`, `implicit-validity` |
 | SCI-NUM-007 | Double export rejects unrepresentable valid wide integers before publication | `lossless-export` |
 | SCI-NUM-008 | Statistics and display percentiles interpolate finite endpoints without overflow across the full `f64` range | `finite-percentiles` |
+
+The additional comparison, mosaic, and scientific-operation requirements
+SCI-NUM-009 through SCI-NUM-012 cover authoritative per-cell masks, scaled
+population moments, physically decoded coordinates and footprint refusal,
+consistent spherical-area weights, and metadata-safe dataset operations.
+Their end-to-end fixtures are in `crates/data-source/tests/scientific_workflows.rs`;
+geometry oracles include closed-form spherical rectangles and independent
+triangle quadrature. See the [central methodology reference](../../../docs/src/methodologies.md)
+for defaults, strict physical admission, explicit raw/index alternatives,
+scientific applicability and unsupported conversions/relationships.
 
 ```sh
 python3 conformance/verify.py scientific-numeric
@@ -28,7 +38,7 @@ Review their fixtures and assertions along with the implementation references
 in the catalog. The percentile unit regressions in
 [statistics.rs](../../../crates/data-source/src/statistics.rs) cover interpolation,
 clamping, and opposite-sign and same-sign finite extremes.
-A PASS applies only to these eight requirements at the reported
+A PASS applies only to these twelve requirements at the reported
 revision. It does not cover all GUI renderers, arbitrary-precision numeric
 results, complete export metadata, or other scientific
 methods. Add separate catalogs for those behaviors rather than broadening the

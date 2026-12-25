@@ -13,6 +13,7 @@ type PreviewKey = ValueComparisonRequest;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::app) struct ValueComparisonExportSnapshot {
+    pub(in crate::app) mode: h5jive_data::ComparisonMode,
     pub(in crate::app) left: DatasetChoice,
     pub(in crate::app) right: DatasetChoice,
     pub(in crate::app) slice: TableSlice,
@@ -60,6 +61,7 @@ pub(super) struct State {
     coordinate_axes: Vec<CoordinateAxis>,
     axis_names_key: Option<(usize, String)>,
     operation: Operation,
+    mode: h5jive_data::ComparisonMode,
     visibility: ValueVisibility,
     colorbar: ColorbarState,
     colorbar_key: Option<PreviewKey>,
@@ -100,6 +102,7 @@ impl State {
             || self.right.as_ref() != Some(&key.right)
             || self.slice.as_ref() != Some(&key.slice)
             || self.operation != key.operation
+            || self.mode != key.mode
             || self.visibility.encoding != key.encoding
         {
             return Err(
@@ -119,6 +122,7 @@ impl State {
         let x_inverted = coordinate_is_descending(self.coordinate_axes.get(key.slice.column_axis));
         let y_inverted = settings.heatmap_invert_row_axis;
         Ok(ValueComparisonExportSnapshot {
+            mode: key.mode,
             left: key.left.clone(),
             right: key.right.clone(),
             slice: key.slice.clone(),
@@ -147,6 +151,7 @@ impl State {
     ) -> Result<(), String> {
         let slice = TableSlice::new(&left.shape, settings.pinned_default);
         let key = PreviewKey {
+            mode: h5jive_data::ComparisonMode::Index,
             left: left.clone(),
             right: right.clone(),
             slice: slice.clone(),
@@ -165,6 +170,7 @@ impl State {
         self.right = Some(right);
         self.slice = Some(slice);
         self.operation = Operation::Difference;
+        self.mode = key.mode;
         self.visibility.encoding = key.encoding;
         self.preview = Some((key, Ok(preview)));
         self.encoding_initialized = true;
@@ -326,6 +332,7 @@ fn refresh_left_metadata(state: &mut State, files: &[File], left: &DatasetChoice
 fn initialize_encoding(state: &mut State, settings: &Settings) {
     if !state.encoding_initialized {
         state.visibility.encoding = settings.value_encoding;
+        state.mode = settings.value_comparison_mode;
         state.encoding_initialized = true;
     }
 }
@@ -454,7 +461,7 @@ pub(super) fn draw_help_details(ui: &Ui, palette: &Palette) {
     help_paragraph(
         ui,
         palette,
-        "Select two dimensions for the 2D view and pin an index for every remaining dimension. The plot uses the primary dataset's coordinate axes, coordinate values, long name, and units. The buttons beside the heatmap show or hide positive, zero, and negative results and special classes; their counts describe cells in the sampled preview. Zoom controls adjust the visible region. Linear or Log sets the value spacing. The first color-range button shows the preferred Full, 2%-98%, or Q1-Q3 range and applies it when clicked; hover over it to choose another preferred range from a popup, which applies it immediately and saves the shared preference. Full uses the finite comparison result, 2%-98% and Q1-Q3 use the preview percentiles, and Custom opens the Vmin/Vmax editor. Physical or Stored appears when either selected dataset uses CF packing.",
+        "Select two dimensions for the 2D view and pin an index for every remaining dimension. Physical comparison requires matching standard_name quantity identifiers, identical recognized units, and complete matching coordinate arrays. Unit conversion and resampling are unsupported. Index arithmetic compares array positions; its Left axes and result units are unverified. The buttons beside the heatmap show or hide positive, zero, and negative results and special classes; their counts describe cells in the sampled preview. Zoom controls adjust the visible region. Linear or Log sets the value spacing. The first color-range button shows the preferred Full, 2%-98%, or Q1-Q3 range and applies it when clicked; hover over it to choose another preferred range from a popup, which applies it immediately and saves the shared preference. Full uses the finite comparison result, 2%-98% and Q1-Q3 use the preview percentiles, and Custom opens the Vmin/Vmax editor. Physical or Stored appears when either selected dataset uses CF packing.",
     );
 }
 
@@ -483,12 +490,16 @@ fn comparison_hover_tooltip(
     };
     let left_unit = preview.left_label.display_units(settings);
     let right_unit = preview.right_label.display_units(settings);
-    let result_unit = comparison_result_unit(
-        &preview.left_label,
-        &preview.right_label,
-        key.operation,
-        settings,
-    );
+    let result_unit = (key.mode == h5jive_data::ComparisonMode::Physical)
+        .then(|| {
+            comparison_result_unit(
+                &preview.left_label,
+                &preview.right_label,
+                key.operation,
+                settings,
+            )
+        })
+        .flatten();
     let value = format_value(preview.values[index], decimals);
     let left = value_with_units(
         &format_value(preview.left_values[index], decimals),
@@ -630,7 +641,17 @@ fn draw_preview(
     let row_axis = key.slice.row_axis.unwrap_or(0);
     let column_axis = key.slice.column_axis;
     let x_name = figure_axis_label(axis_names, coordinate_axes, column_axis, settings);
+    let x_name = if key.mode == h5jive_data::ComparisonMode::Index {
+        format!("Left axis (unverified): {x_name}")
+    } else {
+        x_name
+    };
     let y_name = figure_axis_label(axis_names, coordinate_axes, row_axis, settings);
+    let y_name = if key.mode == h5jive_data::ComparisonMode::Index {
+        format!("Left axis (unverified): {y_name}")
+    } else {
+        y_name
+    };
     let tick_limits = tick_view
         .as_ref()
         .filter(|(cached, _)| cached == key)
@@ -668,13 +689,17 @@ fn draw_preview(
     let plot_range = resolved.range.unwrap_or((0.0, 1.0));
     let plot_log_scale = *log_scale;
     let value_name = preview.left_label.value_name(settings).to_owned();
-    let value_units = comparison_result_unit(
-        &preview.left_label,
-        &preview.right_label,
-        key.operation,
-        settings,
-    )
-    .map(str::to_owned);
+    let value_units = (key.mode == h5jive_data::ComparisonMode::Physical)
+        .then(|| {
+            comparison_result_unit(
+                &preview.left_label,
+                &preview.right_label,
+                key.operation,
+                settings,
+            )
+        })
+        .flatten()
+        .map(str::to_owned);
     let map = registered_data_colormap(settings, plot_context);
     let mut plot_hovered = false;
     let mut hover_text = None;
@@ -978,6 +1003,12 @@ pub(super) fn draw(
             if state.right.is_none() {
                 return;
             }
+            let mut mode = usize::from(state.mode == h5jive_data::ComparisonMode::Index);
+            if fit_combo(ui,"Comparison mode##value_mode",&mut mode,&["Physical comparison","Index arithmetic (unverified)"]) {
+                state.mode = if mode == 0 { h5jive_data::ComparisonMode::Physical } else { h5jive_data::ComparisonMode::Index };
+                state.invalidate_preview();
+            }
+            item_tip(ui,context.settings.tutorial_tips,"Physical verifies complete coordinates, matching quantity identifiers and identical units. Index compares array positions; coordinates and units are unverified.","Choose a verified physical comparison or deliberate index arithmetic.");
             let control_width = (ui.content_region_avail()[0] - 95.0).max(80.0);
             let slice = state.slice.as_mut().unwrap();
             let mut row = slice.row_axis.unwrap_or(0);
@@ -1077,6 +1108,7 @@ pub(super) fn draw(
         state.log_scale_initialized = true;
     }
     let key = PreviewKey {
+        mode: state.mode,
         left,
         right,
         slice,
@@ -1324,6 +1356,7 @@ mod tests {
             shape,
         };
         let key = PreviewKey {
+            mode: h5jive_data::ComparisonMode::Index,
             left: left.clone(),
             right: right.clone(),
             slice: TableSlice::new(&left.shape, PinnedDefault::Start),
@@ -1493,7 +1526,7 @@ mod tests {
         );
         assert_eq!(
             text,
-            "Comparison cell\nValue: -2\nUnit: W\nX: pixel 2\nY: scanline 1 (200 m)\nLeft: 13 W\nRight: 15 W\nOperation: Left - Right"
+            "Comparison cell\nValue: -2\nX: pixel 2\nY: scanline 1 (200 m)\nLeft: 13 W\nRight: 15 W\nOperation: Left - Right"
         );
 
         settings.show_axis_units = false;
@@ -1693,6 +1726,7 @@ mod tests {
         let right = pick(1, "/field/plane");
         let slice = TableSlice::new(&left.shape, PinnedDefault::Start);
         let mut key = PreviewKey {
+            mode: h5jive_data::ComparisonMode::Index,
             left,
             right,
             slice,
@@ -1718,7 +1752,7 @@ mod tests {
         );
         key.operation = Operation::Ratio;
         let preview = load_preview(&paths[0], &paths[1], &[], &key, &|| false).unwrap();
-        assert_eq!(preview.special_counts, [240, 120, 120, 120]);
+        assert_eq!(preview.special_counts, [480, 120, 0, 0]);
         assert!(preview.values.iter().copied().fold(f64::INFINITY, f64::min) < 0.85);
         assert!(
             preview
@@ -1750,14 +1784,27 @@ mod tests {
         );
         assert_eq!(compare_cell(8.0, 2.0, None, None, Operation::Ratio), 4.0);
         assert!(compare_cell(8.0, 0.0, None, None, Operation::Ratio).is_nan());
-        assert!(compare_cell(-999.0, 2.0, Some(-999.0), None, Operation::Difference).is_nan());
+        assert!(compare_cell(
+            -999.0,
+            2.0,
+            Some(SpecialValue::Fill),
+            None,
+            Operation::Difference
+        )
+        .is_nan());
         assert!(compare_cell(f64::NAN, 2.0, None, None, Operation::Difference).is_nan());
     }
 
     #[test]
     fn preview_specials_match_excluded_input_and_arithmetic_classes() {
         assert_eq!(
-            comparison_special(-999.0, 2.0, Some(-999.0), None, Operation::Difference),
+            comparison_special(
+                -999.0,
+                2.0,
+                Some(SpecialValue::Fill),
+                None,
+                Operation::Difference
+            ),
             Some(SpecialValue::Fill)
         );
         assert_eq!(
@@ -1770,7 +1817,7 @@ mod tests {
         );
         assert_eq!(
             comparison_special(2.0, f64::NEG_INFINITY, None, None, Operation::Ratio),
-            Some(SpecialValue::NegativeInf)
+            Some(SpecialValue::Nan)
         );
         assert_eq!(
             comparison_special(2.0, 0.0, None, None, Operation::Ratio),
@@ -1796,6 +1843,7 @@ mod tests {
     fn comparison_hover_tooltip_uses_the_shared_structured_layout() {
         let shape = vec![4, 5];
         let key = PreviewKey {
+            mode: h5jive_data::ComparisonMode::Index,
             left: DatasetChoice {
                 file: 0,
                 path: "/field/left".into(),
@@ -1862,7 +1910,7 @@ mod tests {
         );
         assert_eq!(
             text,
-            "Comparison cell\nValue: 6.5\nUnit: K\nX: longitude 3\nY: latitude 2\nLeft: 8.5 K\nRight: 2 K\nOperation: Left - Right"
+            "Comparison cell\nValue: 6.5\nX: longitude 3\nY: latitude 2\nLeft: 8.5 K\nRight: 2 K\nOperation: Left - Right"
         );
 
         let mut sampled_key = key.clone();
@@ -1941,6 +1989,7 @@ mod tests {
             .clone();
         let slice = TableSlice::new(&left.shape, PinnedDefault::Start);
         let key = PreviewKey {
+            mode: h5jive_data::ComparisonMode::Index,
             left: left.clone(),
             right: right.clone(),
             slice,

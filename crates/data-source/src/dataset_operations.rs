@@ -12,6 +12,7 @@ use hdf5_metno::{
 };
 use ndarray::{ArrayD, IxDyn};
 use std::path::{Path, PathBuf};
+mod scientific;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DatasetOperation {
@@ -61,6 +62,8 @@ impl DatasetOutputTarget {
 
 #[derive(Clone, Debug)]
 pub struct DatasetOperationRequest {
+    pub mode: crate::ComparisonMode,
+    pub encoding: crate::ValueEncoding,
     pub left_file: PathBuf,
     pub left_path: String,
     pub right: Option<(PathBuf, String)>,
@@ -133,14 +136,88 @@ pub fn execute_dataset_operation(request: &DatasetOperationRequest) -> Result<St
         .zip(&shape)
         .map(|(&range, &length)| range.count(length))
         .collect::<Result<Vec<_>, _>>()?;
+    let reader = crate::File::open(&request.left_file).map_err(|e| e.to_string())?;
+    let right_reader = request
+        .right
+        .as_ref()
+        .map(|(path, _)| crate::File::open(path).map_err(|e| e.to_string()))
+        .transpose()?;
+    if request.mode == crate::ComparisonMode::Physical
+        && request.operation != DatasetOperation::Slice
+    {
+        if request.encoding != crate::ValueEncoding::Physical {
+            return Err("Physical dataset arithmetic requires physical value encoding".into());
+        }
+        if matches!(
+            request.operation,
+            DatasetOperation::Sum | DatasetOperation::Product
+        ) {
+            let units = reader
+                .attributes(&request.left_path)
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .find(|a| a.name == "units")
+                .map(|a| a.value)
+                .unwrap_or_default();
+            if scinumtools3::puq::Quantity::from_value(0.0, &units)
+                .and_then(|q| q.convert("K"))
+                .and_then(|q| q.get_value())
+                .is_ok_and(|zero| zero != 0.0)
+            {
+                return Err("Scientific sum/product of affine temperatures requires an absolute-scale conversion, which is not implemented".into());
+            }
+        }
+        crate::validate_physical_comparison(
+            &reader,
+            &request.left_path,
+            right_reader.as_ref().unwrap(),
+            &request.right.as_ref().unwrap().1,
+            request.operation == DatasetOperation::Ratio,
+            &|| false,
+        )?;
+    }
+    let has_scientific_numeric_metadata =
+        |reader: &crate::File, path: &str| -> Result<bool, String> {
+            Ok(reader
+                .attributes(path)
+                .map_err(|e| e.to_string())?
+                .iter()
+                .any(|a| {
+                    [
+                        "scale_factor",
+                        "add_offset",
+                        "missing_value",
+                        "_FillValue",
+                        "valid_range",
+                        "valid_min",
+                        "valid_max",
+                    ]
+                    .contains(&a.name.as_str())
+                })
+                || reader.format != crate::FileFormat::Hdf5)
+        };
+    let legacy_arithmetic = request.mode == crate::ComparisonMode::Index
+        && request.encoding == crate::ValueEncoding::Stored
+        && !has_scientific_numeric_metadata(&reader, &request.left_path)?
+        && request
+            .right
+            .as_ref()
+            .zip(right_reader.as_ref())
+            .map(|((_, path), reader)| has_scientific_numeric_metadata(reader, path))
+            .transpose()?
+            .is_none_or(|has| !has);
     let left_fill = fill_value(&left);
     let right_fill = right.as_ref().and_then(fill_value);
-    let result_type = output_type(
-        &left_type,
-        right_type.as_ref(),
-        request.operation,
-        left_fill.is_some() || right_fill.is_some(),
-    );
+    let result_type = if request.operation != DatasetOperation::Slice && !legacy_arithmetic {
+        OutputType::F64
+    } else {
+        output_type(
+            &left_type,
+            right_type.as_ref(),
+            request.operation,
+            left_fill.is_some() || right_fill.is_some(),
+        )
+    };
     let stage = hdf5_metno::File::create(staged_output.path()).map_err(|e| e.to_string())?;
     let group = if parent_path == "/" {
         stage.group("/")
@@ -168,6 +245,21 @@ pub fn execute_dataset_operation(request: &DatasetOperationRequest) -> Result<St
             .create(name),
     }
     .map_err(|e| e.to_string())?;
+    if request.mode == crate::ComparisonMode::Physical
+        && request.operation == DatasetOperation::Slice
+    {
+        // Validate numeric metadata even though stored slice bits are preserved.
+        reader
+            .cf_region_with_encoding(
+                &request.left_path,
+                &vec![0; shape.len()],
+                &vec![1; shape.len()],
+                crate::ValueEncoding::Stored,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    let coordinates_group =
+        scientific::metadata(&stage, &left, &target, &reader, request, &ranges)?;
     crate::traversal::for_each_tile(
         &output_shape,
         request.chunk_elements,
@@ -177,6 +269,15 @@ pub fn execute_dataset_operation(request: &DatasetOperationRequest) -> Result<St
             let output = selection(&ranges, offset, count, false);
             let result = if request.operation == DatasetOperation::Slice {
                 copy_slice(&left, &target, &left_type, input, output)
+            } else if !legacy_arithmetic {
+                scientific::calculate(
+                    &reader,
+                    right_reader.as_ref().unwrap(),
+                    &target,
+                    request,
+                    offset,
+                    count,
+                )
             } else {
                 calculate(
                     &left,
@@ -204,6 +305,8 @@ pub fn execute_dataset_operation(request: &DatasetOperationRequest) -> Result<St
     drop(right_file);
     drop(left);
     drop(source_file);
+    drop(right_reader);
+    drop(reader);
     if request.destination.is_new_file() {
         staged_output
             .publish_new(destination_path)
@@ -214,6 +317,12 @@ pub fn execute_dataset_operation(request: &DatasetOperationRequest) -> Result<St
         if destination.link_exists(&request.output_path) {
             return Err("Output dataset already exists".into());
         }
+        if coordinates_group
+            .as_ref()
+            .is_some_and(|path| destination.link_exists(path))
+        {
+            return Err("Output coordinate group already exists".into());
+        }
         let stage = hdf5_metno::File::open(staged_output.path()).map_err(|e| e.to_string())?;
         let parent = if parent_path == "/" {
             destination.group("/")
@@ -223,7 +332,19 @@ pub fn execute_dataset_operation(request: &DatasetOperationRequest) -> Result<St
             destination.create_group(parent_path)
         }
         .map_err(|e| e.to_string())?;
-        copy_hdf5_object(
+        if let Some(path) = &coordinates_group {
+            let (_, coordinate_name) = dataset_path_parts(path).map_err(|e| e.to_string())?;
+            copy_hdf5_object(
+                &stage,
+                path,
+                &parent,
+                coordinate_name,
+                Hdf5ObjectKind::Group,
+                None,
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        let publication = copy_hdf5_object(
             &stage,
             &request.output_path,
             &parent,
@@ -231,7 +352,14 @@ pub fn execute_dataset_operation(request: &DatasetOperationRequest) -> Result<St
             Hdf5ObjectKind::Dataset,
             None,
         )
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string());
+        if let Err(error) = publication {
+            let _ = destination.unlink(&request.output_path);
+            if let Some(path) = &coordinates_group {
+                let _ = destination.unlink(path);
+            }
+            return Err(error);
+        }
         destination.flush().map_err(|e| e.to_string())?;
     }
     Ok(format!(
@@ -433,16 +561,25 @@ fn calculate(
             .iter()
             .zip(b.iter())
             .map(|(&a, &b)| {
-                if left_fill == Some(a as f64) || right_fill == Some(b as f64) {
+                if !a.is_finite()
+                    || !b.is_finite()
+                    || left_fill == Some(a as f64)
+                    || right_fill == Some(b as f64)
+                {
                     f32::NAN
                 } else {
-                    match operation {
+                    let result = match operation {
                         DatasetOperation::Sum => a + b,
                         DatasetOperation::Difference => a - b,
                         DatasetOperation::Product => a * b,
                         DatasetOperation::Ratio if b == 0.0 => f32::NAN,
                         DatasetOperation::Ratio => a / b,
                         DatasetOperation::Slice => unreachable!("slice uses copy_slice"),
+                    };
+                    if result.is_finite() {
+                        result
+                    } else {
+                        f32::NAN
                     }
                 }
             })
@@ -462,16 +599,21 @@ fn calculate(
         .iter()
         .zip(b.iter())
         .map(|(&a, &b)| {
-            if left_fill == Some(a) || right_fill == Some(b) {
+            if !a.is_finite() || !b.is_finite() || left_fill == Some(a) || right_fill == Some(b) {
                 f64::NAN
             } else {
-                match operation {
+                let result = match operation {
                     DatasetOperation::Sum => a + b,
                     DatasetOperation::Difference => a - b,
                     DatasetOperation::Product => a * b,
                     DatasetOperation::Ratio if b == 0.0 => f64::NAN,
                     DatasetOperation::Ratio => a / b,
                     DatasetOperation::Slice => unreachable!("slice uses copy_slice"),
+                };
+                if result.is_finite() {
+                    result
+                } else {
+                    f64::NAN
                 }
             }
         })

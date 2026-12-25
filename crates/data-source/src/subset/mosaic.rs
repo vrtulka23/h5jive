@@ -20,6 +20,7 @@ impl FootprintSource {
             if file.variable(latitude.trim_start_matches('/')).is_some()
                 && file.variable(longitude.trim_start_matches('/')).is_some()
             {
+                validate_footprint_dimensions(file, choice, latitude, longitude)?;
                 return Ok(Some(Self::Bounds {
                     latitude: latitude.clone(),
                     longitude: longitude.clone(),
@@ -27,7 +28,7 @@ impl FootprintSource {
             }
         }
         if choice.regular_grid && choice.deduce_bounds {
-            if let Some((latitude_edges, longitude_edges)) = deduced_edges(file, choice) {
+            if let Some((latitude_edges, longitude_edges)) = deduced_edges(file, choice)? {
                 return Ok(Some(Self::Deduced {
                     latitude_edges,
                     longitude_edges,
@@ -65,12 +66,8 @@ impl FootprintSource {
                 else {
                     return Ok(None);
                 };
-                let latitudes = latitude
-                    .get_values::<f64, _>((latitude_start, latitude_count))
-                    .map_err(err)?;
-                let longitudes = longitude
-                    .get_values::<f64, _>((longitude_start, longitude_count))
-                    .map_err(err)?;
+                let latitudes = physical_values(&latitude, (latitude_start, latitude_count))?;
+                let longitudes = physical_values(&longitude, (longitude_start, longitude_count))?;
                 if latitudes.len() != 4 || longitudes.len() != 4 {
                     return Ok(None);
                 }
@@ -79,6 +76,7 @@ impl FootprintSource {
                     if !latitude.is_finite()
                         || !longitude.is_finite()
                         || !(-90.0..=90.0).contains(&latitude)
+                        || !(-180.0..=360.0).contains(&longitude)
                     {
                         return Ok(None);
                     }
@@ -171,23 +169,125 @@ fn corner_slice(
     }
 }
 
-fn deduced_edges(file: &netcdf::File, choice: &SubsetVariable) -> Option<(Vec<f64>, Vec<f64>)> {
+fn validate_footprint_dimensions(
+    file: &netcdf::File,
+    choice: &SubsetVariable,
+    latitude: &str,
+    longitude: &str,
+) -> Result<(), String> {
+    // NetCDF synthesizes unrelated phony IDs for plain HDF5 dataspaces.
+    // Such inputs have explicit path/axis mappings, not native dimension bindings.
+    let native_dimensions = hdf5_metno::File::open(file.path().map_err(err)?)
+        .and_then(|f| f.dataset(&choice.path))
+        .map(|dataset| dataset.attr("DIMENSION_LIST").is_ok())
+        .unwrap_or(true);
+    let paths = [
+        choice.path.clone(),
+        choice.latitude.clone(),
+        choice.longitude.clone(),
+        latitude.into(),
+        longitude.into(),
+    ];
+    let ids = crate::cf::dimensions::variable_dimensions(&file.path().map_err(err)?, &paths)?;
+    let key = |path: &str| format!("/{}", path.trim_start_matches('/'));
+    let main = &ids[&key(&choice.path)];
+    let spatial = if choice.shape.len() == 4 {
+        &main[1..3]
+    } else {
+        &main[main.len() - 2..]
+    };
+    for (coordinate_path, bounds) in [(&choice.latitude, latitude), (&choice.longitude, longitude)]
+    {
+        let coordinate = file
+            .variable(coordinate_path)
+            .ok_or("Footprint coordinate missing")?;
+        let variable = file
+            .variable(bounds.trim_start_matches('/'))
+            .ok_or("Footprint bounds missing")?;
+        let coord_ids = &ids[&key(coordinate_path)];
+        let bounds_ids = &ids[&key(bounds)];
+        let shape = variable
+            .dimensions()
+            .iter()
+            .map(|d| d.len())
+            .collect::<Vec<_>>();
+        let coordinate_shape = coordinate
+            .dimensions()
+            .iter()
+            .map(|d| d.len())
+            .collect::<Vec<_>>();
+        let (rows, columns) = spatial_shape(choice);
+        let mapped_hdf5_layout = !native_dimensions
+            && (coordinate_shape == [rows, columns] || coordinate_shape == [1, rows, columns]);
+        let static_layout = mapped_hdf5_layout
+            || coord_ids.as_slice() == spatial
+            || (coord_ids.len() == 3
+                && coordinate.dimensions()[0].len() == 1
+                && &coord_ids[1..] == spatial);
+        if !static_layout
+            || bounds_ids.len() != coord_ids.len() + 1
+            || &bounds_ids[..coord_ids.len()] != coord_ids.as_slice()
+            || shape.last() != Some(&4)
+        {
+            return Err("Footprint overlap requires static four-corner bounds with the coordinate and data's actual row/column dimensions; select pixel centers for unsupported layouts".into());
+        }
+        let units = attr_string(&variable, "units");
+        if !units.is_empty()
+            && crate::cf::geographic_units(&units)
+                != crate::cf::geographic_units(&attr_string(&coordinate, "units"))
+        {
+            return Err(
+                "Footprint bounds must use the coordinate's geographic degree units".into(),
+            );
+        }
+    }
+    Ok(())
+}
+
+fn deduced_edges(
+    file: &netcdf::File,
+    choice: &SubsetVariable,
+) -> Result<Option<(Vec<f64>, Vec<f64>)>, String> {
     let (rows, columns) = spatial_shape(choice);
     let latitude = file
-        .variable(choice.latitude.trim_start_matches('/'))?
-        .get_values::<f64, _>(..)
-        .ok()?;
+        .variable(&choice.latitude)
+        .ok_or("Latitude coordinate missing")?;
     let longitude = file
-        .variable(choice.longitude.trim_start_matches('/'))?
-        .get_values::<f64, _>(..)
-        .ok()?;
-    if latitude.len() != rows || longitude.len() != columns {
-        return None;
+        .variable(&choice.longitude)
+        .ok_or("Longitude coordinate missing")?;
+    let paths = [
+        choice.path.clone(),
+        choice.latitude.clone(),
+        choice.longitude.clone(),
+    ];
+    let ids = crate::cf::dimensions::variable_dimensions(&file.path().map_err(err)?, &paths)?;
+    let key = |path: &str| format!("/{}", path.trim_start_matches('/'));
+    let main = &ids[&key(&choice.path)];
+    let spatial = if choice.shape.len() == 4 {
+        &main[1..3]
+    } else {
+        &main[main.len() - 2..]
+    };
+    if ids[&key(&choice.latitude)] != spatial[..1] || ids[&key(&choice.longitude)] != spatial[1..] {
+        return Err(
+            "Deduced footprints require the data's actual row and column coordinate dimensions"
+                .into(),
+        );
     }
-    Some((
-        crate::axis_cell_edges(&latitude, crate::AxisEdgeKind::Latitude)?,
-        crate::axis_cell_edges(&longitude, crate::AxisEdgeKind::Longitude)?,
-    ))
+    let latitude = physical_values(&latitude, ..)?;
+    let longitude = physical_values(&longitude, ..)?;
+    if latitude.len() != rows
+        || longitude.len() != columns
+        || latitude.iter().any(|v| !(-90.0..=90.0).contains(v))
+        || longitude.iter().any(|v| !(-180.0..=360.0).contains(v))
+    {
+        return Ok(None);
+    }
+    Ok(
+        crate::axis_cell_edges(&latitude, crate::AxisEdgeKind::Latitude).zip(
+            crate::axis_cell_edges(&longitude, crate::AxisEdgeKind::Longitude),
+        ),
+    )
 }
 
 fn ordered_polygon(points: Vec<[f64; 2]>) -> Option<Vec<[f64; 2]>> {
@@ -202,14 +302,26 @@ fn ordered_polygon(points: Vec<[f64; 2]>) -> Option<Vec<[f64; 2]>> {
     if unique.len() < 3 {
         return None;
     }
-    let center_longitude = unique.iter().map(|point| point[0]).sum::<f64>() / unique.len() as f64;
-    let center_latitude = unique.iter().map(|point| point[1]).sum::<f64>() / unique.len() as f64;
-    unique.sort_by(|left, right| {
-        let left = (left[1] - center_latitude).atan2(left[0] - center_longitude);
-        let right = (right[1] - center_latitude).atan2(right[0] - center_longitude);
-        left.total_cmp(&right)
-    });
-    (polygon_area(&unique) > 1e-12).then_some(unique)
+    let mut direction = 0.0_f64;
+    for index in 0..unique.len() {
+        let a = unique[index];
+        let b = unique[(index + 1) % unique.len()];
+        let c = unique[(index + 2) % unique.len()];
+        let turn = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+        if turn == 0.0 {
+            continue;
+        }
+        if direction != 0.0 && turn.signum() != direction {
+            return None;
+        }
+        direction = turn.signum();
+    }
+    let low = unique.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
+    let high = unique
+        .iter()
+        .map(|p| p[0])
+        .fold(f64::NEG_INFINITY, f64::max);
+    (high - low < 180.0 && polygon_area(&unique) > 1e-12).then_some(unique)
 }
 
 fn polygon_area(polygon: &[[f64; 2]]) -> f64 {
@@ -290,7 +402,25 @@ fn clipped_cell_area(polygon: &[[f64; 2]], west: f64, east: f64, south: f64, nor
         |point| point[1] <= north,
         |left, right| horizontal_intersection(left, right, north),
     );
-    polygon_area(&clipped)
+    spherical_polygon_area(&clipped)
+}
+
+// Unit-sphere area for edges linear in longitude/latitude, not geodesic edges.
+fn spherical_polygon_area(polygon: &[[f64; 2]]) -> f64 {
+    if polygon.len() < 3 {
+        return 0.0;
+    }
+    let reference = polygon[0][1].to_radians().sin();
+    let mut integral = 0.0;
+    for index in 0..polygon.len() {
+        let a = polygon[index];
+        let b = polygon[(index + 1) % polygon.len()];
+        let half = (b[1] - a[1]).to_radians() * 0.5;
+        let sinc = if half == 0.0 { 1.0 } else { half.sin() / half };
+        let mean_sine = ((a[1] + b[1]) * 0.5).to_radians().sin() * sinc;
+        integral += (b[0] - a[0]).to_radians() * (mean_sine - reference);
+    }
+    integral.abs()
 }
 
 fn footprint_cells(
@@ -299,81 +429,60 @@ fn footprint_cells(
     resolution: f64,
     width: usize,
     height: usize,
-) -> Vec<(usize, f64)> {
+) -> Result<Vec<(usize, f64)>, String> {
     const MAX_FOOTPRINT_CELLS: usize = 16_384;
-    let minimum_longitude = polygon
+    let min_y = polygon.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
+    let max_y = polygon
         .iter()
-        .map(|point| point[0])
-        .fold(f64::INFINITY, f64::min);
-    let maximum_longitude = polygon
-        .iter()
-        .map(|point| point[0])
+        .map(|p| p[1])
         .fold(f64::NEG_INFINITY, f64::max);
-    let minimum_latitude = polygon
-        .iter()
-        .map(|point| point[1])
-        .fold(f64::INFINITY, f64::min);
-    let maximum_latitude = polygon
-        .iter()
-        .map(|point| point[1])
-        .fold(f64::NEG_INFINITY, f64::max);
-    if ![
-        minimum_longitude,
-        maximum_longitude,
-        minimum_latitude,
-        maximum_latitude,
-    ]
-    .into_iter()
-    .all(f64::is_finite)
-    {
-        return Vec::new();
-    }
-    let full_world = bounds.west == -180.0 && bounds.east == 180.0;
-    let x_start = (minimum_longitude / resolution).floor() as isize;
-    let x_end = (maximum_longitude / resolution).floor() as isize;
-    let y_start = ((minimum_latitude - bounds.south) / resolution).floor() as isize;
-    let y_end = ((maximum_latitude - bounds.south) / resolution).floor() as isize;
-    let x_count = (x_end - x_start + 1).max(0) as usize;
-    let y_count = (y_end - y_start + 1).max(0) as usize;
-    if x_count.saturating_mul(y_count) > MAX_FOOTPRINT_CELLS {
-        return Vec::new();
-    }
-    let mut cells = Vec::new();
-    for y in y_start..=y_end {
-        if y < 0 || y >= height as isize {
-            continue;
+    let y_start = (((min_y - bounds.south) / resolution).floor() as isize)
+        .max(0)
+        .min(height as isize);
+    let y_end = (((max_y - bounds.south) / resolution).floor() as isize).min(height as isize - 1);
+    let mut cells = std::collections::BTreeMap::<usize, f64>::new();
+    let shifts: &[f64] = if bounds.width() == 360.0 {
+        &[-360.0, 0.0, 360.0]
+    } else {
+        &[0.0]
+    };
+    let mut visited = 0_usize;
+    for &shift in shifts {
+        let polygon = polygon
+            .iter()
+            .map(|p| [p[0] + shift, p[1]])
+            .collect::<Vec<_>>();
+        let min_x = polygon.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min);
+        let max_x = polygon
+            .iter()
+            .map(|p| p[0])
+            .fold(f64::NEG_INFINITY, f64::max);
+        let x_start = ((min_x / resolution).floor() as isize)
+            .max(0)
+            .min(width as isize);
+        let x_end = ((max_x / resolution).floor() as isize).min(width as isize - 1);
+        let candidates =
+            (x_end - x_start + 1).max(0) as usize * (y_end - y_start + 1).max(0) as usize;
+        visited = visited
+            .checked_add(candidates)
+            .ok_or("Footprint cell count overflow")?;
+        if visited > MAX_FOOTPRINT_CELLS {
+            return Err("A source footprint exceeds the 16384-cell computation limit; select a coarser mosaic resolution or pixel-center sampling".into());
         }
-        let south = bounds.south + y as f64 * resolution;
-        let north = (south + resolution).min(bounds.north);
-        if north <= south {
-            continue;
-        }
-        for x in x_start..=x_end {
-            let output_x = if full_world {
-                x.rem_euclid(width as isize) as usize
-            } else if (0..width as isize).contains(&x) {
-                x as usize
-            } else {
-                continue;
-            };
-            let west = x as f64 * resolution;
-            let east = if full_world {
-                west + resolution
-            } else {
-                (west + resolution).min(bounds.width())
-            };
-            if east <= west {
-                continue;
+        for y in y_start..=y_end {
+            let south = bounds.south + y as f64 * resolution;
+            let north = (south + resolution).min(bounds.north);
+            for x in x_start..=x_end {
+                let west = x as f64 * resolution;
+                let east = (west + resolution).min(bounds.width());
+                let area = clipped_cell_area(&polygon, west, east, south, north);
+                if area > 0.0 && area.is_finite() {
+                    *cells.entry(y as usize * width + x as usize).or_default() += area;
+                }
             }
-            let area = clipped_cell_area(polygon, west, east, south, north);
-            if area <= 1e-12 {
-                continue;
-            }
-            let latitude_scale = ((south + north) * 0.5).to_radians().cos().abs().max(0.05);
-            cells.push((y as usize * width + output_x, area * latitude_scale));
         }
     }
-    cells
+    Ok(cells.into_iter().collect())
 }
 
 fn accumulate_sample(
@@ -384,11 +493,28 @@ fn accumulate_sample(
     value: f64,
     weight: f64,
     method: MosaicMethod,
-) {
+) -> Result<(), String> {
+    if !value.is_finite() || !weight.is_finite() || weight <= 0.0 {
+        return Err(
+            "Mosaic contributions require finite observations and positive finite weights".into(),
+        );
+    }
     match method {
         MosaicMethod::Mean => {
-            accumulated[cell] += value * weight;
-            weights[cell] += weight;
+            let total = weights[cell] + weight;
+            if !total.is_finite() {
+                return Err("Mosaic weight sum is not representable".into());
+            }
+            accumulated[cell] = if counts[cell] == 0 {
+                value
+            } else {
+                crate::numeric::accumulation::interpolate_mean(
+                    accumulated[cell],
+                    value,
+                    weight / total,
+                )
+            };
+            weights[cell] = total;
         }
         MosaicMethod::Newest => accumulated[cell] = value,
         MosaicMethod::Oldest if counts[cell] == 0 => accumulated[cell] = value,
@@ -400,7 +526,10 @@ fn accumulate_sample(
         }
         _ => {}
     }
-    counts[cell] = counts[cell].saturating_add(1);
+    counts[cell] = counts[cell]
+        .checked_add(1)
+        .ok_or("Mosaic contribution count exceeds u32; reduce the number of source samples")?;
+    Ok(())
 }
 
 fn mosaic_time_range(
@@ -439,18 +568,13 @@ fn mosaic_time_range(
             } else {
                 calendar = Some(axis.calendar());
             }
-            let numeric = crate::numeric::NumericMetadata::from_netcdf(&variable)?;
             let (start, end) = time_window(&file, &choice, from, through)?;
-            let values = variable
-                .get_values::<f64, _>((vec![start], vec![end - start]))
-                .map_err(err)?;
+            let values = physical_values(&variable, (vec![start], vec![end - start]))?;
             for value in values {
-                if numeric.is_missing(value) {
+                if !value.is_finite() {
                     continue;
                 }
-                let Ok(epoch) =
-                    axis.epoch_seconds(numeric.decode(value, crate::ValueEncoding::Physical))
-                else {
+                let Ok(epoch) = axis.epoch_seconds(value) else {
                     return Ok(None);
                 };
                 if !epoch.is_finite() {
@@ -615,6 +739,9 @@ pub(super) fn write_mosaic(
     }
     let mut used = std::collections::HashSet::new();
     let mut contributing_4d = std::collections::HashSet::new();
+    let mut excluded_invalid = 0_u64;
+    let mut no_intersection = 0_u64;
+    out.add_attribute("H5Jive_mosaic_weighting", if sampling == MosaicSampling::FootprintOverlap { "unit-sphere overlap area; edges linear in longitude/latitude; intensive quantities only; not conservative remapping" } else { "unit weight per source center" }).map_err(err)?;
     for (variable_index, choice) in choices.iter().enumerate() {
         let total_channels = if choice.shape.len() == 4 {
             choice.shape[3]
@@ -676,9 +803,14 @@ pub(super) fn write_mosaic(
                 {
                     return Err("Newest/oldest mosaic needs CF time units".into());
                 }
-                let values = time
-                    .get_values::<f64, _>((vec![t0], vec![t1 - t0]))
-                    .map_err(err)?;
+                let axis = crate::cf::time::CfTimeAxis::parse(
+                    &attr_string(&time, "units"),
+                    &attr_string(&time, "calendar"),
+                )?;
+                let values = physical_values(&time, (vec![t0], vec![t1 - t0]))?
+                    .into_iter()
+                    .map(|value| axis.epoch_seconds(value))
+                    .collect::<Result<Vec<_>, _>>()?;
                 if values.iter().any(|value| !value.is_finite()) {
                     return Err("Newest/oldest mosaic needs finite time coordinates".into());
                 }
@@ -692,10 +824,11 @@ pub(super) fn write_mosaic(
             let (rows, cols) = spatial_shape(&choice);
             let mut hit = false;
             let footprints = if sampling == MosaicSampling::FootprintOverlap {
-                FootprintSource::from_variable(&source, &choice)?
+                Some(FootprintSource::from_variable(&source, &choice)?.ok_or("Footprint overlap requires usable explicit four-corner bounds or enabled regular-grid edge deduction; select pixel-center sampling otherwise")?)
             } else {
                 None
             };
+            let mut viable_footprints = 0_u64;
             for &t in &time_indices {
                 for r in 0..rows {
                     let chunk_columns = (4096 / selected_channels).max(1);
@@ -727,35 +860,38 @@ pub(super) fn write_mosaic(
                             }
                             let la = lats[i];
                             let lo = lons[i];
-                            let mut contributions = footprints
-                                .as_ref()
-                                .map(|footprints| {
-                                    footprints.polygon(&source, bounds, t, r, c + i).map(
-                                        |polygon| {
-                                            polygon.map_or_else(Vec::new, |polygon| {
-                                                footprint_cells(
-                                                    &polygon, bounds, resolution, width, height,
-                                                )
-                                            })
-                                        },
-                                    )
-                                })
-                                .transpose()?
-                                .unwrap_or_default();
-                            if contributions.is_empty() {
-                                if !bounds.contains(la, lo) {
+                            let contributions = if let Some(footprints) = &footprints {
+                                let Some(polygon) =
+                                    footprints.polygon(&source, bounds, t, r, c + i)?
+                                else {
+                                    excluded_invalid = excluded_invalid
+                                        .checked_add(1)
+                                        .ok_or("Footprint exclusion count overflow")?;
+                                    continue;
+                                };
+                                viable_footprints += 1;
+                                let contributions =
+                                    footprint_cells(&polygon, bounds, resolution, width, height)?;
+                                if contributions.is_empty() {
+                                    no_intersection = no_intersection
+                                        .checked_add(1)
+                                        .ok_or("Footprint exclusion count overflow")?;
                                     continue;
                                 }
-                                let y = ((la - bounds.south) / resolution)
-                                    .floor()
-                                    .clamp(0.0, (height - 1) as f64)
-                                    as usize;
-                                let x = (bounds.offset(lo) / resolution)
-                                    .floor()
-                                    .clamp(0.0, (width - 1) as f64)
-                                    as usize;
-                                contributions.push((y * width + x, 1.0));
-                            }
+                                contributions
+                            } else {
+                                if !(-90.0..=90.0).contains(&la)
+                                    || !(-180.0..=360.0).contains(&lo)
+                                    || !bounds.contains(la, lo)
+                                {
+                                    continue;
+                                }
+                                let y = (((la - bounds.south) / resolution).floor() as usize)
+                                    .min(height - 1);
+                                let x = ((bounds.offset(lo) / resolution).floor() as usize)
+                                    .min(width - 1);
+                                vec![(y * width + x, 1.0)]
+                            };
                             for channel in 0..selected_channels {
                                 let raw = values[i * selected_channels + channel];
                                 if raw.is_finite() {
@@ -770,7 +906,7 @@ pub(super) fn write_mosaic(
                                             v,
                                             weight,
                                             method,
-                                        );
+                                        )?;
                                         hit = true;
                                     }
                                 }
@@ -778,6 +914,9 @@ pub(super) fn write_mosaic(
                         }
                     }
                 }
+            }
+            if footprints.is_some() && viable_footprints == 0 {
+                return Err(format!("{} has no valid supported footprints; use pixel-center sampling or correct its geometry", choice.path));
             }
             if hit {
                 used.insert(path);
@@ -796,7 +935,7 @@ pub(super) fn write_mosaic(
                     f64::NAN
                 } else if method == MosaicMethod::Mean {
                     if weight > 0.0 {
-                        value / weight
+                        value
                     } else {
                         f64::NAN
                     }
@@ -879,6 +1018,13 @@ pub(super) fn write_mosaic(
             .map_err(err)?;
         count_variable.put_values(&counts, ..).map_err(err)?;
     }
+    out.add_attribute(
+        "H5Jive_mosaic_excluded_invalid_footprints",
+        excluded_invalid,
+    )
+    .map_err(err)?;
+    out.add_attribute("H5Jive_mosaic_nonintersecting_footprints", no_intersection)
+        .map_err(err)?;
     if has_4d {
         match mosaic_time_range(products, &contributing_4d, choices, from, through)? {
             Some((minimum, maximum, calendar)) => {
@@ -932,4 +1078,159 @@ pub(super) fn write_mosaic(
         }
     }
     Ok(used.len())
+}
+
+#[cfg(test)]
+mod scientific_tests {
+    use super::*;
+
+    #[test]
+    fn spherical_overlap_matches_closed_form_rectangles_including_poles() {
+        for (south, north, west, east) in [
+            (0_f64, 1_f64, 0_f64, 1_f64),
+            (60., 70., 0., 10.),
+            (89.95, 90., 0., 0.05),
+            (-90., -89.95, 0., 0.05),
+        ] {
+            let polygon = [[west, south], [east, south], [east, north], [west, north]];
+            let expected =
+                (east - west).to_radians() * (north.to_radians().sin() - south.to_radians().sin());
+            let actual = clipped_cell_area(&polygon, west, east, south, north);
+            assert!(
+                (actual / expected - 1.).abs() < 1e-8,
+                "{south}..{north}: {actual} vs {expected}"
+            );
+        }
+        // Independent Simpson integration of a triangle's longitude width.
+        let triangle = [[0., 60.], [2., 60.], [0., 62.]];
+        let n = 10000;
+        let h = 2. / n as f64;
+        let integral = (0..=n)
+            .map(|i| {
+                let lat = 60. + i as f64 * h;
+                let width = 62. - lat;
+                let factor = if i == 0 || i == n {
+                    1.
+                } else if i % 2 == 0 {
+                    2.
+                } else {
+                    4.
+                };
+                factor * width * lat.to_radians().cos()
+            })
+            .sum::<f64>()
+            * h
+            / 3.
+            * (std::f64::consts::PI / 180.).powi(2);
+        assert!((spherical_polygon_area(&triangle) / integral - 1.).abs() < 1e-11);
+    }
+
+    #[test]
+    fn footprint_outcomes_keep_empty_invalid_and_budget_failures_distinct() {
+        let bounds = SubsetBounds {
+            west: 0.,
+            east: 10.,
+            south: 0.,
+            north: 10.,
+        };
+        assert!(footprint_cells(
+            &[[20., 20.], [21., 20.], [21., 21.], [20., 21.]],
+            bounds,
+            1.,
+            10,
+            10
+        )
+        .unwrap()
+        .is_empty());
+        assert!(ordered_polygon(vec![[0., 0.], [1., 1.], [0., 1.], [1., 0.]]).is_none());
+        assert!(ordered_polygon(vec![[0., 0.]; 4]).is_none());
+        assert!(footprint_cells(
+            &[[0., 0.], [10., 0.], [10., 10.], [0., 10.]],
+            bounds,
+            0.05,
+            200,
+            200
+        )
+        .unwrap_err()
+        .contains("coarser"));
+    }
+
+    #[test]
+    fn periodic_footprints_split_at_antimeridian_without_duplicate_counts() {
+        let bounds = SubsetBounds {
+            west: -180.,
+            east: 180.,
+            south: 0.,
+            north: 1.,
+        };
+        let polygon = [[-1., 0.], [1., 0.], [1., 1.], [-1., 1.]];
+        // The last full-world cell is partial: 360 is not divisible by 7.
+        let cells = footprint_cells(&polygon, bounds, 7., 52, 1).unwrap();
+        assert_eq!(cells.iter().map(|(i, _)| *i).collect::<Vec<_>>(), [0, 51]);
+        let expected = 2_f64.to_radians() * 1_f64.to_radians().sin();
+        assert!((cells.iter().map(|(_, a)| a).sum::<f64>() / expected - 1.).abs() < 1e-12);
+    }
+
+    #[test]
+    fn mosaic_weighted_mean_is_stable_and_counts_refuse_overflow() {
+        let mut means = [0.];
+        let mut weights = [0.];
+        let mut counts = [0];
+        for (value, weight) in [(0., 1.), (100., 3.)] {
+            accumulate_sample(
+                &mut means,
+                &mut weights,
+                &mut counts,
+                0,
+                value,
+                weight,
+                MosaicMethod::Mean,
+            )
+            .unwrap();
+        }
+        assert_eq!(means[0], 75.);
+        assert_eq!(counts[0], 2);
+        means[0] = 0.;
+        weights[0] = 0.;
+        counts[0] = 0;
+        for value in [1e308, 1e308] {
+            accumulate_sample(
+                &mut means,
+                &mut weights,
+                &mut counts,
+                0,
+                value,
+                10.,
+                MosaicMethod::Mean,
+            )
+            .unwrap();
+        }
+        assert_eq!(means[0], 1e308);
+        means[0] = 1e308;
+        weights[0] = 1.;
+        counts[0] = 1;
+        accumulate_sample(
+            &mut means,
+            &mut weights,
+            &mut counts,
+            0,
+            -1e308,
+            1.,
+            MosaicMethod::Mean,
+        )
+        .unwrap();
+        assert_eq!(means[0], 0.);
+        counts[0] = u32::MAX;
+        assert!(accumulate_sample(
+            &mut means,
+            &mut weights,
+            &mut counts,
+            0,
+            1.,
+            1.,
+            MosaicMethod::Mean
+        )
+        .unwrap_err()
+        .contains("count"));
+    }
 }

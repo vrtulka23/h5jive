@@ -63,3 +63,5 @@ below `conformance/results/independent-real-products/`.
   propagation, or arbitrary-precision statistics.
 - Independent verification of GUI rendering, visualization previews, or
   methods not exercised by the committed real-product adapter.
+
+H5-REF-008 adds independent ncdump checks of a synthetic packed-coordinate mosaic and packed-mask arithmetic product. Expected values are analytic, and coordinate packing, metadata and source digests are checked independently of H5Jive readers.

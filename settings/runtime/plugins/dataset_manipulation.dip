@@ -1,1 +1,5 @@
 chunk_elements int = 65536
+
+mode str = "physical"
+
+encoding str = "physical"

@@ -21,7 +21,9 @@ use std::{
 mod axis_edges;
 mod backends;
 pub mod cf;
+mod comparison;
 mod crs;
+pub use comparison::{validate_physical_comparison, ComparisonMode};
 mod dataset_content;
 mod dataset_operations;
 mod derived;

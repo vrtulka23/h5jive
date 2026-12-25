@@ -1480,8 +1480,11 @@ pub(super) struct Settings {
     pub(super) path_comparison_show_groups: bool,
     pub(super) value_comparison_enabled: bool,
     pub(super) value_comparison_max_cells: usize,
+    pub(super) value_comparison_mode: h5jive_data::ComparisonMode,
     pub(super) dataset_manipulation_enabled: bool,
     pub(super) dataset_manipulation_chunk_elements: usize,
+    pub(super) dataset_manipulation_mode: h5jive_data::ComparisonMode,
+    pub(super) dataset_manipulation_encoding: h5jive_data::ValueEncoding,
     pub(super) spatiotemporal_subset_enabled: bool,
     pub(super) spatiotemporal_subset_preview_max_points: usize,
     pub(super) spatiotemporal_subset_mosaic_max_cells: usize,
@@ -1910,9 +1913,25 @@ impl Settings {
             path_comparison_enabled: values.boolean("plugins.path_comparison_enabled")?,
             path_comparison_show_groups: values.boolean("plugins.path_comparison.show_groups")?,
             value_comparison_enabled: values.boolean("plugins.value_comparison_enabled")?,
+            value_comparison_mode: h5jive_data::ComparisonMode::from_key(
+                &values.string("plugins.value_comparison.mode")?,
+            )
+            .ok_or_else(|| "Invalid comparison mode".to_owned())?,
             value_comparison_max_cells: values
                 .count("plugins.value_comparison.preview_max_cells")?,
             dataset_manipulation_enabled: values.boolean("plugins.dataset_manipulation_enabled")?,
+            dataset_manipulation_mode: h5jive_data::ComparisonMode::from_key(
+                &values.string("plugins.dataset_manipulation.mode")?,
+            )
+            .ok_or("Invalid operation mode")?,
+            dataset_manipulation_encoding: if values
+                .string("plugins.dataset_manipulation.encoding")?
+                == "physical"
+            {
+                h5jive_data::ValueEncoding::Physical
+            } else {
+                h5jive_data::ValueEncoding::Stored
+            },
             dataset_manipulation_chunk_elements: values
                 .count("plugins.dataset_manipulation.chunk_elements")?,
             spatiotemporal_subset_enabled: values

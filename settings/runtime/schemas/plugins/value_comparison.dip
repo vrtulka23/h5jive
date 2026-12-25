@@ -2,3 +2,7 @@
 preview_max_cells int = 65536
   ?descr "Maximum number of sampled cells in the 2D comparison preview."
   !condition ({.} >= 1024 && {.} <= 262144)
+
+mode str = "physical"
+  ?descr "Require matching physical quantities and complete coordinates, or deliberately compare array indices without a collocation or unit claim."
+  !options ["physical", "index"]

@@ -87,13 +87,13 @@
         "crates/h5jive/src/app/inspector/views/spatial3d/mod.rs",
         "settings/runtime/schemas/rgb.dip",
         "settings/runtime/rgb.dip",
-    "crates/data-source/src/statistics.rs",
-    "crates/data-source/src/traversal.rs"
+        "crates/data-source/src/statistics.rs",
+        "crates/data-source/src/traversal.rs"
       ],
       "checks": [
         "rgb-stretch",
         "rgb-stretch-cache",
-    "rgb-stretch-cache-before-limits",
+        "rgb-stretch-cache-before-limits",
         "rgb-stable-stretch",
         "rgb-reflectance-auto",
         "spectral-presets"
@@ -107,7 +107,7 @@
       "implementation": [
         "crates/h5jive/src/core/rgb.rs",
         "crates/h5jive/src/core/geospatial.rs",
-    "crates/h5jive/src/core/heatmap.rs",
+        "crates/h5jive/src/core/heatmap.rs",
         "crates/h5jive/src/core/model.rs",
         "crates/h5jive/src/rendering/volume.rs",
         "crates/h5jive/src/app/background_job.rs",
@@ -118,14 +118,14 @@
         "crates/h5jive/src/app/inspector/views/spatial3d/controls.rs",
         "crates/h5jive/src/app/inspector/views/rgb.rs",
         "crates/h5jive/src/app/inspector/views/geo_figure.rs",
-    "crates/h5jive/src/app/inspector/views/plot2d.rs",
+        "crates/h5jive/src/app/inspector/views/plot2d.rs",
         "crates/h5jive/src/app/inspector/views/slice2d/mod.rs",
         "crates/h5jive/src/app/inspector/views/slice2d/layout.rs",
         "crates/h5jive/src/app/inspector/views/data.rs",
         "crates/h5jive/src/app/settings.rs",
         "crates/h5jive/src/app/shell/layout.rs",
-    "crates/h5jive/src/app/view_state.rs",
-    "crates/h5jive/src/rendering/layout.rs",
+        "crates/h5jive/src/app/view_state.rs",
+        "crates/h5jive/src/rendering/layout.rs",
         "crates/h5jive/src/app/figure_consumer.rs"
       ],
       "checks": [
@@ -143,8 +143,8 @@
         "rgb-view-availability",
         "rgb-3d-plane",
         "rgb-missing-visibility",
-    "map-sampling-budget",
-    "figure-layout-geometry",
+        "map-sampling-budget",
+        "figure-layout-geometry",
         "figure-applied-state"
       ]
     },
@@ -195,6 +195,21 @@
         "derived-product-coordinates",
         "complete-product-coordinates",
         "enmap-detector-registration"
+      ]
+    },
+    {
+      "id": "H5-DER-008",
+      "level": "required",
+      "statement": "Physical dataset comparison and arithmetic require matching declared quantities, identical recognized units, complete exact physical coordinate arrays/order and supported geographic references/calendars. Unequal units, affine-temperature ratios, unknown/missing metadata and unsupported alignment are refused; explicit index mode makes no collocation or common-unit claim.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/comparison.rs",
+        "crates/h5jive/src/core/value_comparison.rs",
+        "crates/h5jive/src/plugins/value_comparison.rs",
+        "crates/h5jive/src/plugins/dataset_manipulation.rs"
+      ],
+      "checks": [
+        "scientific-workflows"
       ]
     }
   ],
@@ -1027,6 +1042,33 @@
       ],
       "test_files": [
         "crates/h5jive/src/app/figure_consumer.rs"
+      ]
+    },
+    {
+      "id": "scientific-workflows",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "scientific_workflows",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "mosaic_packed_coordinates_and_bounds_match_unpacked_outputs",
+        "mosaic_invalid_footprints_are_excluded_without_mixing_unit_and_area_weights",
+        "scientific_slice_retains_native_packing_masks_coordinates_and_bounds",
+        "scientific_arithmetic_decodes_once_and_publishes_consistent_metadata",
+        "physical_comparison_checks_full_coordinates_units_quantity_and_calendars",
+        "mosaic_time_order_decodes_negative_packing_and_refuses_missing_times",
+        "scientific_failures_do_not_publish_and_raw_slices_remain_explicit",
+        "physical_admission_does_not_treat_matching_unknown_coordinate_units_as_evidence"
+      ],
+      "test_files": [
+        "crates/data-source/tests/scientific_workflows.rs"
       ]
     }
   ]

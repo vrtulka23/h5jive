@@ -582,7 +582,11 @@ impl File {
             .enumerate()
             .map(|(axis_index, (name, length))| {
                 let parent = path.rsplit_once('/').map_or("", |(parent, _)| parent);
-                let mut candidates = vec![format!("{parent}/{name}")];
+                let mut candidates = if name.starts_with('/') {
+                    vec![name.clone()]
+                } else {
+                    vec![format!("{parent}/{name}")]
+                };
                 let mut ancestor = parent;
                 while let Some((next, _)) = ancestor.rsplit_once('/') {
                     candidates.push(format!("{next}/{name}"));

@@ -387,6 +387,7 @@ impl FigureRecipe {
             FigureRecipeKind::ValueComparison => {
                 let spec = &self.value_comparison;
                 out.push_str("value_comparison\n");
+                out.push_str(&format!("  mode = {:?}\n", spec.mode.key()));
                 out.push_str(&format!(
                     "  operation = {:?}\n",
                     match spec.operation {

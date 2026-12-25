@@ -314,6 +314,7 @@ pub(super) fn default_rgb_spec() -> RgbRecipeSpec {
 
 pub(super) fn default_value_comparison_spec() -> ValueComparisonRecipeSpec {
     ValueComparisonRecipeSpec {
+        mode: h5jive_data::ComparisonMode::Index,
         heatmap: default_heatmap_spec(),
         operation: ValueComparisonOperation::Difference,
     }
@@ -843,6 +844,7 @@ pub(super) fn value_comparison_recipe_from_app(
     );
     recipe.inputs = inputs;
     recipe.value_comparison = ValueComparisonRecipeSpec {
+        mode: snapshot.mode,
         operation: snapshot.operation,
         heatmap: HeatmapRecipeSpec {
             row_axis,

@@ -400,11 +400,13 @@ fn exported_gome2_views_reopen_on_world_map() {
 fn exported_era5_grid_reopens_on_world_map() {
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../examples/plugins/spatiotemporal_subset/era5/ERA5_2026_04.nc");
-    let variable = inspect_subset_product_with_rules(&source, &[])
+    let mut variable = inspect_subset_product_with_rules(&source, &[])
         .unwrap()
         .into_iter()
         .find(|choice| choice.path == "u10")
         .unwrap();
+    // Footprint sampling requires explicit regular-grid edge deduction.
+    variable.deduce_bounds = true;
     let directory = std::env::temp_dir().join(format!(
         "h5jive-era5-map-{}-{}",
         std::process::id(),

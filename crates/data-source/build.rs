@@ -43,6 +43,30 @@ fn main() {
             );
         }
     }
+    // Recompute the dirty qualifier when tracked inputs change, not only HEAD.
+    // Watching individual files avoids recursing into build/cache directories.
+    if let Ok(files) = Command::new("git")
+        .arg("-C")
+        .arg(&root)
+        .args(["ls-files", "-z"])
+        .output()
+    {
+        if files.status.success() {
+            for name in files
+                .stdout
+                .split(|byte| *byte == 0)
+                .filter(|name| !name.is_empty())
+            {
+                if let Ok(name) = std::str::from_utf8(name) {
+                    println!("cargo:rerun-if-changed={}", root.join(name).display());
+                }
+            }
+        }
+    }
+    println!(
+        "cargo:rerun-if-changed={}",
+        root.join(".git/index").display()
+    );
     let revision = env::var("H5JIVE_SOURCE_REVISION")
         .ok()
         .filter(|value| !value.trim().is_empty())

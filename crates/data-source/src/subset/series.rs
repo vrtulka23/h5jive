@@ -148,22 +148,18 @@ pub(super) fn series_time_values(
             &attr_string(&variable, "units"),
             &attr_string(&variable, "calendar"),
         )?;
-        let numeric = crate::numeric::NumericMetadata::from_netcdf(&variable)?;
         let (start, end) = time_window(file, choice, from, through)?;
         let mut result = Vec::with_capacity(end - start);
         for chunk in (start..end).step_by(4096) {
             let len = (end - chunk).min(4096);
-            for (offset, value) in variable
-                .get_values::<f64, _>((vec![chunk], vec![len]))
-                .map_err(err)?
+            for (offset, value) in physical_values(&variable, (vec![chunk], vec![len]))?
                 .into_iter()
                 .enumerate()
             {
-                if numeric.is_missing(value) {
+                if !value.is_finite() {
                     return Err("CF time coordinate contains missing values".into());
                 }
-                let time =
-                    axis.epoch_seconds(numeric.decode(value, crate::ValueEncoding::Physical))?;
+                let time = axis.epoch_seconds(value)?;
                 if !time.is_finite()
                     || result
                         .last()

@@ -16,6 +16,7 @@
 
 - [Methodologies](methodologies.md)
 - [Conformance and scientific assurance](conformance.md)
+- [Scientific correctness corrections](scientific-corrections.md)
 
 # Build and contribute
 

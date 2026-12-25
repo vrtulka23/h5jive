@@ -136,6 +136,61 @@
         "finite-percentiles",
         "finite-comparison-percentiles"
       ]
+    },
+    {
+      "id": "SCI-NUM-009",
+      "level": "required",
+      "statement": "Comparison preparation preserves authoritative per-cell masks across physical decoded-sentinel collisions, vector validity, exact wide-integer missingness, sampled/native grids and swapped operands; invalid/nonfinite arithmetic is excluded and classified from its actual result.",
+      "status": "implemented",
+      "implementation": [
+        "crates/h5jive/src/core/value_comparison.rs"
+      ],
+      "checks": [
+        "comparison-validity"
+      ]
+    },
+    {
+      "id": "SCI-NUM-010",
+      "level": "required",
+      "statement": "Population moments retain normal Welford precision, recover representable extreme means and standard deviations through scaled accumulation, and return no variance when it is unrepresentable rather than a false zero.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/statistics.rs",
+        "crates/data-source/src/numeric/accumulation.rs",
+        "crates/h5jive/src/app/inspector/details/statistics.rs"
+      ],
+      "checks": [
+        "extreme-moments"
+      ]
+    },
+    {
+      "id": "SCI-NUM-011",
+      "level": "required",
+      "statement": "Mosaics decode packed coordinates/bounds/time before use, never mix center and footprint weights, exclude/report invalid geometry, refuse unsupported geometry and resource/count overflow, and use stable means with spherical straight-longitude/latitude-edge overlap areas.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/subset/mosaic.rs",
+        "crates/data-source/src/subset/mod.rs",
+        "crates/data-source/src/numeric/accumulation.rs"
+      ],
+      "checks": [
+        "scientific-workflows",
+        "spherical-mosaic"
+      ]
+    },
+    {
+      "id": "SCI-NUM-012",
+      "level": "required",
+      "statement": "Scientific dataset operations retain native slice representation and supported one-dimensional coordinates/bounds, mask before physical arithmetic, omit stale derived metadata, and refuse unsupported relationships before publication; raw index output is explicitly unannotated.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/dataset_operations.rs",
+        "crates/data-source/src/dataset_operations/scientific.rs",
+        "crates/data-source/src/file.rs"
+      ],
+      "checks": [
+        "scientific-workflows"
+      ]
     }
   ],
   "checks": [
@@ -423,6 +478,97 @@
       ],
       "test_files": [
         "crates/h5jive/src/core/value_comparison.rs"
+      ]
+    },
+    {
+      "id": "comparison-validity",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::value_comparison::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::value_comparison::tests::comparison_preparation_preserves_packed_masks_and_decoded_collisions",
+        "core::value_comparison::tests::comparison_preparation_preserves_vector_validity_and_exact_integer_masks",
+        "core::value_comparison::tests::comparison_nonfinite_results_follow_arithmetic_sign_and_exclude_invalid_inputs"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/value_comparison.rs"
+      ]
+    },
+    {
+      "id": "extreme-moments",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "reference_validation_conformance",
+        "statistics_extreme_finite_values_do_not_fabricate_zero_variance",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "statistics_extreme_finite_values_do_not_fabricate_zero_variance"
+      ],
+      "test_files": [
+        "crates/data-source/tests/reference_validation_conformance.rs"
+      ]
+    },
+    {
+      "id": "scientific-workflows",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "scientific_workflows",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "mosaic_packed_coordinates_and_bounds_match_unpacked_outputs",
+        "mosaic_invalid_footprints_are_excluded_without_mixing_unit_and_area_weights",
+        "scientific_slice_retains_native_packing_masks_coordinates_and_bounds",
+        "scientific_arithmetic_decodes_once_and_publishes_consistent_metadata",
+        "physical_comparison_checks_full_coordinates_units_quantity_and_calendars",
+        "mosaic_time_order_decodes_negative_packing_and_refuses_missing_times",
+        "scientific_failures_do_not_publish_and_raw_slices_remain_explicit",
+        "physical_admission_does_not_treat_matching_unknown_coordinate_units_as_evidence"
+      ],
+      "test_files": [
+        "crates/data-source/tests/scientific_workflows.rs"
+      ]
+    },
+    {
+      "id": "spherical-mosaic",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "subset::mosaic::scientific_tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "subset::mosaic::scientific_tests::spherical_overlap_matches_closed_form_rectangles_including_poles",
+        "subset::mosaic::scientific_tests::footprint_outcomes_keep_empty_invalid_and_budget_failures_distinct",
+        "subset::mosaic::scientific_tests::periodic_footprints_split_at_antimeridian_without_duplicate_counts",
+        "subset::mosaic::scientific_tests::mosaic_weighted_mean_is_stable_and_counts_refuse_overflow"
+      ],
+      "test_files": [
+        "crates/data-source/src/subset/mosaic.rs"
       ]
     }
   ]

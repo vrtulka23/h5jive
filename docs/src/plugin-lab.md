@@ -125,6 +125,14 @@ datasets, up to `plugins.value_comparison.preview_max_cells` in DIPL.
 The buttons beside the heatmap filter positive, zero, and negative finite
 results, as well as NaN, fill, and infinite values.
 
+The comparison mode defaults to **Physical comparison**, which requires matching
+quantity identifiers, identical recognized units, and complete matching
+coordinates/calendars and supported geographic references. Unit conversion is
+not implemented. Select **Index arithmetic (unverified)** explicitly for raw
+array positions; its Left axes do not assert collocation. The mode default is
+`plugins.value_comparison.mode`. See the central
+[methodology reference](methodologies.md#visualizations-and-color).
+
 The left (primary) dataset supplies the figure metadata: its axis names,
 coordinate values, and coordinate units label the plot and hover coordinates,
 and its long name and units name the value badge and result. A **Physical** /
@@ -148,7 +156,7 @@ range to the automatic **Full** range while keeping the saved preference.
 Each hovered comparison cell uses the shared structured value layout. Its
 heading distinguishes native, sampled, and excluded cells. It reports the result
 under `Value:`, the common result unit under `Unit:` for `Left - Right` when
-both inputs share physical units (ratios are dimensionless), the primary
+an admitted Physical comparison establishes common units (only admitted physical ratios are dimensionless), the primary
 dataset's row and column coordinate names with source indexes and coordinate
 values as `X` and `Y`, and `Left`, `Right`, and `Operation` detail lines with
 input units when enabled. Coordinate values equal to their source index are
@@ -242,12 +250,21 @@ Choose **Slice** and set a start (inclusive), stop (exclusive), and step for
 each dimension, or choose **Add**, **Subtract**, **Multiply**, or **Divide** for two datasets
 of identical shape. The result is written under a new dataset path in file A or
 B, or in a new HDF5 file. Existing datasets and files are not overwritten.
-Slices preserve the source numeric datatype. Integer additions, differences,
-and products use signed 64-bit values when they fit; integer ratios use 64-bit floating point values.
-Two 32-bit floating point inputs produce a 32-bit result, while operations
-involving 64-bit floating point values produce a 64-bit result. Source metadata
-attributes are not copied. The plugin reads HDF5 and NetCDF-4 inputs; classic
-NetCDF inputs need conversion to HDF5 first.
+Scientific mode defaults to physical arithmetic and preserves supported metadata
+and one-dimensional coordinate/bounds subsets for slices. It verifies quantities,
+identical recognized units and full coordinate alignment for arithmetic. Outputs
+record provenance; stale packing and source quantity metadata are removed from
+physical arithmetic. Missing and nonfinite arithmetic is NaN. Unsupported
+auxiliary grids or relationships fail before publication.
+
+Select **Raw index array (unverified)** for an explicitly unannotated array, and
+choose Physical values or Stored numbers separately for arithmetic. Raw slices
+retain the exact native datatype and sample bits. Stored integer arithmetic
+without numeric metadata uses checked i64 results; overflow is an error. Defaults
+are `plugins.dataset_manipulation.mode` and `.encoding`; chunk size remains
+`.chunk_elements`. See [Dataset manipulation and scientific metadata](methodologies.md#dataset-manipulation-and-scientific-metadata)
+for supported metadata, precision, missing-value policy and limitations. Inputs
+remain HDF5 or NetCDF-4; classic NetCDF requires conversion first.
 
 The [dataset manipulation demo](https://github.com/vrtulka23/h5jive/blob/main/examples/plugins/dataset_manipulation/README.md)
 shows reproducible slices and arithmetic operations.

@@ -973,6 +973,7 @@ impl FigureRecipe {
                 let request =
                     FigureConsumerRequest::ValueComparison(ValueComparisonFigureRequest {
                         comparison: ValueComparisonRequest {
+                            mode: spec.mode,
                             left: DatasetChoice {
                                 file: 0,
                                 path: left_input.dataset.clone(),

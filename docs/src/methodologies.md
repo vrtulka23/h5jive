@@ -43,8 +43,14 @@ entry of scalar or vector `missing_value` attributes are excluded from derived
 calculations; NaN and infinities retain their separate display classes.
 Malformed or conflicting validity metadata and nonscalar packing metadata are
 rejected. The CF region API carries a separate boolean missing mask, and
-statistics use that mask so a valid decoded value equal to a stored fill marker
-remains valid. Tables, profiles, heatmaps, volumes, and shared world/globe loading use the
+statistics and dataset comparison use that mask so a valid decoded value equal to a stored fill marker
+remains valid. Comparison arithmetic carries each sampled cell's authoritative
+classification through differences, ratios, counts, quantiles, and recipe rendering;
+it never reclassifies decoded numbers against stored sentinels. Missing operands
+produce Fill. Zero denominators produce NaN. Nonfinite observations remain excluded:
+if their arithmetic would produce a finite result it is classified NaN, otherwise
+the actual arithmetic determines NaN or the infinity sign. Finite arithmetic
+overflow is excluded and displayed with its computed infinity sign. Tables, profiles, heatmaps, volumes, and shared world/globe loading use the
 explicit mask, including previews and derived ranges. Map plane caches retain
 the mask; caches from the previous representation are invalidated. NaN and
 infinities keep their separate display classes. CF region reads and
@@ -129,6 +135,59 @@ adapter checks source hashes, provenance, ERA5 and GridMET statistics, and
 selected native, combined-series, and mosaic export arrays, but it is a scoped
 regression baseline rather than NIST StRD certification. See
 [Conformance and scientific assurance](conformance.md).
+
+### Descriptive statistics and representability
+
+Means and population variances (division by N, not N-1) use every valid finite
+observation with equal per-observation weights. They are not area-weighted
+geographic means. Ordinary Welford updates retain normal-range precision; a
+scaled second-moment accumulator and overflow-safe mean updates handle extreme
+finite magnitudes. Standard deviation is computed in a scaled representation
+when variance cannot fit in `f64`. An unrepresentable variance is `None` and the
+Statistics tab labels it `Unrepresentable in f64`; it is never clamped to a
+plausible zero. Empty/all-missing data have no moments, and genuine constants
+have zero spread. Source masks and counts remain exact; derived arithmetic has
+`f64` precision.
+
+Quartiles, percentiles, distribution and Tukey-outlier estimates use the existing
+deterministic bounded reservoir governed by the statistics sample budget. They
+are marked approximate when the population exceeds the reservoir; min/max and
+moments still use the full valid population. Histogram counts scaled from the
+sample are estimates and need not sum to an exact population count. Tukey
+outliers are descriptive, not automatic measurement errors. Implementation:
+`crates/data-source/src/statistics.rs` and `numeric/accumulation.rs`.
+
+### Dataset manipulation and scientific metadata
+
+`plugins.dataset_manipulation.mode = "physical"` and `.encoding = "physical"`
+are the defaults. Scientific slices always retain native stored datatype and
+samples, packing, missing/validity metadata, supported one-dimensional axis
+coordinates and their two-endpoint bounds. Sliced bounds and coordinate paths
+are rebuilt; NetCDF-managed links are not copied as dangling HDF5 references.
+The output is HDF5, not a claim of a NetCDF data model. Applicable implicit
+NetCDF fill/validity defaults become explicit in the HDF5 output. Stale
+`actual_range` is omitted.
+
+Physical arithmetic shares the strict comparison admission above, decodes once
+after masking and writes double values. Missing operands, nonfinite operands,
+zero denominators, and nonfinite arithmetic results become NaN. Stale packing,
+validity limits and source `standard_name` are not copied to the derived result;
+result units and supported coordinates are retained or rebuilt. Equal-unit sums
+and differences retain that unit, products record the squared unit expression,
+and admitted ratios use `1`. Valid wide integers that cannot be represented
+exactly as doubles are refused before publication.
+
+Raw index mode is an explicit unannotated-array operation. Its encoding choice
+selects physical or stored numbers; it does not claim unit/coordinate/quantity
+compatibility. Stored integer arithmetic without numeric metadata keeps checked
+integer operations and rejects overflow. Raw slicing preserves all source bits
+and omits scientific metadata deliberately. Unsupported auxiliary grids, CRS or
+relationship dependencies are rejected in scientific mode with an explicit raw
+alternative; they are not silently dropped. Outputs record operation, mode,
+encoding, ranges, software revision, operand paths and source SHA-256 digests.
+Staging and no-overwrite publication protect existing inputs and outputs.
+Implementation: `crates/data-source/src/dataset_operations.rs` and
+`dataset_operations/scientific.rs`. See [Plugin Lab](plugin-lab.md#dataset-manipulation).
 
 ## Coordinates and footprints
 
@@ -466,11 +525,36 @@ unaffected. Main implementations: `File::spatial_axes` and
 The spatiotemporal subset plugin writes one target grid per selected variable.
 `Pixel mapping` controls how a source sample reaches target cells.
 
-**Footprint overlap** is the default. Each source pixel is distributed over
-every target cell it overlaps. Contributions are weighted by overlap area and
-by `cos(mid-latitude)`, which reduces the distortion of equal-degree cells near
-the poles. This method fills target cells between coarse source centers and
-avoids many avoidable NaNs.
+**Footprint overlap** is the default. Each valid source footprint contributes to
+every target cell it overlaps. Coordinate centers, explicit corner bounds, and
+inferred regular-grid edges are decoded with each variable's own packing and
+stored-space validity metadata. Regular-grid edge deduction requires explicit
+`deduce_bounds = true` in its geolocation rule; it remains disabled by default.
+Unsupported layouts or absent geometry cause an actionable error. Native NetCDF
+dimension identities must match the coordinate and bounds axes. Plain HDF5
+products without native dimension bindings use their explicit coordinate paths
+and configured axis order; NetCDF's generated `phony_dim` IDs do not define
+cross-group dimension identity for those products.
+
+Clipping uses convex polygons whose edges are straight in longitude/latitude.
+Weights are overlap areas on the unit sphere: the cosine-latitude area element
+is integrated analytically around the clipped polygon. There is no polar cosine
+clamp. This is exact for that spherical, straight-coordinate-edge model up to
+floating-point error; it is **not** ellipsoidal or great-circle polygon
+intersection. Closed-form rectangle cases (including polar cells) and independent
+numerical triangle integration are regression references; no universal geometry
+accuracy bound is claimed. Dateline footprints split across the periodic domain,
+including partial terminal target cells, without duplicate contribution counts.
+
+Invalid or missing individual footprints are excluded and counted; valid
+footprints outside the selection contribute nothing. A source with no usable
+geometry is refused. Unsupported/time-varying layouts, malformed polygons, or a
+footprint exceeding the compiled 16,384 candidate-cell ceiling never switch to
+center sampling. Resource-limit errors suggest a coarser resolution or an explicit
+Pixel centers selection. Exclusion counts and the actual weighting model are
+recorded in output attributes, and invalid exclusions appear in the completion
+notice. These corrections can change previously exported mosaics: regenerate
+products that used packed coordinates/bounds or the old implicit center fallback.
 
 **Pixel centers** assigns each source sample to exactly one target cell. It is
 faster and matches traditional nearest-cell binning, but a target grid finer
@@ -478,8 +562,11 @@ than the source spacing can leave empty cells.
 
 The mosaic method then chooses how contributions become a cell value:
 
-- `Mean` uses the area-weighted all-contribution mean, not an unweighted mean
-  of sample centers.
+- `Mean` uses a positive-area weighted online mean in footprint mode and an
+  equal-per-observation mean in center mode. Convex updates avoid overflowing
+  unnormalized weighted sums. Nonfinite/invalid contributions are excluded;
+  unrepresentable weight sums and overflowing contribution counts are errors.
+  This is an intensive-quantity mean, not conservative remapping of cell totals.
 - `Newest` and `Oldest` select by product order and, within a product, by CF time.
 - `Minimum` and `Maximum` select the value extreme among valid contributions.
 
@@ -1623,8 +1710,24 @@ the Statistics tab cache. Both quantile presets fall back temporarily to the
 automatic Full range when the interval is unavailable, not strictly
 increasing, or unusable on the selected scale. Selecting a popup option applies
 it immediately and saves the shared preference for the inspector and plugin.
-The colorbar and value badge use the left dataset's units for **Left − Right**
-only when both inputs share them; **Left ÷ Right** is dimensionless. The switch
+`plugins.value_comparison.mode` defaults to `physical`. **Physical comparison**
+requires physical value encoding, matching nonempty declared `standard_name`
+quantity identifiers, identical recognized units, compatible method metadata,
+and complete matching coordinate values, order, calendars, and supported
+geographic references. Coordinates are checked in bounded tiles, with exact
+physical-value equality; there is no numerical tolerance, reordering,
+interpolation, reprojection, or unit conversion. Unknown or absent metadata is
+an error with an explicit index-arithmetic alternative. Kelvin/Celsius and
+metre/kilometre comparisons with unequal units are refused rather than silently
+converted. Ratios on affine temperature scales are refused.
+
+**Index arithmetic (unverified)** deliberately compares equally shaped array
+positions. Its Left-axis labels identify the primary metadata as unverified;
+it makes no collocation or common-quantity claim. Physical/Stored value encoding
+is a separate choice. Only admitted Physical comparisons assign result units:
+differences use the common unit and ratios are dimensionless. Recipe exports
+record `value_comparison.mode`; old version-1 recipes without that leaf retain
+explicit index semantics when parsed, and new serialization always records it. The switch
 button beside the dataset selectors exchanges the Left and Right inputs, so
 the displayed operation direction and primary metadata change with them.
 Comparison arithmetic, special classification, fill and zero-denominator
@@ -1984,9 +2087,9 @@ are additive and never required for normal GUI use.
 
 - Mosaic methods do not apply quality flags, uncertainty weights, or observation
   error models. Combine scientifically comparable observations.
-- Footprint overlap uses planar polygon clipping with a cosine-latitude area
-  factor. It is a practical equal-area approximation, not a full geodesic area
-  computation.
+- Footprint overlap uses spherical area for polygons linear in longitude and
+  latitude. It is not ellipsoidal/geodesic intersection or conservative remapping
+  of extensive quantities. Invalid geometry cannot silently become center data.
 - Scan flags filter samples; they do not correct for viewing geometry,
   atmospheric effects, or calibration differences.
 - Reduced-detail map cells and sampled 3D volumes are display previews. Do not

@@ -170,3 +170,5 @@ strings, array values, and unrelated paths intact.
   products.
 - Certification of arbitrary input wavelength metadata or scientific
   comparability between bands.
+
+Physical comparison now has a separate strict admission contract (H5-DER-008). It verifies complete coordinates and declared quantity/unit semantics; raw index arithmetic is explicit. No unit conversion or coordinate resampling is claimed.
