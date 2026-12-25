@@ -90,7 +90,9 @@ pub use metadata::{
 pub use model::*;
 use products::enmap::EnmapArchive;
 pub use satellite::{
-    read_satellite_track, SatelliteGeometry, SatelliteRule, SatelliteSample, SatelliteTrack,
+    read_satellite_observation, read_satellite_track, read_satellite_track_with_sampling,
+    satellite_spatial_dimensions, SatelliteGeometry, SatelliteRule, SatelliteSample,
+    SatelliteSampling, SatelliteTrack,
 };
 pub use spectrum_export::{export_spectrum_csv, SpectrumCsvRow};
 pub use statistics::{percentile, DatasetAnalysis, DatasetDistribution, DatasetStatistics};

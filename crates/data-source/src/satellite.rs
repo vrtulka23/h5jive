@@ -68,8 +68,88 @@ pub struct SatelliteSample {
     pub satellite_azimuth_angle: Option<f32>,
 }
 
+/// Presentation sampling; every retained observation still comes from the file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SatelliteSampling {
+    #[default]
+    UniformTime,
+    ScanSweep {
+        steps: usize,
+        scanlines: usize,
+    },
+}
+
+struct SweepSampler {
+    rows: usize,
+    columns: usize,
+    steps: usize,
+    sweeps: usize,
+    slots: Vec<Option<(u128, SatelliteSample)>>,
+}
+
+impl SweepSampler {
+    fn new(
+        rows: usize,
+        columns: usize,
+        budget: usize,
+        steps: usize,
+        scanlines: usize,
+    ) -> Result<Self> {
+        if steps == 0 || scanlines == 0 {
+            return Err(error(
+                "Satellite sweep steps and scanlines must be positive",
+            ));
+        }
+        let steps = steps.min(columns).min(budget);
+        let sweeps = rows.div_ceil(scanlines).min(budget / steps).max(1);
+        Ok(Self {
+            rows,
+            columns,
+            steps,
+            sweeps,
+            slots: vec![None; steps * sweeps],
+        })
+    }
+
+    fn push(&mut self, sample: SatelliteSample) {
+        let sweep = (sample.scanline as u128 * self.sweeps as u128 / self.rows as u128) as usize;
+        let phase = (sample.pixel as u128 * self.steps as u128 / self.columns as u128) as usize;
+        let start = (sweep as u128 * self.rows as u128).div_ceil(self.sweeps as u128) as usize;
+        let end = ((sweep + 1) as u128 * self.rows as u128).div_ceil(self.sweeps as u128) as usize;
+        let (row, column) = if self.steps == 1 {
+            ((start + end - 1) / 2, self.columns / 2)
+        } else {
+            (
+                start
+                    + (phase as u128 * (end - start - 1) as u128 / (self.steps - 1) as u128)
+                        as usize,
+                (phase as u128 * (self.columns - 1) as u128 / (self.steps - 1) as u128) as usize,
+            )
+        };
+        let score = sample.scanline.abs_diff(row) as u128 * self.columns as u128
+            + sample.pixel.abs_diff(column) as u128;
+        let slot = &mut self.slots[sweep * self.steps + phase];
+        if slot.as_ref().is_none_or(|(current, _)| score < *current) {
+            *slot = Some((score, sample));
+        }
+    }
+
+    fn finish(self) -> Vec<SatelliteSample> {
+        self.slots
+            .into_iter()
+            .flatten()
+            .map(|(_, sample)| sample)
+            .collect()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct SatelliteTrack {
+    pub sampling: SatelliteSampling,
+    pub solar_zenith_units: Option<String>,
+    pub solar_azimuth_units: Option<String>,
+    pub satellite_zenith_units: Option<String>,
+    pub satellite_azimuth_units: Option<String>,
     pub samples: Vec<SatelliteSample>,
     pub valid_sample_count: usize,
     pub sampled: bool,
@@ -95,7 +175,7 @@ struct VariableLayout {
     coverage: SpatialCoverage,
 }
 
-fn spatial_dimensions(observation_shape: &[usize]) -> Option<(usize, usize)> {
+pub fn satellite_spatial_dimensions(observation_shape: &[usize]) -> Option<(usize, usize)> {
     match observation_shape {
         [rows, columns] => Some((*rows, *columns)),
         [_, rows, columns] | [_, rows, columns, _] => Some((*rows, *columns)),
@@ -109,7 +189,7 @@ fn variable_layout(
     angle: bool,
     sample_index: usize,
 ) -> Option<VariableLayout> {
-    let (rows, columns) = spatial_dimensions(observation_shape)?;
+    let (rows, columns) = satellite_spatial_dimensions(observation_shape)?;
     let spatial = [rows, columns];
     if shape.len() >= spatial.len() && shape.ends_with(&spatial) {
         return Some(VariableLayout {
@@ -198,6 +278,7 @@ fn read_tile(
     layout: VariableLayout,
     row_start: usize,
     rows: usize,
+    column_start: usize,
     columns: usize,
     sample_index: usize,
 ) -> Result<Region> {
@@ -205,7 +286,7 @@ fn read_tile(
     let mut count = vec![1usize; layout.prefix_len];
     match layout.coverage {
         SpatialCoverage::PerPixel => {
-            start.extend([row_start, 0]);
+            start.extend([row_start, column_start]);
             count.extend([rows, columns]);
         }
         SpatialCoverage::PerScanline => {
@@ -213,7 +294,7 @@ fn read_tile(
             count.push(rows);
         }
         SpatialCoverage::PerColumn => {
-            start.push(0);
+            start.push(column_start);
             count.push(columns);
         }
     }
@@ -370,13 +451,81 @@ pub fn read_satellite_track(
     max_samples: usize,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<SatelliteTrack> {
+    read_satellite_track_with_sampling(
+        file,
+        observation_shape,
+        geometry,
+        max_samples,
+        SatelliteSampling::UniformTime,
+        cancelled,
+    )
+}
+
+pub fn read_satellite_track_with_sampling(
+    file: &File,
+    observation_shape: &[usize],
+    geometry: &SatelliteGeometry,
+    max_samples: usize,
+    sampling: SatelliteSampling,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<SatelliteTrack> {
+    read_track(
+        file,
+        observation_shape,
+        geometry,
+        max_samples,
+        sampling,
+        None,
+        cancelled,
+    )
+}
+
+/// Fetch exactly one source observation, independently of animation sampling.
+/// Invalid required geometry returns an error; no nearby pixel is substituted.
+pub fn read_satellite_observation(
+    file: &File,
+    observation_shape: &[usize],
+    geometry: &SatelliteGeometry,
+    scanline: usize,
+    pixel: usize,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<SatelliteTrack> {
+    let (rows, columns) = satellite_spatial_dimensions(observation_shape)
+        .ok_or_else(|| error("Satellite observation requires spatial dimensions"))?;
+    if scanline >= rows || pixel >= columns {
+        return Err(error(format!(
+            "Satellite indices out of bounds: scanline must be below {rows}, pixel below {columns}"
+        )));
+    }
+    read_track(
+        file,
+        observation_shape,
+        geometry,
+        1,
+        SatelliteSampling::UniformTime,
+        Some((scanline, pixel)),
+        cancelled,
+    )
+}
+
+fn read_track(
+    file: &File,
+    observation_shape: &[usize],
+    geometry: &SatelliteGeometry,
+    max_samples: usize,
+    sampling: SatelliteSampling,
+    exact: Option<(usize, usize)>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<SatelliteTrack> {
     if observation_shape.iter().any(|&size| size == 0) {
         return Err(error(
             "satellite animation requires a non-empty spatial observation",
         ));
     }
-    let (rows, columns) = spatial_dimensions(observation_shape)
+    let (rows, full_columns) = satellite_spatial_dimensions(observation_shape)
         .ok_or_else(|| error("satellite animation requires a 2D-4D observation shape"))?;
+    let columns = if exact.is_some() { 1 } else { full_columns };
+    let column_start = exact.map_or(0, |(_, pixel)| pixel);
     if columns > REGION_VALUE_LIMIT {
         return Err(error(format!(
             "satellite spatial width {columns} exceeds the single-read limit of {REGION_VALUE_LIMIT} values"
@@ -471,19 +620,31 @@ pub fn read_satellite_track(
     let rows_per_tile = (REGION_VALUE_LIMIT / columns.max(1)).max(1).min(rows);
     let time_scale = time_unit_seconds(time_units.as_deref());
     let mut samples = Vec::new();
+    let mut sweep = match sampling {
+        SatelliteSampling::UniformTime => None,
+        SatelliteSampling::ScanSweep { steps, scanlines } => Some(SweepSampler::new(
+            rows,
+            columns,
+            max_samples,
+            steps,
+            scanlines,
+        )?),
+    };
     let mut valid_sample_count = 0usize;
-
-    for row_start in (0..rows).step_by(rows_per_tile) {
+    let first_row = exact.map_or(0, |(row, _)| row);
+    let end_row = exact.map_or(rows, |(row, _)| row + 1);
+    for row_start in (first_row..end_row).step_by(rows_per_tile) {
         if cancelled() {
             return Err(error("Satellite animation request cancelled"));
         }
-        let tile_rows = (rows - row_start).min(rows_per_tile);
+        let tile_rows = (end_row - row_start).min(rows_per_tile);
         let pixel_latitude_tile = read_tile(
             file,
             &geometry.pixel_latitude,
             pixel_latitude,
             row_start,
             tile_rows,
+            column_start,
             columns,
             sample_index,
         )?;
@@ -493,6 +654,7 @@ pub fn read_satellite_track(
             pixel_longitude,
             row_start,
             tile_rows,
+            column_start,
             columns,
             sample_index,
         )?;
@@ -502,6 +664,7 @@ pub fn read_satellite_track(
             delta_time,
             row_start,
             tile_rows,
+            column_start,
             columns,
             sample_index,
         )?;
@@ -511,6 +674,7 @@ pub fn read_satellite_track(
             subsatellite_latitude,
             row_start,
             tile_rows,
+            column_start,
             columns,
             sample_index,
         )?;
@@ -520,6 +684,7 @@ pub fn read_satellite_track(
             subsatellite_longitude,
             row_start,
             tile_rows,
+            column_start,
             columns,
             sample_index,
         )?;
@@ -529,6 +694,7 @@ pub fn read_satellite_track(
             altitude,
             row_start,
             tile_rows,
+            column_start,
             columns,
             sample_index,
         )?;
@@ -539,6 +705,7 @@ pub fn read_satellite_track(
                 *layout,
                 row_start,
                 tile_rows,
+                column_start,
                 columns,
                 sample_index,
             )
@@ -550,6 +717,7 @@ pub fn read_satellite_track(
                 *layout,
                 row_start,
                 tile_rows,
+                column_start,
                 columns,
                 sample_index,
             )
@@ -561,6 +729,7 @@ pub fn read_satellite_track(
                 *layout,
                 row_start,
                 tile_rows,
+                column_start,
                 columns,
                 sample_index,
             )
@@ -572,6 +741,7 @@ pub fn read_satellite_track(
                 *layout,
                 row_start,
                 tile_rows,
+                column_start,
                 columns,
                 sample_index,
             )
@@ -583,6 +753,7 @@ pub fn read_satellite_track(
                 *layout,
                 row_start,
                 tile_rows,
+                column_start,
                 columns,
                 sample_index,
             )
@@ -637,42 +808,68 @@ pub fn read_satellite_track(
                     .and_then(|region| region.finite_at(local))
                     .map(|value| value as f32)
             };
+            let time_seconds = source_time * time_scale;
+            if !time_seconds.is_finite() {
+                continue;
+            }
             valid_sample_count = valid_sample_count.saturating_add(1);
-            push_bounded(
-                &mut samples,
-                SatelliteSample {
-                    scanline: row_start + local / columns,
-                    pixel: local % columns,
-                    time_seconds: source_time * time_scale,
-                    source_time,
-                    pixel_latitude: pixel_lat as f32,
-                    pixel_longitude: pixel_lon as f32,
-                    subsatellite_latitude: subsatellite_lat as f32,
-                    subsatellite_longitude: subsatellite_lon as f32,
-                    altitude: altitude_value,
-                    scanner_angle: angle(&scanner_tile),
-                    solar_zenith_angle: angle(&solar_zenith_tile),
-                    solar_azimuth_angle: angle(&solar_azimuth_tile),
-                    satellite_zenith_angle: angle(&satellite_zenith_tile),
-                    satellite_azimuth_angle: angle(&satellite_azimuth_tile),
-                },
-                max_samples,
-                valid_sample_count,
-            );
+            let sample = SatelliteSample {
+                scanline: row_start + local / columns,
+                pixel: column_start + local % columns,
+                time_seconds,
+                source_time,
+                pixel_latitude: pixel_lat as f32,
+                pixel_longitude: pixel_lon as f32,
+                subsatellite_latitude: subsatellite_lat as f32,
+                subsatellite_longitude: subsatellite_lon as f32,
+                altitude: altitude_value,
+                scanner_angle: angle(&scanner_tile),
+                solar_zenith_angle: angle(&solar_zenith_tile),
+                solar_azimuth_angle: angle(&solar_azimuth_tile),
+                satellite_zenith_angle: angle(&satellite_zenith_tile),
+                satellite_azimuth_angle: angle(&satellite_azimuth_tile),
+            };
+            if let Some(sweep) = &mut sweep {
+                sweep.push(sample);
+            } else {
+                push_bounded(&mut samples, sample, max_samples, valid_sample_count);
+            }
         }
+    }
+    if let Some(sweep) = sweep {
+        samples = sweep.finish();
     }
     if samples.is_empty() {
         return Err(error(
             "No valid satellite samples contain finite time, position, and positive altitude",
         ));
     }
-    samples.sort_by(|left, right| {
-        left.time_seconds
-            .total_cmp(&right.time_seconds)
-            .then_with(|| left.scanline.cmp(&right.scanline))
-            .then_with(|| left.pixel.cmp(&right.pixel))
-    });
+    if sampling == SatelliteSampling::UniformTime {
+        samples.sort_by(|left, right| {
+            left.time_seconds
+                .total_cmp(&right.time_seconds)
+                .then_with(|| left.scanline.cmp(&right.scanline))
+                .then_with(|| left.pixel.cmp(&right.pixel))
+        });
+    }
     Ok(SatelliteTrack {
+        sampling,
+        solar_zenith_units: geometry
+            .solar_zenith_angle
+            .as_deref()
+            .and_then(|path| read_text_attribute(file, path, "units")),
+        solar_azimuth_units: geometry
+            .solar_azimuth_angle
+            .as_deref()
+            .and_then(|path| read_text_attribute(file, path, "units")),
+        satellite_zenith_units: geometry
+            .satellite_zenith_angle
+            .as_deref()
+            .and_then(|path| read_text_attribute(file, path, "units")),
+        satellite_azimuth_units: geometry
+            .satellite_azimuth_angle
+            .as_deref()
+            .and_then(|path| read_text_attribute(file, path, "units")),
         sampled: valid_sample_count > samples.len(),
         samples,
         valid_sample_count,
@@ -1073,5 +1270,181 @@ mod tests {
         assert!(sample.scanner_angle.is_none());
         drop(file);
         std::fs::remove_file(path).unwrap();
+    }
+    fn sweep_fixture() -> (crate::TempWorkspace, std::path::PathBuf, SatelliteGeometry) {
+        use hdf5_metno::types::VarLenUnicode;
+        use std::str::FromStr;
+        let work = crate::TempWorkspace::new("satellite-sweep-tests").unwrap();
+        let path = work.path().join("swath.h5");
+        let file = hdf5_metno::File::create(&path).unwrap();
+        for (name, units, shape, values) in [
+            (
+                "latitude",
+                "degrees_north",
+                vec![12, 8],
+                (0..96)
+                    .map(|i| 10. + (i / 8) as f64 * 0.1)
+                    .collect::<Vec<_>>(),
+            ),
+            (
+                "longitude",
+                "degrees_east",
+                vec![12, 8],
+                (0..96).map(|i| 20. + (i % 8) as f64 * 0.1).collect(),
+            ),
+            ("time", "s", vec![12], (0..12).map(|i| i as f64).collect()),
+            ("sub_lat", "degrees_north", vec![12], vec![12.; 12]),
+            ("sub_lon", "degrees_east", vec![12], vec![21.; 12]),
+            ("altitude", "m", vec![12], vec![800000.; 12]),
+            ("sza", "degree", vec![12, 8], vec![30.; 96]),
+            ("saa", "degree", vec![12, 8], vec![120.; 96]),
+            ("vza", "degree", vec![12, 8], vec![20.; 96]),
+            ("vaa", "degree", vec![12, 8], vec![45.; 96]),
+        ] {
+            let dataset = file.new_dataset::<f64>().shape(shape).create(name).unwrap();
+            dataset.write_raw(&values).unwrap();
+            dataset
+                .new_attr::<VarLenUnicode>()
+                .create("units")
+                .unwrap()
+                .write_scalar(&VarLenUnicode::from_str(units).unwrap())
+                .unwrap();
+        }
+        drop(file);
+        let geometry = SatelliteGeometry {
+            pixel_latitude: "/latitude".into(),
+            pixel_longitude: "/longitude".into(),
+            delta_time: "/time".into(),
+            subsatellite_latitude: "/sub_lat".into(),
+            subsatellite_longitude: "/sub_lon".into(),
+            altitude: "/altitude".into(),
+            scanner_angle: None,
+            solar_zenith_angle: Some("/sza".into()),
+            solar_azimuth_angle: Some("/saa".into()),
+            satellite_zenith_angle: Some("/vza".into()),
+            satellite_azimuth_angle: Some("/vaa".into()),
+            angle_sample_index: 0,
+            time_reference_attribute: None,
+            coverage_start_attribute: None,
+            coverage_end_attribute: None,
+        };
+        (work, path, geometry)
+    }
+
+    #[test]
+    fn satellite_sweep_selects_repeated_left_to_right_paths_across_scanlines() {
+        let (_work, path, geometry) = sweep_fixture();
+        let file = File::open(&path).unwrap();
+        let sampling = SatelliteSampling::ScanSweep {
+            steps: 4,
+            scanlines: 4,
+        };
+        let track =
+            read_satellite_track_with_sampling(&file, &[12, 8], &geometry, 100, sampling, &|| {
+                false
+            })
+            .unwrap();
+        let expected = (0..3)
+            .flat_map(|group| {
+                [
+                    (group * 4, 0),
+                    (group * 4 + 1, 2),
+                    (group * 4 + 2, 4),
+                    (group * 4 + 3, 7),
+                ]
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            track
+                .samples
+                .iter()
+                .map(|s| (s.scanline, s.pixel))
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(track.valid_sample_count, 96);
+        assert!(track.sampled);
+        assert_eq!(track.sampling, sampling);
+        assert_eq!(
+            track,
+            read_satellite_track_with_sampling(&file, &[12, 8], &geometry, 100, sampling, &|| {
+                false
+            })
+            .unwrap()
+        );
+        let sparse =
+            read_satellite_track_with_sampling(&file, &[12, 8], &geometry, 5, sampling, &|| false)
+                .unwrap();
+        assert!(sparse.samples.len() <= 5);
+        assert_eq!(
+            (sparse.samples[0].scanline, sparse.samples[0].pixel),
+            (0, 0)
+        );
+        assert_eq!(
+            (
+                sparse.samples.last().unwrap().scanline,
+                sparse.samples.last().unwrap().pixel
+            ),
+            (11, 7)
+        );
+        let singleton =
+            read_satellite_track_with_sampling(&file, &[12, 8], &geometry, 1, sampling, &|| false)
+                .unwrap();
+        assert_eq!(singleton.samples.len(), 1);
+        assert!(read_satellite_track_with_sampling(
+            &file,
+            &[12, 8],
+            &geometry,
+            100,
+            sampling,
+            &|| true
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn satellite_exact_reader_reaches_unsampled_pixels_and_never_substitutes_missing_geometry() {
+        let (_work, path, geometry) = sweep_fixture();
+        let file = File::open(&path).unwrap();
+        let track = read_satellite_track_with_sampling(
+            &file,
+            &[12, 8],
+            &geometry,
+            100,
+            SatelliteSampling::ScanSweep {
+                steps: 4,
+                scanlines: 4,
+            },
+            &|| false,
+        )
+        .unwrap();
+        assert!(!track
+            .samples
+            .iter()
+            .any(|s| s.scanline == 0 && s.pixel == 7));
+        let exact =
+            read_satellite_observation(&file, &[12, 8], &geometry, 0, 7, &|| false).unwrap();
+        assert_eq!(exact.samples.len(), 1);
+        let sample = &exact.samples[0];
+        assert_eq!((sample.scanline, sample.pixel), (0, 7));
+        assert_eq!(sample.source_time, 0.);
+        assert_eq!(sample.altitude, 800000.);
+        assert!((sample.pixel_longitude - 20.7).abs() < 1e-5);
+        assert_eq!(sample.solar_zenith_angle, Some(30.));
+        assert_eq!(sample.satellite_azimuth_angle, Some(45.));
+        assert_eq!(exact.solar_azimuth_units.as_deref(), Some("degree"));
+        assert!(read_satellite_observation(&file, &[12, 8], &geometry, 12, 0, &|| false).is_err());
+        assert!(read_satellite_observation(&file, &[12, 8], &geometry, 0, 8, &|| false).is_err());
+        assert!(read_satellite_observation(&file, &[12, 8], &geometry, 0, 0, &|| true).is_err());
+        drop(file);
+        let file = hdf5_metno::File::open_rw(&path).unwrap();
+        let dataset = file.dataset("latitude").unwrap();
+        let mut values = dataset.read_raw::<f64>().unwrap();
+        values[7] = f64::NAN;
+        dataset.write_raw(&values).unwrap();
+        drop(dataset);
+        drop(file);
+        let file = File::open(&path).unwrap();
+        assert!(read_satellite_observation(&file, &[12, 8], &geometry, 0, 7, &|| false).is_err());
     }
 }

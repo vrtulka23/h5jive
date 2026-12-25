@@ -1385,10 +1385,16 @@ impl App {
                 });
             }
         }
-        if self.pane.geo.satellite_animation.job.is_busy() {
+        if self.pane.geo.satellite_animation.job.is_busy()
+            || self.pane.geo.satellite_animation.inspection_job.is_busy()
+        {
             bubbles.push(LoadingBubble {
                 id: "satellite-animation".to_owned(),
-                label: "Loading satellite swath animation".to_owned(),
+                label: if self.pane.geo.satellite_animation.inspection_job.is_busy() {
+                    "Reading exact satellite observation".to_owned()
+                } else {
+                    "Loading satellite swath animation".to_owned()
+                },
                 cancel: Some(LoadingCancel::Satellite),
             });
         }
@@ -1649,6 +1655,7 @@ impl App {
             }
             LoadingCancel::Satellite => {
                 self.pane.geo.satellite_animation.job.cancel();
+                self.pane.geo.satellite_animation.inspection_job.cancel();
             }
             LoadingCancel::EarthBackground => {
                 self.pane.geo.earth_background_job.cancel();

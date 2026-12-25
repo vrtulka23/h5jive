@@ -2468,6 +2468,33 @@ fn render_canvas(
     result
 }
 
+/// Reuse the native renderer for interactive annotation regressions.
+#[cfg(test)]
+pub(crate) fn render_annotation_test(
+    settings: &Settings,
+    width: u32,
+    height: u32,
+    mut draw: impl FnMut(&Ui),
+) -> Result<RgbaImage, String> {
+    render_canvas(
+        settings,
+        FigureCanvas::from_logical(width, height, 1)?,
+        &|| false,
+        None,
+        |ui, _, _, _| {
+            draw(ui);
+            Ok((
+                FigureGeometry {
+                    plot: Some([0., 0., width as f32, height as f32]),
+                    legend: None,
+                },
+                true,
+            ))
+        },
+    )
+    .map(|rendered| rendered.image)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

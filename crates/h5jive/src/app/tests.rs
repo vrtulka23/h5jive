@@ -51,9 +51,29 @@ fn satellite_animation_settings_load_with_presentable_defaults() {
     assert!(settings.globe_satellite_radius_factor > 1.0);
     assert!(settings.globe_satellite_radius_factor <= 2.0);
     assert_eq!(settings.globe_satellite_playback_duration.as_secs(), 20);
+    assert_eq!(settings.globe_satellite_playback_speed, 1.0);
     assert!(!settings.globe_satellite_loop);
     assert_eq!(settings.globe_satellite_max_samples, 20_000);
     assert_eq!(settings.globe_satellite_marker_radius, 5.0);
+    assert_eq!(
+        settings.globe_satellite_sampling,
+        h5jive_data::SatelliteSampling::ScanSweep {
+            steps: 32,
+            scanlines: 32
+        }
+    );
+    assert!(settings.globe_satellite_sun_enabled);
+    assert_eq!(settings.globe_satellite_sun_vector_length, 70.0);
+    assert_eq!(settings.globe_satellite_sun_symbol_radius, 7.0);
+    assert_eq!(settings.globe_satellite_diagram_height, 150.0);
+    assert_eq!(
+        settings.globe_satellite_diagram_plane,
+        crate::core::SatelliteDiagramPlane::CrossTrack
+    );
+    assert_eq!(
+        settings.globe_satellite_diagram_azimuth,
+        std::f64::consts::FRAC_PI_2
+    );
 }
 
 fn lin_log_example_path() -> std::path::PathBuf {
@@ -682,6 +702,10 @@ fn dimensional_settings_declare_dipl_units() {
         ("viewer.views.data.table.row_header_width", "px"),
         ("viewer.views.earth_background.max_width", "px"),
         ("viewer.views.globe.satellite_marker_radius", "px"),
+        ("viewer.views.globe.satellite_sun_vector_length", "px"),
+        ("viewer.views.globe.satellite_sun_symbol_radius", "px"),
+        ("viewer.views.globe.satellite_diagram_height", "px"),
+        ("viewer.views.globe.satellite_diagram_azimuth", "deg"),
         ("viewer.views.globe.satellite_playback_duration", "s"),
         ("viewer.views.globe.texture_error", "px"),
         ("viewer.views.profiles_1d.min_width", "px"),
@@ -709,6 +733,7 @@ fn dimensional_settings_declare_dipl_units() {
         "viewer.export.recipe_pixel_ratio",
         "viewer.views.slice_2d.value_min",
         "viewer.views.globe.satellite_max_samples",
+        "viewer.views.globe.satellite_playback_speed",
         "viewer.views.globe.satellite_radius_factor",
         "viewer.views.world_map.max_points",
     ] {

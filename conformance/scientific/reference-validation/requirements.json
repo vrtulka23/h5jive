@@ -4,9 +4,17 @@
   "title": "Independent numerical and real-product reference validation",
   "category": "scientific",
   "target": "H5Jive statistics and export reference validation 1",
-  "scope": "Numerical reference behavior of H5Jive statistics and independent ncdump recomputation of statistics, coordinate subsets, and exported arrays for the committed ERA5, GridMET, and GOME-2 example products. This is a self-defined H5Jive contract, not NIST StRD certification or arbitrary-precision arithmetic. Coverage is limited to the named fixtures and committed sample files.",
+  "scope": "Numerical reference behavior of H5Jive statistics and independent ncdump recomputation of statistics, coordinate subsets, and exported arrays for the committed ERA5, GridMET, and GOME-2 example products. This is a self-defined H5Jive contract, not NIST StRD certification or arbitrary-precision arithmetic. Coverage is limited to the named fixtures and committed sample files. Also covers analytic ground-to-Sun vector and viewing-plane projection cases for the documented GOME-2/TROPOMI angle convention, and deterministic synthetic sweep/exact-read fixtures; these checks do not certify arbitrary angle conventions or instrument geometry.",
   "inventory_reviewed": true,
-  "sources": [],
+  "sources": [
+    {
+      "path": "conformance/scientific/reference-validation/source/solar-geometry.md",
+      "url": "https://sentinels.copernicus.eu/documents/d/sentinel/s5p-knmi-l2-0009-sd-s5p_level_2_input_output_data_definition-18-0-0-20230901",
+      "sha256": "22978bb86282ad5d74cbe757d85a4ab022958509bbe5f5e4e65e666a033f69fc",
+      "retrieved": "2026-12-25",
+      "version": "S5P-KNMI-L2-0009-SD issue 18.0.0; scoped paraphrase, printed pages 162-163"
+    }
+  ],
   "requirements": [
     {
       "id": "H5-REF-001",
@@ -122,6 +130,22 @@
       ],
       "checks": [
         "independent-scientific-counterexamples"
+      ]
+    },
+    {
+      "id": "H5-REF-009",
+      "level": "required",
+      "statement": "Sweep sampling retains deterministic actual source pixels in repeated increasing-column sweeps across scanline bands, within budget, and exact inspection reaches omitted pixels without substituting missing geometry. Stored solar/view angles with recognized units produce cardinal ground-to-Sun vectors, explicit night flags, true 3D vector angles and labelled planar projections; radian conversion and missing units are checked analytically. These geometric angles are not radiative-transfer relative azimuth or scattering angles. A time-oriented cross-track frame handles nadir crossing without Sun-axis reversal, preserves true 3D angles independently of the projection, handles the dateline in Cartesian space, supports backward scrubbing and exact-point context, and falls back explicitly for stationary/missing motion.",
+      "status": "implemented",
+      "source": "https://sentinels.copernicus.eu/documents/d/sentinel/s5p-knmi-l2-0009-sd-s5p_level_2_input_output_data_definition-18-0-0-20230901",
+      "implementation": [
+        "crates/data-source/src/satellite.rs",
+        "crates/h5jive/src/core/satellite.rs",
+        "crates/h5jive/src/app/inspector/views/globe/satellite.rs"
+      ],
+      "checks": [
+        "satellite-sweep-exact-fixtures",
+        "satellite-solar-vector-reference"
       ]
     }
   ],
@@ -320,6 +344,47 @@
       ],
       "test_files": [
         "crates/data-source/tests/reference_validation_conformance.rs"
+      ]
+    },
+    {
+      "id": "satellite-sweep-exact-fixtures",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "satellite::tests::satellite_",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "satellite::tests::satellite_sweep_selects_repeated_left_to_right_paths_across_scanlines",
+        "satellite::tests::satellite_exact_reader_reaches_unsampled_pixels_and_never_substitutes_missing_geometry"
+      ],
+      "test_files": [
+        "crates/data-source/src/satellite.rs"
+      ]
+    },
+    {
+      "id": "satellite-solar-vector-reference",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::satellite::tests::satellite_",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::satellite::tests::satellite_sun_vectors_and_planar_projection_preserve_true_three_dimensional_angles",
+        "core::satellite::tests::satellite_cross_track_slice_keeps_sun_stable_and_view_crosses_nadir",
+        "core::satellite::tests::satellite_cross_track_reference_handles_dateline_without_longitude_subtraction"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/satellite.rs"
       ]
     }
   ]

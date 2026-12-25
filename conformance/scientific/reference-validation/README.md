@@ -3,7 +3,7 @@
 This is a scoped, self-defined H5Jive contract for numerical reference behavior
 and independent recomputation of committed real-product workflows. It is not
 NIST StRD certification, arbitrary-precision arithmetic, or validation of
-arbitrary datasets. [requirements.json](requirements.json) defines seven required
+arbitrary datasets. [requirements.json](requirements.json) defines nine required
 invariants with code and test links:
 
 | ID | Invariant | Check |
@@ -15,6 +15,8 @@ invariants with code and test links:
 | H5-REF-005 | Real-product provenance matches independently computed source identity and settings | `independent-provenance` |
 | H5-REF-006 | GOME-2 discovery has a stable variable-path and metadata baseline | `gome2-baseline` |
 | H5-REF-007 | GOME-2 satellite geometry resolves through DIPL and yields a time-ordered track of real values with invalid altitudes filtered | `gome2-satellite-track` |
+| H5-REF-008 | Analytic packed-coordinate mosaics and masked arithmetic match ncdump | `independent-scientific-counterexamples` |
+| H5-REF-009 | Deterministic sweeps, exact reads, and analytic Sun/viewing projections retain geometry across nadir and dateline crossings | `satellite-sweep-exact-fixtures`, `satellite-solar-vector-reference` |
 
 ```sh
 python3 conformance/verify.py scientific-reference-validation
@@ -61,7 +63,19 @@ below `conformance/results/independent-real-products/`.
 
 - NIST Statistical Reference Datasets certification, certified uncertainty
   propagation, or arbitrary-precision statistics.
-- Independent verification of GUI rendering, visualization previews, or
-  methods not exercised by the committed real-product adapter.
+- Independent real-product verification of GUI rendering or methods not
+  exercised by the committed adapter. Synthetic preview and geometry checks
+  are limited to the named analytic cases and do not establish instrument
+  scanner-plane accuracy.
 
 H5-REF-008 adds independent ncdump checks of a synthetic packed-coordinate mosaic and packed-mask arithmetic product. Expected values are analytic, and coordinate packing, metadata and source digests are checked independently of H5Jive readers.
+
+H5-REF-009 adds analytic vector/projection checks and synthetic sweep/exact-read
+fixtures. The [pinned convention excerpt](source/solar-geometry.md) identifies
+the angle convention; geometric dAz and Sun/view angle are explicitly distinct
+from radiative-transfer angle conventions.
+
+The cross-track frame tests check positive/zero/negative projected view positions
+with an unchanged Sun direction, reversed playback order, endpoint reference
+motion, fixed geographic mode, stationary fallback, and a dateline crossing.
+True SZA/VZA and the 3D Sun/view angle remain independent of the selected plane.

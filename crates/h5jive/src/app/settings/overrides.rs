@@ -22,6 +22,17 @@ pub(super) fn write_show_hidden_files_override(
     write_dipl_override(path, KEY, &enabled.to_string())
 }
 
+pub(super) fn write_globe_satellite_speed_override(
+    path: &std::path::Path,
+    speed: f32,
+) -> std::io::Result<()> {
+    write_dipl_override(
+        path,
+        "viewer.views.globe.satellite_playback_speed",
+        &format!("{speed:?}"),
+    )
+}
+
 pub(super) fn write_globe_satellite_loop_override(
     path: &std::path::Path,
     enabled: bool,

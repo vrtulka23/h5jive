@@ -475,7 +475,7 @@
     {
       "id": "H5-CF-VIEW-003",
       "level": "required",
-      "statement": "Globe satellite swath animation is available when a DIPL mapping resolves the required numeric geometry and time variables. Required and optional geometry arrays may match the observation's spatial shape, store one value per scanline, or store one value per column; scanline and column arrays are broadcast to pixels, and optional angles may carry a trailing sample dimension selected by angle_sample_index. The reader interprets the leading unit token of elapsed-time CF-style units, including milliseconds, microseconds, minutes, hours, and days, and converts elapsed time to seconds for playback and UTC timestamps. It reads bounded tiles, excludes fill, non-finite, out-of-range latitude, and non-positive altitude samples, preserves real scanline, pixel, elapsed-time, position, altitude, and angle values with declared units, orders playback by real elapsed time, uses deterministic uniform reservoir sampling when the valid sample count exceeds the configured budget, and selects the nearest stored sample without interpolation. Playback runs through the swath once and stops at the end by default, with an opt-in Loop checkbox in the bubble that persists viewer.views.globe.satellite_loop; playback duration, sample budget, icon size, and illustrative orbit radius are configurable under viewer.views.globe; the satellite icon uses a compressed illustrative radius rather than true altitude scale while real altitude and angles remain in the readout. Blank and unity units are omitted, far-side icons are dimmed, the orbit trail, scan ray, satellite icon, and pixel target use paired dark/light contrast rendering so they remain visible over any colormap, no second readout follows the moving satellite, dataset changes, reloads, and clears invalidate the track and cancel loading, the collapsed bottom-left Satellite swath badge expands on click into a compact semi-transparent bubble that stays inside the figure and captures pointer input for its controls, the globe remains interactive while playback runs or is paused without dismissing the bubble, and interactive bubble and overlay controls are omitted from figure exports.",
+      "statement": "Globe satellite swath animation is available when a DIPL mapping resolves the required numeric geometry and time variables. Required and optional geometry arrays may match the observation's spatial shape, store one value per scanline, or store one value per column; scanline and column arrays are broadcast to pixels, and optional angles may carry a trailing sample dimension selected by angle_sample_index. The reader interprets the leading unit token of elapsed-time CF-style units, including milliseconds, microseconds, minutes, hours, and days, and converts elapsed time to seconds for playback and UTC timestamps. It reads bounded tiles, excludes fill, non-finite, out-of-range latitude, and non-positive altitude samples, preserves real scanline, pixel, elapsed-time, position, altitude, and angle values with declared units, uses deterministic full-extent left-to-right scan sweeps by default with an even display cadence, and retains uniform_time as an alternate mode with deterministic reservoir sampling, real-time sorting and nearest-time selection. Equal-time pixels remain reachable in sweep mode; neither mode interpolates. Labelled zero-based Scanline and Pixel inputs also display the current observation indices in a compact row, replace the duplicate index readout and heading, preserve edit drafts while playback is paused, and resume following the preview on Play, Restart or scrubbing. These controls pause playback and read any in-range exact observation in a bounded cancellable job, without substituting invalid or missing geometry. Play, Restart and scrubbing return to the sampled preview. Source identity, sampling and revisions invalidate cached selections. Stored degree/radian solar and viewing angles support a local clockwise-from-north Sun vector, a stable cross-track projection of both vectors based on nearest distinct earlier/later sub-satellite positions in Cartesian space, with endpoint one-sided motion, a configurable geographic plane and explicit fallback azimuth when motion is unavailable, and a true-azimuth compass, and the true 3D Sun/view angle; the satellite can cross nadir to either side without a viewing-azimuth reversal changing the Sun projection frame. The small arc is a signed projected view angle while numeric VZA remains explicitly 3D in a reserved caption row above the slice axes, with symbol extents included in vector-length limits and axes clipped below the caption; exact inspection reuses preview motion context; unsupported units suppress derived directions, below-horizon Sun vectors are labelled, and no ephemeris or instrument scanner plane is inferred. Numeric details retain individual declared angle units behind Details. Playback runs through the swath once and stops at the end by default, with an opt-in Loop checkbox in the bubble that persists viewer.views.globe.satellite_loop; sampling mode, sweep steps and scanline span, Sun visibility/vector/symbol size, diagram height/plane/geographic azimuth, playback duration/speed, sample budget, icon size, and illustrative orbit radius are configurable under viewer.views.globe; the satellite icon uses a compressed illustrative radius rather than true altitude scale while real altitude and angles remain in the readout. Blank and unity units are omitted, far-side icons are dimmed, the orbit trail, scan ray, satellite icon, and pixel target use paired dark/light contrast rendering so they remain visible over any colormap, no second readout follows the moving satellite, dataset changes, reloads, and clears invalidate the track and cancel loading, the collapsed bottom-left Satellite swath badge expands on click into a compact semi-transparent bubble that stays inside the figure and captures pointer input for its controls, the globe remains interactive while playback runs or is paused without dismissing the bubble, and interactive bubble and overlay controls are omitted from figure exports. A persistent compact Speed menu selects 0.05x through 4x, defaults to 1x, and scales future wall-clock playback by the multiplier without resetting progress, changing samples or timestamps, or resuming paused/exact inspection. The effective full-swath duration is satellite_playback_duration divided by satellite_playback_speed. The menu wraps on narrow figures; invalid/non-finite factors are rejected before saving, decimal factors round-trip through DIPL, unrelated overrides are preserved, and save errors use the shared notice stack while the current session retains the selected speed.",
       "status": "implemented",
       "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#time-coordinate",
       "implementation": [
@@ -490,7 +490,10 @@
         "settings/runtime/dataset/formats/gome2_l1b.dip",
         "settings/runtime/dataset/formats/s5p_tropomi.dip",
         "settings/runtime/schemas/views/globe.dip",
-        "settings/runtime/viewers/globe.dip"
+        "settings/runtime/viewers/globe.dip",
+        "crates/h5jive/src/core/geographic_projection.rs",
+        "crates/h5jive/src/app/shell/layout.rs",
+        "crates/h5jive/src/app/settings/overrides.rs"
       ],
       "checks": [
         "satellite-layouts-and-time-units",
@@ -498,7 +501,8 @@
         "gui-globe-satellite-overlay",
         "gui-globe-satellite-playback",
         "gui-globe-satellite-reset",
-        "gui-globe-satellite-settings"
+        "gui-globe-satellite-settings",
+        "gui-globe-satellite-speed-persistence"
       ]
     }
   ],
@@ -2072,7 +2076,9 @@
         "satellite::tests::satellite_tiles_broadcast_scanline_and_column_values",
         "satellite::tests::satellite_time_units_parse_cf_style_units",
         "satellite::tests::satellite_reservoir_sampling_spans_the_whole_track",
-        "satellite::tests::scanline_broadcast_satellite_track_resolves_rule_and_milliseconds"
+        "satellite::tests::scanline_broadcast_satellite_track_resolves_rule_and_milliseconds",
+        "satellite::tests::satellite_sweep_selects_repeated_left_to_right_paths_across_scanlines",
+        "satellite::tests::satellite_exact_reader_reaches_unsampled_pixels_and_never_substitutes_missing_geometry"
       ],
       "test_files": [
         "crates/data-source/src/satellite.rs"
@@ -2121,7 +2127,12 @@
         "app::inspector::views::globe::satellite::tests::satellite_panel_fits_small_figure",
         "app::inspector::views::globe::satellite::tests::satellite_pointer_capture_stays_on_badge_and_panel",
         "app::inspector::views::globe::satellite::tests::satellite_playback_stops_at_the_end_without_looping",
-        "app::inspector::views::globe::satellite::tests::satellite_playback_loops_when_enabled"
+        "app::inspector::views::globe::satellite::tests::satellite_playback_loops_when_enabled",
+        "app::inspector::views::globe::satellite::tests::satellite_exact_selection_validates_indices_pauses_and_rejects_stale_sources",
+        "app::inspector::views::globe::satellite::tests::satellite_geometry_panel_renders_with_native_graphics",
+        "app::inspector::views::globe::satellite::tests::satellite_inputs_follow_observations_and_preserve_inspection_drafts",
+        "app::inspector::views::globe::satellite::tests::satellite_slice_caption_remains_clear_during_geometry_animation",
+        "app::inspector::views::globe::satellite::tests::satellite_playback_speed_scales_time_and_preserves_selection_and_pause"
       ],
       "test_files": [
         "crates/h5jive/src/app/inspector/views/globe/satellite.rs"
@@ -2143,7 +2154,11 @@
         "core::satellite::tests::satellite_progress_selects_nearest_stored_sample_by_time",
         "core::satellite::tests::satellite_timestamp_formats_reference_plus_delta_time",
         "core::satellite::tests::satellite_timestamp_falls_back_to_elapsed_source_time",
-        "core::satellite::tests::satellite_visual_orbit_radius_uses_presentable_factor"
+        "core::satellite::tests::satellite_visual_orbit_radius_uses_presentable_factor",
+        "core::satellite::tests::satellite_sweep_playback_visits_equal_time_pixels_without_jumping",
+        "core::satellite::tests::satellite_sun_vectors_and_planar_projection_preserve_true_three_dimensional_angles",
+        "core::satellite::tests::satellite_cross_track_slice_keeps_sun_stable_and_view_crosses_nadir",
+        "core::satellite::tests::satellite_cross_track_reference_handles_dateline_without_longitude_subtraction"
       ],
       "test_files": [
         "crates/h5jive/src/core/satellite.rs"
@@ -2956,6 +2971,26 @@
       ],
       "test_files": [
         "crates/data-source/tests/scientific_workflows.rs"
+      ]
+    },
+    {
+      "id": "gui-globe-satellite-speed-persistence",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::settings::package_tests::satellite_speed_choice_round_trips_and_preserves_other_dipl_overrides",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::settings::package_tests::satellite_speed_choice_round_trips_and_preserves_other_dipl_overrides"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/settings.rs"
       ]
     }
   ]

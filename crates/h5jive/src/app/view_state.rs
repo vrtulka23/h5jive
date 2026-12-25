@@ -462,9 +462,25 @@ pub(super) struct SatelliteAnimationKey {
     pub(super) path: String,
     pub(super) geometry: SatelliteGeometry,
     pub(super) max_samples: usize,
+    pub(super) sampling: h5jive_data::SatelliteSampling,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct SatelliteInspectionKey {
+    pub(super) source: SatelliteAnimationKey,
+    pub(super) scanline: usize,
+    pub(super) pixel: usize,
 }
 
 pub(super) struct SatelliteAnimationState {
+    pub(super) inspection_job: BackgroundJob<SatelliteInspectionKey, SatelliteTrack>,
+    pub(super) inspection_cache: Option<(SatelliteInspectionKey, Result<SatelliteTrack, String>)>,
+    pub(super) inspection_key: Option<SatelliteInspectionKey>,
+    pub(super) inspection_active: bool,
+    pub(super) details_expanded: bool,
+    pub(super) scanline_input: String,
+    pub(super) pixel_input: String,
+    pub(super) inspection_inputs_dirty: bool,
     pub(super) cache: Option<(SatelliteAnimationKey, Result<SatelliteTrack, String>)>,
     pub(super) job: BackgroundJob<SatelliteAnimationKey, SatelliteTrack>,
     pub(super) generation: Arc<AtomicU64>,
@@ -481,6 +497,14 @@ pub(super) struct SatelliteAnimationState {
 impl Default for SatelliteAnimationState {
     fn default() -> Self {
         Self {
+            inspection_job: BackgroundJob::default(),
+            inspection_cache: None,
+            inspection_key: None,
+            inspection_active: false,
+            details_expanded: false,
+            scanline_input: "0".into(),
+            pixel_input: "0".into(),
+            inspection_inputs_dirty: false,
             cache: None,
             job: BackgroundJob::default(),
             generation: Arc::new(AtomicU64::new(0)),
@@ -497,7 +521,48 @@ impl Default for SatelliteAnimationState {
 }
 
 impl SatelliteAnimationState {
+    pub(super) fn sync_inspection_inputs(&mut self, scanline: usize, pixel: usize) {
+        if !self.inspection_inputs_dirty {
+            self.scanline_input = scanline.to_string();
+            self.pixel_input = pixel.to_string();
+        }
+    }
+
+    pub(super) fn select_preview(&mut self) {
+        self.inspection_job.reset();
+        self.inspection_key = None;
+        self.inspection_active = false;
+        self.inspection_inputs_dirty = false;
+    }
+
+    pub(super) fn reset_inspection(&mut self) {
+        self.select_preview();
+        self.inspection_cache = None;
+        self.scanline_input = "0".into();
+        self.pixel_input = "0".into();
+    }
+
+    pub(super) fn display_track(&self) -> Option<&SatelliteTrack> {
+        if self.inspection_active {
+            self.inspection_cache
+                .as_ref()
+                .filter(|(key, _)| self.key.as_ref() == Some(&key.source))
+                .and_then(|(_, result)| result.as_ref().ok())
+        } else {
+            self.track()
+        }
+    }
+
+    pub(super) fn display_progress(&self) -> f32 {
+        if self.inspection_active {
+            0.0
+        } else {
+            self.progress
+        }
+    }
+
     pub(super) fn reset_track(&mut self) {
+        self.reset_inspection();
         self.job.reset();
         self.cache = None;
         self.key = None;
@@ -522,6 +587,9 @@ impl SatelliteAnimationState {
         self.last_tick = None;
         if self.job.is_busy() {
             self.job.reset();
+        }
+        if self.inspection_job.is_busy() {
+            self.inspection_job.reset();
         }
     }
 
@@ -741,6 +809,7 @@ impl PaneViewState {
             || self.pane.volume.raster_job.is_some()
             || self.pane.geo.map_job.is_busy()
             || self.pane.geo.satellite_animation.job.is_busy()
+            || self.pane.geo.satellite_animation.inspection_job.is_busy()
             || self.pane.geo.earth_background_job.is_busy()
     }
 
@@ -904,11 +973,21 @@ mod tests {
         state.panel_open = true;
         state.playing = true;
         state.progress = 0.5;
+        state.inspection_active = true;
+        state.inspection_inputs_dirty = true;
+        state.scanline_input = "123".into();
+        state.pixel_input = "42".into();
         state.last_tick = Some(Instant::now());
         let generation = state.generation.load(Ordering::Relaxed);
         state.reset_track();
         assert!(state.cache.is_none());
         assert!(state.key.is_none());
+        assert!(state.inspection_cache.is_none());
+        assert!(state.inspection_key.is_none());
+        assert!(!state.inspection_active);
+        assert!(!state.inspection_inputs_dirty);
+        assert_eq!(state.scanline_input, "0");
+        assert_eq!(state.pixel_input, "0");
         assert!(!state.playing);
         assert_eq!(state.progress, 0.0);
         assert!(state.last_tick.is_none());

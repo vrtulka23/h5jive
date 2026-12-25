@@ -19,8 +19,28 @@ satellite_radius_factor float = 1.14
 
 satellite_playback_duration float = 20
 
+satellite_playback_speed float = 1.0
+
 satellite_loop bool = false
 
 satellite_max_samples int = 20000
 
 satellite_marker_radius int = 5
+
+satellite_sampling str = "scan_sweep"
+
+satellite_sweep_steps int = 32
+
+satellite_sweep_scanlines int = 32
+
+satellite_sun_enabled bool = true
+
+satellite_sun_vector_length float = 70
+
+satellite_sun_symbol_radius float = 7
+
+satellite_diagram_height float = 150
+
+satellite_diagram_plane str = "cross_track"
+
+satellite_diagram_azimuth float = 90

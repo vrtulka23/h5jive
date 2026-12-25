@@ -37,16 +37,55 @@ satellite_radius_factor float = 1.14
   !condition ({.} > 1.01 && {.} <= 2.0)
 
 satellite_playback_duration float = 20 s
-  ?descr "Wall-clock duration for a complete satellite swath playback from start to end."
+  ?descr "Wall-clock duration for a complete swath at 1x speed; actual duration is this value divided by satellite_playback_speed."
   !condition ({.} >= 1 s && {.} <= 600 s)
+
+satellite_playback_speed float = 1.0
+  ?descr "Playback speed multiplier, also selectable in the swath bubble. 0.5 is half speed, 0.25 is quarter speed, and 1 is the configured base duration. Changing speed preserves position, sampling and paused state."
+  !condition ({.} >= 0.05 && {.} <= 4)
 
 satellite_loop bool = false
   ?descr "Restart satellite playback from the beginning after the swath reaches its end. When disabled, playback stops at the end."
 
 satellite_max_samples int = 20000
-  ?descr "Maximum valid satellite samples retained for animation; larger swaths use deterministic uniform reservoir subsampling across the whole track."
+  ?descr "Maximum real satellite observations retained for playback; sweep mode distributes this budget across the full swath, while time mode uses a uniform reservoir."
   !condition ({.} >= 500 && {.} <= 100000)
 
 satellite_marker_radius int = 5 px
   ?descr "Satellite icon reference radius in logical pixels."
   !condition ({.} >= 2 px && {.} <= 16 px)
+
+satellite_sampling str = "scan_sweep"
+  ?descr "Scan sweep selects a deterministic left-to-right preview across nearby scanlines at an even display cadence. Uniform time preserves reservoir sampling and real elapsed-time playback. Both use actual source observations."
+  !options ["scan_sweep", "uniform_time"]
+
+satellite_sweep_steps int = 32
+  ?descr "Target cross-track steps per left-to-right sweep; reduced for narrow swaths and small sample budgets."
+  !condition ({.} >= 2 && {.} <= 512)
+
+satellite_sweep_scanlines int = 32
+  ?descr "Target scanlines spanned by one sweep. The span grows when needed to keep the full swath within the sample budget."
+  !condition ({.} >= 1 && {.} <= 4096)
+
+satellite_sun_enabled bool = true
+  ?descr "Show a local ground-to-Sun direction annotation when both stored solar angles have recognized units. Azimuth is clockwise from geographic north."
+
+satellite_sun_vector_length float = 70 px
+  ?descr "Illustrative Sun-vector length before globe-view foreshortening, in logical pixels; this is not the distance to the Sun."
+  !condition ({.} >= 10 px && {.} <= 240 px)
+
+satellite_sun_symbol_radius float = 7 px
+  ?descr "Sun annotation symbol radius in logical pixels."
+  !condition ({.} >= 3 px && {.} <= 20 px)
+
+satellite_diagram_height float = 150 px
+  ?descr "Preferred height of the schematic viewing-plane and azimuth geometry diagram; reduced or omitted when a small globe cannot fit it with the controls."
+  !condition ({.} >= 70 px && {.} <= 320 px)
+
+satellite_diagram_plane str = "cross_track"
+  ?descr "Stable side-diagram plane. Cross track follows the right-hand side of increasing-time satellite ground-track motion; geographic uses a fixed local compass azimuth. Both satellite and Sun are projected, with true source angles retained separately."
+  !options ["cross_track", "geographic"]
+
+satellite_diagram_azimuth float = 90 deg
+  ?descr "Rightward horizontal azimuth for the geographic diagram plane, also used when the sampled ground track cannot define motion. Clockwise from north; 90 degrees makes east point right."
+  !condition ({.} >= 0 deg && {.} <= 360 deg)

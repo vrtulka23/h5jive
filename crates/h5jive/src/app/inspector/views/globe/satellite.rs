@@ -8,6 +8,416 @@ const SATELLITE_PANEL_MAX_WIDTH: f32 = 360.0;
 const SATELLITE_PANEL_MIN_WIDTH: f32 = 100.0;
 const SATELLITE_LINE_GAP: f32 = 1.0;
 const SATELLITE_BLOCK_GAP: f32 = 4.0;
+// Includes the small Sun's rays, satellite panels, casing, and antialiasing.
+const SATELLITE_DIAGRAM_ICON_EXTENT: f32 = 12.0;
+
+fn satellite_inspection_indices(
+    scanline: &str,
+    pixel: &str,
+    shape: &[usize],
+) -> Result<(usize, usize), String> {
+    let (rows, columns) =
+        h5jive_data::satellite_spatial_dimensions(shape).ok_or("Unsupported spatial dimensions")?;
+    let scanline = scanline
+        .trim()
+        .parse::<usize>()
+        .map_err(|_| "Enter a nonnegative scanline index")?;
+    let pixel = pixel
+        .trim()
+        .parse::<usize>()
+        .map_err(|_| "Enter a nonnegative pixel index")?;
+    if scanline >= rows || pixel >= columns {
+        return Err(format!(
+            "Use scanlines 0..{} and pixels 0..{}",
+            rows.saturating_sub(1),
+            columns.saturating_sub(1)
+        ));
+    }
+    Ok((scanline, pixel))
+}
+
+fn request_satellite_inspection(
+    state: &mut SatelliteAnimationState,
+    scanline: usize,
+    pixel: usize,
+) {
+    if let Some(source) = state.key.clone() {
+        state.playing = false;
+        state.last_tick = None;
+        state.inspection_inputs_dirty = true;
+        state.scanline_input = scanline.to_string();
+        state.pixel_input = pixel.to_string();
+        let key = SatelliteInspectionKey {
+            source,
+            scanline,
+            pixel,
+        };
+        if state
+            .inspection_cache
+            .as_ref()
+            .is_some_and(|(cached, result)| cached == &key && result.is_err())
+        {
+            state.inspection_cache = None;
+        }
+        state.inspection_key = Some(key);
+        state.inspection_active = false;
+        state.inspection_job.reset();
+    }
+}
+
+fn draw_sun_symbol(
+    draw: &DrawListMut<'_>,
+    point: [f32; 2],
+    radius: f32,
+    palette: &Palette,
+    alpha: f32,
+) {
+    let (casing, core) = satellite_contrast_colors(palette, alpha);
+    draw.add_circle(point, radius + 1.5, casing)
+        .filled(true)
+        .build();
+    draw.add_circle(point, radius, core).thickness(1.7).build();
+    for i in 0..8 {
+        let a = i as f32 * std::f32::consts::TAU / 8.;
+        let (s, c) = a.sin_cos();
+        draw_contrasting_line(
+            draw,
+            [point[0] + c * (radius + 3.), point[1] + s * (radius + 3.)],
+            [point[0] + c * (radius + 6.), point[1] + s * (radius + 6.)],
+            palette,
+            alpha,
+            1.3,
+        );
+    }
+}
+
+fn draw_satellite_sun_vector(
+    draw: &DrawListMut<'_>,
+    projection: GlobeProjection,
+    track: &SatelliteTrack,
+    sample: &SatelliteSample,
+    settings: &Settings,
+    palette: &Palette,
+) {
+    if !settings.globe_satellite_sun_enabled {
+        return;
+    }
+    let anchor = projection.project(sample.pixel_longitude, sample.pixel_latitude);
+    if anchor.depth < 0. {
+        return;
+    }
+    let Some(sun) = satellite_sun_direction(track, sample) else {
+        return;
+    };
+    let (sl, cl) = f64::from(sample.pixel_longitude).to_radians().sin_cos();
+    let (sp, cp) = f64::from(sample.pixel_latitude).to_radians().sin_cos();
+    let ground = [cp * sl, sp, cp * cl];
+    let scale = f64::from(settings.globe_satellite_sun_vector_length / projection.radius.max(1.));
+    let tip =
+        projection.project_cartesian(std::array::from_fn(|i| ground[i] + scale * sun.vector[i]));
+    let alpha = if sun.above_horizon { 0.96 } else { 0.6 };
+    if sun.above_horizon {
+        draw_contrasting_line(draw, anchor.point, tip.point, palette, alpha, 1.5);
+    } else {
+        for i in (0..12).step_by(2) {
+            let point = |t: f32| {
+                [
+                    anchor.point[0] + (tip.point[0] - anchor.point[0]) * t,
+                    anchor.point[1] + (tip.point[1] - anchor.point[1]) * t,
+                ]
+            };
+            draw_contrasting_line(
+                draw,
+                point(i as f32 / 12.),
+                point((i + 1) as f32 / 12.),
+                palette,
+                alpha,
+                1.5,
+            );
+        }
+    }
+    let delta = [
+        tip.point[0] - anchor.point[0],
+        tip.point[1] - anchor.point[1],
+    ];
+    let length = delta[0].hypot(delta[1]);
+    if length > 4. {
+        let d = [delta[0] / length, delta[1] / length];
+        for sign in [-1., 1.] {
+            draw_contrasting_line(
+                draw,
+                tip.point,
+                [
+                    tip.point[0] - 8. * d[0] + sign * 4. * d[1],
+                    tip.point[1] - 8. * d[1] - sign * 4. * d[0],
+                ],
+                palette,
+                alpha,
+                1.5,
+            );
+        }
+    }
+    draw_sun_symbol(
+        draw,
+        tip.point,
+        settings.globe_satellite_sun_symbol_radius,
+        palette,
+        alpha,
+    );
+    let text = if sun.above_horizon {
+        "Sun"
+    } else {
+        "Sun below horizon"
+    };
+    draw.add_text(
+        [
+            tip.point[0] + settings.globe_satellite_sun_symbol_radius + 7.,
+            tip.point[1] - 6.,
+        ],
+        palette.text,
+        text,
+    );
+}
+
+fn draw_geometry_arrow(
+    draw: &DrawListMut<'_>,
+    from: [f32; 2],
+    to: [f32; 2],
+    palette: &Palette,
+    alpha: f32,
+) {
+    draw_contrasting_line(draw, from, to, palette, alpha, 1.3);
+    let delta = [to[0] - from[0], to[1] - from[1]];
+    let length = delta[0].hypot(delta[1]);
+    if length > 3. {
+        let d = [delta[0] / length, delta[1] / length];
+        for sign in [-1., 1.] {
+            draw_contrasting_line(
+                draw,
+                to,
+                [
+                    to[0] - 6. * d[0] + sign * 3. * d[1],
+                    to[1] - 6. * d[1] - sign * 3. * d[0],
+                ],
+                palette,
+                alpha,
+                1.3,
+            );
+        }
+    }
+}
+
+fn draw_geometry_arc(
+    draw: &DrawListMut<'_>,
+    center: [f32; 2],
+    radius: f32,
+    angle: f64,
+    palette: &Palette,
+) {
+    let mut previous = [center[0], center[1] - radius];
+    for i in 1..=16 {
+        let a = angle * i as f64 / 16.;
+        let point = [
+            center[0] + radius * a.sin() as f32,
+            center[1] - radius * a.cos() as f32,
+        ];
+        draw_contrasting_line(draw, previous, point, palette, 0.65, 1.);
+        previous = point;
+    }
+}
+
+fn draw_satellite_geometry_diagram(
+    draw: &DrawListMut<'_>,
+    snapshot: &SatellitePanelSnapshot,
+    origin: [f32; 2],
+    size: [f32; 2],
+    line_height: f32,
+    palette: &Palette,
+) {
+    let _clip = draw.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
+    let angles = snapshot.diagram;
+    let compass_width = (size[0] * 0.29).clamp(64., 100.);
+    let side_width = size[0] - compass_width;
+    let ground = [origin[0] + side_width * 0.46, origin[1] + size[1] * 0.70];
+    let caption_y = origin[1] + line_height + SATELLITE_BLOCK_GAP;
+    let axes_top = caption_y + line_height + SATELLITE_BLOCK_GAP;
+    let length = (size[1] * 0.46)
+        .min(side_width * 0.39)
+        .min((ground[1] - axes_top - SATELLITE_DIAGRAM_ICON_EXTENT).max(0.));
+    draw.add_text(
+        origin,
+        palette.muted,
+        if angles.plane.cross_track {
+            "Cross-track projection"
+        } else {
+            "Geographic projection"
+        },
+    );
+    {
+        let _caption_clip = draw.push_clip_rect(
+            [origin[0], caption_y],
+            [origin[0] + side_width - 4., axes_top],
+            true,
+        );
+        let (text, color) = if let Some(view) = angles.view_zenith {
+            (
+                format!("VZA {:.1} deg (3D)", view.to_degrees()),
+                palette.text,
+            )
+        } else {
+            ("View angles unavailable".to_owned(), palette.muted)
+        };
+        draw.add_text([origin[0] + 4., caption_y], color, text);
+    }
+    // Keep every axis, vector, arc, and symbol below the caption row.
+    {
+        let _axes_clip = draw.push_clip_rect(
+            [origin[0], axes_top],
+            [origin[0] + side_width, origin[1] + size[1]],
+            true,
+        );
+        draw_contrasting_line(
+            &draw,
+            [origin[0] + 4., ground[1]],
+            [origin[0] + side_width - 4., ground[1]],
+            palette,
+            0.65,
+            1.2,
+        );
+        draw.add_text(
+            [origin[0] + 4., ground[1] + 4.],
+            palette.muted,
+            "Horizon / swath",
+        );
+        draw_contrasting_line(
+            &draw,
+            ground,
+            [ground[0], ground[1] - length],
+            palette,
+            0.3,
+            1.,
+        );
+        draw.add_circle(ground, 3., palette.text)
+            .filled(true)
+            .build();
+        if let Some(view) = angles.view_in_plane {
+            let satellite = [
+                ground[0] + length * view[0] as f32,
+                ground[1] - length * view[1] as f32,
+            ];
+            draw_geometry_arrow(&draw, ground, satellite, palette, 0.95);
+            draw_satellite_icon(
+                &draw,
+                satellite,
+                4.,
+                [0., -1.],
+                [1., 0.],
+                palette.background,
+                palette.text,
+            );
+            draw_geometry_arc(
+                &draw,
+                ground,
+                18_f32.min(length),
+                view[0].atan2(view[1]),
+                palette,
+            );
+            if let Some(scanner) = snapshot.sample.scanner_angle {
+                draw.add_text(
+                    [origin[0] + 4., origin[1] + size[1] - 15.],
+                    palette.muted,
+                    format!(
+                        "Scanner {}",
+                        format_quantity(f64::from(scanner), snapshot.angle_units.as_deref(), 1)
+                    ),
+                );
+            }
+        }
+        if let Some(sun) = angles.sun_in_plane {
+            let tip = [
+                ground[0] + length * sun[0] as f32,
+                ground[1] - length * sun[1] as f32,
+            ];
+            draw_geometry_arrow(&draw, ground, tip, palette, 0.75);
+            draw_sun_symbol(&draw, tip, 3.5, palette, 0.8);
+            draw.add_text(
+                [origin[0] + 4., origin[1] + size[1] - 30.],
+                palette.muted,
+                if angles
+                    .solar_zenith
+                    .is_some_and(|z| z > std::f64::consts::FRAC_PI_2)
+                {
+                    "Sun below horizon (projected)"
+                } else if angles.sun_out_of_plane.unwrap_or(0.).abs() > 0.02 {
+                    "Sun projected / out of plane"
+                } else {
+                    "Sun projected"
+                },
+            );
+        }
+    }
+    let center = [
+        origin[0] + side_width + compass_width * 0.5,
+        origin[1] + size[1] * 0.40,
+    ];
+    let radius = (compass_width * 0.30).min(size[1] * 0.25);
+    draw.add_circle(center, radius, palette.border)
+        .thickness(1.)
+        .build();
+    draw.add_text(
+        [center[0] - 4., center[1] - radius - 16.],
+        palette.muted,
+        "N",
+    );
+    draw.add_text(
+        [center[0] + radius + 3., center[1] - 7.],
+        palette.muted,
+        "E",
+    );
+    let tip = |azimuth: f64| {
+        [
+            center[0] + radius * azimuth.sin() as f32,
+            center[1] - radius * azimuth.cos() as f32,
+        ]
+    };
+    if let Some(view) = angles.view_azimuth {
+        draw_geometry_arrow(&draw, center, tip(view), palette, 0.55);
+        draw_satellite_icon(
+            &draw,
+            tip(view),
+            3.5,
+            [0., -1.],
+            [1., 0.],
+            palette.background,
+            palette.text,
+        );
+    }
+    if let Some(sun) = angles.solar_azimuth {
+        draw_geometry_arrow(&draw, center, tip(sun), palette, 0.95);
+        draw_sun_symbol(&draw, tip(sun), 3., palette, 0.95);
+    }
+    if let Some(zenith) = angles.solar_zenith {
+        draw.add_text(
+            [origin[0] + side_width + 2., origin[1] + size[1] - 45.],
+            palette.text,
+            format!("SZA {:.1}", zenith.to_degrees()),
+        );
+    }
+    if let Some(delta) = angles.relative_azimuth {
+        draw.add_text(
+            [origin[0] + side_width + 2., origin[1] + size[1] - 45. + 15.],
+            palette.muted,
+            format!("dAz {:.1}", delta.to_degrees()),
+        );
+    }
+    if let Some(phase) = angles.sun_view_angle {
+        draw.add_text(
+            [origin[0] + side_width + 2., origin[1] + size[1] - 45. + 30.],
+            palette.muted,
+            format!("3D {:.1}", phase.to_degrees()),
+        );
+    }
+}
 
 fn rect_contains(rect: [f32; 4], point: [f32; 2]) -> bool {
     point[0] >= rect[0] && point[0] <= rect[2] && point[1] >= rect[1] && point[1] <= rect[3]
@@ -232,6 +642,11 @@ pub(super) struct SatellitePanelSnapshot {
     sampled: bool,
     altitude_units: Option<String>,
     angle_units: Option<String>,
+    solar_zenith_units: Option<String>,
+    solar_azimuth_units: Option<String>,
+    satellite_zenith_units: Option<String>,
+    satellite_azimuth_units: Option<String>,
+    diagram: SatelliteDiagramAngles,
 }
 
 fn format_quantity(value: f64, units: Option<&str>, decimals: usize) -> String {
@@ -246,11 +661,12 @@ fn format_quantity(value: f64, units: Option<&str>, decimals: usize) -> String {
 fn angle_pair(
     zenith: Option<f32>,
     azimuth: Option<f32>,
-    units: Option<&str>,
+    zenith_units: Option<&str>,
+    azimuth_units: Option<&str>,
     decimals: usize,
 ) -> Option<String> {
-    let zenith = zenith.map(|value| format_quantity(f64::from(value), units, decimals));
-    let azimuth = azimuth.map(|value| format_quantity(f64::from(value), units, decimals));
+    let zenith = zenith.map(|value| format_quantity(f64::from(value), zenith_units, decimals));
+    let azimuth = azimuth.map(|value| format_quantity(f64::from(value), azimuth_units, decimals));
     match (zenith, azimuth) {
         (Some(zenith), Some(azimuth)) => Some(format!("{zenith} / {azimuth}")),
         (Some(zenith), None) => Some(format!("{zenith} / -")),
@@ -285,8 +701,10 @@ fn coverage_label(track: &SatelliteTrack) -> Option<String> {
 pub(super) fn satellite_panel_snapshot(
     track: &SatelliteTrack,
     progress: f32,
+    context: &SatelliteTrack,
+    settings: &Settings,
 ) -> Option<SatellitePanelSnapshot> {
-    let index = satellite_sample_index_at_progress(&track.samples, progress)?;
+    let index = satellite_track_sample_index_at_progress(track, progress)?;
     let sample = track.samples[index].clone();
     let time_label = satellite_time_label(track, &sample);
     let coverage = coverage_label(track);
@@ -300,6 +718,20 @@ pub(super) fn satellite_panel_snapshot(
         sampled: track.sampled,
         altitude_units: track.altitude_units.clone(),
         angle_units: track.angle_units.clone(),
+        solar_zenith_units: track.solar_zenith_units.clone(),
+        solar_azimuth_units: track.solar_azimuth_units.clone(),
+        satellite_zenith_units: track.satellite_zenith_units.clone(),
+        satellite_azimuth_units: track.satellite_azimuth_units.clone(),
+        diagram: satellite_diagram_angles(
+            track,
+            &track.samples[index],
+            satellite_diagram_reference(
+                context,
+                &track.samples[index],
+                settings.globe_satellite_diagram_plane,
+                settings.globe_satellite_diagram_azimuth,
+            ),
+        ),
     })
 }
 
@@ -348,7 +780,8 @@ fn satellite_readout_rows(
     if let Some(solar) = angle_pair(
         sample.solar_zenith_angle,
         sample.solar_azimuth_angle,
-        snapshot.angle_units.as_deref(),
+        snapshot.solar_zenith_units.as_deref(),
+        snapshot.solar_azimuth_units.as_deref(),
         display_decimals,
     ) {
         rows.push(("Solar zenith / azimuth", solar));
@@ -356,7 +789,8 @@ fn satellite_readout_rows(
     if let Some(satellite) = angle_pair(
         sample.satellite_zenith_angle,
         sample.satellite_azimuth_angle,
-        snapshot.angle_units.as_deref(),
+        snapshot.satellite_zenith_units.as_deref(),
+        snapshot.satellite_azimuth_units.as_deref(),
         display_decimals,
     ) {
         rows.push(("Satellite zenith / azimuth", satellite));
@@ -376,7 +810,7 @@ pub(super) fn draw_satellite_overlay(
     settings: &Settings,
     palette: &Palette,
 ) {
-    let Some(active_index) = satellite_sample_index_at_progress(&track.samples, progress) else {
+    let Some(active_index) = satellite_track_sample_index_at_progress(track, progress) else {
         return;
     };
     let visual_radius =
@@ -394,6 +828,7 @@ pub(super) fn draw_satellite_overlay(
         pitch,
     };
     let sample = &track.samples[active_index];
+    draw_satellite_sun_vector(draw, surface_projection, track, sample, settings, palette);
     let marker =
         orbit_projection.project(sample.subsatellite_longitude, sample.subsatellite_latitude);
     let pixel = surface_projection.project(sample.pixel_longitude, sample.pixel_latitude);
@@ -516,6 +951,7 @@ impl App {
             return;
         };
         self.ensure_satellite_track(source);
+        self.poll_satellite_observation(source);
         self.advance_satellite_playback();
     }
 
@@ -530,6 +966,7 @@ impl App {
             path: source.selection.path.clone(),
             geometry,
             max_samples: self.settings.globe_satellite_max_samples,
+            sampling: self.settings.globe_satellite_sampling,
         };
         let file_path = self.session.file_paths[file].clone();
         let shape = source.shape.clone();
@@ -537,6 +974,7 @@ impl App {
         {
             let state = &mut self.pane.geo.satellite_animation;
             if state.key.as_ref() != Some(&key) {
+                state.reset_inspection();
                 state.key = Some(key.clone());
                 state.progress = 0.0;
                 state.last_tick = None;
@@ -551,12 +989,20 @@ impl App {
                 CachedJobDecision::Start { .. } => {
                     let geometry = key.geometry.clone();
                     let max_samples = key.max_samples;
+                    let sampling = key.sampling;
                     let generation = GenerationToken::capture(&state.generation);
                     state.job.start(key, move |job_cancelled| {
                         let cancelled = || job_cancelled() || generation.is_stale();
                         let file = open_dataset_reader(&file_path)?;
-                        read_satellite_track(&file, &shape, &geometry, max_samples, &cancelled)
-                            .map_err(|error| error.to_string())
+                        h5jive_data::read_satellite_track_with_sampling(
+                            &file,
+                            &shape,
+                            &geometry,
+                            max_samples,
+                            sampling,
+                            &cancelled,
+                        )
+                        .map_err(|error| error.to_string())
                     });
                 }
                 CachedJobDecision::Finished { error: Some(error) } => {
@@ -575,7 +1021,63 @@ impl App {
         }
     }
 
+    fn poll_satellite_observation(&mut self, source: &GeoSource) {
+        let state = &mut self.pane.geo.satellite_animation;
+        let Some(key) = state
+            .inspection_key
+            .clone()
+            .filter(|key| state.key.as_ref() == Some(&key.source))
+        else {
+            return;
+        };
+        let decision = request_cached_job(
+            &mut state.inspection_cache,
+            &mut state.inspection_job,
+            key.clone(),
+            true,
+            "Satellite observation worker stopped unexpectedly",
+        );
+        match decision {
+            CachedJobDecision::Start { .. } => {
+                let file_path = self.session.file_paths[source.selection.file].clone();
+                let shape = source.shape.clone();
+                let generation = GenerationToken::capture(&state.generation);
+                state
+                    .inspection_job
+                    .start(key.clone(), move |job_cancelled| {
+                        let cancelled = || job_cancelled() || generation.is_stale();
+                        let file = open_dataset_reader(&file_path)?;
+                        h5jive_data::read_satellite_observation(
+                            &file,
+                            &shape,
+                            &key.source.geometry,
+                            key.scanline,
+                            key.pixel,
+                            &cancelled,
+                        )
+                        .map_err(|e| e.to_string())
+                    });
+            }
+            CachedJobDecision::Finished { error } => {
+                state.inspection_active = true;
+                if let Some(error) = error {
+                    self.session
+                        .notices
+                        .error(format!("Could not inspect satellite observation: {error}"));
+                }
+            }
+            CachedJobDecision::Cached => {
+                state.inspection_active = true;
+            }
+            _ => {}
+        }
+    }
+
     fn advance_satellite_playback(&mut self) {
+        self.advance_satellite_playback_at(Instant::now());
+    }
+
+    fn advance_satellite_playback_at(&mut self, now: Instant) {
         let duration = self
             .settings
             .globe_satellite_playback_duration
@@ -587,7 +1089,6 @@ impl App {
             state.last_tick = None;
             return;
         }
-        let now = Instant::now();
         let Some(last) = state.last_tick.replace(now) else {
             return;
         };
@@ -595,7 +1096,7 @@ impl App {
         if !delta.is_finite() || delta <= 0.0 {
             return;
         }
-        state.progress += delta / duration;
+        state.progress += delta * self.settings.globe_satellite_playback_speed / duration;
         if state.progress >= 1.0 {
             if loop_playback {
                 state.progress = state.progress.fract();
@@ -624,8 +1125,10 @@ impl App {
         let decimals = self.settings.display_decimals;
         let radius_factor = self.settings.globe_satellite_radius_factor;
         let mut loop_enabled = self.settings.globe_satellite_loop;
+        let playback_speed = self.settings.globe_satellite_playback_speed;
         let mut retry = false;
         let mut loop_edit = None;
+        let mut speed_edit = None;
         {
             let state = &mut self.pane.geo.satellite_animation;
             let Some((badge_min, badge_max)) = satellite_badge_geometry(ui, figure_min, figure_max)
@@ -663,6 +1166,7 @@ impl App {
                 ui.dummy([0.0, 0.0]);
                 if clicked {
                     state.job.reset();
+                    state.select_preview();
                     state.panel_open = true;
                     state.activated = true;
                     state.playing = true;
@@ -689,12 +1193,20 @@ impl App {
                     ""
                 };
 
-            let snapshot = state
-                .track()
-                .and_then(|track| satellite_panel_snapshot(track, state.progress));
+            let snapshot = state.display_track().and_then(|track| {
+                satellite_panel_snapshot(
+                    track,
+                    state.display_progress(),
+                    state.track().unwrap_or(track),
+                    &self.settings,
+                )
+            });
+            if let Some(snapshot) = &snapshot {
+                state.sync_inspection_inputs(snapshot.sample.scanline, snapshot.sample.pixel);
+            }
             let busy = state.job.is_busy();
             let mut blocks = Vec::new();
-            let mut has_controls = false;
+            let mut has_controls = state.track().is_some();
             let mut has_retry = false;
             let mut play_label = "Play##globe_satellite_play";
             if let Some(snapshot) = snapshot.as_ref() {
@@ -714,12 +1226,29 @@ impl App {
                 };
                 blocks.push(SatellitePanelBlock::new(
                     ui,
-                    format!("{} · Sample {}", snapshot.time_label, sample_tag),
+                    format!(
+                        "{} · {}",
+                        snapshot.time_label,
+                        if state.inspection_active {
+                            "Exact observation".to_owned()
+                        } else if matches!(
+                            state.display_track().map(|t| t.sampling),
+                            Some(h5jive_data::SatelliteSampling::ScanSweep { .. })
+                        ) {
+                            format!("Sweep preview {sample_tag}")
+                        } else {
+                            format!("Sample {sample_tag}")
+                        }
+                    ),
                     body_width,
                     SatellitePanelTextColor::Text,
                     false,
                 ));
-                if let Some(coverage) = snapshot.coverage.as_deref() {
+                if let Some(coverage) = snapshot
+                    .coverage
+                    .as_deref()
+                    .filter(|_| state.details_expanded)
+                {
                     blocks.push(SatellitePanelBlock::new(
                         ui,
                         coverage,
@@ -728,21 +1257,28 @@ impl App {
                         true,
                     ));
                 }
+                if state.details_expanded {
+                    blocks.push(SatellitePanelBlock::new(
+                        ui,
+                        format!(
+                            "Slice right-axis: {:.1} deg from north{}",
+                            snapshot.diagram.plane.azimuth.to_degrees(),
+                            if snapshot.diagram.plane.cross_track {
+                                " (cross track)"
+                            } else {
+                                " (geographic)"
+                            }
+                        ),
+                        body_width,
+                        SatellitePanelTextColor::Muted,
+                        true,
+                    ));
+                }
                 let rows = satellite_readout_rows(snapshot, decimals);
-                let row = |label: &str| {
-                    rows.iter()
-                        .find(|(name, _)| *name == label)
-                        .map(|(_, value)| value.as_str())
-                        .unwrap_or("")
-                };
-                blocks.push(SatellitePanelBlock::new(
-                    ui,
-                    format!("Scanline {} · Pixel {}", row("Scanline"), row("Pixel")),
-                    body_width,
-                    SatellitePanelTextColor::Text,
-                    false,
-                ));
                 for (label, value) in &rows {
+                    if !state.details_expanded {
+                        continue;
+                    }
                     if matches!(*label, "Scanline" | "Pixel" | "Time") {
                         continue;
                     }
@@ -771,15 +1307,30 @@ impl App {
                 ));
             } else {
                 has_retry = true;
-                let error = state
-                    .cache
-                    .as_ref()
-                    .and_then(|(_, result)| result.as_ref().err())
-                    .cloned();
+                let error = if state.inspection_active {
+                    state
+                        .inspection_cache
+                        .as_ref()
+                        .and_then(|(_, result)| result.as_ref().err())
+                        .cloned()
+                } else {
+                    state
+                        .cache
+                        .as_ref()
+                        .and_then(|(_, result)| result.as_ref().err())
+                        .cloned()
+                };
                 if let Some(error) = error {
                     blocks.push(SatellitePanelBlock::new(
                         ui,
-                        format!("Satellite animation unavailable: {error}"),
+                        format!(
+                            "{} unavailable: {error}",
+                            if state.inspection_active {
+                                "Exact observation"
+                            } else {
+                                "Satellite animation"
+                            }
+                        ),
                         body_width,
                         SatellitePanelTextColor::Error,
                         false,
@@ -809,10 +1360,51 @@ impl App {
 
             let available_height =
                 (figure_max[1] - figure_min[1] - 2.0 * PLOT_BADGE_INSET).max(0.0);
-            let fixed_without_blocks = 2.0 * pad[1]
+            let scanline_label_width = ui.calc_text_size("Scanline")[0];
+            let pixel_label_width = ui.calc_text_size("Pixel")[0];
+            let inspect_width = ui.calc_text_size("Inspect")[0] + 2. * CONTROL_FRAME_PADDING[0];
+            let min_input_width = ui.calc_text_size("0000")[0] + 2. * CONTROL_FRAME_PADDING[0];
+            let wide = body_width
+                >= scanline_label_width
+                    + pixel_label_width
+                    + inspect_width
+                    + 2. * min_input_width
+                    + 4. * PANEL_GAP;
+            let input_width = if wide {
+                (body_width
+                    - scanline_label_width
+                    - pixel_label_width
+                    - inspect_width
+                    - 4. * PANEL_GAP)
+                    / 2.
+            } else {
+                (body_width - scanline_label_width.max(pixel_label_width) - PANEL_GAP).max(1.)
+            };
+            let exact_rows = if wide { 1.0 } else { 3.0 };
+            let exact_height = exact_rows * (frame_height + SATELLITE_BLOCK_GAP);
+            let play_width = ui.calc_text_size("Pause")[0].max(ui.calc_text_size("Play")[0])
+                + 2. * CONTROL_FRAME_PADDING[0];
+            let restart_width = ui.calc_text_size("Restart")[0] + 2. * CONTROL_FRAME_PADDING[0];
+            let loop_width = frame_height + ui.calc_text_size("Loop")[0] + PANEL_GAP;
+            let speed_preview = format!("Speed {playback_speed}x");
+            let speed_width = ui.calc_text_size("Speed 0.25x")[0]
+                .max(ui.calc_text_size(&speed_preview)[0])
+                + frame_height
+                + 2. * CONTROL_FRAME_PADDING[0];
+            let speed_inline =
+                play_width + restart_width + loop_width + speed_width + 3. * PANEL_GAP
+                    <= body_width;
+            let fixed_without_diagram = exact_height
+                + 2.0 * pad[1]
                 + frame_height
                 + if has_controls {
-                    2.0 * SATELLITE_BLOCK_GAP + 2.0 * frame_height
+                    2.0 * SATELLITE_BLOCK_GAP
+                        + 2.0 * frame_height
+                        + if speed_inline {
+                            0.
+                        } else {
+                            frame_height + SATELLITE_BLOCK_GAP
+                        }
                 } else {
                     0.0
                 }
@@ -820,6 +1412,32 @@ impl App {
                     SATELLITE_BLOCK_GAP + frame_height
                 } else {
                     0.0
+                };
+            let diagram_height = if snapshot.is_some() && body_width >= 190. {
+                let height = self.settings.globe_satellite_diagram_height.min(
+                    (available_height
+                        - fixed_without_diagram
+                        - 2. * line_height
+                        - 3. * SATELLITE_BLOCK_GAP)
+                        .max(0.),
+                );
+                let min_height =
+                    ((2. * line_height + 2. * SATELLITE_BLOCK_GAP + SATELLITE_DIAGRAM_ICON_EXTENT)
+                        / 0.70)
+                        .max(70.);
+                if height >= min_height {
+                    height
+                } else {
+                    0.
+                }
+            } else {
+                0.
+            };
+            let fixed_without_blocks = fixed_without_diagram
+                + if diagram_height > 0. {
+                    diagram_height + SATELLITE_BLOCK_GAP
+                } else {
+                    0.
                 };
             let mut block_layout: Vec<(SatellitePanelBlock, f32)> = blocks
                 .into_iter()
@@ -884,6 +1502,17 @@ impl App {
                 "Close##globe_satellite_close",
                 [close_width, frame_height],
             );
+            if body_width >= 270. {
+                let width = ui.calc_text_size("Details")[0] + 16.;
+                ui.set_cursor_screen_pos([
+                    panel_right - pad[0] - close_width - width - PANEL_GAP,
+                    y,
+                ]);
+                if draw_dialog_button(ui, "Details##satellite_details", [width, frame_height]) {
+                    state.details_expanded = !state.details_expanded;
+                }
+                item_tip(ui,tutorial_tips,"Show or hide exact numeric values","The side diagram projects both vectors into a stable plane; its arc is the projected view angle. The compass and numeric values retain the true source angles. Change the plane and fallback azimuth in Globe settings.");
+            }
             y += frame_height;
 
             let mut play_toggle = false;
@@ -892,11 +1521,15 @@ impl App {
             if has_controls {
                 y += SATELLITE_BLOCK_GAP;
                 ui.set_cursor_screen_pos([panel_left + pad[0], y]);
-                if draw_dialog_button(ui, play_label, [0.0, 0.0]) {
+                if draw_dialog_button(ui, play_label, [play_width, frame_height]) {
                     play_toggle = true;
                 }
                 ui.same_line_with_spacing(0.0, PANEL_GAP);
-                if draw_dialog_button(ui, "Restart##globe_satellite_restart", [0.0, 0.0]) {
+                if draw_dialog_button(
+                    ui,
+                    "Restart##globe_satellite_restart",
+                    [restart_width, frame_height],
+                ) {
                     restart = true;
                 }
                 ui.same_line_with_spacing(0.0, PANEL_GAP);
@@ -909,6 +1542,31 @@ impl App {
                     "Loop satellite playback",
                     "Restart the swath from the beginning when playback reaches the end. When unchecked, playback stops at the end. Saved in settings/user/overrides.dip.",
                 );
+                if speed_inline {
+                    ui.same_line_with_spacing(0., PANEL_GAP);
+                } else {
+                    y += frame_height + SATELLITE_BLOCK_GAP;
+                    ui.set_cursor_screen_pos([panel_left + pad[0], y]);
+                }
+                ui.set_next_item_width(if speed_inline {
+                    speed_width
+                } else {
+                    body_width
+                });
+                if let Some(combo) = ui.begin_combo("##globe_satellite_speed", &speed_preview) {
+                    for speed in [0.05_f32, 0.1, 0.25, 0.5, 1., 2., 4.] {
+                        let label = format!("{speed}x");
+                        if ui
+                            .selectable_config(label)
+                            .selected(playback_speed == speed)
+                            .build()
+                        {
+                            speed_edit = Some(speed);
+                        }
+                    }
+                    combo.end();
+                }
+                item_tip(ui, tutorial_tips, "Animation speed", "0.5x is half speed; 0.25x is quarter speed. Changing speed preserves position and paused state. Saved in settings/user/overrides.dip.");
                 y += frame_height + SATELLITE_BLOCK_GAP;
                 ui.set_cursor_screen_pos([panel_left + pad[0], y]);
                 ui.set_next_item_width(body_width);
@@ -922,10 +1580,106 @@ impl App {
                 item_tip(
                     ui,
                     tutorial_tips,
-                    "Scrub through the stored swath",
-                    "Dragging pauses playback so you can inspect one stored scanline and pixel.",
+                    "Scrub through the sampled animation preview",
+                    "The slider visits retained preview samples. Use the exact scanline/pixel controls to access any observation.",
                 );
                 y += frame_height;
+            }
+            y += SATELLITE_BLOCK_GAP;
+            ui.set_cursor_screen_pos([panel_left + pad[0], y]);
+            let label_offset = (frame_height - line_height) * 0.5;
+            let label_width = if wide {
+                scanline_label_width
+            } else {
+                scanline_label_width.max(pixel_label_width)
+            };
+            draw.add_text(
+                [panel_left + pad[0], y + label_offset],
+                palette.text,
+                "Scanline",
+            );
+            let scanline_x = panel_left + pad[0] + label_width + PANEL_GAP;
+            ui.set_cursor_screen_pos([scanline_x, y]);
+            ui.set_next_item_width(input_width);
+            let scanline_changed = ui
+                .input_text("##satellite_exact_scanline", &mut state.scanline_input)
+                .hint("Scanline")
+                .build();
+            let editing_scanline = ui.is_item_active();
+            item_tip(
+                ui,
+                tutorial_tips,
+                "Source scanline index (zero-based)",
+                "Shows the current observation. Editing pauses playback; press Inspect to read any source scanline/pixel.",
+            );
+            let pixel_label_x = if wide {
+                scanline_x + input_width + PANEL_GAP
+            } else {
+                y += frame_height + SATELLITE_BLOCK_GAP;
+                panel_left + pad[0]
+            };
+            draw.add_text([pixel_label_x, y + label_offset], palette.text, "Pixel");
+            let pixel_x =
+                pixel_label_x + if wide { pixel_label_width } else { label_width } + PANEL_GAP;
+            ui.set_cursor_screen_pos([pixel_x, y]);
+            ui.set_next_item_width(input_width);
+            let pixel_changed = ui
+                .input_text("##satellite_exact_pixel", &mut state.pixel_input)
+                .hint("Pixel")
+                .build();
+            if scanline_changed || pixel_changed || editing_scanline || ui.is_item_active() {
+                state.inspection_inputs_dirty = true;
+                state.playing = false;
+                state.last_tick = None;
+            }
+            let exact = satellite_inspection_indices(
+                &state.scanline_input,
+                &state.pixel_input,
+                &source.shape,
+            );
+            item_tip(
+                ui,
+                tutorial_tips,
+                exact
+                    .as_ref()
+                    .err()
+                    .map(String::as_str)
+                    .unwrap_or("Source pixel index (zero-based)"),
+                "Inspect the requested source observation without subsampling.",
+            );
+            if wide {
+                ui.set_cursor_screen_pos([pixel_x + input_width + PANEL_GAP, y]);
+            } else {
+                y += frame_height + SATELLITE_BLOCK_GAP;
+                ui.set_cursor_screen_pos([panel_left + pad[0], y]);
+            }
+            let clicked = {
+                let _disabled = ui.begin_disabled_with_cond(exact.is_err());
+                draw_dialog_button(
+                    ui,
+                    "Inspect##satellite_exact_inspect",
+                    [if wide { inspect_width } else { body_width }, frame_height],
+                )
+            };
+            if clicked {
+                if let Ok((scanline, pixel)) = exact {
+                    request_satellite_inspection(state, scanline, pixel);
+                }
+            }
+            y += frame_height;
+            if diagram_height > 0. {
+                y += SATELLITE_BLOCK_GAP;
+                if let Some(snapshot) = &snapshot {
+                    draw_satellite_geometry_diagram(
+                        &draw,
+                        snapshot,
+                        [panel_left + pad[0], y],
+                        [body_width, diagram_height],
+                        line_height,
+                        &palette,
+                    );
+                }
+                y += diagram_height;
             }
             for (block, height) in &block_layout {
                 y += SATELLITE_BLOCK_GAP;
@@ -948,11 +1702,13 @@ impl App {
             ui.dummy([0.0, 0.0]);
 
             if let Some(progress) = progress_edit {
+                state.select_preview();
                 state.progress = progress.clamp(0.0, 1.0);
                 state.playing = false;
                 state.last_tick = None;
             }
             if play_toggle {
+                state.select_preview();
                 if !state.playing && state.progress >= 1.0 {
                     state.progress = 0.0;
                 }
@@ -960,6 +1716,7 @@ impl App {
                 state.last_tick = state.playing.then(Instant::now);
             }
             if restart {
+                state.select_preview();
                 state.progress = 0.0;
                 state.playing = true;
                 state.last_tick = Some(Instant::now());
@@ -970,9 +1727,25 @@ impl App {
         }
         if retry {
             let state = &mut self.pane.geo.satellite_animation;
-            state.job.reset();
-            state.cache = None;
-            self.ensure_satellite_track(source);
+            if state.inspection_active && state.inspection_key.is_some() {
+                state.inspection_job.reset();
+                state.inspection_cache = None;
+                state.inspection_active = false;
+            } else {
+                state.job.reset();
+                state.cache = None;
+                self.ensure_satellite_track(source);
+            }
+        }
+        if let Some(speed) = speed_edit {
+            if let Err(error) = self.settings.set_globe_satellite_speed(speed) {
+                self.settings.globe_satellite_playback_speed = speed;
+                self.session
+                    .notices
+                    .error(format!("Could not save satellite playback speed: {error}"));
+            }
+            let state = &mut self.pane.geo.satellite_animation;
+            state.last_tick = state.playing.then(Instant::now);
         }
         if let Some(enabled) = loop_edit {
             if let Err(error) = self.settings.set_globe_satellite_loop(enabled) {
@@ -992,6 +1765,11 @@ mod tests {
 
     fn track() -> SatelliteTrack {
         SatelliteTrack {
+            sampling: h5jive_data::SatelliteSampling::UniformTime,
+            solar_zenith_units: Some("degree".into()),
+            solar_azimuth_units: Some("degree".into()),
+            satellite_zenith_units: Some("degree".into()),
+            satellite_azimuth_units: Some("degree".into()),
             samples: vec![SatelliteSample {
                 scanline: 312,
                 pixel: 30,
@@ -1043,7 +1821,7 @@ mod tests {
                 file: 0,
                 path: "/radiance".into(),
             },
-            shape: vec![2, 2],
+            shape: vec![400, 64],
             geolocation: Geolocation {
                 latitude: "lat".into(),
                 longitude: "lon".into(),
@@ -1082,6 +1860,55 @@ mod tests {
     }
 
     #[test]
+    fn satellite_exact_selection_validates_indices_pauses_and_rejects_stale_sources() {
+        assert_eq!(
+            satellite_inspection_indices(" 11 ", "7", &[12, 8]).unwrap(),
+            (11, 7)
+        );
+        for (row, column) in [("12", "0"), ("0", "8"), ("-1", "0"), ("x", "0"), ("", "")] {
+            assert!(satellite_inspection_indices(row, column, &[12, 8]).is_err());
+        }
+        assert!(satellite_inspection_indices("0", "0", &[0, 8]).is_err());
+        let source = test_source();
+        let key = SatelliteAnimationKey {
+            file: 0,
+            revision: 0,
+            path: source.selection.path.clone(),
+            geometry: source.geolocation.satellite.unwrap(),
+            max_samples: 100,
+            sampling: h5jive_data::SatelliteSampling::UniformTime,
+        };
+        let mut state = SatelliteAnimationState::default();
+        state.key = Some(key.clone());
+        state.cache = Some((key.clone(), Ok(track())));
+        state.playing = true;
+        state.progress = 0.75;
+        state.last_tick = Some(Instant::now());
+        request_satellite_inspection(&mut state, 11, 7);
+        assert!(!state.playing);
+        assert!(state.last_tick.is_none());
+        let inspection = state.inspection_key.clone().unwrap();
+        assert_eq!((inspection.scanline, inspection.pixel), (11, 7));
+        let mut exact = track();
+        exact.samples[0].scanline = 11;
+        exact.samples[0].pixel = 7;
+        state.inspection_cache = Some((inspection, Ok(exact)));
+        state.inspection_active = true;
+        assert_eq!(state.display_track().unwrap().samples[0].scanline, 11);
+        assert_eq!(state.display_progress(), 0.0);
+        state.inspection_active = false;
+        assert_eq!(state.display_track().unwrap().samples[0].scanline, 312);
+        assert_eq!(state.display_progress(), 0.75);
+        state.inspection_active = true;
+        state.key.as_mut().unwrap().revision += 1;
+        assert!(state.display_track().is_none());
+        state.reset_track();
+        assert!(state.inspection_cache.is_none());
+        assert!(state.inspection_key.is_none());
+        assert!(!state.inspection_active);
+    }
+
+    #[test]
     fn globe_interaction_does_not_close_the_paused_satellite_panel() {
         let mut app = test_app();
         let source = test_source();
@@ -1092,6 +1919,7 @@ mod tests {
             path: source.selection.path.clone(),
             geometry,
             max_samples: 100,
+            sampling: h5jive_data::SatelliteSampling::UniformTime,
         };
         {
             let state = &mut app.pane.geo.satellite_animation;
@@ -1166,6 +1994,7 @@ mod tests {
             path: source.selection.path.clone(),
             geometry,
             max_samples: 100,
+            sampling: h5jive_data::SatelliteSampling::UniformTime,
         };
         let state = &mut app.pane.geo.satellite_animation;
         state.key = Some(key.clone());
@@ -1175,6 +2004,7 @@ mod tests {
 
     fn finish_satellite_playback(app: &mut App) {
         app.settings.globe_satellite_playback_duration = Duration::from_secs(1);
+        app.settings.globe_satellite_playback_speed = 1.;
         {
             let state = &mut app.pane.geo.satellite_animation;
             state.panel_open = true;
@@ -1184,6 +2014,47 @@ mod tests {
             state.last_tick = Some(Instant::now() - Duration::from_millis(2250));
         }
         app.advance_satellite_playback();
+    }
+
+    #[test]
+    fn satellite_playback_speed_scales_time_and_preserves_selection_and_pause() {
+        let source = test_source();
+        let mut app = cached_app(&source);
+        app.settings.globe_satellite_playback_duration = Duration::from_secs(20);
+        app.settings.globe_satellite_loop = false;
+        let now = Instant::now();
+        let key = app.pane.geo.satellite_animation.key.clone();
+        let samples = app
+            .pane
+            .geo
+            .satellite_animation
+            .track()
+            .unwrap()
+            .samples
+            .clone();
+        for speed in [0.05, 0.1, 0.25, 0.5, 1., 2., 4.] {
+            app.settings.globe_satellite_playback_speed = speed;
+            let state = &mut app.pane.geo.satellite_animation;
+            state.panel_open = true;
+            state.playing = true;
+            state.progress = 0.1;
+            state.last_tick = Some(now);
+            app.advance_satellite_playback_at(now + Duration::from_secs(2));
+            let state = &app.pane.geo.satellite_animation;
+            assert!((state.progress - (0.1 + 0.1 * speed)).abs() < 1e-6);
+            assert_eq!(state.key, key);
+            assert_eq!(state.track().unwrap().samples, samples);
+        }
+        // A rate change applies to the next interval, preserving current progress.
+        app.settings.globe_satellite_playback_speed = 0.25;
+        app.advance_satellite_playback_at(now + Duration::from_secs(4));
+        let state = &mut app.pane.geo.satellite_animation;
+        assert!((state.progress - 0.525).abs() < 1e-6);
+        state.playing = false;
+        app.settings.globe_satellite_playback_speed = 0.1;
+        app.advance_satellite_playback_at(now + Duration::from_secs(10));
+        assert!((app.pane.geo.satellite_animation.progress - 0.525).abs() < 1e-6);
+        assert!(!app.pane.geo.satellite_animation.playing);
     }
 
     #[test]
@@ -1335,6 +2206,186 @@ mod tests {
     }
 
     #[test]
+    fn satellite_inputs_follow_observations_and_preserve_inspection_drafts() {
+        let source = test_source();
+        let mut app = cached_app(&source);
+        app.pane.geo.satellite_animation.panel_open = true;
+        app.pane.geo.satellite_animation.playing = true;
+        let mut context = test_context([800., 600.]);
+        let render = |context: &mut Context, app: &mut App| {
+            {
+                let ui = context.frame();
+                let _style = apply_gui_style(&ui, &app.settings);
+                ui.window("Satellite indices")
+                    .position([0., 0.], Condition::Always)
+                    .size([800., 600.], Condition::Always)
+                    .flags(WindowFlags::NO_TITLE_BAR)
+                    .build(|| {
+                        app.draw_satellite_animation_bubble(
+                            &ui,
+                            &source,
+                            [0., 0.],
+                            [800., 600.],
+                            false,
+                        )
+                    });
+            }
+            context.end_frame();
+        };
+        render(&mut context, &mut app);
+        let state = &mut app.pane.geo.satellite_animation;
+        assert_eq!((&*state.scanline_input, &*state.pixel_input), ("312", "30"));
+        let track = state.cache.as_mut().unwrap().1.as_mut().unwrap();
+        let mut next = track.samples[0].clone();
+        next.scanline = 313;
+        next.pixel = 31;
+        next.time_seconds += 1.;
+        track.samples.push(next);
+        track.valid_sample_count = 2;
+        state.progress = 1.;
+        render(&mut context, &mut app);
+        let state = &mut app.pane.geo.satellite_animation;
+        assert_eq!((&*state.scanline_input, &*state.pixel_input), ("313", "31"));
+        // A partially typed index must survive future frames, including invalid text.
+        state.inspection_inputs_dirty = true;
+        state.scanline_input = "7".into();
+        state.pixel_input.clear();
+        render(&mut context, &mut app);
+        let state = &mut app.pane.geo.satellite_animation;
+        assert_eq!((&*state.scanline_input, &*state.pixel_input), ("7", ""));
+        request_satellite_inspection(state, 7, 5);
+        assert!(!state.playing);
+        render(&mut context, &mut app);
+        let state = &mut app.pane.geo.satellite_animation;
+        assert_eq!((&*state.scanline_input, &*state.pixel_input), ("7", "5"));
+        // Returning to the preview restores live observation indices.
+        state.select_preview();
+        render(&mut context, &mut app);
+        let state = &mut app.pane.geo.satellite_animation;
+        assert_eq!((&*state.scanline_input, &*state.pixel_input), ("313", "31"));
+        state.inspection_inputs_dirty = true;
+        state.reset_track();
+        assert!(!state.inspection_inputs_dirty);
+    }
+
+    #[test]
+    fn satellite_geometry_panel_renders_with_native_graphics() {
+        let source = test_source();
+        let mut app = cached_app(&source);
+        app.pane.geo.satellite_animation.panel_open = true;
+        app.pane.geo.satellite_animation.activated = true;
+        let settings = Settings::for_screenshot("").unwrap();
+        let image =
+            crate::app::figure_consumer::render_annotation_test(&settings, 800, 600, |ui| {
+                {
+                    let draw = ui.get_window_draw_list();
+                    let palette = &settings.palette;
+                    draw.add_circle([565., 265.], 190., palette.border).build();
+                    draw_satellite_overlay(
+                        &draw,
+                        [565., 265.],
+                        190.,
+                        0.,
+                        0.,
+                        &track(),
+                        0.,
+                        &settings,
+                        &palette,
+                    );
+                }
+                app.draw_satellite_animation_bubble(ui, &source, [0., 0.], [800., 600.], false);
+            });
+        let image = match image {
+            Ok(image) => image,
+            Err(error) if error.starts_with("No offscreen graphics adapter is available: ") => {
+                assert!(
+                    std::env::var_os("H5JIVE_REQUIRE_FIGURE_GPU").is_none(),
+                    "{error}"
+                );
+                eprintln!("Skipping graphics comparison: {error}");
+                return;
+            }
+            Err(error) => panic!("{error}"),
+        };
+        let panel = app.pane.geo.satellite_animation.panel_rect.unwrap();
+        assert!(panel[1] >= PLOT_BADGE_INSET);
+        assert!(
+            panel[3] - panel[1] > 250.,
+            "diagram and exact controls must be visible"
+        );
+        let colors: std::collections::HashSet<_> = image.pixels().map(|pixel| pixel.0).collect();
+        assert!(colors.len() > 30, "text and geometry must render");
+        if let Some(path) = std::env::var_os("H5JIVE_SATELLITE_TEST_IMAGE") {
+            // Synthetic values and neutral dataset paths only; no source paths are rendered.
+            image.save(path).unwrap();
+        }
+    }
+
+    #[test]
+    fn satellite_slice_caption_remains_clear_during_geometry_animation() {
+        let settings = Settings::for_screenshot("").unwrap();
+        let mut track = track();
+        for view_zenith in [0., 80.] {
+            track.samples[0].satellite_zenith_angle = Some(view_zenith);
+            let mut reference_caption = None;
+            for solar_zenith in [0., 90., 180.] {
+                track.samples[0].solar_zenith_angle = Some(solar_zenith);
+                let snapshot = satellite_panel_snapshot(&track, 0., &track, &settings).unwrap();
+                let mut caption_y = 0;
+                let mut caption_height = 0;
+                let result = crate::app::figure_consumer::render_annotation_test(
+                    &settings,
+                    360,
+                    200,
+                    |ui| {
+                        let line_height = ui.text_line_height();
+                        caption_y = (20. + line_height + SATELLITE_BLOCK_GAP) as u32;
+                        caption_height = line_height.ceil() as u32;
+                        let draw = ui.get_window_draw_list();
+                        draw_satellite_geometry_diagram(
+                            &draw,
+                            &snapshot,
+                            [20., 20.],
+                            [320., 150.],
+                            line_height,
+                            &settings.palette,
+                        );
+                    },
+                );
+                let image = match result {
+                    Ok(image) => image,
+                    Err(error)
+                        if error.starts_with("No offscreen graphics adapter is available: ") =>
+                    {
+                        assert!(
+                            std::env::var_os("H5JIVE_REQUIRE_FIGURE_GPU").is_none(),
+                            "{error}"
+                        );
+                        eprintln!("Skipping graphics comparison: {error}");
+                        return;
+                    }
+                    Err(error) => panic!("{error}"),
+                };
+                // The true VZA label is constant while the Sun moves from zenith
+                // through the horizon to night. Its pixels must remain identical.
+                let caption = image::imageops::crop_imm(&image, 20, caption_y, 200, caption_height)
+                    .to_image();
+                if let Some(reference) = &reference_caption {
+                    assert!(
+                        caption == *reference,
+                        "Sun geometry covered the VZA caption at SZA {solar_zenith}"
+                    );
+                } else {
+                    let colors: std::collections::HashSet<_> =
+                        caption.pixels().map(|pixel| pixel.0).collect();
+                    assert!(colors.len() > 1, "VZA caption must remain visible");
+                    reference_caption = Some(caption);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn satellite_pointer_capture_stays_on_badge_and_panel() {
         let state = SatelliteAnimationState {
             badge_rect: Some([10.0, 20.0, 110.0, 50.0]),
@@ -1357,7 +2408,9 @@ mod tests {
     #[test]
     fn satellite_readout_uses_real_values_and_declared_units() {
         let track = track();
-        let snapshot = satellite_panel_snapshot(&track, 0.0).unwrap();
+        let snapshot =
+            satellite_panel_snapshot(&track, 0.0, &track, &Settings::for_screenshot("").unwrap())
+                .unwrap();
         let rows = satellite_readout_rows(&snapshot, 2);
         let row = |label: &str| {
             rows.iter()
@@ -1377,6 +2430,20 @@ mod tests {
             row("Satellite zenith / azimuth"),
             "34.5 degree / 202.25 degree"
         );
+        let mut mixed = track;
+        mixed.solar_azimuth_units = Some("rad".into());
+        mixed.samples[0].solar_azimuth_angle = Some(1.0);
+        let mixed =
+            satellite_panel_snapshot(&mixed, 0.0, &mixed, &Settings::for_screenshot("").unwrap())
+                .unwrap();
+        let rows = satellite_readout_rows(&mixed, 2);
+        assert_eq!(
+            rows.iter()
+                .find(|(name, _)| *name == "Solar zenith / azimuth")
+                .unwrap()
+                .1,
+            "68.25 degree / 1 rad"
+        );
     }
 
     #[test]
@@ -1384,7 +2451,9 @@ mod tests {
         let mut track = track();
         track.altitude_units = Some("1".into());
         track.angle_units = Some("1".into());
-        let snapshot = satellite_panel_snapshot(&track, 0.0).unwrap();
+        let snapshot =
+            satellite_panel_snapshot(&track, 0.0, &track, &Settings::for_screenshot("").unwrap())
+                .unwrap();
         let rows = satellite_readout_rows(&snapshot, 2);
         let altitude = rows
             .iter()

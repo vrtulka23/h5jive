@@ -848,25 +848,110 @@ unity (`1`) units are omitted. Altitude and angles are not converted, while
 elapsed-time unit conversion affects only playback timing and displayed UTC
 timestamps.
 
-Playback maps normalized progress linearly onto the real elapsed-time range and
-selects the nearest stored sample; it never interpolates a sample between
-stored scanlines or pixels. If the valid sample count exceeds
-`viewer.views.globe.satellite_max_samples`, deterministic uniform reservoir
-sampling retains samples across the whole valid track and the control bubble
-marks the playback as subsampled. Playback runs through the swath once and
-stops at the end by default. The control bubble provides play/pause, restart,
-scrubbing, and a `Loop` checkbox; enabling it restarts from the beginning at
-the end and persists `viewer.views.globe.satellite_loop` (default `false`).
-The globe remains navigable while playback runs or is paused; interacting with
-the globe does not dismiss the control bubble. The collapsed bottom-left badge
-is labelled **Satellite swath** and expands on click into a compact,
-semi-transparent bubble anchored to the figure's lower-left corner. Its content
-is measured against the figure bounds, and optional coverage/orbit notes and
-trailing readout rows are trimmed on very small figures so the bubble does not
-extend outside the plot; pointer input on the badge or bubble is reserved for
-its controls rather than globe rotation.
-Changing, reloading, or clearing the dataset invalidates the track and cancels
-any in-flight load.
+The default `viewer.views.globe.satellite_sampling = "scan_sweep"` selects
+repeated left-to-right paths in increasing source pixel-index order. Each sweep
+spans nearby scanlines, distributing its steps across the band instead of
+requiring every point to have the same timestamp. Defaults are
+`satellite_sweep_steps = 32` and `satellite_sweep_scanlines = 32`. The reader
+partitions the full row extent into sweep bands and each band into disjoint
+cross-track bins; each bin retains the valid source observation nearest its
+intended row, then pixel. Selection is deterministic. The sample budget
+`satellite_max_samples` (default 20,000) reduces steps for narrow arrays and
+increases band width when needed to span the full swath. Empty bins are omitted;
+missing observations are never reconstructed. The slider follows these samples
+at an even display cadence, including pixels sharing a timestamp. This is a
+presentation sweep, not a reconstruction of instrument timing; left-to-right
+refers to source column order, which can appear reversed after globe rotation.
+
+The selectable alternative `satellite_sampling = "uniform_time"` preserves
+uniform deterministic reservoir sampling across valid observations when the
+budget is exceeded, sorts by stored elapsed time, and maps progress onto that
+real time range to choose the nearest stored sample. Neither mode interpolates
+observations. The sample/time labels identify the retained observation.
+Playback stops at the end by default; play/pause, restart, the sampled progress
+slider, persisted `satellite_loop` checkbox, and **Speed** menu control the
+preview. `satellite_playback_duration` defaults to 20 s at 1x for either mode;
+actual wall-clock duration is the base duration divided by the unitless
+`satellite_playback_speed` multiplier (default 1.0, allowed 0.05 to 4.0).
+The menu offers 0.05x, 0.1x, 0.25x, 0.5x, 1x, 2x, and 4x; 0.25x plays four
+times more slowly. Custom in-range DIP values are also displayed correctly.
+Speed edits preserve progress, paused/exact-inspection state, retained samples,
+and source timestamps; only future animation pacing changes. Choices persist in
+`settings/user/overrides.dip`, and save failures use shared error notices while
+retaining the selected speed for the current session. The compact menu shares
+the playback row when it fits and wraps on narrow figures. Speed has no effect
+on source values, statistics, geometry or figure exports.
+
+The labelled **Scanline** and **Pixel** inputs display the current observation's
+zero-based indices and replace a separate index readout. They share one compact
+row with **Inspect** when space permits, stacking on narrow figures. Editing
+pauses playback and preserves the draft until inspection or a return to the
+preview. **Inspect** reads any in-range source observation through a bounded,
+cancellable background job, independently of the preview sample budget.
+Play, Restart, or moving the preview slider resumes the sampled track. Invalid
+indices or missing required geometry produce an explicit error and never select
+a neighbouring pixel. Source changes, reloads, and clears invalidate both jobs
+and cached selections.
+
+The collapsed bottom-left **Satellite swath** badge opens a semi-transparent
+bubble with a schematic cross-track diagram, azimuth compass, exact-index
+controls, and a **Details** toggle for source numeric readouts. Optional notes,
+readout rows, and diagram height are reduced on small figures so the bubble
+stays inside the plot. The globe remains navigable during playback and inspection;
+pointer input on the bubble is reserved for its controls.
+
+When stored solar zenith and azimuth have recognized degree or radian units,
+`satellite_sun_enabled = true` draws a ground-to-Sun vector at the selected pixel.
+The local north/east/up basis uses geodetic latitude/longitude on the spherical
+globe. Azimuth is clockwise from geographic north, matching the configured
+GOME-2/TROPOMI geometry convention; arbitrary other conventions are not inferred.
+The vector is dashed and labelled when the Sun is below the local horizon.
+`satellite_sun_vector_length = 70 px` and `satellite_sun_symbol_radius = 7 px`
+are illustrative screen sizes, not a Sun distance. Unknown units or missing
+angles suppress the affected annotation; no ephemeris is calculated.
+
+The side diagram defaults to a stable **cross-track projection**
+(`satellite_diagram_plane = "cross_track"`). Its horizontal axis points to the
+right of increasing-time satellite ground-track motion, independent of the
+selected pixel's viewing azimuth. The reference motion is the Cartesian chord
+between the nearest distinct earlier/later stored sub-satellite positions,
+projected into the selected pixel's local north/east tangent plane. At a track
+endpoint it uses that endpoint and the nearest distinct neighbour. Cartesian
+positions handle longitude wrapping without subtracting longitudes. Equal-time
+or stationary positions cannot establish a direction. Exact inspection uses the
+sampled preview as motion context, so selecting an unsampled point does not
+reset the slice to a different orientation.
+
+The selectable `satellite_diagram_plane = "geographic"` instead uses a fixed
+clockwise-from-north horizontal azimuth. `satellite_diagram_azimuth = 90 deg`
+makes east point right by default; it also supplies the explicit fallback when
+cross-track motion is unavailable. The heading identifies whether the active
+plane is cross-track or geographic, and **Details** reports its right-axis
+azimuth. This is a local schematic reference inferred from stored positions,
+not reconstruction of an instrument's calibrated scanner plane or footprint.
+A sparse preview can reduce the accuracy of the inferred reference motion.
+
+Both Sun and satellite vectors are projected into this same plane. For plane
+azimuth `A`, zenith `Z`, and source azimuth `a`, the displayed components are
+`(sin(Z) cos(a-A), cos(Z))`; the omitted component is `sin(Z) sin(a-A)`. Thus the
+satellite can move continuously through nadir and appear on either side while
+a 180-degree reversal of viewing azimuth no longer reverses the Sun's drawing
+axis. No temporal smoothing or changes to source angles are introduced. The
+small arc measures the signed projected view angle, which need not equal true
+VZA. Numeric VZA is explicitly labelled **3D** in a caption row above the
+slice axes; vector lengths reserve the symbol extents and the axes are clipped
+below that row so moving Sun/satellite icons cannot cover the label. SZA retains the true source
+zenith, and the compass marks true solar/viewing azimuths with Sun and satellite
+icons. The source azimuth difference dAz is a signed geometric difference, not
+a radiative-transfer relative azimuth or scattering angle. The true 3D Sun/view
+angle remains `acos(cos(SZA) cos(VZA) + sin(SZA) sin(VZA) cos(dAz))`, with roundoff
+clamped before `acos`; it is not the angle between projected arrows. Scanner
+angle is a source readout without an invented nadir reference. All these
+presentation choices leave source values, statistics, and exports unchanged.
+The diagram defaults to `satellite_diagram_height = 150 px`; all sizes and
+sampling choices above are runtime DIP settings under `viewer.views.globe`.
+The convention reference is recorded in
+[the scoped solar geometry reference](../../conformance/scientific/reference-validation/source/solar-geometry.md).
 
 The satellite icon and local orbit trail use an illustrative spherical radius
 of `globe_radius * viewer.views.globe.satellite_radius_factor` (default `1.14`,

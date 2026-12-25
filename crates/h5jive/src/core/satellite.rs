@@ -39,6 +39,256 @@ pub(crate) fn satellite_sample_index_at_progress(
     })
 }
 
+/// Sweep previews visit source observations at a uniform display cadence;
+/// elapsed-time playback retains its original nearest-time selection.
+pub(crate) fn satellite_track_sample_index_at_progress(
+    track: &SatelliteTrack,
+    progress: f32,
+) -> Option<usize> {
+    match track.sampling {
+        h5jive_data::SatelliteSampling::UniformTime => {
+            satellite_sample_index_at_progress(&track.samples, progress)
+        }
+        h5jive_data::SatelliteSampling::ScanSweep { .. } => {
+            let last = track.samples.len().checked_sub(1)?;
+            let progress = if progress.is_finite() {
+                progress.clamp(0., 1.)
+            } else {
+                0.
+            };
+            Some(((f64::from(progress) * last as f64).round() as usize).min(last))
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct SatelliteSunDirection {
+    /// Globe axes: x east at zero longitude, y north, z at zero longitude.
+    pub(crate) vector: [f64; 3],
+    pub(crate) above_horizon: bool,
+}
+
+/// Ground-to-Sun direction from local zenith and clockwise-from-north azimuth.
+/// No ephemeris or missing-angle inference is performed.
+pub(crate) fn satellite_sun_direction(
+    track: &SatelliteTrack,
+    sample: &SatelliteSample,
+) -> Option<SatelliteSunDirection> {
+    let radians = |value: f32, units: Option<&str>| -> Option<f64> {
+        if !value.is_finite() {
+            return None;
+        }
+        match units?.trim().to_ascii_lowercase().as_str() {
+            "degree" | "degrees" | "deg" => Some(f64::from(value).to_radians()),
+            "radian" | "radians" | "rad" => Some(f64::from(value)),
+            _ => None,
+        }
+    };
+    let zenith = radians(
+        sample.solar_zenith_angle?,
+        track.solar_zenith_units.as_deref(),
+    )?;
+    let azimuth = radians(
+        sample.solar_azimuth_angle?,
+        track.solar_azimuth_units.as_deref(),
+    )?;
+    if !(0.0..=std::f64::consts::PI).contains(&zenith) {
+        return None;
+    }
+    let (sl, cl) = f64::from(sample.pixel_longitude).to_radians().sin_cos();
+    let (sp, cp) = f64::from(sample.pixel_latitude).to_radians().sin_cos();
+    let up = [cp * sl, sp, cp * cl];
+    let north = [-sp * sl, cp, -sp * cl];
+    let east = [cl, 0., -sl];
+    let (sz, cz) = zenith.sin_cos();
+    let (sa, ca) = azimuth.sin_cos();
+    Some(SatelliteSunDirection {
+        vector: std::array::from_fn(|i| cz * up[i] + sz * (ca * north[i] + sa * east[i])),
+        above_horizon: zenith <= std::f64::consts::FRAC_PI_2,
+    })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SatelliteDiagramPlane {
+    CrossTrack,
+    Geographic,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct SatelliteDiagramReference {
+    /// Clockwise-from-north azimuth of the diagram's positive horizontal axis.
+    pub(crate) azimuth: f64,
+    pub(crate) cross_track: bool,
+}
+
+/// Orient the slice to the right of forward ground-track motion, independent
+/// of the pixel's viewing azimuth. Equal-time pixels cannot define motion.
+/// Exact inspection can use the preview track as context for the same frame.
+pub(crate) fn satellite_diagram_reference(
+    context: &SatelliteTrack,
+    sample: &SatelliteSample,
+    plane: SatelliteDiagramPlane,
+    geographic_azimuth: f64,
+) -> SatelliteDiagramReference {
+    let fallback = SatelliteDiagramReference {
+        azimuth: if geographic_azimuth.is_finite() {
+            geographic_azimuth.rem_euclid(std::f64::consts::TAU)
+        } else {
+            std::f64::consts::FRAC_PI_2
+        },
+        cross_track: false,
+    };
+    if plane == SatelliteDiagramPlane::Geographic {
+        return fallback;
+    }
+    let position = |point: &SatelliteSample| -> Option<[f64; 3]> {
+        let lat = f64::from(point.subsatellite_latitude);
+        let lon = f64::from(point.subsatellite_longitude);
+        if !(-90.0..=90.0).contains(&lat) || !lon.is_finite() {
+            return None;
+        }
+        let (sl, cl) = lon.to_radians().sin_cos();
+        let (sp, cp) = lat.to_radians().sin_cos();
+        Some([cp * sl, sp, cp * cl])
+    };
+    let Some(current) = position(sample) else {
+        return fallback;
+    };
+    let mut before: Option<(f64, &SatelliteSample)> = None;
+    let mut after: Option<(f64, &SatelliteSample)> = None;
+    for candidate in &context.samples {
+        let delta = candidate.time_seconds - sample.time_seconds;
+        if !delta.is_finite() || delta == 0. {
+            continue;
+        }
+        let slot = if delta < 0. { &mut before } else { &mut after };
+        if slot.as_ref().is_some_and(|(gap, _)| *gap <= delta.abs()) {
+            continue;
+        }
+        if !(-90.0..=90.0).contains(&candidate.subsatellite_latitude)
+            || !candidate.subsatellite_longitude.is_finite()
+            || (candidate.subsatellite_latitude == sample.subsatellite_latitude
+                && candidate.subsatellite_longitude == sample.subsatellite_longitude)
+        {
+            continue;
+        }
+        *slot = Some((delta.abs(), candidate));
+    }
+    let (start, end) = match (before, after) {
+        (Some((_, start)), Some((_, end))) => (position(start), position(end)),
+        (Some((_, start)), None) => (position(start), Some(current)),
+        (None, Some((_, end))) => (Some(current), position(end)),
+        (None, None) => return fallback,
+    };
+    let (Some(start), Some(end)) = (start, end) else {
+        return fallback;
+    };
+    let (sl, cl) = f64::from(sample.pixel_longitude).to_radians().sin_cos();
+    let (sp, cp) = f64::from(sample.pixel_latitude).to_radians().sin_cos();
+    let north = [-sp * sl, cp, -sp * cl];
+    let east = [cl, 0., -sl];
+    let along: [f64; 3] = std::array::from_fn(|i| end[i] - start[i]);
+    let dot = |axis: [f64; 3]| (0..3).map(|i| along[i] * axis[i]).sum::<f64>();
+    let (northward, eastward) = (dot(north), dot(east));
+    if !northward.is_finite()
+        || !eastward.is_finite()
+        || northward.hypot(eastward) <= 32. * f64::EPSILON
+    {
+        return fallback;
+    }
+    SatelliteDiagramReference {
+        azimuth: northward.atan2(-eastward).rem_euclid(std::f64::consts::TAU),
+        cross_track: true,
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct SatelliteDiagramAngles {
+    pub(crate) solar_zenith: Option<f64>,
+    pub(crate) solar_azimuth: Option<f64>,
+    pub(crate) view_zenith: Option<f64>,
+    pub(crate) view_azimuth: Option<f64>,
+    pub(crate) relative_azimuth: Option<f64>,
+    pub(crate) plane: SatelliteDiagramReference,
+    pub(crate) view_in_plane: Option<[f64; 2]>,
+    pub(crate) sun_in_plane: Option<[f64; 2]>,
+    pub(crate) sun_out_of_plane: Option<f64>,
+    pub(crate) sun_view_angle: Option<f64>,
+}
+
+pub(crate) fn satellite_diagram_angles(
+    track: &SatelliteTrack,
+    sample: &SatelliteSample,
+    plane: SatelliteDiagramReference,
+) -> SatelliteDiagramAngles {
+    let angle = |value: Option<f32>, units: Option<&str>, zenith: bool| -> Option<f64> {
+        let value = f64::from(value?);
+        if !value.is_finite() {
+            return None;
+        }
+        let value = match units?.trim().to_ascii_lowercase().as_str() {
+            "degree" | "degrees" | "deg" => value.to_radians(),
+            "rad" | "radian" | "radians" => value,
+            _ => return None,
+        };
+        (!zenith || (0.0..=std::f64::consts::PI).contains(&value)).then_some(value)
+    };
+    let solar_zenith = angle(
+        sample.solar_zenith_angle,
+        track.solar_zenith_units.as_deref(),
+        true,
+    );
+    let solar_azimuth = angle(
+        sample.solar_azimuth_angle,
+        track.solar_azimuth_units.as_deref(),
+        false,
+    );
+    let view_zenith = angle(
+        sample.satellite_zenith_angle,
+        track.satellite_zenith_units.as_deref(),
+        true,
+    );
+    let view_azimuth = angle(
+        sample.satellite_azimuth_angle,
+        track.satellite_azimuth_units.as_deref(),
+        false,
+    );
+    let relative_azimuth = solar_azimuth
+        .zip(view_azimuth)
+        .map(|(sun, view)| (sun - view).sin().atan2((sun - view).cos()));
+    let project = |zenith: Option<f64>, azimuth: Option<f64>| {
+        zenith
+            .zip(azimuth)
+            .map(|(z, a)| [z.sin() * (a - plane.azimuth).cos(), z.cos()])
+    };
+    let view_in_plane = project(view_zenith, view_azimuth);
+    let sun_in_plane = project(solar_zenith, solar_azimuth);
+    let sun_out_of_plane = solar_zenith
+        .zip(solar_azimuth)
+        .map(|(z, a)| z.sin() * (a - plane.azimuth).sin());
+    let sun_view_angle =
+        solar_zenith
+            .zip(view_zenith)
+            .zip(relative_azimuth)
+            .map(|((sun, view), delta)| {
+                (sun.cos() * view.cos() + sun.sin() * view.sin() * delta.cos())
+                    .clamp(-1., 1.)
+                    .acos()
+            });
+    SatelliteDiagramAngles {
+        solar_zenith,
+        solar_azimuth,
+        view_zenith,
+        view_azimuth,
+        relative_azimuth,
+        plane,
+        view_in_plane,
+        sun_in_plane,
+        sun_out_of_plane,
+        sun_view_angle,
+    }
+}
+
 fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     let year = year - i64::from(month <= 2);
     let era = if year >= 0 { year } else { year - 399 } / 400;
@@ -240,6 +490,11 @@ mod tests {
     #[test]
     fn satellite_timestamp_falls_back_to_elapsed_source_time() {
         let track = SatelliteTrack {
+            sampling: h5jive_data::SatelliteSampling::UniformTime,
+            solar_zenith_units: Some("degree".into()),
+            solar_azimuth_units: Some("degree".into()),
+            satellite_zenith_units: Some("degree".into()),
+            satellite_azimuth_units: Some("degree".into()),
             samples: Vec::new(),
             valid_sample_count: 0,
             sampled: false,
@@ -260,5 +515,209 @@ mod tests {
     fn satellite_visual_orbit_radius_uses_presentable_factor() {
         assert!((satellite_visual_orbit_radius(100.0, 1.14) - 114.0).abs() < 1e-4);
         assert_eq!(satellite_visual_orbit_radius(100.0, 0.5), 100.0);
+    }
+    fn geometry_track(samples: Vec<SatelliteSample>) -> SatelliteTrack {
+        SatelliteTrack {
+            sampling: h5jive_data::SatelliteSampling::ScanSweep {
+                steps: 4,
+                scanlines: 4,
+            },
+            samples,
+            valid_sample_count: 96,
+            sampled: true,
+            time_reference: None,
+            coverage_start: None,
+            coverage_end: None,
+            altitude_units: Some("m".into()),
+            time_units: Some("s".into()),
+            angle_units: Some("degree".into()),
+            solar_zenith_units: Some("degree".into()),
+            solar_azimuth_units: Some("degree".into()),
+            satellite_zenith_units: Some("degree".into()),
+            satellite_azimuth_units: Some("degree".into()),
+        }
+    }
+
+    #[test]
+    fn satellite_sweep_playback_visits_equal_time_pixels_without_jumping() {
+        let track = geometry_track(vec![
+            sample(0, 0, 0.),
+            sample(1, 2, 0.),
+            sample(2, 4, 0.),
+            sample(3, 7, 10.),
+        ]);
+        for (progress, index) in [(0., 0), (1. / 3., 1), (2. / 3., 2), (1., 3)] {
+            assert_eq!(
+                satellite_track_sample_index_at_progress(&track, progress),
+                Some(index)
+            );
+        }
+        assert_eq!(
+            satellite_track_sample_index_at_progress(&track, f32::NAN),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn satellite_cross_track_slice_keeps_sun_stable_and_view_crosses_nadir() {
+        let mut points = vec![sample(0, 0, 0.), sample(1, 1, 1.), sample(2, 2, 2.)];
+        for (i, point) in points.iter_mut().enumerate() {
+            point.subsatellite_latitude = i as f32 - 1.;
+        }
+        let mut track = geometry_track(points);
+        let mut selected = track.samples[1].clone();
+        selected.solar_zenith_angle = Some(60.);
+        selected.solar_azimuth_angle = Some(135.);
+        let mut previous_sun: Option<[f64; 2]> = None;
+        for (zenith, azimuth, sign) in [
+            (35., 90., 1.),
+            (0., 0., 0.),
+            (0., 180., 0.),
+            (35., 270., -1.),
+        ] {
+            selected.satellite_zenith_angle = Some(zenith);
+            selected.satellite_azimuth_angle = Some(azimuth);
+            let plane = satellite_diagram_reference(
+                &track,
+                &selected,
+                SatelliteDiagramPlane::CrossTrack,
+                0.,
+            );
+            assert!(plane.cross_track);
+            assert!((plane.azimuth - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+            let angles = satellite_diagram_angles(&track, &selected, plane);
+            let view = angles.view_in_plane.unwrap();
+            assert!((view[0] - sign * 35_f64.to_radians().sin()).abs() < 1e-12);
+            assert!((angles.view_zenith.unwrap().to_degrees() - f64::from(zenith)).abs() < 1e-12);
+            let sun = angles.sun_in_plane.unwrap();
+            if let Some(previous) = previous_sun {
+                assert_eq!(sun, previous);
+            }
+            previous_sun = Some(sun);
+            assert!((sun[0] - 6_f64.sqrt() / 4.).abs() < 1e-12);
+            assert!((sun[1] - 0.5).abs() < 1e-12);
+        }
+        // Scrubbing backwards and direct inspection use the same time-based frame.
+        track.samples.reverse();
+        let plane =
+            satellite_diagram_reference(&track, &selected, SatelliteDiagramPlane::CrossTrack, 0.);
+        assert!((plane.azimuth - std::f64::consts::FRAC_PI_2).abs() < 1e-12);
+        for selected in &track.samples {
+            assert!(
+                satellite_diagram_reference(
+                    &track,
+                    selected,
+                    SatelliteDiagramPlane::CrossTrack,
+                    0.
+                )
+                .cross_track
+            );
+        }
+        let fixed =
+            satellite_diagram_reference(&track, &selected, SatelliteDiagramPlane::Geographic, 0.3);
+        assert!(!fixed.cross_track);
+        assert_eq!(fixed.azimuth, 0.3);
+        let mut stationary = track.clone();
+        for point in &mut stationary.samples {
+            point.subsatellite_latitude = 0.;
+        }
+        let fallback = satellite_diagram_reference(
+            &stationary,
+            &selected,
+            SatelliteDiagramPlane::CrossTrack,
+            0.7,
+        );
+        assert!(!fallback.cross_track);
+        assert_eq!(fallback.azimuth, 0.7);
+        // Missing viewing azimuth cannot acquire a fabricated left/right direction.
+        selected.satellite_azimuth_angle = None;
+        assert!(satellite_diagram_angles(&track, &selected, plane)
+            .view_in_plane
+            .is_none());
+    }
+
+    #[test]
+    fn satellite_cross_track_reference_handles_dateline_without_longitude_subtraction() {
+        let mut start = sample(0, 0, 0.);
+        let mut middle = sample(1, 0, 1.);
+        let mut end = sample(2, 0, 2.);
+        start.subsatellite_longitude = 179.;
+        middle.subsatellite_longitude = 180.;
+        middle.pixel_longitude = 180.;
+        end.subsatellite_longitude = -179.;
+        let track = geometry_track(vec![start, middle.clone(), end]);
+        let plane =
+            satellite_diagram_reference(&track, &middle, SatelliteDiagramPlane::CrossTrack, 0.);
+        assert!(plane.cross_track);
+        assert!((plane.azimuth - std::f64::consts::PI).abs() < 1e-12);
+    }
+
+    #[test]
+    fn satellite_sun_vectors_and_planar_projection_preserve_true_three_dimensional_angles() {
+        let mut sample = sample(0, 0, 0.);
+        sample.pixel_latitude = 0.;
+        sample.pixel_longitude = 0.;
+        let mut track = geometry_track(vec![]);
+        for (zenith, azimuth, expected) in [
+            (0., 0., [0., 0., 1.]),
+            (90., 0., [0., 1., 0.]),
+            (90., 90., [1., 0., 0.]),
+            (180., 0., [0., 0., -1.]),
+        ] {
+            sample.solar_zenith_angle = Some(zenith);
+            sample.solar_azimuth_angle = Some(azimuth);
+            let direction = satellite_sun_direction(&track, &sample).unwrap();
+            for i in 0..3 {
+                assert!((direction.vector[i] - expected[i]).abs() < 1e-12);
+            }
+            assert_eq!(direction.above_horizon, zenith <= 90.);
+        }
+        sample.solar_zenith_angle = Some(60.);
+        sample.solar_azimuth_angle = Some(90.);
+        sample.satellite_zenith_angle = Some(30.);
+        sample.satellite_azimuth_angle = Some(0.);
+        let angles = satellite_diagram_angles(
+            &track,
+            &sample,
+            SatelliteDiagramReference {
+                azimuth: 0.,
+                cross_track: false,
+            },
+        );
+        let projected = angles.sun_in_plane.unwrap();
+        assert!(projected[0].abs() < 1e-12);
+        assert!((projected[1] - 0.5).abs() < 1e-12);
+        assert!((angles.sun_out_of_plane.unwrap() - 3_f64.sqrt() / 2.).abs() < 1e-12);
+        assert!((angles.sun_view_angle.unwrap().cos() - 3_f64.sqrt() / 4.).abs() < 1e-12);
+        track.solar_zenith_units = Some("rad".into());
+        sample.solar_zenith_angle = Some(std::f32::consts::FRAC_PI_3);
+        assert!(
+            (satellite_diagram_angles(
+                &track,
+                &sample,
+                SatelliteDiagramReference {
+                    azimuth: 0.,
+                    cross_track: false
+                }
+            )
+            .solar_zenith
+            .unwrap()
+                - std::f64::consts::FRAC_PI_3)
+                .abs()
+                < 1e-7
+        );
+        track.solar_zenith_units = None;
+        assert!(satellite_sun_direction(&track, &sample).is_none());
+        sample.solar_azimuth_angle = None;
+        assert!(satellite_diagram_angles(
+            &track,
+            &sample,
+            SatelliteDiagramReference {
+                azimuth: 0.,
+                cross_track: false
+            }
+        )
+        .sun_in_plane
+        .is_none());
     }
 }

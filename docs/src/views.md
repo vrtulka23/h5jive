@@ -416,21 +416,29 @@ When the dataset has a satellite mapping in DIPL—as the bundled GOME-2 example
 and Sentinel-5P TROPOMI products do—a compact **Satellite swath** bubble appears
 in the bottom-left corner of the globe figure. Click it to expand a compact,
 semi-transparent control bubble with **Pause**/**Play**, **Restart**, **Close**,
-a scrub slider, and a **Loop** checkbox, plus readouts for the current scanline,
-pixel, stored UTC time, altitude, sub-satellite and pixel positions, scanner
-angle, and solar/satellite zenith and azimuth angles. Playback runs through the
-swath once and stops at the end by default; enable **Loop** to repeat it. The
-bubble follows the figure size and trims optional detail on very small figures
-so it does not crowd the globe. The globe remains fully
-interactive for rotation and zoom while playback runs or is paused, and dragging
-on the bubble does not rotate the globe. The satellite icon uses a compressed
-illustrative orbit distance so it stays visible near the globe, while the
-expanded bubble reports real dataset values and declared units. The orbit trail,
-scan ray, satellite icon, and pixel target use paired dark/light contrast
-rendering so they stay visible over any colormap. Far-side icons are dimmed;
-the overlay and bubble are omitted from figure exports. Orbit distance,
-playback duration, looping, sample budget, and icon size are configurable under
-`viewer.views.globe`; see
+a sampled progress slider, **Loop** checkbox, and **Speed** menu. Choose **0.5x**
+for half speed or **0.25x** for quarter speed; the saved speed applies without
+resetting the current position or resuming paused playback. The default preview sweeps
+left-to-right across source pixel indices, distributing points across nearby
+scanlines. Labelled **Scanline** and **Pixel** inputs show the current zero-based
+indices directly. Editing pauses playback; **Inspect** reads the entered source
+observation, even one omitted from the preview. Play, Restart, or scrubbing
+returns the inputs to the live preview indices.
+
+A small cross-track sketch shows the horizon, selected ground point, satellite,
+and Sun. Its orientation follows nearby satellite ground-track motion so the
+satellite can cross through nadir without flipping the Sun's drawing axis. Both
+vectors are projected; the compass and numeric SZA/VZA/3D angle retain the true
+geometry. A geographic slice is selectable, with an explicit east-right fallback
+when motion cannot be inferred. **Details** exposes source values, positions, units, and
+angles. A local ground-to-Sun vector also appears on the globe when the source
+has usable solar angles; below-horizon directions are dashed and labelled.
+Playback stops at the end unless **Loop** is enabled. The globe remains
+interactive while the bubble is open, and the bubble adapts to small figures.
+The satellite orbit and vector lengths are illustrative; numeric values retain
+real source geometry. Interactive annotations are omitted from figure exports.
+Sampling, sweep spacing, playback, diagram size, and Sun appearance can be tuned
+under `viewer.views.globe`; see
 [Methodologies](methodologies.md#satellite-swath-animation).
 
 ## Large geospatial data

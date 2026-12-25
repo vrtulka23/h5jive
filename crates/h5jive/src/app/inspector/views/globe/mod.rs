@@ -1352,8 +1352,8 @@ impl App {
             }
         }
         if self.pane.geo.satellite_animation.panel_open && !exporting {
-            if let Some(track) = self.pane.geo.satellite_animation.track() {
-                let progress = self.pane.geo.satellite_animation.progress;
+            if let Some(track) = self.pane.geo.satellite_animation.display_track() {
+                let progress = self.pane.geo.satellite_animation.display_progress();
                 draw_satellite_overlay(
                     &draw,
                     center,

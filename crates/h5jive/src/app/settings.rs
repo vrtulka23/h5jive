@@ -1588,8 +1588,16 @@ pub(super) struct Settings {
     pub(super) globe_texture_error: f32,
     pub(super) globe_satellite_radius_factor: f32,
     pub(super) globe_satellite_playback_duration: Duration,
+    pub(super) globe_satellite_playback_speed: f32,
     pub(super) globe_satellite_loop: bool,
     pub(super) globe_satellite_max_samples: usize,
+    pub(super) globe_satellite_sampling: h5jive_data::SatelliteSampling,
+    pub(super) globe_satellite_sun_enabled: bool,
+    pub(super) globe_satellite_sun_vector_length: f32,
+    pub(super) globe_satellite_sun_symbol_radius: f32,
+    pub(super) globe_satellite_diagram_height: f32,
+    pub(super) globe_satellite_diagram_plane: SatelliteDiagramPlane,
+    pub(super) globe_satellite_diagram_azimuth: f64,
     pub(super) globe_satellite_marker_radius: f32,
     pub(super) earth_background_enabled: bool,
     pub(super) earth_background_path: Option<PathBuf>,
@@ -2090,8 +2098,38 @@ impl Settings {
                     .fraction("views.globe.satellite_playback_duration")?
                     .max(0.1),
             ),
+            globe_satellite_playback_speed: values
+                .fraction("views.globe.satellite_playback_speed")?,
             globe_satellite_loop: values.boolean("views.globe.satellite_loop")?,
             globe_satellite_max_samples: values.count("views.globe.satellite_max_samples")?,
+            globe_satellite_sampling: if values.string("views.globe.satellite_sampling")?
+                == "uniform_time"
+            {
+                h5jive_data::SatelliteSampling::UniformTime
+            } else {
+                h5jive_data::SatelliteSampling::ScanSweep {
+                    steps: values.count("views.globe.satellite_sweep_steps")?,
+                    scanlines: values.count("views.globe.satellite_sweep_scanlines")?,
+                }
+            },
+            globe_satellite_sun_enabled: values.boolean("views.globe.satellite_sun_enabled")?,
+            globe_satellite_diagram_plane: if values
+                .string("views.globe.satellite_diagram_plane")?
+                == "geographic"
+            {
+                SatelliteDiagramPlane::Geographic
+            } else {
+                SatelliteDiagramPlane::CrossTrack
+            },
+            globe_satellite_diagram_azimuth: values
+                .decimal("views.globe.satellite_diagram_azimuth")?
+                .to_radians(),
+            globe_satellite_diagram_height: values
+                .fraction("views.globe.satellite_diagram_height")?,
+            globe_satellite_sun_vector_length: values
+                .fraction("views.globe.satellite_sun_vector_length")?,
+            globe_satellite_sun_symbol_radius: values
+                .fraction("views.globe.satellite_sun_symbol_radius")?,
             globe_satellite_marker_radius: values.pixels("views.globe.satellite_marker_radius")?,
             earth_background_enabled,
             earth_background_path,
@@ -2159,6 +2197,18 @@ impl Settings {
     pub(super) fn set_show_hidden_files(&mut self, enabled: bool) -> std::io::Result<()> {
         write_show_hidden_files_override(&self.user_override_path, enabled)?;
         self.show_hidden_files = enabled;
+        Ok(())
+    }
+
+    pub(super) fn set_globe_satellite_speed(&mut self, speed: f32) -> std::io::Result<()> {
+        if !speed.is_finite() || !(0.05..=4.0).contains(&speed) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "Satellite speed must be between 0.05x and 4x",
+            ));
+        }
+        write_globe_satellite_speed_override(&self.user_override_path, speed)?;
+        self.globe_satellite_playback_speed = speed;
         Ok(())
     }
 
@@ -3319,6 +3369,39 @@ mod package_tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn satellite_speed_choice_round_trips_and_preserves_other_dipl_overrides() {
+        let workspace = TempWorkspace::new("satellite-speed-overrides-test").unwrap();
+        let path = workspace.path().join("overrides.dip");
+        std::fs::write(&path, "# keep this\nviewer.appearance.profile = \"light\"\nviewer.views.globe.satellite_loop = true\n").unwrap();
+        let mut settings = super::Settings::for_screenshot("").unwrap();
+        settings.user_override_path = path.clone();
+        for speed in [0.25, 0.5, 1., 4.] {
+            settings.set_globe_satellite_speed(speed).unwrap();
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(text.contains("# keep this"));
+            assert!(text.contains("viewer.appearance.profile = \"light\""));
+            assert!(text.contains("viewer.views.globe.satellite_loop = true"));
+            assert_eq!(
+                text.matches("viewer.views.globe.satellite_playback_speed =")
+                    .count(),
+                1
+            );
+            assert_eq!(
+                super::Settings::for_screenshot(&text)
+                    .unwrap()
+                    .globe_satellite_playback_speed,
+                speed
+            );
+        }
+        let before = std::fs::read_to_string(&path).unwrap();
+        for speed in [0., -1., f32::NAN, f32::INFINITY, 4.1] {
+            assert!(settings.set_globe_satellite_speed(speed).is_err());
+            assert_eq!(settings.globe_satellite_playback_speed, 4.);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        }
     }
 
     #[test]

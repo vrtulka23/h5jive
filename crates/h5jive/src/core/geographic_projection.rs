@@ -19,6 +19,21 @@ impl GlobeProjection {
         self.project_f64(f64::from(longitude), f64::from(latitude))
     }
 
+    pub(crate) fn project_cartesian(self, point: [f64; 3]) -> GlobePoint {
+        let (sy, cy) = f64::from(self.yaw).sin_cos();
+        let (sx, cx) = f64::from(self.pitch).sin_cos();
+        let x = cy * point[0] + sy * point[2];
+        let z = -sy * point[0] + cy * point[2];
+        let y = cx * point[1] - sx * z;
+        GlobePoint {
+            point: [
+                (f64::from(self.center[0]) + x * f64::from(self.radius)) as f32,
+                (f64::from(self.center[1]) - y * f64::from(self.radius)) as f32,
+            ],
+            depth: (sx * point[1] + cx * z) as f32,
+        }
+    }
+
     pub(crate) fn project_f64(self, longitude: f64, latitude: f64) -> GlobePoint {
         let lon = longitude.to_radians();
         let lat = latitude.to_radians();
