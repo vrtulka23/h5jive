@@ -8,7 +8,7 @@
   may depend on HDF5, NetCDF, or ndarray. Storage backends live under
   `crates/data-source/src/backends/` (HDF5, NetCDF, ENVI, and GeoTIFF);
   product adapters that compose them live under
-  `crates/data-source/src/products/` (currently EnMAP). Shared raster
+  `crates/data-source/src/products/` (EnMAP and PRISMA). Shared raster
   georeferencing and virtual coordinate routing live in
   `crates/data-source/src/raster.rs` and
   `crates/data-source/src/raster/catalog.rs`.
@@ -267,14 +267,17 @@ legacy top-level `h5jive-<purpose>-<pid>-<id>` directories from older
 releases, including EnMAP extraction caches.
 
 `h5jive-data` shares prepared immutable read backends process-wide. EnMAP
-archives, ENVI rasters, and GeoTIFF rasters are prepared once and reused by
+archives, PRISMA ZIP extractions, ENVI rasters, and GeoTIFF rasters are prepared once and reused by
 background workers while at least one live `File` owns them. Cache keys
 combine the backend type, canonical source paths, and file metadata (size,
 modification and creation times, plus Unix device/inode), so a changed source
 is prepared again instead of reusing stale state. Entries are weak references:
 dropping the last `File` releases the prepared backend and any `TempWorkspace`
 it owns. HDF5 and NetCDF files are not shared because they keep mutable
-per-file handles and metadata state.
+per-file handles and metadata state. PRISMA shares only the immutable extracted
+source and retains a separate native HDF5 handle for each reader. Product
+browser choices travel through `OpenOptions.products`; product parsing stays
+in the data-source adapters and viewer behavior stays in shared runtime settings.
 
 Numeric cache keys include `DatasetVersion` (the file slot's revision and
 Stored/Physical encoding). File opens and completed mutations advance the

@@ -222,13 +222,56 @@ pub(super) struct GeoFigureLayout {
 pub(super) struct GeoVisibleData<'a> {
     pub(super) base: Option<&'a MapData>,
     pub(super) overlay: Option<&'a MapData>,
+    pub(super) retained_window: Option<MapSourceWindow>,
     pub(super) error: Option<&'a str>,
     pub(super) current: bool,
+}
+
+pub(super) fn draw_geo_fragment(
+    draw: &DrawListMut<'_>,
+    polygon: [[f32; 2]; 4],
+    edges: u8,
+    color: [f32; 4],
+    style: usize,
+) {
+    if style == 2 {
+        draw.add_quad_filled(polygon[0], polygon[1], polygon[2], polygon[3], color);
+    } else if edges == 15 {
+        draw.add_quad(
+            polygon[0],
+            polygon[1],
+            polygon[2],
+            polygon[3],
+            color,
+            1.0,
+            dear_app::imgui::DrawFlags::NONE,
+        );
+    } else {
+        for i in 0..4 {
+            if edges & (1 << i) != 0 {
+                draw.add_line(polygon[i], polygon[(i + 1) % 4], color)
+                    .thickness(1.0)
+                    .build();
+            }
+        }
+    }
 }
 
 impl<'a> GeoVisibleData<'a> {
     pub(super) fn top(&self) -> Option<&'a MapData> {
         self.overlay.or(self.base)
+    }
+
+    pub(super) fn layer_clip(
+        &self,
+        overlay: bool,
+        current: Option<MapSourceWindow>,
+    ) -> crate::rendering::geo_layers::GeoLayerClip {
+        crate::rendering::geo_layers::GeoLayerClip::for_layer(
+            self.retained_window,
+            current,
+            overlay,
+        )
     }
 
     pub(super) fn layers(&self) -> [(Option<&'a MapData>, bool); 2] {
@@ -276,12 +319,14 @@ fn select_geo_render_data<'a>(
             Ok(data) => GeoVisibleData {
                 base: Some(data),
                 overlay: None,
+                retained_window: None,
                 error: None,
                 current: true,
             },
             Err(error) => GeoVisibleData {
                 base: None,
                 overlay: None,
+                retained_window: None,
                 error: Some(error),
                 current: false,
             },
@@ -300,6 +345,7 @@ fn select_geo_render_data<'a>(
                 GeoVisibleData {
                     base: (!retained_covers_view).then_some(preview),
                     overlay,
+                    retained_window: retained.map(|(key, _)| key.window),
                     error: None,
                     current: overlay.is_none(),
                 }
@@ -307,6 +353,7 @@ fn select_geo_render_data<'a>(
             Err(error) => GeoVisibleData {
                 base: None,
                 overlay: None,
+                retained_window: None,
                 error: Some(error),
                 current: false,
             },
@@ -325,6 +372,7 @@ fn select_geo_render_data<'a>(
                 GeoVisibleData {
                     base: (!retained_covers_view).then_some(overview),
                     overlay,
+                    retained_window: retained.map(|(key, _)| key.window),
                     error: None,
                     current,
                 }
@@ -332,6 +380,7 @@ fn select_geo_render_data<'a>(
             Err(error) => GeoVisibleData {
                 base: None,
                 overlay: None,
+                retained_window: None,
                 error: Some(error),
                 current: false,
             },
@@ -340,6 +389,7 @@ fn select_geo_render_data<'a>(
     GeoVisibleData {
         base: retained.map(|(_, data)| data),
         overlay: None,
+        retained_window: None,
         error: None,
         current: false,
     }
@@ -1651,6 +1701,7 @@ mod tests {
         );
         assert_eq!(selection.base.map(|data| data.aggregated), Some(false));
         assert_eq!(selection.overlay.map(|data| data.aggregated), Some(true));
+        assert_eq!(selection.retained_window, Some(focused_window));
         assert!(!selection.current);
 
         let preview_cache = Some((panned_key.clone(), map_result(false, true, true)));
@@ -1665,6 +1716,114 @@ mod tests {
         assert_eq!(selection.base.map(|data| data.preview), Some(true));
         assert_eq!(selection.overlay.map(|data| data.aggregated), Some(true));
         assert!(!selection.current);
+    }
+
+    #[test]
+    fn retained_geo_layers_apply_opacity_once_in_native_map_and_globe_rendering() {
+        use crate::rendering::geo_layers::{GeoFragment, GeoLayerClip};
+        let settings = Settings::for_screenshot("").unwrap();
+        let whole = MapSourceWindow::full(10, 10);
+        let retained = MapSourceWindow {
+            row_start: 3,
+            row_end: 7,
+            column_start: 3,
+            column_end: 7,
+        };
+        let polygon = [[-10., 10.], [10., 10.], [10., -10.], [-10., -10.]];
+        let fine_polygon = [[-4., 4.], [4., 4.], [4., -4.], [-4., -4.]];
+        let image =
+            crate::app::figure_consumer::render_plot_overlay_test(&settings, 800, 700, |ui, _| {
+                let draw = ui.get_window_draw_list();
+                draw.add_rect([0., 0.], [800., 700.], [0., 0., 0., 1.])
+                    .filled(true)
+                    .build();
+                for globe in [false, true] {
+                    for layered in [false, true] {
+                        let center = [
+                            if layered { 600. } else { 200. },
+                            if globe { 500. } else { 180. },
+                        ];
+                        let project = |p: [f32; 2]| -> [f32; 2] {
+                            if globe {
+                                GlobeProjection {
+                                    center,
+                                    radius: 420.,
+                                    yaw: 0.,
+                                    pitch: 0.,
+                                }
+                                .project(p[0], p[1])
+                                .point
+                            } else {
+                                [center[0] + p[0] * 9., center[1] - p[1] * 9.]
+                            }
+                        };
+                        let color = [0.8, 0.2, 0.1, 0.5];
+                        let draw_fragment = |fragment: &GeoFragment| {
+                            draw_geo_fragment(
+                                &draw,
+                                fragment.polygon.map(project),
+                                fragment.edges,
+                                color,
+                                2,
+                            )
+                        };
+                        with_seamless_footprint_fills(&draw, true, || {
+                            if layered {
+                                for fragment in
+                                    GeoLayerClip::for_layer(Some(retained), Some(whole), false)
+                                        .fragments(polygon, Some(whole))
+                                        .iter()
+                                {
+                                    draw_fragment(fragment);
+                                }
+                                for fragment in
+                                    GeoLayerClip::for_layer(Some(retained), Some(whole), true)
+                                        .fragments(fine_polygon, Some(retained))
+                                        .iter()
+                                {
+                                    draw_fragment(fragment);
+                                }
+                            } else {
+                                draw_fragment(&GeoFragment { polygon, edges: 15 });
+                            }
+                        });
+                    }
+                }
+            });
+        let image = match image {
+            Ok(image) => image,
+            Err(error) if error.starts_with("No offscreen graphics adapter is available: ") => {
+                assert!(
+                    std::env::var_os("H5JIVE_REQUIRE_FIGURE_GPU").is_none(),
+                    "{error}"
+                );
+                eprintln!("Skipping graphics comparison: {error}");
+                return;
+            }
+            Err(error) => panic!("{error}"),
+        };
+        for (reference, layered) in [
+            ([200, 180], [600, 180]),
+            ([128, 180], [528, 180]),
+            ([200, 500], [600, 500]),
+            ([141, 500], [541, 500]),
+        ] {
+            let a = image.get_pixel(reference[0], reference[1]);
+            let b = image.get_pixel(layered[0], layered[1]);
+            for channel in 0..3 {
+                assert!(
+                    a[channel].abs_diff(b[channel]) <= 2,
+                    "alpha applied more than once at {layered:?}: {a:?} vs {b:?}"
+                );
+            }
+        }
+        assert!(
+            image.get_pixel(200, 180)[0] > 40,
+            "test did not draw the half-opacity cells"
+        );
+        if let Some(path) = std::env::var_os("H5JIVE_GEO_LAYER_TEST_IMAGE") {
+            image.save(path).unwrap();
+        }
     }
 
     #[test]

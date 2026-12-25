@@ -262,6 +262,114 @@ coordinate-name heuristics remain available. Main implementation:
 `crates/data-source/src/geolocation.rs`; projected map loading is in
 `crates/h5jive/src/core/geospatial.rs`.
 
+### PRISMA L1 products
+
+PRISMA L1 opens either as an extracted `.he5` file or as a ZIP containing one
+HE5 member. Both expose the same read-only normalized views under
+`/PRISMA/{HCO,HRC}/{VNIR,SWIR}/data` and `/PRISMA/{PCO,PRC}/PAN/data`.
+The original HDF-EOS5 hierarchy is also listed by default. L2 interpretation is
+not implemented by this adapter; an unrecognized direct HE5 remains a generic
+HDF5 input, without a PRISMA calibration claim.
+
+The hyperspectral source layout `[line, band, sample]` is read in bounded
+regions as `[band, line, sample]`. Native lines and samples retain their order;
+there is no flip, transpose of the spatial grid, interpolation or reprojection.
+Zero-wavelength slots are unacquired and omitted from the normalized view;
+acquired positive wavelengths are sorted in ascending nm, carrying their FWHM,
+samples and normalized quality arrays through the same permutation. Duplicate,
+negative or nonfinite centers are rejected. The sibling `source_band` vector
+records the one-based original HE5 band index. Native arrays retain all original
+slots. Statistics on a normalized view therefore include only its acquired
+bands; native source statistics still include the complete stored array.
+Spectrum CSV band indices refer to the normalized source view; use `source_band`
+when matching them back to the original HE5 band axis.
+
+**Stored** reads unchanged DN in the selected order. **Physical** uses the
+root L1 parameters exactly once: `DN / ScaleFactor - Offset`, separately for
+VNIR, SWIR and PAN, with radiance units `W/m^2/sr/um`. This follows the
+[CNR-IREA prismaread L1 interpretation](https://rdrr.io/github/IREA-CNR-MI/prismaread/src/R/pr_create_vnir.R).
+Declared missing markers and validity remain in stored space. Zero DN is not
+automatically missing. Error/quality codes are available separately and do not
+automatically mask radiance; atmospheric correction, quality-code policies and
+reflectance conversion are not implemented. Shared RGB uses its usual radiance
+quicklook stretch and transfer; those display transforms do not change samples
+or statistics.
+
+Each detector/swath uses its own supplied two-dimensional latitude/longitude
+centers. Missing or incompatible coordinate arrays leave the image readable
+without a geographic claim. Map, globe and native-spectrum selection share these
+coordinates. With `viewer.products.prisma.infer_footprints = true` (the explicit
+runtime product default), normalized views also expose estimated
+`latitude_bounds`/`longitude_bounds` arrays of shape `[line, sample, 4]`.
+Their corners are top-left, top-right, bottom-right, bottom-left in native
+row/sample space. The native center arrays are unchanged. Shared vertices use
+bilinear latitude and locally unwrapped longitude at half-index positions;
+outer vertices use one-sided half-cell extrapolation. Longitude is normalized
+back to [-180,180), so a date-line crossing never averages through Greenwich.
+This estimates the grid cells represented by adjacent centers, not the supplied
+instrument field of view, an orthorectification or a terrain model.
+
+Every source stencil must have finite, nonmissing, valid geographic coordinates,
+a nondegenerate convex arrangement, and adjacent-center separations no greater
+than `viewer.products.prisma.footprint_max_spacing` (default 1000 m). This guard
+uses spherical distance with the WGS84 semi-major radius. Estimated quadrilaterals
+must be convex and contain their source center. Missing, folded, discontinuous
+or degenerate neighborhoods have all four corners missing; grids smaller than
+two centers in either direction remain center-only. An aggregated display block
+is unbounded when any constituent estimated footprint is invalid, so a valid
+outer perimeter cannot hide an internal geolocation gap. Shapes, masks, edge
+values and shared vertices are identical for independent, paired, partial and
+tiled reads. A reader-local LRU retains up to
+`viewer.products.prisma.footprint_cache_tiles` tiles (default 32, compiled cap
+256), each up to 64 by 64 source pixels and about 256 KiB. Cache sizing changes
+storage reuse only; workers inherit the opening source's inference policy,
+spacing limit and cache budget until all readers close.
+
+The same scalar/RGB map/globe footprint rendering, mean aggregation and visible
+window refinement used for EnMAP consumes these arrays. Reduced display cells
+therefore use the existing bounded arithmetic means instead of sparse center
+sampling. Source arrays and source statistics do not change. Center-based native
+spectrum selections continue to use actual source centers. Footprint-based
+coverage or area weights, when requested by other supported workflows, use the
+estimated cells and consequently inherit their approximation. Bounds metadata
+records `boundary_status = estimated`, `bounds_method = center_grid_bilinear_v1`,
+source coordinate paths and corner order; the Coordinates tab identifies them
+as derived. Disabling inference restores center-only geographic display.
+
+No shared detector grid, spacecraft ephemeris, scanner plane or Sun geometry is
+inferred. Cross-cube RGB uses the shared full coordinate comparison and rejects
+unequal grids. There is no VNIR/SWIR joining, pan sharpening, bowtie correction,
+resampling of radiance, synthetic replacement of source centers or L2 coordinate
+substitution.
+
+`settings/runtime/products.dip` and `schemas/products.dip` expose
+`viewer.products.prisma.hco`, `.hrc`, `.pco`, `.prc`, `.show_quality` and
+`.show_native`, all true by default. These affect browser listing after reopen;
+explicit paths still read the same values. `viewer.products.enmap.show_quality`
+(default true) similarly lists or hides EnMAP TIFF quality layers. Shared
+`viewer.rgb`, `rgb_presets`, `viewer.spectrum`, `viewer.data.value_encoding`,
+map/globe sampling and tree budgets keep their existing meanings. Calibration,
+axis order and source wavelengths follow product metadata rather than tunable
+formulas. `viewer.products.prisma.chunk_cache` sets the decoded HDF5
+chunk-cache byte count per dataset (default 536870912, 512 MiB; compiled ceiling
+1 GiB). Some L1 products store each entire VNIR/SWIR cube as one compressed
+chunk (132/346 MB in the inspected layout); the generic 16 MiB cache then
+repeatedly decompresses that chunk for RGB overview rows. The PRISMA native
+reader retains large decoded chunks instead. This changes neither samples,
+sampling populations nor statistics. The opening reader's budget is shared with
+worker reopens for ZIP and HE5; close all readers before changing the budget.
+Lower budgets save memory but can greatly slow small reads when a source chunk
+cannot fit. The limit is per dataset, not a process-wide memory bound. There is
+no new band resampling or on-disk cube duplication. ZIP extraction uses `TempWorkspace`, shared by file identity while
+readers are alive and removed after the last closes; changed bundles are
+prepared anew. The compiled extraction ceiling is 64 GiB per HE5 member.
+
+Implementation: `crates/data-source/src/products/prisma.rs`,
+`crates/data-source/src/raster/center_bounds.rs`, the common `File` routing, and the shared RGB, geolocation and spectrum implementations.
+The [scoped PRISMA contract](../../conformance/scientific/prisma-l1/README.md)
+records named deterministic tests and pinned interpretation references. It is
+not certification against the complete ASI or HDF-EOS specifications.
+
 ### EnMAP, ENVI, and GeoTIFF rasters
 
 Standalone ENVI rasters, GeoTIFF images, and cubes inside EnMAP ZIP archives
@@ -764,12 +872,22 @@ fit). The budget is divided equally between the selected slices, rounded
 down. This is temporal/index sampling, with no interpolation or averaging
 between slices; the result remains marked sampled. Selecting an explicit slice
 always retains that slice. A zero point budget is rejected.
-While a new detail request is pending, the last completed detail layer stays
-drawn over the overview or current progressive preview so that already focused
-cells remain sharp; newly exposed cells use the overview or preview until the
-new detail arrives. The retained detail layer keeps only cells intersecting the
-current visible source window and is clipped to the viewport, so panning never
-draws cells outside the frame. Filled area footprints are never strided when
+While a new detail request is pending, the last completed detail layer owns its
+source window exclusively, so already focused cells remain sharp. The overview
+or current progressive preview fills only the uncovered part of the current
+view; it is neither drawn above nor beneath retained detail. A fallback display
+cell straddling the retained window is split into at most four outside pieces,
+using bilinear fractions of its existing aggregate quadrilateral (with local
+longitude unwrapping) before map/globe projection. Its color, value, opacity and
+source sampling are unchanged; no radiance interpolation is introduced. Native
+single-cell corners keep their original ordering. Retained detail cells are
+likewise clipped to the current source window during panning. Point markers
+whose represented source cells intersect the retained window are omitted from
+the fallback layer. Clipping creates no new outline edges. This shared policy
+applies to scalar and RGB views, satellite swaths, EnMAP, PRISMA and other
+geolocated products; opacity is applied once to each owned region, eliminating
+the transient darkening from stacked detail and fallback images. Final viewport
+clipping still keeps drawing inside the frame. Filled area footprints are never strided when
 they are drawn, because dropping every Nth cell would open holes in continuous
 coverage; point markers without filled footprints retain stride sampling. The
 badge reports **Updating** while the
@@ -782,7 +900,7 @@ labeled **Native** unless its request equals the visible detail request.
 Display aggregation changes the preview values, not source statistics or subset
 export methods. The map cache stores decoded source planes up to 4,000,000
 cells and is invalidated when the file changes. Main implementation:
-`core/geospatial.rs`, `app/inspector/views/geo_figure.rs`,
+`core/geospatial.rs`, `rendering/geo_layers.rs`, `app/inspector/views/geo_figure.rs`,
 `app/inspector/views/world_map/mod.rs`, and
 `app/inspector/views/globe/mod.rs`.
 

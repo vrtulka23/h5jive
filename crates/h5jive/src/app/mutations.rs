@@ -127,6 +127,7 @@ impl App {
             slot,
             path: self.session.file_paths[slot].clone(),
             options: OpenOptions {
+                products: self.settings.products.clone(),
                 spectral: self.settings.rgb.options(),
                 max_depth: self.settings.tree_max_depth,
                 max_objects: self.settings.tree_max_objects,

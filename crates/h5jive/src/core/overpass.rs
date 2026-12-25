@@ -309,6 +309,7 @@ pub(crate) fn check_product_overpass(
     let file = File::open_with_options(
         path,
         OpenOptions {
+            products: Default::default(),
             spectral: None,
             max_depth: 8,
             max_objects: 10_000,

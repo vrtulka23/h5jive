@@ -11,7 +11,7 @@ Use the browser when you routinely work with a repository of indexed products.
 | Data or layout | What H5Jive provides | Setup |
 | --- | --- | --- |
 | Numeric HDF5, NetCDF-4, and classic NetCDF datasets | File tree, table, statistics, profiles, 2D slices, and 3D projections | None; open the file directly |
-| EnMAP ZIP products, standalone ENVI BSQ/BIL/BIP rasters, and GeoTIFF images | File tree, table, statistics, profiles, slices, 3D projections, and map/globe views when the raster carries a supported georeference | None; open the ZIP, ENVI header/data file, or GeoTIFF directly |
+| EnMAP ZIP products, PRISMA L1 ZIP/HE5 products, standalone ENVI BSQ/BIL/BIP rasters, and GeoTIFF images | File tree, table, statistics, profiles, slices, 3D projections, and map/globe views when the raster carries a supported georeference | None; open the ZIP, ENVI header/data file, or GeoTIFF directly |
 | CF grids such as ERA5, GridMET, and NASA Ocean Color Level 3 | Map and globe views using latitude and longitude coordinates; bounds enable footprints | None beyond usable CF coordinates; add a source for the browser |
 | Swaths with sibling geolocation such as GOME, SCIAMACHY, GOME-2, FDR4ATMOS UVN, TROPOMI radiance, OB.DAAC Ocean Color Level 2, and VIIRS Dark Target | Geolocated map and globe views, with scan-direction controls where the format defines a flag | Bundled format entry; register a source pointing at your products |
 | TROPOMI Level-2 gas, aerosol, and cloud swaths | Geolocation from the shared `PRODUCT` group | Bundled TROPOMI format entry |
@@ -20,7 +20,7 @@ Use the browser when you routinely work with a repository of indexed products.
 
 Ordinary numeric arrays need no format entry. A format entry only describes how
 measurements relate to geographic coordinates. Table cell editing is limited to
-HDF5 and NetCDF-4; classic NetCDF, EnMAP, ENVI, and GeoTIFF files remain
+HDF5 and NetCDF-4; classic NetCDF, EnMAP, PRISMA, ENVI, and GeoTIFF files remain
 read-only for value edits.
 
 ## Add a dataset source

@@ -90,6 +90,7 @@ pub(super) fn open_recipe_file(
     let mut file = File::open_with_options(
         path,
         OpenOptions {
+            products: settings.products.clone(),
             spectral: settings.rgb.options(),
             max_depth: settings.tree_max_depth,
             max_objects: settings.tree_max_objects,

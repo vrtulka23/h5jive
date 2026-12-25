@@ -19,6 +19,7 @@ pub struct Entry {
 pub enum FileFormat {
     Hdf5,
     Enmap,
+    Prisma,
     Envi,
     GeoTiff,
     Netcdf4,
@@ -26,6 +27,42 @@ pub enum FileFormat {
     NetcdfClassic,
     Netcdf64BitOffset,
     Cdf5,
+}
+
+/// Compiled ceiling for one PRISMA dataset's decoded HDF5 chunk cache.
+pub const PRISMA_CHUNK_CACHE_LIMIT: usize = 1024 * 1024 * 1024;
+
+/// Product browser/cache choices. Interpretation and native stored values are
+/// fixed by the source metadata; hidden views remain readable by explicit path.
+#[derive(Debug, Clone)]
+pub struct ProductOptions {
+    pub enmap_show_quality: bool,
+    /// HCO, HRC, PCO, PRC, respectively.
+    pub prisma_swaths: [bool; 4],
+    pub prisma_show_quality: bool,
+    pub prisma_show_native: bool,
+    /// HDF5 decoded chunk cache bytes per PRISMA dataset. Whole-cube chunks
+    /// in L1 products need substantially more than the generic 16 MiB cache.
+    pub prisma_chunk_cache: usize,
+    pub prisma_infer_footprints: bool,
+    /// Maximum adjacent-center separation, in metres, for estimated corners.
+    pub prisma_footprint_max_spacing: f64,
+    pub prisma_footprint_cache_tiles: usize,
+}
+
+impl Default for ProductOptions {
+    fn default() -> Self {
+        Self {
+            enmap_show_quality: true,
+            prisma_swaths: [true; 4],
+            prisma_show_quality: true,
+            prisma_show_native: true,
+            prisma_chunk_cache: 512 * 1024 * 1024,
+            prisma_infer_footprints: true,
+            prisma_footprint_max_spacing: 1000.0,
+            prisma_footprint_cache_tiles: 32,
+        }
+    }
 }
 
 /// Selects whether numeric samples are exposed exactly as stored or after CF
@@ -67,6 +104,7 @@ impl FileFormat {
         match self {
             Self::Hdf5 => "HDF5",
             Self::Enmap => "EnMAP (ZIP)",
+            Self::Prisma => "PRISMA L1 (HDF-EOS5)",
             Self::Envi => "ENVI",
             Self::GeoTiff => "GeoTIFF",
             Self::Netcdf4 => "NetCDF-4 (HDF5)",

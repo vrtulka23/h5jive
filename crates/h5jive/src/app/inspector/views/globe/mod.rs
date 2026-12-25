@@ -1,8 +1,8 @@
 use super::super::*;
 use super::geo_figure::{
     draw_geo_figure_legend, draw_geo_figure_resolution_badge, draw_geo_figure_status,
-    geo_figure_layout, geo_figure_render_badge, geo_hover_heading, projected_screen_area,
-    show_geo_nearest_tooltip, GeoFigureData, GeoFigureKind,
+    draw_geo_fragment, geo_figure_layout, geo_figure_render_badge, geo_hover_heading,
+    projected_screen_area, show_geo_nearest_tooltip, GeoFigureData, GeoFigureKind,
 };
 use super::world_map::{
     draw_grid_label, format_latitude, format_longitude, grid_label_colors,
@@ -1146,6 +1146,7 @@ impl App {
             } else {
                 None
             };
+            let layer_clip = visible.layer_clip(overlay, key.as_ref().map(|key| key.window));
             let draw_points = || {
                 for (point_index, point) in data.points.iter().enumerate().step_by(stride) {
                     if let (Some(window), Some(cells)) =
@@ -1169,6 +1170,11 @@ impl App {
                     {
                         continue;
                     }
+                    let cell = data
+                        .source_cells
+                        .as_ref()
+                        .and_then(|cells| cells.get(point_index))
+                        .copied();
                     let p = project(
                         point.longitude,
                         point.latitude,
@@ -1177,26 +1183,24 @@ impl App {
                         self.pane.geo.globe_yaw,
                         self.pane.geo.globe_pitch,
                     );
-                    if p.depth < 0.0
-                        || (p.point[0] < cursor[0] - 32.0
-                            || p.point[0] > cursor[0] + area[0] + 32.0
-                            || p.point[1] < cursor[1] - 32.0
-                            || p.point[1] > cursor[1] + area[1] + 32.0)
-                    {
+                    if p.depth < 0. {
                         continue;
                     }
-                    let mut col =
+                    let mut color =
                         observation_color(point, range, &self.settings, palette, log_scale);
-                    let brightness = 0.48 + 0.52 * p.depth.clamp(0.0, 1.0);
-                    for channel in &mut col[..3] {
+                    let brightness = 0.48 + 0.52 * p.depth.clamp(0., 1.);
+                    for channel in &mut color[..3] {
                         *channel *= brightness;
                     }
-                    col[3] *= options.opacity;
-                    let polygon = if options.pixel_style == 0 {
-                        None
-                    } else {
-                        point.footprint.and_then(|corners| {
-                            let projected = corners.map(|corner| {
+                    color[3] *= options.opacity;
+                    let mut hover_distance: Option<f32> = None;
+                    if options.pixel_style != 0 && point.footprint.is_some() {
+                        let fragments = layer_clip.fragments(point.footprint.unwrap(), cell);
+                        if fragments.is_empty() {
+                            continue;
+                        }
+                        for fragment in fragments.iter() {
+                            let projected = fragment.polygon.map(|corner| {
                                 project(
                                     corner[0],
                                     corner[1],
@@ -1206,66 +1210,71 @@ impl App {
                                     self.pane.geo.globe_pitch,
                                 )
                             });
-                            projected
-                                .iter()
-                                .all(|corner| corner.depth >= 0.0)
-                                .then(|| projected.map(|corner| corner.point))
-                        })
-                    };
-                    if options.pixel_style == 0 || point.footprint.is_none() {
+                            if projected.iter().any(|corner| corner.depth < 0.) {
+                                continue;
+                            }
+                            let polygon = projected.map(|corner| corner.point);
+                            draw_geo_fragment(
+                                &draw,
+                                polygon,
+                                fragment.edges,
+                                color,
+                                options.pixel_style,
+                            );
+                            if hovered {
+                                if let Some(distance) = pixel_hover_distance(
+                                    mouse,
+                                    p.point,
+                                    Some(&polygon),
+                                    options.pixel_style,
+                                ) {
+                                    hover_distance = Some(
+                                        hover_distance.map_or(distance, |old| old.min(distance)),
+                                    );
+                                }
+                            }
+                        }
+                    } else {
+                        if !layer_clip.allows_marker(cell)
+                            || p.point[0] < cursor[0] - 32.
+                            || p.point[0] > cursor[0] + area[0] + 32.
+                            || p.point[1] < cursor[1] - 32.
+                            || p.point[1] > cursor[1] + area[1] + 32.
+                        {
+                            continue;
+                        }
                         if filled_footprints && !dense {
                             draw.with_draw_flags(dear_app::imgui::DrawFlags::AA_FILL, true, || {
                                 draw_geo_point(
                                     &draw,
                                     p.point,
                                     self.settings.map_point_radius,
-                                    col,
+                                    color,
                                     false,
-                                );
+                                )
                             });
                         } else {
                             draw_geo_point(
                                 &draw,
                                 p.point,
                                 self.settings.map_point_radius,
-                                col,
+                                color,
                                 dense,
                             );
                         }
-                    } else if let Some(corners) = polygon {
-                        if options.pixel_style == 2 {
-                            draw.add_quad_filled(
-                                corners[0], corners[1], corners[2], corners[3], col,
-                            );
-                        } else {
-                            draw.add_quad(
-                                corners[0],
-                                corners[1],
-                                corners[2],
-                                corners[3],
-                                col,
-                                1.0,
-                                dear_app::imgui::DrawFlags::NONE,
-                            );
+                        if hovered {
+                            hover_distance =
+                                pixel_hover_distance(mouse, p.point, None, options.pixel_style);
                         }
-                    } else {
-                        continue;
                     }
-                    if hovered {
-                        if let Some(distance) = pixel_hover_distance(
-                            mouse,
-                            p.point,
-                            polygon.as_ref(),
-                            options.pixel_style,
-                        ) {
-                            if nearest.is_none_or(|(_, old)| distance <= old) {
-                                nearest = Some((point, distance));
-                                hover_heading = geo_hover_heading(data);
-                                nearest_rgb = data
-                                    .rgb_samples
-                                    .as_ref()
-                                    .map(|samples| samples.values[point_index]);
-                            }
+                    if let Some(distance) = hover_distance {
+                        if nearest.is_none_or(|(_, old)| distance <= old) {
+                            nearest = Some((point, distance));
+                            hover_heading = geo_hover_heading(data);
+                            nearest_rgb = data
+                                .rgb_samples
+                                .as_ref()
+                                .map(|samples| samples.values[point_index]);
                         }
                     }
                 }

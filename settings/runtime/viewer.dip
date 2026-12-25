@@ -11,6 +11,9 @@ viewer : h5jive_settings
   spectrum
     {viewer_spectrum?}
 
+  products
+    {viewer_products?}
+
   views
     data
       {viewer_data?}

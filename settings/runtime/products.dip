@@ -1,0 +1,24 @@
+# Product browser choices; source metadata defines scientific interpretation.
+enmap
+  show_quality bool = true
+
+prisma
+  infer_footprints bool = true
+
+  footprint_max_spacing float = 1000 m
+
+  footprint_cache_tiles int = 32
+
+  chunk_cache int = 536870912
+
+  hco bool = true
+
+  hrc bool = true
+
+  pco bool = true
+
+  prc bool = true
+
+  show_quality bool = true
+
+  show_native bool = true

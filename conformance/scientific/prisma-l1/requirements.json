@@ -1,0 +1,413 @@
+{
+  "schema_version": 1,
+  "id": "scientific-prisma-l1",
+  "title": "Native PRISMA L1 product workflow",
+  "category": "scientific",
+  "target": "H5Jive PRISMA L1 reader contract 1",
+  "scope": "Read-only native PRISMA L1 HCO/HRC VNIR/SWIR and PCO/PRC PAN views from a single HE5 or a ZIP containing one HE5. This self-defined scoped contract covers axis ordering, acquired-band identity, calibration, native geolocation, archive lifetime and browser tuning. It does not claim complete ASI/HDF-EOS compliance, L2 interpretation, reprojection, fusion, detector registration, quality-mask policy or orbit/Sun geometry.",
+  "inventory_reviewed": true,
+  "sources": [
+    {
+      "path": "conformance/scientific/prisma-l1/source/interpretation.md",
+      "url": "https://rdrr.io/github/IREA-CNR-MI/prismaread/src/R/pr_create_vnir.R",
+      "sha256": "d8eec549dc1717fb6bff9849b35be43910bbd266c3801f5044ae89699055f1ae",
+      "retrieved": "2026-12-25",
+      "version": "CNR-IREA prismaread 1.0.0 / rdrr build 2022-02-15 and EnMAP-Box 3.14; scoped factual snapshot"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "PRI-L1-001",
+      "level": "required",
+      "statement": "Native and bundled PRISMA L1 use the same read-only HDF-EOS adapter; original arrays and text remain accessible. Bounded normalized reads permute [line,band,sample] to [band,line,sample], omit only zero-wavelength slots, sort acquired bands ascending, and keep FWHM and explicit one-based original-band indices aligned. Invalid metadata is rejected.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/products/prisma.rs",
+        "crates/data-source/src/file.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "layout"
+      ]
+    },
+    {
+      "id": "PRI-L1-002",
+      "level": "required",
+      "statement": "Stored normalized samples remain original DN. Physical samples use DN / ScaleFactor - Offset exactly once with W/m^2/sr/um units. Declared stored missing markers and validity remain authoritative; DN zero is valid without a declaration. Quality codes are separately readable and never silently applied as masks. PAN calibration uses its own root parameters.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/products/prisma.rs",
+        "crates/data-source/src/file.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "radiance"
+      ]
+    },
+    {
+      "id": "PRI-L1-003",
+      "level": "required",
+      "statement": "Normalized views use each swath and detector's actual two-dimensional latitude/longitude arrays without swapping native row/sample order, interpolating source centers or radiance, registering detectors, or inferring spacecraft/Sun geometry. Shared RGB requires complete coordinate agreement and rejects unequal detector grids; quality arrays do not become automatic radiance RGB sources. Estimated corner arrays are separately identified and governed by PRI-L1-007; exact native center-based spectrum selection remains independent of those bounds.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/products/prisma.rs",
+        "crates/data-source/src/file.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "coordinates",
+        "native-spectrum"
+      ]
+    },
+    {
+      "id": "PRI-L1-004",
+      "level": "required",
+      "statement": "ZIP extraction uses a managed TempWorkspace shared by source identity while live readers exist, releases it only after the last reader closes, and re-prepares changed sources. Unsafe member names, multiple HE5 candidates, invalid HDF5, truncated data and oversized extraction requests are rejected. Product view editing is rejected.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/products/prisma.rs",
+        "crates/data-source/src/file.rs",
+        "crates/data-source/src/model.rs"
+      ],
+      "checks": [
+        "bundle",
+        "extraction-lifetime"
+      ]
+    },
+    {
+      "id": "PRI-L1-005",
+      "level": "required",
+      "statement": "Runtime DIP options select listed PRISMA swaths, normalized quality arrays and native hierarchy, and EnMAP TIFF quality layers, without changing samples or calibration. File opens, reloads and recipe planning pass these options; shared RGB, spectrum, sampling and encoding settings retain their existing meaning. Browser depth/object budgets still apply.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/products/prisma.rs",
+        "crates/data-source/src/file.rs",
+        "crates/data-source/src/model.rs",
+        "settings/runtime/products.dip",
+        "settings/runtime/schemas/products.dip",
+        "crates/h5jive/src/app/settings.rs"
+      ],
+      "checks": [
+        "options",
+        "runtime-settings",
+        "enmap-options"
+      ]
+    },
+    {
+      "id": "PRI-L1-006",
+      "level": "required",
+      "statement": "The PRISMA native reader uses a configurable decoded HDF5 chunk-cache byte budget, 512 MiB by default and capped at a compiled 1 GiB per dataset, so whole-cube VNIR/SWIR chunks can remain resident across small RGB and spectrum reads. The first active reader's budget propagates to workers reopening ZIP or HE5 sources. Generic HDF5 retains its 16 MiB default. This changes storage reuse only, without changing samples, calibration, coordinates or sampling populations. Lower budgets can be slower than one decoded source chunk; the budget is not a process-wide memory bound.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/file.rs",
+        "crates/data-source/src/products/prisma.rs",
+        "crates/data-source/src/model.rs",
+        "crates/h5jive/src/app/settings.rs",
+        "settings/runtime/schemas/products.dip"
+      ],
+      "checks": [
+        "large-chunk-cache",
+        "runtime-settings"
+      ]
+    },
+    {
+      "id": "PRI-L1-007",
+      "level": "required",
+      "statement": "The explicit PRISMA infer_footprints policy (enabled by the runtime product defaults) exposes estimated [line,sample,4] corner arrays, ordered top-left, top-right, bottom-right, bottom-left in native index space, and associates them through bounds metadata. Corners use bilinear latitude and locally unwrapped longitude at half-index vertices, with one-sided half-cell extrapolation at grid edges. Adjacent cells and independently tiled reads share identical vertices, including across the antimeridian. Missing, invalid, folded, degenerate or over-spacing neighborhoods yield missing footprints; grids smaller than two centers on either axis remain center-only. Source centers, radiance, masks, source statistics and native spectrum selections remain unchanged. Shared scalar/RGB map/globe loading uses the estimated bounds and its existing aggregation/refinement rules. Geometry is labeled estimated, with source paths and method provenance; it is not an instrument field-of-view, terrain correction or reprojection. Inference, maximum adjacent-center spacing and bounded tile-cache capacity are runtime settings inherited by worker readers. Aggregated display blocks with any invalid inferred cell remain unbounded rather than bridging interior gaps.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/products/prisma.rs",
+        "crates/data-source/src/raster/center_bounds.rs",
+        "crates/h5jive/src/core/geospatial.rs",
+        "settings/runtime/schemas/products.dip"
+      ],
+      "checks": [
+        "estimated-bounds",
+        "footprint-map",
+        "runtime-settings",
+        "large-chunk-cache",
+        "footprint-worker-policy"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "layout",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "prisma",
+        "prisma_",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "prisma_l1_permutation_keeps_native_pixels_and_source_band_identity",
+        "prisma_invalid_metadata_is_rejected_without_guessing_calibration"
+      ],
+      "test_files": [
+        "crates/data-source/tests/prisma.rs",
+        "crates/data-source/tests/support/prisma.rs"
+      ]
+    },
+    {
+      "id": "radiance",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "prisma",
+        "prisma_l1_calibration_preserves_zero_and_stored_missing_markers",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "prisma_l1_calibration_preserves_zero_and_stored_missing_markers"
+      ],
+      "test_files": [
+        "crates/data-source/tests/prisma.rs",
+        "crates/data-source/tests/support/prisma.rs"
+      ]
+    },
+    {
+      "id": "coordinates",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "prisma",
+        "prisma_l1_geolocation_and_rgb_use_the_supplied_detector_grids",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "prisma_l1_geolocation_and_rgb_use_the_supplied_detector_grids"
+      ],
+      "test_files": [
+        "crates/data-source/tests/prisma.rs",
+        "crates/data-source/tests/support/prisma.rs"
+      ]
+    },
+    {
+      "id": "bundle",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "prisma",
+        "prisma_zip_and_he5_match_and_product_views_are_read_only",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "prisma_zip_and_he5_match_and_product_views_are_read_only"
+      ],
+      "test_files": [
+        "crates/data-source/tests/prisma.rs",
+        "crates/data-source/tests/support/prisma.rs"
+      ]
+    },
+    {
+      "id": "options",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "prisma",
+        "prisma_product_options_filter_browser_entries_without_changing_samples",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "prisma_product_options_filter_browser_entries_without_changing_samples"
+      ],
+      "test_files": [
+        "crates/data-source/tests/prisma.rs",
+        "crates/data-source/tests/support/prisma.rs"
+      ]
+    },
+    {
+      "id": "extraction-lifetime",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "products::prisma::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "products::prisma::tests::prisma_archive_cache_lifetime_and_source_replacement"
+      ],
+      "test_files": [
+        "crates/data-source/src/products/prisma.rs"
+      ]
+    },
+    {
+      "id": "runtime-settings",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::settings::settings_tests::product_options_load_from_runtime_and_overrides",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::settings::settings_tests::product_options_load_from_runtime_and_overrides"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/settings.rs"
+      ]
+    },
+    {
+      "id": "native-spectrum",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::spectrum::tests::spectrum_prisma_reads_normalized_native_radiance_and_coordinates",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::spectrum::tests::spectrum_prisma_reads_normalized_native_radiance_and_coordinates"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/spectrum.rs"
+      ]
+    },
+    {
+      "id": "enmap-options",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "prisma",
+        "product_options_hide_enmap_quality_layers_without_changing_cube",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "product_options_hide_enmap_quality_layers_without_changing_cube"
+      ],
+      "test_files": [
+        "crates/data-source/tests/prisma.rs"
+      ]
+    },
+    {
+      "id": "large-chunk-cache",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "products::prisma::tests::prisma_worker_reopens_retain_the_configured_large_chunk_cache",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "products::prisma::tests::prisma_worker_reopens_retain_the_configured_large_chunk_cache"
+      ],
+      "test_files": [
+        "crates/data-source/src/products/prisma.rs"
+      ]
+    },
+    {
+      "id": "estimated-bounds",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "prisma_footprints",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "prisma_estimated_corners_share_edges_and_preserve_tiled_partial_reads",
+        "prisma_footprint_metadata_marks_estimates_and_keeps_native_geography",
+        "prisma_estimated_corners_wrap_the_dateline_without_spanning_the_world",
+        "prisma_estimated_footprints_keep_missing_masks_and_reject_bad_neighborhoods",
+        "prisma_footprint_settings_and_small_grids_have_explicit_fallbacks",
+        "prisma_estimated_corners_respect_polar_and_outer_edge_limits"
+      ],
+      "test_files": [
+        "crates/data-source/tests/prisma_footprints.rs",
+        "crates/data-source/tests/support/prisma.rs"
+      ]
+    },
+    {
+      "id": "footprint-map",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::rgb::tests::prisma_",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::rgb::tests::prisma_estimated_footprints_use_shared_map_rgb_aggregation_and_window_refinement",
+        "core::rgb::tests::prisma_aggregate_footprints_do_not_bridge_invalid_interior_geometry"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/rgb.rs"
+      ]
+    },
+    {
+      "id": "footprint-worker-policy",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "products::prisma::tests::prisma_worker_reopens_preserve_the_inferred_footprint_policy",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "products::prisma::tests::prisma_worker_reopens_preserve_the_inferred_footprint_policy"
+      ],
+      "test_files": [
+        "crates/data-source/src/products/prisma.rs"
+      ]
+    }
+  ]
+}

@@ -274,6 +274,7 @@ impl DerivedAxisLayout {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct DerivedOutput {
     pub(crate) shape: Vec<usize>,
     pub(crate) semantics: DerivedSemantics,
@@ -447,6 +448,7 @@ pub(crate) fn canonical_source_argument(argument: &str) -> Result<String> {
     Ok(encode_source_argument(&source))
 }
 
+#[derive(Clone)]
 pub struct DerivedPlan {
     recipe: DerivedRecipe,
     handler: &'static dyn DerivedOperationHandler,
@@ -736,14 +738,28 @@ impl File {
     }
 
     pub fn derived_plan(&self, recipe: &DerivedRecipe) -> Result<DerivedPlan> {
-        DerivedPlan::compile(self, recipe, builtin_registry())
+        if let Some(plan) = self.derived_plan_cache.borrow().as_ref() {
+            if plan.recipe() == recipe {
+                return Ok((**plan).clone());
+            }
+        }
+        let plan = DerivedPlan::compile(self, recipe, builtin_registry())?;
+        *self.derived_plan_cache.borrow_mut() = Some(Arc::new(plan.clone()));
+        Ok(plan)
     }
 
     /// Only recognize a recipe beneath an actual dataset. Native groups with
     /// similarly named children retain their ordinary file interpretation.
     pub fn derived_recipe(&self, path: &str) -> Option<DerivedRecipe> {
         let recipe = DerivedRecipe::from_path(path)?;
-        self.dataset_info(recipe.source()).ok()?;
+        let known_source = self
+            .derived_plan_cache
+            .borrow()
+            .as_ref()
+            .is_some_and(|plan| plan.recipe().source() == recipe.source());
+        if !known_source {
+            self.dataset_info(recipe.source()).ok()?;
+        }
         Some(recipe)
     }
 

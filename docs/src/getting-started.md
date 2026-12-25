@@ -120,10 +120,10 @@ Use **Files** to enter a path or open a file picker, or pass one or two paths on
 the command line. Both file trees remain available in the sidebar, and clicking
 the file name under **File A** or **File B** opens the picker for that tab.
 
-Supported inputs are HDF5, NetCDF-4, classic NetCDF, EnMAP ZIP archives,
+Supported inputs are HDF5, NetCDF-4, classic NetCDF, EnMAP ZIP archives, PRISMA L1 ZIP/HE5 products,
 standalone ENVI rasters (a `.hdr` header with matching BSQ, BIL, or BIP data),
 and GeoTIFF images (`.tif` or `.tiff`). HDF5 and NetCDF-4 support cell and
-attribute editing; classic NetCDF, EnMAP, ENVI, and GeoTIFF inputs are
+attribute editing; classic NetCDF, EnMAP, PRISMA, ENVI, and GeoTIFF inputs are
 read-only. ENVI and GeoTIFF geography is read from their headers and GeoKeys,
 so georeferenced rasters appear in the world map and globe views without a
 separate DIPL format entry.

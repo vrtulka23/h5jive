@@ -516,6 +516,7 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
             File::open_with_options(
                 path,
                 OpenOptions {
+                    products: settings.products.clone(),
                     spectral: settings.rgb.options(),
                     max_depth: settings.tree_max_depth,
                     max_objects: settings.tree_max_objects,

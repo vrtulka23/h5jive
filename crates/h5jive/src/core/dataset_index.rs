@@ -395,6 +395,7 @@ pub(crate) fn read_product_metadata(path: &Path) -> Result<[String; 5], String> 
     let attributes = File::open_with_options(
         path,
         OpenOptions {
+            products: Default::default(),
             spectral: None,
             max_depth: 1,
             max_objects: 1,

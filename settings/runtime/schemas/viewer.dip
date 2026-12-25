@@ -218,6 +218,8 @@ rgb : rgb_settings
 
 spectrum : spectrum_settings
 
+products : product_settings
+
 views
   ?descr "Per-view interaction and rendering settings."
   ?rationale "Each named viewer has a dedicated schema for its options, validation, and setup controls."

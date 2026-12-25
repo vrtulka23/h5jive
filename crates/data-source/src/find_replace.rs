@@ -294,7 +294,9 @@ impl File {
                 .map_err(error)?;
                 Ok(result)
             }
-            Backend::Enmap(_) => Err(error("Find / Replace requires an HDF5 or NetCDF-4 file")),
+            Backend::Enmap(_) | Backend::Prisma(_) => {
+                Err(error("Find / Replace requires an HDF5 or NetCDF-4 file"))
+            }
             Backend::Unavailable => Err(error("File is being updated")),
         }
     }

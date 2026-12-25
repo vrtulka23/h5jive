@@ -170,3 +170,9 @@ Existing [view contracts](../contracts/README.md) remain the acceptance criteria
 for GUI behavior; their presence alone is not automated conformance evidence.
 File-format implementation stays inside `crates/data-source`; this directory
 owns traceability and verification, not a second implementation.
+
+`verify.py scientific-prisma-l1` checks the scoped native PRISMA L1 reader:
+ZIP/HE5 equivalence, acquired-band ordering and identity, calibration and validity,
+detector coordinates, RGB/spectrum integration, extraction lifetime and runtime
+browser options. It does not certify the full ASI/HDF-EOS format or L2 workflows.
+See [coverage](scientific/prisma-l1/README.md).

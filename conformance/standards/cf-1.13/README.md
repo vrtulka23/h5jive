@@ -321,3 +321,12 @@ The data-source `enmap-quantity-metadata` check in the ENVI catalog independentl
 covers levels, explicit units, calibration and masks.
 
 Scientific corrections: mosaics decode each coordinate/bounds/time variable with its own packing and validity rules. Unsupported footprints and resource exhaustion are refused without center fallback; individual invalid footprints are excluded and reported. Physical comparison does not imply general CF or UDUNITS support: unequal units, unsupported calendars/CRSs and unverifiable alignment are refused. Scientific HDF5 dataset operations support one-dimensional coordinate/bounds dependencies; auxiliary-grid and CRS export remains with the existing subset workflows. See the central methodology reference for the spherical straight-coordinate-edge area model and its limitations.
+
+PRISMA L1 normalized views use the same explicit coordinate/bounds association
+for optional estimated two-dimensional center-grid cells. Arrays have a trailing
+four-vertex dimension, matching units and complete missing-cell masks; they carry
+estimated-boundary provenance and do not replace native source centers. The
+method is enabled by the explicit PRISMA runtime inference policy, with a
+center-only alternative; it does not enable automatic inference for arbitrary
+CF swaths. See [the method](../../../docs/src/methodologies.md#prisma-l1-products)
+and the [scoped PRISMA contract](../../scientific/prisma-l1/README.md).

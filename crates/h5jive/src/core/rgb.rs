@@ -3,6 +3,11 @@ use super::*;
 use h5jive_data::{percentile, AttributeValue, DerivedRecipe};
 use std::sync::Arc;
 
+#[cfg(test)]
+#[path = "../../../data-source/tests/support/prisma.rs"]
+#[allow(dead_code)]
+mod prisma_fixture;
+
 pub(crate) type RgbLimits = [(f64, f64); 3];
 
 #[derive(Clone)]
@@ -448,6 +453,180 @@ mod tests {
             load_rgb_samples(&file, &recipe.path(), [0, 2, 0, 3], [1, 2], 2, &|| true).is_err()
         );
         drop(file);
+    }
+
+    #[test]
+    fn prisma_estimated_footprints_use_shared_map_rgb_aggregation_and_window_refinement() {
+        let workspace = TempWorkspace::new("prisma-map-footprints").unwrap();
+        let path = workspace.path().join("grid.he5");
+        prisma_fixture::footprint_fixture(&path, 5, 7, |r, c| {
+            [
+                50. - r as f64 * 0.0003 + c as f64 * 0.00004,
+                10. + c as f64 * 0.0004 + r as f64 * 0.00002,
+            ]
+        });
+        let file = File::open(&path).unwrap();
+        let source = "/PRISMA/HCO/VNIR/data";
+        let rgb = DerivedRecipe::rgb(source, [2, 1, 0]).path();
+        let shape = file.dataset_info(&rgb).unwrap().shape;
+        let geo = file.geolocation(&rgb).unwrap().unwrap();
+        let full = load_map_data(&file, &MapLoadRequest::new(&rgb, &shape, &geo, 35)).unwrap();
+        assert_eq!(full.points.len(), 35);
+        assert!(full.has_footprints);
+        assert!(full.points.iter().all(|p| p.footprint.is_some()));
+        let preview = load_map_data(
+            &file,
+            &MapLoadRequest::new(&rgb, &shape, &geo, 14).preview(true),
+        )
+        .unwrap();
+        assert!(preview.has_footprints && preview.points.iter().all(|p| p.footprint.is_some()));
+        let reduced = load_map_data(&file, &MapLoadRequest::new(&rgb, &shape, &geo, 14)).unwrap();
+        assert!(reduced.points.len() <= 14);
+        assert!(reduced.has_footprints);
+        let cells = reduced.source_cells.as_ref().unwrap();
+        assert_eq!(
+            cells
+                .iter()
+                .map(|w| (w.row_end - w.row_start) * (w.column_end - w.column_start))
+                .sum::<usize>(),
+            35
+        );
+        for (index, cell) in cells.iter().enumerate() {
+            assert!(reduced.points[index].footprint.is_some());
+            let mean = (cell.row_start..cell.row_end)
+                .flat_map(|r| (cell.column_start..cell.column_end).map(move |c| (r * 7 + c) as f64))
+                .sum::<f64>()
+                / ((cell.row_end - cell.row_start) * (cell.column_end - cell.column_start)) as f64;
+            for channel in 0..3 {
+                assert!(
+                    (reduced.rgb_samples.as_ref().unwrap().values[index][channel]
+                        - (channel as f64 * 1000. + mean))
+                        .abs()
+                        < 1e-10
+                );
+            }
+        }
+        let window = MapSourceWindow {
+            row_start: 1,
+            row_end: 4,
+            column_start: 2,
+            column_end: 6,
+        };
+        let detail = load_map_data(
+            &file,
+            &MapLoadRequest::new(&rgb, &shape, &geo, 12).window(window),
+        )
+        .unwrap();
+        assert_eq!(detail.points.len(), 12);
+        assert!(detail.points.iter().all(|p| p.footprint.is_some()));
+        let scalar_shape = file.dataset_info(source).unwrap().shape;
+        let scalar = load_map_data(
+            &file,
+            &MapLoadRequest::new(source, &scalar_shape, &geo, 35).time(Some(0)),
+        )
+        .unwrap();
+        assert_eq!(scalar.points.len(), 35);
+        assert!(scalar.points.iter().all(|p| p.footprint.is_some()));
+    }
+
+    #[test]
+    fn prisma_aggregate_footprints_do_not_bridge_invalid_interior_geometry() {
+        let workspace = TempWorkspace::new("prisma-map-footprint-gap").unwrap();
+        let path = workspace.path().join("grid.he5");
+        prisma_fixture::footprint_fixture(&path, 5, 7, |r, c| {
+            if r == 2 && c == 3 {
+                [f64::NAN, 10.]
+            } else {
+                [50. - r as f64 * 0.0003, 10. + c as f64 * 0.0004]
+            }
+        });
+        let file = File::open(&path).unwrap();
+        let source = "/PRISMA/HCO/VNIR/data";
+        let shape = file.dataset_info(source).unwrap().shape;
+        let geo = file.geolocation(source).unwrap().unwrap();
+        let map = load_map_data(
+            &file,
+            &MapLoadRequest::new(source, &shape, &geo, 1).time(Some(0)),
+        )
+        .unwrap();
+        assert!(!map.points.is_empty());
+        assert!(map.points.iter().all(|p| p.footprint.is_none()));
+    }
+
+    #[test]
+    #[ignore = "manual RGB performance measurement with a local PRISMA L1 product"]
+    fn benchmark_prisma_rgb_overview_and_map() {
+        let path =
+            std::env::var_os("H5JIVE_PRISMA_TEST_PRODUCT").expect("set H5JIVE_PRISMA_TEST_PRODUCT");
+        let file = File::open(std::path::Path::new(&path)).unwrap();
+        for detector in ["VNIR", "SWIR"] {
+            let source = format!("/PRISMA/HCO/{detector}/data");
+            let recipe = DerivedRecipe::rgb(&source, [0, 10, 20]);
+            let path = recipe.path();
+            for label in ["first", "cached"] {
+                let start = std::time::Instant::now();
+                let samples = load_rgb_stretch_samples(&file, &path, 65_536, &|| false).unwrap();
+                assert_eq!(samples.values.len(), 65_536);
+                eprintln!(
+                    "PRISMA {detector} RGB overview {label}: {:.3} s",
+                    start.elapsed().as_secs_f64()
+                );
+            }
+            let start = std::time::Instant::now();
+            let samples = load_rgb_samples(
+                &file,
+                &path,
+                [0, 1000, 0, 1000],
+                [512, 512],
+                512 * 512,
+                &|| false,
+            )
+            .unwrap();
+            assert_eq!(samples.values.len(), 512 * 512);
+            eprintln!(
+                "PRISMA {detector} RGB 512: {:.3} s",
+                start.elapsed().as_secs_f64()
+            );
+            let shape = file.dataset_info(&path).unwrap().shape;
+            let geo = file.geolocation(&path).unwrap().unwrap();
+            let start = std::time::Instant::now();
+            let map = load_map_data(
+                &file,
+                &MapLoadRequest::new(&path, &shape, &geo, 30_000).preview(true),
+            )
+            .unwrap();
+            assert!(!map.points.is_empty());
+            eprintln!(
+                "PRISMA {detector} RGB map preview: {:.3} s",
+                start.elapsed().as_secs_f64()
+            );
+            let start = std::time::Instant::now();
+            let repeated = load_map_data(
+                &file,
+                &MapLoadRequest::new(&path, &shape, &geo, 30_000).preview(true),
+            )
+            .unwrap();
+            eprintln!(
+                "PRISMA {detector} RGB repeated map: {:.3} s",
+                start.elapsed().as_secs_f64()
+            );
+            assert_eq!(map.points.len(), repeated.points.len());
+            let start = std::time::Instant::now();
+            let worker = File::open(std::path::Path::new(
+                &std::env::var_os("H5JIVE_PRISMA_TEST_PRODUCT").unwrap(),
+            ))
+            .unwrap();
+            let reopened = load_map_data(
+                &worker,
+                &MapLoadRequest::new(&path, &shape, &geo, 30_000).preview(true),
+            )
+            .unwrap();
+            eprintln!(
+                "PRISMA {detector} RGB worker reopen and map: {:.3} s",
+                start.elapsed().as_secs_f64()
+            );
+            assert_eq!(map.points.len(), reopened.points.len());
+        }
     }
 
     #[test]

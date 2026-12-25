@@ -89,6 +89,7 @@ pub use metadata::{
 };
 pub use model::*;
 use products::enmap::EnmapArchive;
+use products::prisma::PrismaProduct;
 pub use satellite::{
     read_satellite_observation, read_satellite_track, read_satellite_track_with_sampling,
     satellite_spatial_dimensions, SatelliteGeometry, SatelliteRule, SatelliteSample,
@@ -234,6 +235,7 @@ enum Backend {
     Hdf5(H5File),
     ClassicNetcdf(NcFile),
     Enmap(Arc<EnmapArchive>),
+    Prisma(Box<PrismaProduct>),
     Envi(Arc<EnviRaster>),
     GeoTiff(Arc<GeoTiffRaster>),
     Unavailable,
@@ -251,6 +253,8 @@ fn file_format_from_netcdf(format: NcFormat) -> FileFormat {
 
 pub struct File {
     derived: Vec<DerivedRecipe>,
+    // Last successful immutable recipe validation; never caches source values.
+    derived_plan_cache: RefCell<Option<Arc<DerivedPlan>>>,
     derived_groups: std::collections::HashSet<String>,
     inner: Backend,
     source_path: PathBuf,
@@ -265,6 +269,7 @@ pub struct File {
 }
 #[derive(Debug, Clone)]
 pub struct OpenOptions {
+    pub products: ProductOptions,
     pub spectral: Option<SpectralDefaults>,
     pub max_depth: usize,
     pub max_objects: usize,
@@ -272,6 +277,7 @@ pub struct OpenOptions {
 impl Default for OpenOptions {
     fn default() -> Self {
         Self {
+            products: ProductOptions::default(),
             spectral: None,
             max_depth: 24,
             max_objects: 10_000,

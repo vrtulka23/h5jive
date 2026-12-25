@@ -1,0 +1,38 @@
+?descr "Read-only satellite product adapters. Changes apply when files are reopened."
+enmap
+  show_quality bool = true
+    ?descr "List TIFF quality layers from EnMAP ZIP products. Cubes, calibration, coordinates and raw values are unchanged."
+
+prisma
+  infer_footprints bool = true
+    ?descr "Estimate shared map/globe pixel corners from the native two-dimensional center grid. Uses bilinear latitude and unwrapped longitude, with half-cell extrapolation at outer edges. These are estimated grid cells, not supplied instrument footprints or orthorectification. Disable for center-only display. Changes apply after closing all source readers."
+
+  footprint_max_spacing float = 1000 m
+    ?descr "Maximum neighboring center separation for an estimated footprint. Missing, invalid, folded, degenerate or more widely separated neighborhoods remain unbounded centers. Distance uses a sphere with the WGS84 semi-major radius."
+    !condition (all_finite({.}) && {.} > 0 m)
+
+  footprint_cache_tiles int = 32
+    ?descr "Estimated-corner tiles retained per reader; each covers up to 64 by 64 source pixels (about 256 KiB). Compiled ceiling is 256 tiles. Values are identical for every cache size and read partition."
+    !condition ({.} >= 1)
+
+  chunk_cache int = 536870912
+    ?descr "Maximum decoded HDF5 chunk-cache byte count per PRISMA dataset (default 512 MiB, compiled ceiling 1 GiB). L1 cubes can store an entire detector as one compressed chunk; retaining it avoids repeated whole-cube decompression during RGB overview and spectrum sampling. Lower budgets reduce memory but can greatly slow reads when smaller than one source chunk. Shared workers retain the opening reader's budget until the source closes."
+    !condition ({.} >= 1)
+
+  hco bool = true
+    ?descr "List convenient VNIR/SWIR views from the PRS_L1_HCO swath."
+
+  hrc bool = true
+    ?descr "List convenient VNIR/SWIR views from the PRS_L1_HRC swath."
+
+  pco bool = true
+    ?descr "List a convenient panchromatic view from PRS_L1_PCO."
+
+  prc bool = true
+    ?descr "List a convenient panchromatic view from PRS_L1_PRC."
+
+  show_quality bool = true
+    ?descr "List quality arrays in the convenient views, with the same band permutation as the image. Quality codes are not automatically used as missing-value masks."
+
+  show_native bool = true
+    ?descr "Also list the original HDF-EOS5 hierarchy. Original arrays keep their stored shape, band slots and values. Explicit paths remain readable even when hidden."

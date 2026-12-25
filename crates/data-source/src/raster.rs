@@ -1,9 +1,11 @@
 //! Shared affine georeferencing and synthetic coordinate reads for raster backends.
 mod catalog;
+mod center_bounds;
 use super::numeric::NumericMetadata;
 use super::{AttributeValue, DataError, DatasetInfo, Entry, Kind, Region};
 use crate::crs::{normalize_longitude, ProjectedCrs};
 pub(crate) use catalog::{RasterCatalog, RasterDataset};
+pub(crate) use center_bounds::CenterGridBounds;
 
 /// Keep the original marker alongside its display approximation. Integer
 /// missingness must be decided before converting stored samples to f64.

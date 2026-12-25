@@ -3106,6 +3106,14 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
                     };
                     let rows = row_cells[row_index];
                     let columns = column_cells[column_index];
+                    let geometry_valid = file
+                        .geographic_footprint_block_is_valid(
+                            lat_path,
+                            lon_path,
+                            &[window.row_start + rows.0, window.column_start + columns.0],
+                            &[rows.1 - rows.0 + 1, columns.1 - columns.0 + 1],
+                        )
+                        .map_err(|error| error.to_string())?;
                     let corners = [
                         valid_edge_pixel(
                             latitudes,
@@ -3144,8 +3152,10 @@ fn load_map_data_inner(file: &File, request: &MapLoadRequest<'_>) -> Result<MapD
                             false,
                         ),
                     ];
-                    if let [Some(top_left), Some(top_right), Some(bottom_right), Some(bottom_left)] =
-                        corners
+                    if let (
+                        true,
+                        [Some(top_left), Some(top_right), Some(bottom_right), Some(bottom_left)],
+                    ) = (geometry_valid, corners)
                     {
                         let mut polygon = [[0.0; 2]; 4];
                         let pixels = [top_left, top_right, bottom_right, bottom_left];

@@ -2,6 +2,11 @@
 use super::*;
 use h5jive_data::ValueEncoding;
 
+#[cfg(test)]
+#[path = "../../../data-source/tests/support/prisma.rs"]
+#[allow(dead_code)]
+mod prisma_fixture;
+
 const READ_VALUES: usize = 16_384;
 const MARKER_LIMIT: usize = 512;
 pub(crate) const SPECTRUM_BAND_CEILING: usize = 65_536;
@@ -523,6 +528,68 @@ mod tests {
             encoding: ValueEncoding::Physical,
             max_bands: 100,
             max_cells: 100,
+        }
+    }
+
+    #[test]
+    fn spectrum_prisma_reads_normalized_native_radiance_and_coordinates() {
+        let workspace = TempWorkspace::new("spectrum-prisma").unwrap();
+        let path = workspace.path().join("scene.he5");
+        prisma_fixture::fixture(&path);
+        let bundled_path = workspace.path().join("scene.zip");
+        prisma_fixture::bundle(&path, &bundled_path, &["scene.he5"]);
+        for path in [&path, &bundled_path] {
+            let file = File::open(path).unwrap();
+            let source = "/PRISMA/HCO/VNIR/data";
+            let mut req = request([0, 1, 0, 1]);
+            req.path = source.into();
+            let result = load_spectrum(&file, &req, &|| false).unwrap();
+            assert_eq!(result.curves[0].wavelengths, [450., 550., 700.]);
+            assert_eq!(result.curves[0].values, [Some(-2.), Some(0.), Some(-1.)]);
+            assert_eq!(result.curves[0].counts, [1, 1, 1]);
+            assert_eq!(result.curves[0].units.as_deref(), Some("W/m^2/sr/um"));
+            req.path = DerivedRecipe::rgb(source, [2, 1, 0]).path();
+            let rgb = load_spectrum(&file, &req, &|| false).unwrap();
+            assert_eq!(rgb.curves[0].values, result.curves[0].values);
+            let shape = file.dataset_info(source).unwrap().shape;
+            let geo = file.geolocation(source).unwrap().unwrap();
+            let map = load_map_data(
+                &file,
+                &MapLoadRequest::new(source, &shape, &geo, 6).time(Some(0)),
+            )
+            .unwrap();
+            assert_eq!(map.points.len(), 6);
+            let center = &map.points[0];
+            assert_eq!([center.longitude, center.latitude], [10., 50.]);
+            let projection = SpectrumProjection::Map {
+                origin: [0., 0.],
+                size: [1024., 512.],
+                view: MapViewport {
+                    center: [center.longitude, center.latitude],
+                    zoom: 100.,
+                },
+            };
+            let p = projection
+                .project(center.longitude, center.latitude)
+                .unwrap();
+            req.pick = SpectrumPick::Geographic {
+                geolocation: file.geolocation(&req.path).unwrap().unwrap(),
+                projection,
+                screen: [p[0], p[1], p[0], p[1]],
+                pixel: true,
+                radius: 1.,
+            };
+            let geographic = load_spectrum(&file, &req, &|| false).unwrap();
+            assert_eq!(geographic.curves[0].values, result.curves[0].values);
+            assert_eq!(
+                file.geolocation(source).unwrap().unwrap().latitude,
+                "/PRISMA/HCO/VNIR/latitude"
+            );
+            req.path = source.into();
+            req.pick = SpectrumPick::Image([1, 2, 2, 3]);
+            let missing = load_spectrum(&file, &req, &|| false).unwrap();
+            assert_eq!(missing.curves[0].values[1], None);
+            assert_eq!(missing.curves[0].counts[1], 0);
         }
     }
 

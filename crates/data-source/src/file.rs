@@ -15,6 +15,7 @@ enum BackendRef<'a> {
     Hdf5(&'a H5File),
     ClassicNetcdf(&'a NcFile),
     Enmap(&'a EnmapArchive),
+    Prisma(&'a PrismaProduct),
     Envi(&'a EnviRaster),
     GeoTiff(&'a GeoTiffRaster),
 }
@@ -25,6 +26,7 @@ impl File {
     pub fn dataset_display_name(&self, path: &str) -> Option<String> {
         match &self.inner {
             Backend::Enmap(archive) => archive.dataset_display_name(path),
+            Backend::Prisma(product) => product.dataset_display_name(path),
             _ => None,
         }
     }
@@ -64,6 +66,7 @@ impl File {
             Backend::Hdf5(file) => Ok(BackendRef::Hdf5(file)),
             Backend::ClassicNetcdf(file) => Ok(BackendRef::ClassicNetcdf(file)),
             Backend::Enmap(archive) => Ok(BackendRef::Enmap(archive.as_ref())),
+            Backend::Prisma(product) => Ok(BackendRef::Prisma(product)),
             Backend::Envi(raster) => Ok(BackendRef::Envi(raster.as_ref())),
             Backend::GeoTiff(raster) => Ok(BackendRef::GeoTiff(raster.as_ref())),
             Backend::Unavailable => Err(error("file is being updated")),
@@ -75,6 +78,7 @@ impl File {
             BackendRef::Hdf5(file) => Ok(file),
             BackendRef::ClassicNetcdf(_)
             | BackendRef::Enmap(_)
+            | BackendRef::Prisma(_)
             | BackendRef::Envi(_)
             | BackendRef::GeoTiff(_) => Err(error("Editing requires an HDF5 or NetCDF-4 file")),
         }
@@ -112,6 +116,7 @@ impl File {
         if matches!(self.inner, Backend::Unavailable) {
             return Err(error("File is already being updated"));
         }
+        self.derived_plan_cache.borrow_mut().take();
         self.region_datasets.borrow_mut().clear();
         self.spatial_signatures.borrow_mut().clear();
         self.spatial_compatibility.borrow_mut().clear();
@@ -276,7 +281,7 @@ impl File {
     pub fn numeric_packing(&self, path: &str) -> Result<Option<NumericPacking>> {
         Ok(self.numeric_metadata(path)?.packing)
     }
-    fn numeric_metadata(&self, path: &str) -> Result<NumericMetadata> {
+    pub(crate) fn numeric_metadata(&self, path: &str) -> Result<NumericMetadata> {
         if self.derived_recipe(path).is_some() {
             return raster::numeric_metadata_for_fill(Some(f64::NAN));
         }
@@ -322,6 +327,7 @@ impl File {
                     })?
             }
             BackendRef::Enmap(archive) => archive.numeric_metadata(path)?,
+            BackendRef::Prisma(product) => product.numeric_metadata(path)?,
             BackendRef::Envi(raster) => raster.numeric_metadata(path)?,
             BackendRef::GeoTiff(raster) => raster.numeric_metadata(path)?,
         })
@@ -374,6 +380,7 @@ impl File {
                 )
             }
             BackendRef::Enmap(archive) => return archive.dataset_info(path),
+            BackendRef::Prisma(product) => return product.dataset_info(path),
             BackendRef::Envi(raster) => return raster.dataset_info(path),
             BackendRef::GeoTiff(raster) => return raster.dataset_info(path),
         };
@@ -461,6 +468,7 @@ impl File {
                 Ok(convert(variable.attributes()))
             }
             BackendRef::Enmap(archive) => archive.attributes(path),
+            BackendRef::Prisma(product) => product.attributes(path),
             BackendRef::Envi(raster) => raster.attributes(path),
             BackendRef::GeoTiff(raster) => raster.attributes(path),
         }
@@ -540,6 +548,7 @@ impl File {
                 .map(|dimension| dimension.name.clone())
                 .collect()),
             BackendRef::Enmap(archive) => archive.axis_names(path),
+            BackendRef::Prisma(product) => product.axis_names(path),
             BackendRef::Envi(raster) => raster.axis_names(path),
             BackendRef::GeoTiff(raster) => raster.axis_names(path),
         }
@@ -548,6 +557,7 @@ impl File {
     fn explicit_axis_coordinates(&self, path: &str) -> Vec<Option<String>> {
         match &self.inner {
             Backend::Enmap(archive) => archive.axis_coordinates(path),
+            Backend::Prisma(product) => product.axis_coordinates(path),
             Backend::Envi(raster) => raster.axis_coordinates(path),
             Backend::GeoTiff(raster) => raster.axis_coordinates(path),
             Backend::Hdf5(_) | Backend::ClassicNetcdf(_) | Backend::Unavailable => Vec::new(),
@@ -561,6 +571,7 @@ impl File {
         let in_derived_group = |root: &str| path.starts_with(&format!("{root}/derived/"));
         match &self.inner {
             Backend::Enmap(archive) => archive.is_derived_coordinate(path),
+            Backend::Prisma(product) => product.is_derived_coordinate(path),
             Backend::Envi(raster) => in_derived_group(&raster.path),
             Backend::GeoTiff(raster) => in_derived_group(&raster.path),
             Backend::Hdf5(_) | Backend::ClassicNetcdf(_) | Backend::Unavailable => false,
@@ -599,6 +610,15 @@ impl File {
                 let matches_axis = |candidate: &str| {
                     if candidate == path {
                         return false;
+                    }
+                    // Product metadata vectors stay addressable when their
+                    // swath is hidden or the browser tree is depth-limited.
+                    if let Backend::Prisma(product) = &self.inner {
+                        if product.is_metadata_vector(candidate) {
+                            return product
+                                .dataset_info(candidate)
+                                .is_ok_and(|info| info.shape == [length]);
+                        }
                     }
                     let Some(Entry {
                         kind:
@@ -728,7 +748,7 @@ impl File {
         })
     }
 
-    fn integer_missing_mask(
+    pub(crate) fn integer_missing_mask(
         &self,
         path: &str,
         start: &[usize],
@@ -841,6 +861,7 @@ impl File {
                     _ => None,
                 }
             }
+            BackendRef::Prisma(product) => product.integer_missing_mask(path, start, count)?,
             BackendRef::Enmap(_) | BackendRef::Envi(_) | BackendRef::GeoTiff(_) => None,
         })
     }
@@ -920,12 +941,17 @@ impl File {
             BackendRef::GeoTiff(raster) => {
                 raster.read_geographic_pair(latitude_path, longitude_path, start, count)
             }
+            BackendRef::Prisma(product) => {
+                product.read_geographic_pair(latitude_path, longitude_path, start, count)
+            }
             BackendRef::Hdf5(_) | BackendRef::ClassicNetcdf(_) => None,
         };
         if let Some(paired) = paired {
             let (mut latitude, mut longitude) = paired?;
             for region in [&mut latitude, &mut longitude] {
-                region.missing = Some(vec![false; region.data.len()]);
+                if region.missing.is_none() {
+                    region.missing = Some(vec![false; region.data.len()]);
+                }
             }
             return Ok((latitude, longitude));
         }
@@ -933,6 +959,25 @@ impl File {
             self.masked_region_with_encoding(latitude_path, start, count, encoding)?,
             self.masked_region_with_encoding(longitude_path, start, count, encoding)?,
         ))
+    }
+
+    /// Ask an estimated-geometry backend whether an entire native source block
+    /// has usable bounds before replacing it with one display quadrilateral.
+    /// Native bounds without such a backend policy return true; this is not a
+    /// general topology certificate for arbitrary stored polygons.
+    pub fn geographic_footprint_block_is_valid(
+        &self,
+        latitude_bounds: &str,
+        longitude_bounds: &str,
+        start: &[usize],
+        count: &[usize],
+    ) -> Result<bool> {
+        match &self.inner {
+            Backend::Prisma(product) => product
+                .bounds_block_is_valid(latitude_bounds, longitude_bounds, start, count)
+                .unwrap_or(Ok(true)),
+            _ => Ok(true),
+        }
     }
 
     /// Read only the requested rectangular region; all axes retain their rank.
@@ -964,6 +1009,7 @@ impl File {
                 .map(|&n| n as usize)
                 .collect(),
             BackendRef::Enmap(archive) => archive.dataset_info(path)?.shape,
+            BackendRef::Prisma(product) => product.dataset_info(path)?.shape,
             BackendRef::Envi(raster) => raster.dataset_info(path)?.shape,
             BackendRef::GeoTiff(raster) => raster.dataset_info(path)?.shape,
         };
@@ -1031,6 +1077,10 @@ impl File {
                 let region = archive.read_region(path, start, count)?;
                 (region.data, region.fill_value, region.missing)
             }
+            BackendRef::Prisma(product) => {
+                let region = product.read_region(path, start, count)?;
+                (region.data, region.fill_value, region.missing)
+            }
             BackendRef::Envi(raster) => {
                 let region = raster.read_region(path, start, count)?;
                 (region.data, region.fill_value, region.missing)
@@ -1056,6 +1106,14 @@ impl File {
         Self::open_with_options(path, OpenOptions::default())
     }
     pub fn open_with_options(path: &Path, options: OpenOptions) -> Result<Self> {
+        Self::open_impl(path, options, true)
+    }
+
+    pub(crate) fn open_native(path: &Path, options: OpenOptions) -> Result<Self> {
+        Self::open_impl(path, options, false)
+    }
+
+    fn open_impl(path: &Path, options: OpenOptions, products: bool) -> Result<Self> {
         if options.max_depth == 0 || options.max_objects == 0 {
             return Err(error("tree limits must be positive"));
         }
@@ -1067,15 +1125,40 @@ impl File {
             .into_owned();
         // Keep enough decoded chunks for repeated slices through multi-time products.
         let mut hdf5_builder = H5File::with_options();
-        hdf5_builder.with_fapl(|fapl| fapl.chunk_cache(521, 16 * 1024 * 1024, 0.75));
-        let (inner, netcdf_metadata, format, children, source_paths) = if path
+        let chunk_cache = if products {
+            16 * 1024 * 1024
+        } else {
+            // This private native-open path belongs to the PRISMA adapter.
+            // Bound user overrides while admitting its whole-cube chunks.
+            options
+                .products
+                .prisma_chunk_cache
+                .clamp(1, PRISMA_CHUNK_CACHE_LIMIT)
+        };
+        hdf5_builder.with_fapl(|fapl| fapl.chunk_cache(521, chunk_cache, 0.75));
+        let prisma = if products {
+            PrismaProduct::open_if_supported(&source_path, &options)?
+        } else {
+            None
+        };
+        let (inner, netcdf_metadata, format, children, source_paths) = if let Some(product) = prisma
+        {
+            let children = product.tree_children(&options)?;
+            (
+                Backend::Prisma(Box::new(product)),
+                None,
+                FileFormat::Prisma,
+                children,
+                vec![source_path.clone()],
+            )
+        } else if path
             .extension()
             .and_then(|extension| extension.to_str())
             .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
         {
             let source_paths = vec![source_path.clone()];
             let archive = shared_prepared_source(&source_paths, || EnmapArchive::open(path))?;
-            let children = archive.tree_children();
+            let children = archive.tree_children_with_quality(options.products.enmap_show_quality);
             (
                 Backend::Enmap(archive),
                 None,
@@ -1164,6 +1247,7 @@ impl File {
         };
         let mut file = Self {
             derived: Vec::new(),
+            derived_plan_cache: RefCell::new(None),
             derived_groups: Default::default(),
             inner,
             source_path,
@@ -1255,6 +1339,7 @@ impl File {
                     fill_value: region.fill_value,
                 })
             }
+            BackendRef::Prisma(product) => product.values(path, limit),
             BackendRef::Envi(raster) => {
                 let region = raster.values(path, limit)?;
                 Ok(Values {
@@ -1292,6 +1377,7 @@ impl File {
                 let dataset = self.region_h5_dataset(file, path)?;
                 read_h5_scalar_text(&dataset)
             }
+            BackendRef::Prisma(product) => product.raw.scalar_text(path),
             BackendRef::ClassicNetcdf(file) => read_netcdf_scalar_text(file, path),
             BackendRef::Enmap(_) | BackendRef::Envi(_) | BackendRef::GeoTiff(_) => {
                 Err(error("Raster datasets do not contain text values"))
@@ -1305,6 +1391,7 @@ impl File {
                 let dataset = self.region_h5_dataset(file, path)?;
                 read_h5_text_values(&dataset, limit)
             }
+            BackendRef::Prisma(product) => product.raw.text_values(path, limit),
             BackendRef::ClassicNetcdf(file) => read_netcdf_text_values(file, path, limit),
             BackendRef::Enmap(_) | BackendRef::Envi(_) | BackendRef::GeoTiff(_) => {
                 Err(error("Raster datasets do not contain text values"))
@@ -1340,6 +1427,7 @@ mod prepared_source_tests {
         let geotiff = workspace.path().join("scene.tif");
         write_gray_tiff(&geotiff, 2, 1, &[3, 4]);
         let options = OpenOptions {
+            products: Default::default(),
             spectral: None,
             max_depth: 1,
             max_objects: 1,

@@ -1466,6 +1466,7 @@ fn read_spectrum_settings(
 }
 
 pub(super) struct Settings {
+    pub(super) products: h5jive_data::ProductOptions,
     pub(super) rgb: RgbSettings,
     pub(super) spectrum: SpectrumSettings,
     pub(super) tutorial_tips: bool,
@@ -2038,6 +2039,30 @@ impl Settings {
             table_value_column_width: values.pixels("views.data.table.value_column_width")?,
             table_scrollbar_padding: values.pixels("views.data.table.scrollbar_padding")?,
             heatmap_cell_size: values.pixels("views.slice_2d.cell_size")?,
+            products: h5jive_data::ProductOptions {
+                enmap_show_quality: values.boolean("products.enmap.show_quality")?,
+                prisma_swaths: [
+                    values.boolean("products.prisma.hco")?,
+                    values.boolean("products.prisma.hrc")?,
+                    values.boolean("products.prisma.pco")?,
+                    values.boolean("products.prisma.prc")?,
+                ],
+                prisma_show_quality: values.boolean("products.prisma.show_quality")?,
+                prisma_show_native: values.boolean("products.prisma.show_native")?,
+                prisma_infer_footprints: values.boolean("products.prisma.infer_footprints")?,
+                prisma_footprint_max_spacing: values
+                    .decimal("products.prisma.footprint_max_spacing")?,
+                prisma_footprint_cache_tiles: bounded_count(
+                    &values,
+                    "products.prisma.footprint_cache_tiles",
+                    256,
+                )?,
+                prisma_chunk_cache: bounded_count(
+                    &values,
+                    "products.prisma.chunk_cache",
+                    h5jive_data::PRISMA_CHUNK_CACHE_LIMIT,
+                )?,
+            },
             rgb: read_rgb_settings(&dip, &values)?,
             spectrum: read_spectrum_settings(&values)?,
             heatmap_range_preference,
@@ -3009,6 +3034,52 @@ mod settings_tests {
             migrate_override_source("dataset_sources[gome2].tags = [\"ocean,color\"]"),
             "dataset_sources[gome2].tags = [\"ocean,color\"]"
         );
+    }
+
+    #[test]
+    fn product_options_load_from_runtime_and_overrides() {
+        let defaults = Settings::for_screenshot("").unwrap();
+        assert!(defaults.products.enmap_show_quality);
+        assert_eq!(defaults.products.prisma_swaths, [true; 4]);
+        assert!(defaults.products.prisma_show_quality);
+        assert!(defaults.products.prisma_show_native);
+        assert_eq!(defaults.products.prisma_chunk_cache, 512 * 1024 * 1024);
+        assert!(defaults.products.prisma_infer_footprints);
+        assert_eq!(defaults.products.prisma_footprint_max_spacing, 1000.);
+        assert_eq!(defaults.products.prisma_footprint_cache_tiles, 32);
+        let settings = Settings::for_screenshot(concat!(
+            "viewer.products.enmap.show_quality = false\n",
+            "viewer.products.prisma.hrc = false\n",
+            "viewer.products.prisma.prc = false\n",
+            "viewer.products.prisma.show_quality = false\n",
+            "viewer.products.prisma.show_native = false\n",
+            "viewer.products.prisma.chunk_cache = 33554432\n",
+            "viewer.products.prisma.infer_footprints = false\n",
+            "viewer.products.prisma.footprint_max_spacing = 2 km\n",
+            "viewer.products.prisma.footprint_cache_tiles = 4\n",
+        ))
+        .unwrap();
+        assert!(!settings.products.enmap_show_quality);
+        assert_eq!(settings.products.prisma_swaths, [true, false, true, false]);
+        assert!(!settings.products.prisma_show_quality);
+        assert!(!settings.products.prisma_show_native);
+        assert_eq!(settings.products.prisma_chunk_cache, 33554432);
+        assert!(!settings.products.prisma_infer_footprints);
+        assert_eq!(settings.products.prisma_footprint_max_spacing, 2000.);
+        assert_eq!(settings.products.prisma_footprint_cache_tiles, 4);
+        assert!(
+            Settings::for_screenshot("viewer.products.prisma.footprint_max_spacing = 0 m\n")
+                .is_err()
+        );
+        assert!(
+            Settings::for_screenshot("viewer.products.prisma.footprint_max_spacing = 2 s\n")
+                .is_err()
+        );
+        assert!(
+            Settings::for_screenshot("viewer.products.prisma.footprint_cache_tiles = 0\n").is_err()
+        );
+        assert!(Settings::for_screenshot("viewer.products.prisma.chunk_cache = 0\n").is_err());
+        assert!(Settings::for_screenshot("viewer.products.prisma.hco = 2\n").is_err());
     }
 
     #[test]

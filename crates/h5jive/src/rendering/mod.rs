@@ -2,6 +2,7 @@
 
 pub(crate) mod earth;
 pub(crate) mod figure;
+pub(crate) mod geo_layers;
 pub(crate) mod layout;
 pub(crate) mod rgb;
 pub(crate) mod textures;

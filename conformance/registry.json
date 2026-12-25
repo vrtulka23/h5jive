@@ -44,6 +44,10 @@
     {
       "id": "scientific-figure-recipes",
       "path": "scientific/figure-recipes/requirements.json"
+    },
+    {
+      "id": "scientific-prisma-l1",
+      "path": "scientific/prisma-l1/requirements.json"
     }
   ]
 }

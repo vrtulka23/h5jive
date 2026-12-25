@@ -102,7 +102,7 @@
     {
       "id": "H5-DER-005",
       "level": "required",
-      "statement": "RGB 2D views load bounded channel projections within the configured cell budget and honor cancellation; scalar 2D slices and RGB composites share Adaptive/Fixed sampling resolution (Fixed requests the configured percentage of visible native row/column cells without adapting that percentage to zoom, retains the preferred percentage across temporary compiled view caps, reports Overview while the visible window is capped or sampled, and reports Native only when the visible window is fully sampled; lower Fixed percentages sample the visible window and report Overview); the RGB 2D view uses the shared resolution bubble, active-palette plot framing, coordinate-based inversion, and edge-clamped horizontal tick labels, fits the plot frame to the native row/column pixel aspect after accounting for axis insets, centers that fitted frame within the available panel so the unconstrained axis has equal margins, labels the vertical and horizontal axes from the source row and column dimensions instead of the leading RGB channel dimension, defaults missing RGB pixels to transparent with a viewer.rgb.show_missing runtime setting and no missing-pixel checkbox in the 2D view, includes the resolved fill RGBA in raster cache identity without changing valid pixels or statistics, and places zoom reset and zoom-out/zoom-in controls in a right-hand column with wheel and button zoom-out clamped at the full source extent; zoom and pan navigation defers RGB reloads until motion settles and keyed background-job replacement coalesces to one active worker so rapid gestures cannot accumulate open file readers; RGB composites are unavailable in the 1D profile and 3D projection views and selecting one while either view is active switches to the 2D slice, while the internal planar RGB volume kernel remains covered as a non-exposed regression; map and globe read derived RGB channels jointly in bounded row chunks over the display point budget, retain one shared point count and coordinate layout, verify channel collocation, assemble multi-chunk planes channel-major, and apply the same display-cell selection and per-channel arithmetic-mean aggregation across chunk boundaries while keeping RGB and scalar visibility choices independent, initializing RGB NaN, infinity, and fill visibility from viewer.rgb.show_missing (false by default), and preserving manual visibility choices across repeated frames and view switches; windowed map and globe detail loads derive their source window from overview cells while keeping derived RGB channels aligned and source-cell bounds absolute; loading propagates cancellation, missing or nonfinite values in any channel mask the whole RGB pixel, switching away from a view cancels active work, and clearing the selection drops cached RGB state. The shared geospatial sampler bounds spatial display-cell counts even when one native cross-track row exceeds the display budget, grouping columns as well as rows while retaining complete source-cell coverage.",
+      "statement": "RGB 2D views load bounded channel projections within the configured cell budget and honor cancellation; scalar 2D slices and RGB composites share Adaptive/Fixed sampling resolution (Fixed requests the configured percentage of visible native row/column cells without adapting that percentage to zoom, retains the preferred percentage across temporary compiled view caps, reports Overview while the visible window is capped or sampled, and reports Native only when the visible window is fully sampled; lower Fixed percentages sample the visible window and report Overview); the RGB 2D view uses the shared resolution bubble, active-palette plot framing, coordinate-based inversion, and edge-clamped horizontal tick labels, fits the plot frame to the native row/column pixel aspect after accounting for axis insets, centers that fitted frame within the available panel so the unconstrained axis has equal margins, labels the vertical and horizontal axes from the source row and column dimensions instead of the leading RGB channel dimension, defaults missing RGB pixels to transparent with a viewer.rgb.show_missing runtime setting and no missing-pixel checkbox in the 2D view, includes the resolved fill RGBA in raster cache identity without changing valid pixels or statistics, and places zoom reset and zoom-out/zoom-in controls in a right-hand column with wheel and button zoom-out clamped at the full source extent; zoom and pan navigation defers RGB reloads until motion settles and keyed background-job replacement coalesces to one active worker so rapid gestures cannot accumulate open file readers; RGB composites are unavailable in the 1D profile and 3D projection views and selecting one while either view is active switches to the 2D slice, while the internal planar RGB volume kernel remains covered as a non-exposed regression; map and globe read derived RGB channels jointly in bounded row chunks over the display point budget, retain one shared point count and coordinate layout, verify channel collocation, assemble multi-chunk planes channel-major, and apply the same display-cell selection and per-channel arithmetic-mean aggregation across chunk boundaries while keeping RGB and scalar visibility choices independent, initializing RGB NaN, infinity, and fill visibility from viewer.rgb.show_missing (false by default), and preserving manual visibility choices across repeated frames and view switches; windowed map and globe detail loads derive their source window from overview cells while keeping derived RGB channels aligned and source-cell bounds absolute; loading propagates cancellation, missing or nonfinite values in any channel mask the whole RGB pixel, switching away from a view cancels active work, and clearing the selection drops cached RGB state. The shared geospatial sampler bounds spatial display-cell counts even when one native cross-track row exceeds the display budget, grouping columns as well as rows while retaining complete source-cell coverage. Shared map/globe retained-detail compositing assigns the retained source window exclusively to the detailed layer and draws fallback RGB only outside it; partial aggregated footprint cells are geometrically split without changing their RGB values or applying opacity twice.",
       "status": "implemented",
       "implementation": [
         "crates/h5jive/src/core/rgb.rs",
@@ -126,7 +126,8 @@
         "crates/h5jive/src/app/shell/layout.rs",
         "crates/h5jive/src/app/view_state.rs",
         "crates/h5jive/src/rendering/layout.rs",
-        "crates/h5jive/src/app/figure_consumer.rs"
+        "crates/h5jive/src/app/figure_consumer.rs",
+        "crates/h5jive/src/rendering/geo_layers.rs"
       ],
       "checks": [
         "rgb-bounded",
@@ -145,7 +146,9 @@
         "rgb-missing-visibility",
         "map-sampling-budget",
         "figure-layout-geometry",
-        "figure-applied-state"
+        "figure-applied-state",
+        "retained-exclusive-coverage",
+        "retained-native-opacity"
       ]
     },
     {
@@ -180,7 +183,7 @@
     {
       "id": "H5-DER-007",
       "level": "required",
-      "statement": "Derived RGB recipes keep source row/column coordinate axes and projected-axis geolocation indices, and preserve coordinate deduction rules; multi-source product operations require matching row/column shapes and compatible shared spatial coordinates for every source and reject band-varying latitude and longitude arrays. Distinct coordinate arrays must agree over their complete domain in bounded reads, including validity at every position; shared coordinate-variable identity is sufficient. Sampled equality alone cannot establish compatibility. Independent EnMAP sensor-grid cubes without supported map georeferencing must not be combined across detectors; an approximate shared product bounding polygon does not establish co-registration. Same-detector recipes and registered map-grid products remain supported.",
+      "statement": "Derived RGB recipes keep source row/column coordinate axes and projected-axis geolocation indices, and preserve coordinate deduction rules; multi-source product operations require matching row/column shapes and compatible shared spatial coordinates for every source and reject band-varying latitude and longitude arrays. Distinct coordinate arrays must agree over their complete domain in bounded reads, including validity at every position; shared coordinate-variable identity is sufficient. Sampled equality alone cannot establish compatibility. Independent EnMAP sensor-grid cubes without supported map georeferencing must not be combined across detectors; an approximate shared product bounding polygon does not establish co-registration. Same-detector recipes and registered map-grid products remain supported. PRISMA estimated shared corners are preserved for same-source scalar/RGB map/globe rendering, mean aggregation and source-window refinement; this geometry policy does not alter source centers or establish detector co-registration.",
       "status": "implemented",
       "implementation": [
         "crates/data-source/src/derived/mod.rs",
@@ -188,13 +191,15 @@
         "crates/data-source/src/file.rs",
         "crates/data-source/src/geolocation.rs",
         "crates/data-source/src/derived/spectral.rs",
-        "crates/data-source/src/products/enmap/mod.rs"
+        "crates/data-source/src/products/enmap/mod.rs",
+        "crates/data-source/src/products/prisma.rs"
       ],
       "checks": [
         "projected-axes",
         "derived-product-coordinates",
         "complete-product-coordinates",
-        "enmap-detector-registration"
+        "enmap-detector-registration",
+        "prisma-footprint-map"
       ]
     },
     {
@@ -1069,6 +1074,66 @@
       ],
       "test_files": [
         "crates/data-source/tests/scientific_workflows.rs"
+      ]
+    },
+    {
+      "id": "prisma-footprint-map",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "core::rgb::tests::prisma_",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "core::rgb::tests::prisma_estimated_footprints_use_shared_map_rgb_aggregation_and_window_refinement",
+        "core::rgb::tests::prisma_aggregate_footprints_do_not_bridge_invalid_interior_geometry"
+      ],
+      "test_files": [
+        "crates/h5jive/src/core/rgb.rs"
+      ]
+    },
+    {
+      "id": "retained-exclusive-coverage",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "rendering::geo_layers::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "rendering::geo_layers::tests::retained_geo_layers_partition_partial_cells_without_alpha_overlap",
+        "rendering::geo_layers::tests::retained_geo_layer_clipping_preserves_native_cells_and_dateline_geometry"
+      ],
+      "test_files": [
+        "crates/h5jive/src/rendering/geo_layers.rs"
+      ]
+    },
+    {
+      "id": "retained-native-opacity",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::views::geo_figure::tests::retained_geo_layers_apply_opacity_once_in_native_map_and_globe_rendering",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::views::geo_figure::tests::retained_geo_layers_apply_opacity_once_in_native_map_and_globe_rendering"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/views/geo_figure.rs"
       ]
     }
   ]

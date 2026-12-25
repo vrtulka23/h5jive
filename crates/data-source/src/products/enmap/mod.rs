@@ -312,7 +312,12 @@ impl EnmapArchive {
         self.cube(path).is_ok_and(|cube| cube.georef.is_some())
     }
 
+    #[cfg(test)]
     pub(crate) fn tree_children(&self) -> Vec<Entry> {
+        self.tree_children_with_quality(true)
+    }
+
+    pub(crate) fn tree_children_with_quality(&self, show_quality: bool) -> Vec<Entry> {
         let mut children = Vec::new();
         for cube in &self.cubes {
             let mut cube_children = vec![Entry {
@@ -357,8 +362,10 @@ impl EnmapArchive {
                 children: cube_children,
             });
         }
-        for layer in &self.layers {
-            insert_layer_entry(&mut children, layer);
+        if show_quality {
+            for layer in &self.layers {
+                insert_layer_entry(&mut children, layer);
+            }
         }
         children
     }
@@ -699,6 +706,7 @@ mod tests {
         let second = crate::File::open_with_options(
             &zip_path,
             crate::OpenOptions {
+                products: Default::default(),
                 spectral: None,
                 max_depth: 1,
                 max_objects: 1,

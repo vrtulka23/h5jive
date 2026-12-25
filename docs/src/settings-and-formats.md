@@ -443,3 +443,10 @@ The main files are:
 - `settings/user/DIPfile` and the local resources it registers
 - `settings/user/overrides.dip` for local value changes and dataset roots
 - `settings/user/.cache/datasets/` for generated Dataset Browser indexes
+
+Satellite product adapters use `viewer.products` in `products.dip` for browser
+choices. EnMAP can hide TIFF quality layers; PRISMA can select listed swaths,
+normalized quality arrays and the native HDF-EOS hierarchy. These apply when
+reopening a file and leave scientific interpretation unchanged. RGB presets,
+stretch, spectrum behavior and sampling use the shared settings. See
+[product methodology](methodologies.md#prisma-l1-products).
