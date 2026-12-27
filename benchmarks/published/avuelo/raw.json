@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "suite": "h5jive-avuelo-io-v1",
-  "unix_time": 1798378275,
-  "label": "Local AVUELO workflow comparison; process-isolated readers; OS cache uncontrolled",
+  "unix_time": 1798379812,
+  "label": "Apple M1; 8 GiB RAM; APFS SSD (Apple Fabric); battery; Low Power Mode enabled; OS cache uncontrolled",
   "environment": {
     "os": "darwin",
     "arch": "arm64",
@@ -10,8 +10,8 @@
     "logical_cpus": 8,
     "python": "3.15.3",
     "rustc": "rustc 1.99.0 (b940084d7 2026-09-28) (Homebrew)",
-    "commit": "66d9445dca912089c3cbbb4cf55f0e2012d0a71f",
-    "tracked_changes": true,
+    "commit": "3899e811915bdb7d22ca07282bb4b84c4a79d949",
+    "tracked_changes": false,
     "cargo_lock_sha256": "8b95a734482b44c7b970828f0f03a8596ca24dd45223de86444dca78dff90ee8"
   },
   "inputs": [
@@ -201,7 +201,7 @@
   ],
   "measurements": [
     {
-      "elapsed_ns": 115050375,
+      "elapsed_ns": 118004334,
       "sample": 0,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -212,7 +212,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114184709,
+      "elapsed_ns": 115546083,
       "sample": 1,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -223,7 +223,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114119833,
+      "elapsed_ns": 114423667,
       "sample": 2,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -234,7 +234,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 115092292,
+      "elapsed_ns": 115700709,
       "sample": 3,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -245,7 +245,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 113787708,
+      "elapsed_ns": 115623375,
       "sample": 4,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -256,7 +256,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114327375,
+      "elapsed_ns": 114968417,
       "sample": 5,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -267,7 +267,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114142167,
+      "elapsed_ns": 115009333,
       "sample": 6,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -278,7 +278,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 113760041,
+      "elapsed_ns": 113882917,
       "sample": 7,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -289,7 +289,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 113284166,
+      "elapsed_ns": 125117958,
       "sample": 8,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -300,7 +300,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114680583,
+      "elapsed_ns": 114789958,
       "sample": 9,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -311,7 +311,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 113975250,
+      "elapsed_ns": 165101750,
       "sample": 10,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -322,7 +322,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114310459,
+      "elapsed_ns": 123362584,
       "sample": 11,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -333,7 +333,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114380208,
+      "elapsed_ns": 130570541,
       "sample": 12,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -344,7 +344,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114557500,
+      "elapsed_ns": 115909416,
       "sample": 13,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -355,7 +355,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 113410250,
+      "elapsed_ns": 115452166,
       "sample": 14,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -366,7 +366,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114081875,
+      "elapsed_ns": 115853166,
       "sample": 15,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -377,7 +377,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114121833,
+      "elapsed_ns": 114996750,
       "sample": 16,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -388,7 +388,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114207042,
+      "elapsed_ns": 116521333,
       "sample": 17,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -399,7 +399,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 113973709,
+      "elapsed_ns": 115713834,
       "sample": 18,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -410,7 +410,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 113787667,
+      "elapsed_ns": 114611000,
       "sample": 19,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -421,7 +421,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 149391292,
+      "elapsed_ns": 150052750,
       "sample": 0,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -432,7 +432,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 148760875,
+      "elapsed_ns": 149161125,
       "sample": 1,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -443,7 +443,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 150006625,
+      "elapsed_ns": 151894916,
       "sample": 2,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -454,7 +454,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 146346083,
+      "elapsed_ns": 147775334,
       "sample": 3,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -465,7 +465,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 149761041,
+      "elapsed_ns": 149513209,
       "sample": 4,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -476,7 +476,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 148387958,
+      "elapsed_ns": 155033500,
       "sample": 5,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -487,7 +487,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 154370625,
+      "elapsed_ns": 145394041,
       "sample": 6,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -498,7 +498,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 150190916,
+      "elapsed_ns": 150069458,
       "sample": 7,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -509,7 +509,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 153545333,
+      "elapsed_ns": 157870833,
       "sample": 8,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -520,7 +520,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 150764375,
+      "elapsed_ns": 184495459,
       "sample": 9,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -531,7 +531,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 151898167,
+      "elapsed_ns": 165782209,
       "sample": 10,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -542,7 +542,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 148486542,
+      "elapsed_ns": 152622416,
       "sample": 11,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -553,7 +553,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 146972584,
+      "elapsed_ns": 158507042,
       "sample": 12,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -564,7 +564,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 150976542,
+      "elapsed_ns": 149244292,
       "sample": 13,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -575,7 +575,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 147891917,
+      "elapsed_ns": 151326583,
       "sample": 14,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -586,7 +586,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 147832833,
+      "elapsed_ns": 161076292,
       "sample": 15,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -597,7 +597,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 145627292,
+      "elapsed_ns": 154534791,
       "sample": 16,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -608,7 +608,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 148936042,
+      "elapsed_ns": 148765375,
       "sample": 17,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -619,7 +619,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 151449041,
+      "elapsed_ns": 149596209,
       "sample": 18,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -630,7 +630,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 149965000,
+      "elapsed_ns": 150446500,
       "sample": 19,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -641,7 +641,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 113898208,
+      "elapsed_ns": 119579083,
       "sample": 0,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -652,7 +652,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 113780583,
+      "elapsed_ns": 118412083,
       "sample": 1,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -663,7 +663,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114100208,
+      "elapsed_ns": 117624042,
       "sample": 2,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -674,7 +674,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114805333,
+      "elapsed_ns": 119896333,
       "sample": 3,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -685,7 +685,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114071917,
+      "elapsed_ns": 115747500,
       "sample": 4,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -696,7 +696,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 113999583,
+      "elapsed_ns": 115402041,
       "sample": 5,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -707,7 +707,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 113859542,
+      "elapsed_ns": 128799875,
       "sample": 6,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -718,7 +718,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 113736333,
+      "elapsed_ns": 114903084,
       "sample": 7,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -729,7 +729,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 115319833,
+      "elapsed_ns": 125464958,
       "sample": 8,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -740,7 +740,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114450875,
+      "elapsed_ns": 118567458,
       "sample": 9,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -751,7 +751,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 113548750,
+      "elapsed_ns": 113653292,
       "sample": 10,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -762,7 +762,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114459875,
+      "elapsed_ns": 113271459,
       "sample": 11,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -773,7 +773,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 113585709,
+      "elapsed_ns": 119219459,
       "sample": 12,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -784,7 +784,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114354375,
+      "elapsed_ns": 119914167,
       "sample": 13,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -795,7 +795,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 113904416,
+      "elapsed_ns": 114617708,
       "sample": 14,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -806,7 +806,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114125042,
+      "elapsed_ns": 124602667,
       "sample": 15,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -817,7 +817,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114474167,
+      "elapsed_ns": 113860708,
       "sample": 16,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -828,7 +828,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114078292,
+      "elapsed_ns": 113599000,
       "sample": 17,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -839,7 +839,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 113869625,
+      "elapsed_ns": 119851958,
       "sample": 18,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -850,7 +850,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 113819583,
+      "elapsed_ns": 114149917,
       "sample": 19,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -861,7 +861,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 117374959,
+      "elapsed_ns": 114643083,
       "sample": 0,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -872,7 +872,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114100334,
+      "elapsed_ns": 115703375,
       "sample": 1,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -883,7 +883,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114125125,
+      "elapsed_ns": 114793875,
       "sample": 2,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -894,7 +894,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114029166,
+      "elapsed_ns": 116005875,
       "sample": 3,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -905,7 +905,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114465292,
+      "elapsed_ns": 114704042,
       "sample": 4,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -916,7 +916,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 127686917,
+      "elapsed_ns": 114564791,
       "sample": 5,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -927,7 +927,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114430041,
+      "elapsed_ns": 119598041,
       "sample": 6,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -938,7 +938,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114469125,
+      "elapsed_ns": 114072167,
       "sample": 7,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -949,7 +949,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 115170167,
+      "elapsed_ns": 115066291,
       "sample": 8,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -960,7 +960,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 115163292,
+      "elapsed_ns": 115485541,
       "sample": 9,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -971,7 +971,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114415958,
+      "elapsed_ns": 114473250,
       "sample": 10,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -982,7 +982,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 118150833,
+      "elapsed_ns": 114185417,
       "sample": 11,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -993,7 +993,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114838250,
+      "elapsed_ns": 114945167,
       "sample": 12,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1004,7 +1004,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 115125917,
+      "elapsed_ns": 114378625,
       "sample": 13,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1015,7 +1015,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114631291,
+      "elapsed_ns": 114844417,
       "sample": 14,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1026,7 +1026,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114042375,
+      "elapsed_ns": 115227292,
       "sample": 15,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1037,7 +1037,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114577917,
+      "elapsed_ns": 115316375,
       "sample": 16,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1048,7 +1048,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114092000,
+      "elapsed_ns": 114480125,
       "sample": 17,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1059,7 +1059,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114823208,
+      "elapsed_ns": 114105584,
       "sample": 18,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1070,7 +1070,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114936000,
+      "elapsed_ns": 115091791,
       "sample": 19,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1081,7 +1081,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 149965000,
+      "elapsed_ns": 151393167,
       "sample": 0,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1092,7 +1092,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 148290833,
+      "elapsed_ns": 154292750,
       "sample": 1,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1103,7 +1103,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 156067125,
+      "elapsed_ns": 147597334,
       "sample": 2,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1114,7 +1114,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 152005250,
+      "elapsed_ns": 148961917,
       "sample": 3,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1125,7 +1125,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 144981375,
+      "elapsed_ns": 149482875,
       "sample": 4,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1136,7 +1136,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 154990209,
+      "elapsed_ns": 145802250,
       "sample": 5,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1147,7 +1147,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 150792459,
+      "elapsed_ns": 150298792,
       "sample": 6,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1158,7 +1158,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 158439625,
+      "elapsed_ns": 147940167,
       "sample": 7,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1169,7 +1169,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 149233416,
+      "elapsed_ns": 150503167,
       "sample": 8,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1180,7 +1180,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 147870500,
+      "elapsed_ns": 145293334,
       "sample": 9,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1191,7 +1191,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 146526625,
+      "elapsed_ns": 152083417,
       "sample": 10,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1202,7 +1202,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 147571209,
+      "elapsed_ns": 143734542,
       "sample": 11,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1213,7 +1213,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 149862792,
+      "elapsed_ns": 150457125,
       "sample": 12,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1224,7 +1224,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 146962750,
+      "elapsed_ns": 154885458,
       "sample": 13,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1235,7 +1235,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 146936292,
+      "elapsed_ns": 147911333,
       "sample": 14,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1246,7 +1246,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 149519375,
+      "elapsed_ns": 146198208,
       "sample": 15,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1257,7 +1257,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 144370458,
+      "elapsed_ns": 147773583,
       "sample": 16,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1268,7 +1268,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 153415625,
+      "elapsed_ns": 147884125,
       "sample": 17,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1279,7 +1279,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 150619958,
+      "elapsed_ns": 150142542,
       "sample": 18,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1290,7 +1290,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 148017208,
+      "elapsed_ns": 148578291,
       "sample": 19,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1301,7 +1301,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114707959,
+      "elapsed_ns": 115173292,
       "sample": 0,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1312,7 +1312,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 115257875,
+      "elapsed_ns": 114637667,
       "sample": 1,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1323,7 +1323,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114772458,
+      "elapsed_ns": 115565458,
       "sample": 2,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1334,7 +1334,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114742333,
+      "elapsed_ns": 115248000,
       "sample": 3,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1345,7 +1345,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 117672083,
+      "elapsed_ns": 115076667,
       "sample": 4,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1356,7 +1356,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 115550125,
+      "elapsed_ns": 114874917,
       "sample": 5,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1367,7 +1367,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 125070542,
+      "elapsed_ns": 119254375,
       "sample": 6,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1378,7 +1378,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 115124708,
+      "elapsed_ns": 114714792,
       "sample": 7,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1389,7 +1389,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 115245541,
+      "elapsed_ns": 115822125,
       "sample": 8,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1400,7 +1400,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 124622125,
+      "elapsed_ns": 115456292,
       "sample": 9,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1411,7 +1411,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114239292,
+      "elapsed_ns": 115641875,
       "sample": 10,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1422,7 +1422,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 113867083,
+      "elapsed_ns": 115331167,
       "sample": 11,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1433,7 +1433,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 116553583,
+      "elapsed_ns": 115951083,
       "sample": 12,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1444,7 +1444,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 113995666,
+      "elapsed_ns": 114984083,
       "sample": 13,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1455,7 +1455,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114130459,
+      "elapsed_ns": 114774666,
       "sample": 14,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1466,7 +1466,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 117847958,
+      "elapsed_ns": 116485667,
       "sample": 15,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1477,7 +1477,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 115971125,
+      "elapsed_ns": 114418875,
       "sample": 16,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1488,7 +1488,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 123703000,
+      "elapsed_ns": 114782833,
       "sample": 17,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1499,7 +1499,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 119122000,
+      "elapsed_ns": 115084833,
       "sample": 18,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1510,7 +1510,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 122518000,
+      "elapsed_ns": 115716834,
       "sample": 19,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1521,7 +1521,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 113669875,
+      "elapsed_ns": 114305334,
       "sample": 0,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1532,7 +1532,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114206166,
+      "elapsed_ns": 127689333,
       "sample": 1,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1543,7 +1543,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 113961875,
+      "elapsed_ns": 114491333,
       "sample": 2,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1554,7 +1554,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 121512500,
+      "elapsed_ns": 113949333,
       "sample": 3,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1565,7 +1565,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 121347041,
+      "elapsed_ns": 115426292,
       "sample": 4,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1576,7 +1576,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114543459,
+      "elapsed_ns": 113950583,
       "sample": 5,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1587,7 +1587,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 115087250,
+      "elapsed_ns": 114899708,
       "sample": 6,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1598,7 +1598,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 120995500,
+      "elapsed_ns": 115976625,
       "sample": 7,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1609,7 +1609,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 119278250,
+      "elapsed_ns": 114561500,
       "sample": 8,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1620,7 +1620,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114382708,
+      "elapsed_ns": 113977625,
       "sample": 9,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1631,7 +1631,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114079375,
+      "elapsed_ns": 114527666,
       "sample": 10,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1642,7 +1642,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114514917,
+      "elapsed_ns": 115191334,
       "sample": 11,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1653,7 +1653,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114255417,
+      "elapsed_ns": 114785708,
       "sample": 12,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1664,7 +1664,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114213791,
+      "elapsed_ns": 117819375,
       "sample": 13,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1675,7 +1675,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 113958500,
+      "elapsed_ns": 114374875,
       "sample": 14,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1686,7 +1686,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114476417,
+      "elapsed_ns": 114301334,
       "sample": 15,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1697,7 +1697,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114062791,
+      "elapsed_ns": 115836000,
       "sample": 16,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1708,7 +1708,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 115206458,
+      "elapsed_ns": 114072208,
       "sample": 17,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1719,7 +1719,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114261500,
+      "elapsed_ns": 114778042,
       "sample": 18,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1730,7 +1730,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114220333,
+      "elapsed_ns": 115521292,
       "sample": 19,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-metno",
@@ -1741,7 +1741,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 148444542,
+      "elapsed_ns": 148801292,
       "sample": 0,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1752,7 +1752,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 146813625,
+      "elapsed_ns": 145836708,
       "sample": 1,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1763,7 +1763,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 149696875,
+      "elapsed_ns": 151311458,
       "sample": 2,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1774,7 +1774,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 149815125,
+      "elapsed_ns": 151475583,
       "sample": 3,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1785,7 +1785,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 146566625,
+      "elapsed_ns": 152785167,
       "sample": 4,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1796,7 +1796,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 150043875,
+      "elapsed_ns": 154754833,
       "sample": 5,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1807,7 +1807,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 150241125,
+      "elapsed_ns": 149238958,
       "sample": 6,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1818,7 +1818,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 144712250,
+      "elapsed_ns": 147599625,
       "sample": 7,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1829,7 +1829,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 145290708,
+      "elapsed_ns": 149073750,
       "sample": 8,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1840,7 +1840,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 152965250,
+      "elapsed_ns": 147768166,
       "sample": 9,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1851,7 +1851,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 151220584,
+      "elapsed_ns": 150968875,
       "sample": 10,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1862,7 +1862,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 146121125,
+      "elapsed_ns": 151822958,
       "sample": 11,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1873,7 +1873,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 151356584,
+      "elapsed_ns": 148513583,
       "sample": 12,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1884,7 +1884,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 151964916,
+      "elapsed_ns": 150156333,
       "sample": 13,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1895,7 +1895,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 149729416,
+      "elapsed_ns": 150068125,
       "sample": 14,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1906,7 +1906,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 147488875,
+      "elapsed_ns": 163600250,
       "sample": 15,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1917,7 +1917,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 150240875,
+      "elapsed_ns": 147898667,
       "sample": 16,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1928,7 +1928,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 150825792,
+      "elapsed_ns": 150237625,
       "sample": 17,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1939,7 +1939,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 150543708,
+      "elapsed_ns": 156151166,
       "sample": 18,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1950,7 +1950,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 146193875,
+      "elapsed_ns": 146895375,
       "sample": 19,
       "case": "avuelo-rgb-bands",
       "backend": "hdf5-pure",
@@ -1961,7 +1961,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114925042,
+      "elapsed_ns": 115054500,
       "sample": 0,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1972,7 +1972,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114193667,
+      "elapsed_ns": 114758375,
       "sample": 1,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1983,7 +1983,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114401000,
+      "elapsed_ns": 114835291,
       "sample": 2,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -1994,7 +1994,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114446791,
+      "elapsed_ns": 115106833,
       "sample": 3,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -2005,7 +2005,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114672291,
+      "elapsed_ns": 115007709,
       "sample": 4,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -2016,7 +2016,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114342125,
+      "elapsed_ns": 115037166,
       "sample": 5,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -2027,7 +2027,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 115031500,
+      "elapsed_ns": 114824584,
       "sample": 6,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -2038,7 +2038,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 115295250,
+      "elapsed_ns": 114849250,
       "sample": 7,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -2049,7 +2049,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 115023500,
+      "elapsed_ns": 114307417,
       "sample": 8,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -2060,7 +2060,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114211917,
+      "elapsed_ns": 114670625,
       "sample": 9,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -2071,7 +2071,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114340542,
+      "elapsed_ns": 114999292,
       "sample": 10,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -2082,7 +2082,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114532875,
+      "elapsed_ns": 115514500,
       "sample": 11,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -2093,7 +2093,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114450417,
+      "elapsed_ns": 114643208,
       "sample": 12,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -2104,7 +2104,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114535417,
+      "elapsed_ns": 114826333,
       "sample": 13,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -2115,7 +2115,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114162125,
+      "elapsed_ns": 114432875,
       "sample": 14,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -2126,7 +2126,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114435250,
+      "elapsed_ns": 114059167,
       "sample": 15,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -2137,7 +2137,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114575834,
+      "elapsed_ns": 114420334,
       "sample": 16,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -2148,7 +2148,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114215500,
+      "elapsed_ns": 115419167,
       "sample": 17,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -2159,7 +2159,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 114789750,
+      "elapsed_ns": 115306042,
       "sample": 18,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -2170,7 +2170,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 115158250,
+      "elapsed_ns": 114690250,
       "sample": 19,
       "case": "avuelo-rgb-bands",
       "backend": "h5jive-data",
@@ -2181,7 +2181,7 @@
       "output_bytes": 65383416
     },
     {
-      "elapsed_ns": 215748792,
+      "elapsed_ns": 216703041,
       "sample": 0,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -2192,7 +2192,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 215656791,
+      "elapsed_ns": 216596125,
       "sample": 1,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -2203,7 +2203,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 216334417,
+      "elapsed_ns": 218714666,
       "sample": 2,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -2214,7 +2214,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 215352833,
+      "elapsed_ns": 218579792,
       "sample": 3,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -2225,7 +2225,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 216278083,
+      "elapsed_ns": 216345458,
       "sample": 4,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -2236,7 +2236,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 215708000,
+      "elapsed_ns": 215704667,
       "sample": 5,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -2247,7 +2247,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 216098584,
+      "elapsed_ns": 216887209,
       "sample": 6,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -2258,766 +2258,766 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 217435083,
+      "elapsed_ns": 215560666,
       "sample": 7,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
       "phase": "read",
       "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 216961875,
-      "sample": 8,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 216295208,
-      "sample": 9,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 218235375,
-      "sample": 10,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 215108833,
-      "sample": 11,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 215815500,
-      "sample": 12,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 215743417,
-      "sample": 13,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 215813791,
-      "sample": 14,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 215653500,
-      "sample": 15,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 216248791,
-      "sample": 16,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 219143542,
-      "sample": 17,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 216249208,
-      "sample": 18,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 215379708,
-      "sample": 19,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 163105375,
-      "sample": 0,
-      "case": "avuelo-spectrum",
-      "backend": "h5jive-data",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 163453667,
-      "sample": 1,
-      "case": "avuelo-spectrum",
-      "backend": "h5jive-data",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 163407334,
-      "sample": 2,
-      "case": "avuelo-spectrum",
-      "backend": "h5jive-data",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 163432042,
-      "sample": 3,
-      "case": "avuelo-spectrum",
-      "backend": "h5jive-data",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 163595291,
-      "sample": 4,
-      "case": "avuelo-spectrum",
-      "backend": "h5jive-data",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 163271167,
-      "sample": 5,
-      "case": "avuelo-spectrum",
-      "backend": "h5jive-data",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 163189666,
-      "sample": 6,
-      "case": "avuelo-spectrum",
-      "backend": "h5jive-data",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 164924084,
-      "sample": 7,
-      "case": "avuelo-spectrum",
-      "backend": "h5jive-data",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 163329500,
-      "sample": 8,
-      "case": "avuelo-spectrum",
-      "backend": "h5jive-data",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 163156375,
-      "sample": 9,
-      "case": "avuelo-spectrum",
-      "backend": "h5jive-data",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 163501542,
-      "sample": 10,
-      "case": "avuelo-spectrum",
-      "backend": "h5jive-data",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 162992875,
-      "sample": 11,
-      "case": "avuelo-spectrum",
-      "backend": "h5jive-data",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 162820250,
-      "sample": 12,
-      "case": "avuelo-spectrum",
-      "backend": "h5jive-data",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 163052292,
-      "sample": 13,
-      "case": "avuelo-spectrum",
-      "backend": "h5jive-data",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 163044000,
-      "sample": 14,
-      "case": "avuelo-spectrum",
-      "backend": "h5jive-data",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 162953084,
-      "sample": 15,
-      "case": "avuelo-spectrum",
-      "backend": "h5jive-data",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 163557209,
-      "sample": 16,
-      "case": "avuelo-spectrum",
-      "backend": "h5jive-data",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 173428459,
-      "sample": 17,
-      "case": "avuelo-spectrum",
-      "backend": "h5jive-data",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 164811292,
-      "sample": 18,
-      "case": "avuelo-spectrum",
-      "backend": "h5jive-data",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 164422250,
-      "sample": 19,
-      "case": "avuelo-spectrum",
-      "backend": "h5jive-data",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 163334625,
-      "sample": 0,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-metno",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 169076416,
-      "sample": 1,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-metno",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 171099791,
-      "sample": 2,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-metno",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 165519458,
-      "sample": 3,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-metno",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 165859583,
-      "sample": 4,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-metno",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 165531958,
-      "sample": 5,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-metno",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 166208834,
-      "sample": 6,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-metno",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 164846292,
-      "sample": 7,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-metno",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 164538792,
-      "sample": 8,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-metno",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 244819542,
-      "sample": 9,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-metno",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 521680458,
-      "sample": 10,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-metno",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 243441834,
-      "sample": 11,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-metno",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 178343750,
-      "sample": 12,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-metno",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 169632000,
-      "sample": 13,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-metno",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 169557541,
-      "sample": 14,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-metno",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 181795500,
-      "sample": 15,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-metno",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 193720292,
-      "sample": 16,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-metno",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 174632916,
-      "sample": 17,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-metno",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 169738708,
-      "sample": 18,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-metno",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 248968917,
-      "sample": 19,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-metno",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 221020250,
-      "sample": 0,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "warm",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 218599000,
-      "sample": 1,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "warm",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 217878625,
-      "sample": 2,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "warm",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 217404625,
-      "sample": 3,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "warm",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 217210209,
-      "sample": 4,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "warm",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 219562375,
-      "sample": 5,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "warm",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 252324042,
-      "sample": 6,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "warm",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 216980583,
-      "sample": 7,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "warm",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 221321833,
-      "sample": 8,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "warm",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 230646375,
-      "sample": 9,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "warm",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 218424958,
-      "sample": 10,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "warm",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 223462166,
-      "sample": 11,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "warm",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 221138958,
-      "sample": 12,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "warm",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 216940417,
-      "sample": 13,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "warm",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 221124625,
-      "sample": 14,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "warm",
-      "elements": 284,
-      "input_bytes": 1136,
-      "output_bytes": 2272
-    },
-    {
-      "elapsed_ns": 215489291,
-      "sample": 15,
-      "case": "avuelo-spectrum",
-      "backend": "hdf5-pure",
-      "phase": "read",
-      "cache": "warm",
       "elements": 284,
       "input_bytes": 1136,
       "output_bytes": 2272
     },
     {
       "elapsed_ns": 217062500,
+      "sample": 8,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 217225375,
+      "sample": 9,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 218157666,
+      "sample": 10,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 216057417,
+      "sample": 11,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 215638792,
+      "sample": 12,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 215759750,
+      "sample": 13,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 217157625,
+      "sample": 14,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 216046083,
+      "sample": 15,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 215249166,
+      "sample": 16,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 216743375,
+      "sample": 17,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 216100458,
+      "sample": 18,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 216094375,
+      "sample": 19,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163204792,
+      "sample": 0,
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163289167,
+      "sample": 1,
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163150167,
+      "sample": 2,
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163051542,
+      "sample": 3,
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 162877875,
+      "sample": 4,
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163613958,
+      "sample": 5,
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163683667,
+      "sample": 6,
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 164391083,
+      "sample": 7,
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163577667,
+      "sample": 8,
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163615000,
+      "sample": 9,
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163216291,
+      "sample": 10,
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 162758792,
+      "sample": 11,
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163044250,
+      "sample": 12,
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163310916,
+      "sample": 13,
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163414792,
+      "sample": 14,
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 164255125,
+      "sample": 15,
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 162782333,
+      "sample": 16,
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163623458,
+      "sample": 17,
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163220834,
+      "sample": 18,
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163420709,
+      "sample": 19,
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 162899208,
+      "sample": 0,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163948542,
+      "sample": 1,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163099417,
+      "sample": 2,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 162951500,
+      "sample": 3,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 162991375,
+      "sample": 4,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 164198584,
+      "sample": 5,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 164808042,
+      "sample": 6,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 164259833,
+      "sample": 7,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 164279625,
+      "sample": 8,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163862625,
+      "sample": 9,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 164099125,
+      "sample": 10,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 167590959,
+      "sample": 11,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163243083,
+      "sample": 12,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 164106042,
+      "sample": 13,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163667709,
+      "sample": 14,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 164238709,
+      "sample": 15,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163095708,
+      "sample": 16,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163930750,
+      "sample": 17,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 163596833,
+      "sample": 18,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 165386500,
+      "sample": 19,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 222194083,
+      "sample": 0,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "warm",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 214544583,
+      "sample": 1,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "warm",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 214732833,
+      "sample": 2,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "warm",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 215264625,
+      "sample": 3,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "warm",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 216458125,
+      "sample": 4,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "warm",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 215980042,
+      "sample": 5,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "warm",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 216689375,
+      "sample": 6,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "warm",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 217071959,
+      "sample": 7,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "warm",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 214764292,
+      "sample": 8,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "warm",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 216455375,
+      "sample": 9,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "warm",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 217221917,
+      "sample": 10,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "warm",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 215607625,
+      "sample": 11,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "warm",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 214761125,
+      "sample": 12,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "warm",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 216510916,
+      "sample": 13,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "warm",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 215133500,
+      "sample": 14,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "warm",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 215142500,
+      "sample": 15,
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "warm",
+      "elements": 284,
+      "input_bytes": 1136,
+      "output_bytes": 2272
+    },
+    {
+      "elapsed_ns": 215672791,
       "sample": 16,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3028,7 +3028,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 216859625,
+      "elapsed_ns": 217537583,
       "sample": 17,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3039,7 +3039,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 218027417,
+      "elapsed_ns": 214993958,
       "sample": 18,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3050,7 +3050,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 215539916,
+      "elapsed_ns": 216847500,
       "sample": 19,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3061,7 +3061,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 171261667,
+      "elapsed_ns": 165090375,
       "sample": 0,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3072,7 +3072,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 165195125,
+      "elapsed_ns": 165115416,
       "sample": 1,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3083,7 +3083,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 169912458,
+      "elapsed_ns": 164706750,
       "sample": 2,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3094,7 +3094,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 185318167,
+      "elapsed_ns": 165074125,
       "sample": 3,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3105,7 +3105,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 168265959,
+      "elapsed_ns": 164620208,
       "sample": 4,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3116,7 +3116,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 165803209,
+      "elapsed_ns": 164073541,
       "sample": 5,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3127,7 +3127,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 167102500,
+      "elapsed_ns": 164629375,
       "sample": 6,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3138,7 +3138,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 170960458,
+      "elapsed_ns": 164149583,
       "sample": 7,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3149,7 +3149,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 168966167,
+      "elapsed_ns": 164392958,
       "sample": 8,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3160,7 +3160,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 170777334,
+      "elapsed_ns": 164277666,
       "sample": 9,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3171,7 +3171,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 184030791,
+      "elapsed_ns": 164651208,
       "sample": 10,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3182,7 +3182,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 260503875,
+      "elapsed_ns": 164560750,
       "sample": 11,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3193,7 +3193,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 182660083,
+      "elapsed_ns": 164654000,
       "sample": 12,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3204,7 +3204,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 633480417,
+      "elapsed_ns": 165742333,
       "sample": 13,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3215,7 +3215,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 182648208,
+      "elapsed_ns": 164437417,
       "sample": 14,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3226,7 +3226,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 195108084,
+      "elapsed_ns": 164368875,
       "sample": 15,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3237,7 +3237,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 214208875,
+      "elapsed_ns": 164130208,
       "sample": 16,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3248,7 +3248,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 187436625,
+      "elapsed_ns": 169184916,
       "sample": 17,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3259,7 +3259,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 182641708,
+      "elapsed_ns": 164503042,
       "sample": 18,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3270,7 +3270,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 177134208,
+      "elapsed_ns": 164866959,
       "sample": 19,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3281,7 +3281,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 171866000,
+      "elapsed_ns": 164414042,
       "sample": 0,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3292,7 +3292,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 179069500,
+      "elapsed_ns": 164708875,
       "sample": 1,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3303,7 +3303,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 173784209,
+      "elapsed_ns": 164098333,
       "sample": 2,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3314,7 +3314,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 171993375,
+      "elapsed_ns": 164121875,
       "sample": 3,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3325,7 +3325,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 164959791,
+      "elapsed_ns": 164346625,
       "sample": 4,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3336,7 +3336,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 164937750,
+      "elapsed_ns": 165521791,
       "sample": 5,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3347,7 +3347,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 173095834,
+      "elapsed_ns": 163584458,
       "sample": 6,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3358,7 +3358,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 189933375,
+      "elapsed_ns": 163768834,
       "sample": 7,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3369,7 +3369,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 175819125,
+      "elapsed_ns": 164401125,
       "sample": 8,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3380,7 +3380,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 173148417,
+      "elapsed_ns": 163667166,
       "sample": 9,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3391,7 +3391,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 172710417,
+      "elapsed_ns": 163951958,
       "sample": 10,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3402,7 +3402,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 177070875,
+      "elapsed_ns": 164237459,
       "sample": 11,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3413,7 +3413,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 191508042,
+      "elapsed_ns": 163645625,
       "sample": 12,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3424,7 +3424,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 183924125,
+      "elapsed_ns": 164376708,
       "sample": 13,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3435,7 +3435,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 185504250,
+      "elapsed_ns": 163269458,
       "sample": 14,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3446,7 +3446,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 179315834,
+      "elapsed_ns": 164289000,
       "sample": 15,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3457,7 +3457,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 179813708,
+      "elapsed_ns": 164048417,
       "sample": 16,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3468,7 +3468,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 187644334,
+      "elapsed_ns": 163512458,
       "sample": 17,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3479,7 +3479,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 177073875,
+      "elapsed_ns": 163714333,
       "sample": 18,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3490,7 +3490,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 180352875,
+      "elapsed_ns": 163586750,
       "sample": 19,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3501,7 +3501,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 257376708,
+      "elapsed_ns": 222045625,
       "sample": 0,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3512,7 +3512,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 307780000,
+      "elapsed_ns": 218341042,
       "sample": 1,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3523,7 +3523,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 311687834,
+      "elapsed_ns": 217462416,
       "sample": 2,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3534,7 +3534,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 258693875,
+      "elapsed_ns": 217431500,
       "sample": 3,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3545,7 +3545,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 274821375,
+      "elapsed_ns": 215821125,
       "sample": 4,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3556,7 +3556,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 254410041,
+      "elapsed_ns": 215838792,
       "sample": 5,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3567,7 +3567,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 238643375,
+      "elapsed_ns": 215840791,
       "sample": 6,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3578,7 +3578,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 232873167,
+      "elapsed_ns": 215831959,
       "sample": 7,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3589,7 +3589,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 231913500,
+      "elapsed_ns": 216943625,
       "sample": 8,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3600,7 +3600,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 225651416,
+      "elapsed_ns": 216812083,
       "sample": 9,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3611,7 +3611,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 218731042,
+      "elapsed_ns": 216347792,
       "sample": 10,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3622,7 +3622,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 217731041,
+      "elapsed_ns": 215939292,
       "sample": 11,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3633,7 +3633,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 224621584,
+      "elapsed_ns": 215627583,
       "sample": 12,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3644,7 +3644,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 233820166,
+      "elapsed_ns": 216330583,
       "sample": 13,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3655,7 +3655,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 297895583,
+      "elapsed_ns": 216741625,
       "sample": 14,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3666,7 +3666,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 222650041,
+      "elapsed_ns": 216260875,
       "sample": 15,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3677,7 +3677,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 226538792,
+      "elapsed_ns": 218666500,
       "sample": 16,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3688,7 +3688,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 232101709,
+      "elapsed_ns": 217160041,
       "sample": 17,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3699,7 +3699,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 236637708,
+      "elapsed_ns": 218803333,
       "sample": 18,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3710,7 +3710,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 217683708,
+      "elapsed_ns": 216941334,
       "sample": 19,
       "case": "avuelo-spectrum",
       "backend": "hdf5-pure",
@@ -3721,7 +3721,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 167264833,
+      "elapsed_ns": 164517375,
       "sample": 0,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3732,7 +3732,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 168608542,
+      "elapsed_ns": 163778916,
       "sample": 1,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3743,7 +3743,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 166642041,
+      "elapsed_ns": 164712958,
       "sample": 2,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3754,7 +3754,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 184110250,
+      "elapsed_ns": 163706708,
       "sample": 3,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3765,7 +3765,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 177147917,
+      "elapsed_ns": 171690583,
       "sample": 4,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3776,7 +3776,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 167943833,
+      "elapsed_ns": 167087750,
       "sample": 5,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3787,7 +3787,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 170566375,
+      "elapsed_ns": 164018792,
       "sample": 6,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3798,7 +3798,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 170585833,
+      "elapsed_ns": 164798791,
       "sample": 7,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3809,7 +3809,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 177927500,
+      "elapsed_ns": 163909375,
       "sample": 8,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3820,7 +3820,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 173179917,
+      "elapsed_ns": 164097917,
       "sample": 9,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3831,7 +3831,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 178881250,
+      "elapsed_ns": 163654125,
       "sample": 10,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3842,7 +3842,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 170316125,
+      "elapsed_ns": 165474708,
       "sample": 11,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3853,7 +3853,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 166557291,
+      "elapsed_ns": 164708333,
       "sample": 12,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3864,7 +3864,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 165455208,
+      "elapsed_ns": 163378875,
       "sample": 13,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3875,7 +3875,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 169091625,
+      "elapsed_ns": 163704500,
       "sample": 14,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3886,7 +3886,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 169772917,
+      "elapsed_ns": 163579417,
       "sample": 15,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3897,7 +3897,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 198463291,
+      "elapsed_ns": 164203542,
       "sample": 16,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3908,7 +3908,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 167163375,
+      "elapsed_ns": 164596958,
       "sample": 17,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3919,7 +3919,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 164908250,
+      "elapsed_ns": 163936583,
       "sample": 18,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3930,7 +3930,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 170933541,
+      "elapsed_ns": 164126291,
       "sample": 19,
       "case": "avuelo-spectrum",
       "backend": "h5jive-data",
@@ -3941,7 +3941,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 166060792,
+      "elapsed_ns": 163460875,
       "sample": 0,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3952,7 +3952,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 163540458,
+      "elapsed_ns": 163342167,
       "sample": 1,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3963,7 +3963,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 164004958,
+      "elapsed_ns": 163647625,
       "sample": 2,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3974,7 +3974,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 164513583,
+      "elapsed_ns": 164538000,
       "sample": 3,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3985,7 +3985,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 165398500,
+      "elapsed_ns": 163450417,
       "sample": 4,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -3996,7 +3996,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 166080583,
+      "elapsed_ns": 164220000,
       "sample": 5,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -4007,7 +4007,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 171899875,
+      "elapsed_ns": 173158333,
       "sample": 6,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -4018,7 +4018,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 168689708,
+      "elapsed_ns": 164727458,
       "sample": 7,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -4029,7 +4029,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 164394042,
+      "elapsed_ns": 161949625,
       "sample": 8,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -4040,7 +4040,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 164348542,
+      "elapsed_ns": 163180125,
       "sample": 9,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -4051,7 +4051,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 165896958,
+      "elapsed_ns": 162844125,
       "sample": 10,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -4062,7 +4062,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 165137083,
+      "elapsed_ns": 163432083,
       "sample": 11,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -4073,7 +4073,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 172563291,
+      "elapsed_ns": 163011209,
       "sample": 12,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -4084,7 +4084,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 165920125,
+      "elapsed_ns": 162296459,
       "sample": 13,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -4095,7 +4095,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 167092792,
+      "elapsed_ns": 163629666,
       "sample": 14,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -4106,7 +4106,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 170695666,
+      "elapsed_ns": 162638917,
       "sample": 15,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -4117,7 +4117,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 168329333,
+      "elapsed_ns": 163750750,
       "sample": 16,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -4128,7 +4128,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 165215625,
+      "elapsed_ns": 163840875,
       "sample": 17,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -4139,7 +4139,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 164491250,
+      "elapsed_ns": 165180250,
       "sample": 18,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -4150,7 +4150,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 165143250,
+      "elapsed_ns": 174862166,
       "sample": 19,
       "case": "avuelo-spectrum",
       "backend": "hdf5-metno",
@@ -4161,7 +4161,7 @@
       "output_bytes": 2272
     },
     {
-      "elapsed_ns": 5154708,
+      "elapsed_ns": 5099417,
       "sample": 0,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4172,7 +4172,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5277833,
+      "elapsed_ns": 5127875,
       "sample": 1,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4183,7 +4183,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5107042,
+      "elapsed_ns": 5111208,
       "sample": 2,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4194,7 +4194,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5211542,
+      "elapsed_ns": 5436125,
       "sample": 3,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4205,7 +4205,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5267333,
+      "elapsed_ns": 5211083,
       "sample": 4,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4216,7 +4216,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5239750,
+      "elapsed_ns": 5202291,
       "sample": 5,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4227,7 +4227,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5372541,
+      "elapsed_ns": 5169209,
       "sample": 6,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4238,7 +4238,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5211042,
+      "elapsed_ns": 5278916,
       "sample": 7,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4249,7 +4249,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5194541,
+      "elapsed_ns": 5143875,
       "sample": 8,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4260,7 +4260,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5166458,
+      "elapsed_ns": 5146917,
       "sample": 9,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4271,7 +4271,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5200875,
+      "elapsed_ns": 5205500,
       "sample": 10,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4282,7 +4282,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5275750,
+      "elapsed_ns": 5130917,
       "sample": 11,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4293,7 +4293,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5191416,
+      "elapsed_ns": 5331708,
       "sample": 12,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4304,7 +4304,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5331375,
+      "elapsed_ns": 5150334,
       "sample": 13,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4315,7 +4315,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5133792,
+      "elapsed_ns": 5233666,
       "sample": 14,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4326,7 +4326,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5575333,
+      "elapsed_ns": 5189958,
       "sample": 15,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4337,7 +4337,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5262125,
+      "elapsed_ns": 5289958,
       "sample": 16,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4348,7 +4348,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5292541,
+      "elapsed_ns": 5195583,
       "sample": 17,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4359,7 +4359,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5121833,
+      "elapsed_ns": 5236458,
       "sample": 18,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4370,7 +4370,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5381584,
+      "elapsed_ns": 5247667,
       "sample": 19,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4381,7 +4381,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5197958,
+      "elapsed_ns": 5268000,
       "sample": 0,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -4392,7 +4392,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5173167,
+      "elapsed_ns": 5159417,
       "sample": 1,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -4403,8 +4403,19 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5277166,
+      "elapsed_ns": 5262791,
       "sample": 2,
+      "case": "avuelo-spatial-window",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "elements": 65536,
+      "input_bytes": 262144,
+      "output_bytes": 524288
+    },
+    {
+      "elapsed_ns": 5144959,
+      "sample": 3,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
       "phase": "read",
@@ -4415,17 +4426,6 @@
     },
     {
       "elapsed_ns": 5121083,
-      "sample": 3,
-      "case": "avuelo-spatial-window",
-      "backend": "hdf5-metno",
-      "phase": "read",
-      "cache": "fresh",
-      "elements": 65536,
-      "input_bytes": 262144,
-      "output_bytes": 524288
-    },
-    {
-      "elapsed_ns": 5147167,
       "sample": 4,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -4436,7 +4436,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5169500,
+      "elapsed_ns": 5281625,
       "sample": 5,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -4447,7 +4447,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5112625,
+      "elapsed_ns": 5283167,
       "sample": 6,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -4458,7 +4458,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5308875,
+      "elapsed_ns": 5186667,
       "sample": 7,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -4469,7 +4469,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5130958,
+      "elapsed_ns": 5091458,
       "sample": 8,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -4480,7 +4480,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5559209,
+      "elapsed_ns": 5144125,
       "sample": 9,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -4491,7 +4491,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5180458,
+      "elapsed_ns": 5163167,
       "sample": 10,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -4502,7 +4502,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5350042,
+      "elapsed_ns": 5305459,
       "sample": 11,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -4513,7 +4513,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5166625,
+      "elapsed_ns": 5117542,
       "sample": 12,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -4524,7 +4524,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5116500,
+      "elapsed_ns": 5050167,
       "sample": 13,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -4535,7 +4535,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5124667,
+      "elapsed_ns": 5113083,
       "sample": 14,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -4546,7 +4546,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5090917,
+      "elapsed_ns": 5242834,
       "sample": 15,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -4557,7 +4557,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5244000,
+      "elapsed_ns": 5148334,
       "sample": 16,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -4568,7 +4568,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5211125,
+      "elapsed_ns": 5061875,
       "sample": 17,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -4579,7 +4579,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5147875,
+      "elapsed_ns": 5114208,
       "sample": 18,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -4590,7 +4590,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5243917,
+      "elapsed_ns": 5217083,
       "sample": 19,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -4601,7 +4601,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 24663375,
+      "elapsed_ns": 7462250,
       "sample": 0,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -4612,7 +4612,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 19737209,
+      "elapsed_ns": 7391042,
       "sample": 1,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -4623,7 +4623,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 9575333,
+      "elapsed_ns": 7617250,
       "sample": 2,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -4634,7 +4634,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 9427334,
+      "elapsed_ns": 7438958,
       "sample": 3,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -4645,7 +4645,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8355833,
+      "elapsed_ns": 7355500,
       "sample": 4,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -4656,7 +4656,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8388000,
+      "elapsed_ns": 7652458,
       "sample": 5,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -4667,7 +4667,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8343375,
+      "elapsed_ns": 7502000,
       "sample": 6,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -4678,7 +4678,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8326417,
+      "elapsed_ns": 7557000,
       "sample": 7,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -4689,7 +4689,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8196834,
+      "elapsed_ns": 7562916,
       "sample": 8,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -4700,7 +4700,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 9400291,
+      "elapsed_ns": 7618250,
       "sample": 9,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -4711,7 +4711,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8340333,
+      "elapsed_ns": 7510291,
       "sample": 10,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -4722,7 +4722,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8296875,
+      "elapsed_ns": 7599708,
       "sample": 11,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -4733,7 +4733,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8280208,
+      "elapsed_ns": 7488041,
       "sample": 12,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -4744,7 +4744,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8813041,
+      "elapsed_ns": 7705958,
       "sample": 13,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -4755,7 +4755,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8317458,
+      "elapsed_ns": 7527625,
       "sample": 14,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -4766,7 +4766,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 9242291,
+      "elapsed_ns": 7457167,
       "sample": 15,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -4777,7 +4777,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 9071958,
+      "elapsed_ns": 7557792,
       "sample": 16,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -4788,7 +4788,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8436458,
+      "elapsed_ns": 7432125,
       "sample": 17,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -4799,7 +4799,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 9672791,
+      "elapsed_ns": 7623917,
       "sample": 18,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -4810,7 +4810,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 9688958,
+      "elapsed_ns": 7497875,
       "sample": 19,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -4821,7 +4821,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 130958,
+      "elapsed_ns": 113167,
       "sample": 0,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4832,7 +4832,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 127250,
+      "elapsed_ns": 121250,
       "sample": 1,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4843,7 +4843,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 214708,
+      "elapsed_ns": 103916,
       "sample": 2,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4854,7 +4854,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 184875,
+      "elapsed_ns": 102083,
       "sample": 3,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4865,7 +4865,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 827791,
+      "elapsed_ns": 108500,
       "sample": 4,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4876,7 +4876,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 241125,
+      "elapsed_ns": 107208,
       "sample": 5,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4887,7 +4887,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 157834,
+      "elapsed_ns": 134375,
       "sample": 6,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4898,7 +4898,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 134500,
+      "elapsed_ns": 106000,
       "sample": 7,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4909,7 +4909,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 128291,
+      "elapsed_ns": 102292,
       "sample": 8,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4920,7 +4920,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 121334,
+      "elapsed_ns": 104125,
       "sample": 9,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4931,7 +4931,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 179958,
+      "elapsed_ns": 106958,
       "sample": 10,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4942,7 +4942,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 169583,
+      "elapsed_ns": 102333,
       "sample": 11,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4953,7 +4953,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 179333,
+      "elapsed_ns": 103667,
       "sample": 12,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4964,7 +4964,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 197167,
+      "elapsed_ns": 103375,
       "sample": 13,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4975,7 +4975,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 172792,
+      "elapsed_ns": 102083,
       "sample": 14,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4986,7 +4986,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 134167,
+      "elapsed_ns": 104542,
       "sample": 15,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -4997,7 +4997,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 117833,
+      "elapsed_ns": 102875,
       "sample": 16,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5008,7 +5008,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 121708,
+      "elapsed_ns": 104334,
       "sample": 17,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5019,7 +5019,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 149750,
+      "elapsed_ns": 128916,
       "sample": 18,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5030,7 +5030,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 190500,
+      "elapsed_ns": 105167,
       "sample": 19,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5041,7 +5041,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 111500,
+      "elapsed_ns": 102959,
       "sample": 0,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5052,7 +5052,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 110791,
+      "elapsed_ns": 98625,
       "sample": 1,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5063,7 +5063,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 126084,
+      "elapsed_ns": 97792,
       "sample": 2,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5074,7 +5074,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 160000,
+      "elapsed_ns": 97541,
       "sample": 3,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5085,7 +5085,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 270459,
+      "elapsed_ns": 132333,
       "sample": 4,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5096,7 +5096,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 159375,
+      "elapsed_ns": 110708,
       "sample": 5,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5107,7 +5107,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 113125,
+      "elapsed_ns": 105917,
       "sample": 6,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5118,7 +5118,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 128500,
+      "elapsed_ns": 106000,
       "sample": 7,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5129,7 +5129,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 238459,
+      "elapsed_ns": 103916,
       "sample": 8,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5140,7 +5140,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 141583,
+      "elapsed_ns": 101250,
       "sample": 9,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5151,7 +5151,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 140042,
+      "elapsed_ns": 98166,
       "sample": 10,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5162,7 +5162,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 153458,
+      "elapsed_ns": 99625,
       "sample": 11,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5173,7 +5173,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 185458,
+      "elapsed_ns": 98166,
       "sample": 12,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5184,7 +5184,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 117708,
+      "elapsed_ns": 100875,
       "sample": 13,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5195,7 +5195,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 120583,
+      "elapsed_ns": 98417,
       "sample": 14,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5206,7 +5206,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 176708,
+      "elapsed_ns": 98292,
       "sample": 15,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5217,7 +5217,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 120667,
+      "elapsed_ns": 100375,
       "sample": 16,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5228,7 +5228,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 107042,
+      "elapsed_ns": 97583,
       "sample": 17,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5239,7 +5239,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 107292,
+      "elapsed_ns": 97625,
       "sample": 18,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5250,7 +5250,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 125666,
+      "elapsed_ns": 106792,
       "sample": 19,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5261,7 +5261,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 9526291,
+      "elapsed_ns": 6839625,
       "sample": 0,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5272,7 +5272,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8567250,
+      "elapsed_ns": 6912875,
       "sample": 1,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5283,7 +5283,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 7740584,
+      "elapsed_ns": 6919041,
       "sample": 2,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5294,7 +5294,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 7961125,
+      "elapsed_ns": 7024375,
       "sample": 3,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5305,7 +5305,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 7808334,
+      "elapsed_ns": 6763667,
       "sample": 4,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5316,7 +5316,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8567500,
+      "elapsed_ns": 6856708,
       "sample": 5,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5327,7 +5327,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 7411916,
+      "elapsed_ns": 6870417,
       "sample": 6,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5338,7 +5338,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 7388708,
+      "elapsed_ns": 7127167,
       "sample": 7,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5349,7 +5349,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8529750,
+      "elapsed_ns": 6874792,
       "sample": 8,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5360,7 +5360,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 7217500,
+      "elapsed_ns": 6854541,
       "sample": 9,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5371,7 +5371,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 7409333,
+      "elapsed_ns": 6868208,
       "sample": 10,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5382,7 +5382,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 7198500,
+      "elapsed_ns": 6911792,
       "sample": 11,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5393,7 +5393,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 7261333,
+      "elapsed_ns": 6732917,
       "sample": 12,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5404,7 +5404,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 7037583,
+      "elapsed_ns": 6789958,
       "sample": 13,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5415,7 +5415,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 7473708,
+      "elapsed_ns": 6853500,
       "sample": 14,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5426,7 +5426,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 7318875,
+      "elapsed_ns": 7071333,
       "sample": 15,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5437,7 +5437,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 7254333,
+      "elapsed_ns": 6723125,
       "sample": 16,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5448,7 +5448,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 7371541,
+      "elapsed_ns": 6745167,
       "sample": 17,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5459,7 +5459,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 7276791,
+      "elapsed_ns": 6787250,
       "sample": 18,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5470,7 +5470,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 7688125,
+      "elapsed_ns": 7013750,
       "sample": 19,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5481,7 +5481,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 6336375,
+      "elapsed_ns": 6344333,
       "sample": 0,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5492,7 +5492,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 6530583,
+      "elapsed_ns": 6685708,
       "sample": 1,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5503,7 +5503,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 6408875,
+      "elapsed_ns": 6321750,
       "sample": 2,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5514,7 +5514,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 6355125,
+      "elapsed_ns": 6276208,
       "sample": 3,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5525,7 +5525,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 6647292,
+      "elapsed_ns": 6244291,
       "sample": 4,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5536,7 +5536,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 6360250,
+      "elapsed_ns": 6231625,
       "sample": 5,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5547,7 +5547,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 6386583,
+      "elapsed_ns": 6488750,
       "sample": 6,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5558,7 +5558,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 6352375,
+      "elapsed_ns": 6425000,
       "sample": 7,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5569,7 +5569,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 6506750,
+      "elapsed_ns": 6613000,
       "sample": 8,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5580,7 +5580,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 6389583,
+      "elapsed_ns": 6377250,
       "sample": 9,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5591,7 +5591,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 6784792,
+      "elapsed_ns": 6346583,
       "sample": 10,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5602,7 +5602,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 6448500,
+      "elapsed_ns": 6509708,
       "sample": 11,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5613,7 +5613,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 6417583,
+      "elapsed_ns": 6222125,
       "sample": 12,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5624,7 +5624,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 6923333,
+      "elapsed_ns": 6288833,
       "sample": 13,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5635,7 +5635,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 6683875,
+      "elapsed_ns": 6399708,
       "sample": 14,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5646,7 +5646,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 6473541,
+      "elapsed_ns": 6268959,
       "sample": 15,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5657,7 +5657,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 6805083,
+      "elapsed_ns": 6193333,
       "sample": 16,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5668,7 +5668,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 6635708,
+      "elapsed_ns": 6423333,
       "sample": 17,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5679,7 +5679,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 7374333,
+      "elapsed_ns": 6238541,
       "sample": 18,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5690,7 +5690,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 6383125,
+      "elapsed_ns": 6315041,
       "sample": 19,
       "case": "avuelo-spatial-window",
       "backend": "h5jive-data",
@@ -5701,7 +5701,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 6388958,
+      "elapsed_ns": 5486291,
       "sample": 0,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5712,7 +5712,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5748833,
+      "elapsed_ns": 5427042,
       "sample": 1,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5723,7 +5723,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 6482750,
+      "elapsed_ns": 5657333,
       "sample": 2,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5734,7 +5734,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5970459,
+      "elapsed_ns": 5513375,
       "sample": 3,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5745,7 +5745,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5860125,
+      "elapsed_ns": 5392792,
       "sample": 4,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5756,7 +5756,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5705417,
+      "elapsed_ns": 5634541,
       "sample": 5,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5767,7 +5767,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5880750,
+      "elapsed_ns": 5659250,
       "sample": 6,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5778,7 +5778,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5744208,
+      "elapsed_ns": 5610792,
       "sample": 7,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5789,7 +5789,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5732875,
+      "elapsed_ns": 5492583,
       "sample": 8,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5800,7 +5800,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5652375,
+      "elapsed_ns": 5517417,
       "sample": 9,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5811,7 +5811,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5683834,
+      "elapsed_ns": 5455667,
       "sample": 10,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5822,7 +5822,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5901583,
+      "elapsed_ns": 5611250,
       "sample": 11,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5833,7 +5833,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5953542,
+      "elapsed_ns": 5514292,
       "sample": 12,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5844,7 +5844,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5908125,
+      "elapsed_ns": 5427000,
       "sample": 13,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5855,7 +5855,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5738667,
+      "elapsed_ns": 5466916,
       "sample": 14,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5866,7 +5866,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5919125,
+      "elapsed_ns": 5591166,
       "sample": 15,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5877,7 +5877,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5788666,
+      "elapsed_ns": 5671584,
       "sample": 16,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5888,7 +5888,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5749875,
+      "elapsed_ns": 5493166,
       "sample": 17,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5899,7 +5899,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5646791,
+      "elapsed_ns": 5494708,
       "sample": 18,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5910,7 +5910,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 5769041,
+      "elapsed_ns": 5604708,
       "sample": 19,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-metno",
@@ -5921,7 +5921,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8265792,
+      "elapsed_ns": 7765834,
       "sample": 0,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5932,7 +5932,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8394250,
+      "elapsed_ns": 7929000,
       "sample": 1,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5943,7 +5943,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 9091125,
+      "elapsed_ns": 7920292,
       "sample": 2,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5954,7 +5954,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8701834,
+      "elapsed_ns": 7772792,
       "sample": 3,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5965,7 +5965,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8832458,
+      "elapsed_ns": 7974084,
       "sample": 4,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5976,7 +5976,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8527292,
+      "elapsed_ns": 8190125,
       "sample": 5,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5987,7 +5987,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8238333,
+      "elapsed_ns": 7870834,
       "sample": 6,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -5998,7 +5998,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8344500,
+      "elapsed_ns": 7809833,
       "sample": 7,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -6009,7 +6009,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 9249708,
+      "elapsed_ns": 8027208,
       "sample": 8,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -6020,7 +6020,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8805125,
+      "elapsed_ns": 8114958,
       "sample": 9,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -6031,7 +6031,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8444834,
+      "elapsed_ns": 7904708,
       "sample": 10,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -6042,7 +6042,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 9488917,
+      "elapsed_ns": 7924500,
       "sample": 11,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -6053,7 +6053,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8187583,
+      "elapsed_ns": 7993625,
       "sample": 12,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -6064,7 +6064,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8324875,
+      "elapsed_ns": 9142083,
       "sample": 13,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -6075,7 +6075,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8282542,
+      "elapsed_ns": 7630292,
       "sample": 14,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -6086,7 +6086,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8241792,
+      "elapsed_ns": 7808375,
       "sample": 15,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -6097,7 +6097,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8119458,
+      "elapsed_ns": 7873042,
       "sample": 16,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -6108,7 +6108,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8087750,
+      "elapsed_ns": 7864458,
       "sample": 17,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -6119,7 +6119,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8198042,
+      "elapsed_ns": 7628417,
       "sample": 18,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -6130,7 +6130,7 @@
       "output_bytes": 524288
     },
     {
-      "elapsed_ns": 8338000,
+      "elapsed_ns": 7508292,
       "sample": 19,
       "case": "avuelo-spatial-window",
       "backend": "hdf5-pure",
@@ -6157,9 +6157,129 @@
       "h5jive_data": "0.4.0",
       "hdf5_pure": "0.49.0-rc.2",
       "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 92946432,
+      "peak_rss_bytes": 92700672,
       "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
       "phase": "read",
+      "sha256_f64le": "78e20bcc22993d994d546a6d4255ff9bde828607e317470220cffb95e89b1d7a"
+    },
+    {
+      "backend": "hdf5-pure",
+      "build_profile": "release",
+      "cache": "fresh",
+      "case": "avuelo-rgb-bands",
+      "counts": {
+        "explicit_fill": 3590928,
+        "finite": 8172927,
+        "nan": 0,
+        "negative_infinity": 0,
+        "positive_infinity": 0
+      },
+      "h5jive_data": "0.4.0",
+      "hdf5_pure": "0.49.0-rc.2",
+      "libhdf5": "(2, 3, 0)",
+      "peak_rss_bytes": 94306304,
+      "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
+      "phase": "read",
+      "sha256_f64le": "78e20bcc22993d994d546a6d4255ff9bde828607e317470220cffb95e89b1d7a"
+    },
+    {
+      "backend": "h5jive-data",
+      "build_profile": "release",
+      "cache": "fresh",
+      "case": "avuelo-rgb-bands",
+      "counts": {
+        "explicit_fill": 3590928,
+        "finite": 8172927,
+        "nan": 0,
+        "negative_infinity": 0,
+        "positive_infinity": 0
+      },
+      "h5jive_data": "0.4.0",
+      "hdf5_pure": "0.49.0-rc.2",
+      "libhdf5": "(2, 3, 0)",
+      "peak_rss_bytes": 104431616,
+      "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
+      "phase": "read",
+      "sha256_f64le": "78e20bcc22993d994d546a6d4255ff9bde828607e317470220cffb95e89b1d7a"
+    },
+    {
+      "backend": "hdf5-metno",
+      "build_profile": "release",
+      "cache": "warm",
+      "case": "avuelo-rgb-bands",
+      "counts": {
+        "explicit_fill": 3590928,
+        "finite": 8172927,
+        "nan": 0,
+        "negative_infinity": 0,
+        "positive_infinity": 0
+      },
+      "h5jive_data": "0.4.0",
+      "hdf5_pure": "0.49.0-rc.2",
+      "libhdf5": "(2, 3, 0)",
+      "peak_rss_bytes": 93503488,
+      "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
+      "phase": "read",
+      "sha256_f64le": "78e20bcc22993d994d546a6d4255ff9bde828607e317470220cffb95e89b1d7a"
+    },
+    {
+      "backend": "hdf5-pure",
+      "build_profile": "release",
+      "cache": "warm",
+      "case": "avuelo-rgb-bands",
+      "counts": {
+        "explicit_fill": 3590928,
+        "finite": 8172927,
+        "nan": 0,
+        "negative_infinity": 0,
+        "positive_infinity": 0
+      },
+      "h5jive_data": "0.4.0",
+      "hdf5_pure": "0.49.0-rc.2",
+      "libhdf5": "(2, 3, 0)",
+      "peak_rss_bytes": 93519872,
+      "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
+      "phase": "read",
+      "sha256_f64le": "78e20bcc22993d994d546a6d4255ff9bde828607e317470220cffb95e89b1d7a"
+    },
+    {
+      "backend": "h5jive-data",
+      "build_profile": "release",
+      "cache": "warm",
+      "case": "avuelo-rgb-bands",
+      "counts": {
+        "explicit_fill": 3590928,
+        "finite": 8172927,
+        "nan": 0,
+        "negative_infinity": 0,
+        "positive_infinity": 0
+      },
+      "h5jive_data": "0.4.0",
+      "hdf5_pure": "0.49.0-rc.2",
+      "libhdf5": "(2, 3, 0)",
+      "peak_rss_bytes": 102547456,
+      "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
+      "phase": "read",
+      "sha256_f64le": "78e20bcc22993d994d546a6d4255ff9bde828607e317470220cffb95e89b1d7a"
+    },
+    {
+      "backend": "hdf5-metno",
+      "build_profile": "release",
+      "cache": "fresh",
+      "case": "avuelo-rgb-bands",
+      "counts": {
+        "explicit_fill": 3590928,
+        "finite": 8172927,
+        "nan": 0,
+        "negative_infinity": 0,
+        "positive_infinity": 0
+      },
+      "h5jive_data": "0.4.0",
+      "hdf5_pure": "0.49.0-rc.2",
+      "libhdf5": "(2, 3, 0)",
+      "peak_rss_bytes": 93995008,
+      "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
+      "phase": "end-to-end",
       "sha256_f64le": "78e20bcc22993d994d546a6d4255ff9bde828607e317470220cffb95e89b1d7a"
     },
     {
@@ -6179,126 +6299,6 @@
       "libhdf5": "(2, 3, 0)",
       "peak_rss_bytes": 93782016,
       "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
-      "phase": "read",
-      "sha256_f64le": "78e20bcc22993d994d546a6d4255ff9bde828607e317470220cffb95e89b1d7a"
-    },
-    {
-      "backend": "h5jive-data",
-      "build_profile": "release",
-      "cache": "fresh",
-      "case": "avuelo-rgb-bands",
-      "counts": {
-        "explicit_fill": 3590928,
-        "finite": 8172927,
-        "nan": 0,
-        "negative_infinity": 0,
-        "positive_infinity": 0
-      },
-      "h5jive_data": "0.4.0",
-      "hdf5_pure": "0.49.0-rc.2",
-      "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 102809600,
-      "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
-      "phase": "read",
-      "sha256_f64le": "78e20bcc22993d994d546a6d4255ff9bde828607e317470220cffb95e89b1d7a"
-    },
-    {
-      "backend": "hdf5-metno",
-      "build_profile": "release",
-      "cache": "warm",
-      "case": "avuelo-rgb-bands",
-      "counts": {
-        "explicit_fill": 3590928,
-        "finite": 8172927,
-        "nan": 0,
-        "negative_infinity": 0,
-        "positive_infinity": 0
-      },
-      "h5jive_data": "0.4.0",
-      "hdf5_pure": "0.49.0-rc.2",
-      "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 93339648,
-      "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
-      "phase": "read",
-      "sha256_f64le": "78e20bcc22993d994d546a6d4255ff9bde828607e317470220cffb95e89b1d7a"
-    },
-    {
-      "backend": "hdf5-pure",
-      "build_profile": "release",
-      "cache": "warm",
-      "case": "avuelo-rgb-bands",
-      "counts": {
-        "explicit_fill": 3590928,
-        "finite": 8172927,
-        "nan": 0,
-        "negative_infinity": 0,
-        "positive_infinity": 0
-      },
-      "h5jive_data": "0.4.0",
-      "hdf5_pure": "0.49.0-rc.2",
-      "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 94076928,
-      "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
-      "phase": "read",
-      "sha256_f64le": "78e20bcc22993d994d546a6d4255ff9bde828607e317470220cffb95e89b1d7a"
-    },
-    {
-      "backend": "h5jive-data",
-      "build_profile": "release",
-      "cache": "warm",
-      "case": "avuelo-rgb-bands",
-      "counts": {
-        "explicit_fill": 3590928,
-        "finite": 8172927,
-        "nan": 0,
-        "negative_infinity": 0,
-        "positive_infinity": 0
-      },
-      "h5jive_data": "0.4.0",
-      "hdf5_pure": "0.49.0-rc.2",
-      "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 104726528,
-      "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
-      "phase": "read",
-      "sha256_f64le": "78e20bcc22993d994d546a6d4255ff9bde828607e317470220cffb95e89b1d7a"
-    },
-    {
-      "backend": "hdf5-metno",
-      "build_profile": "release",
-      "cache": "fresh",
-      "case": "avuelo-rgb-bands",
-      "counts": {
-        "explicit_fill": 3590928,
-        "finite": 8172927,
-        "nan": 0,
-        "negative_infinity": 0,
-        "positive_infinity": 0
-      },
-      "h5jive_data": "0.4.0",
-      "hdf5_pure": "0.49.0-rc.2",
-      "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 92930048,
-      "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
-      "phase": "end-to-end",
-      "sha256_f64le": "78e20bcc22993d994d546a6d4255ff9bde828607e317470220cffb95e89b1d7a"
-    },
-    {
-      "backend": "hdf5-pure",
-      "build_profile": "release",
-      "cache": "fresh",
-      "case": "avuelo-rgb-bands",
-      "counts": {
-        "explicit_fill": 3590928,
-        "finite": 8172927,
-        "nan": 0,
-        "negative_infinity": 0,
-        "positive_infinity": 0
-      },
-      "h5jive_data": "0.4.0",
-      "hdf5_pure": "0.49.0-rc.2",
-      "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 93749248,
-      "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
       "phase": "end-to-end",
       "sha256_f64le": "78e20bcc22993d994d546a6d4255ff9bde828607e317470220cffb95e89b1d7a"
     },
@@ -6317,7 +6317,7 @@
       "h5jive_data": "0.4.0",
       "hdf5_pure": "0.49.0-rc.2",
       "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 102907904,
+      "peak_rss_bytes": 103022592,
       "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
       "phase": "end-to-end",
       "sha256_f64le": "78e20bcc22993d994d546a6d4255ff9bde828607e317470220cffb95e89b1d7a"
@@ -6337,7 +6337,7 @@
       "h5jive_data": "0.4.0",
       "hdf5_pure": "0.49.0-rc.2",
       "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 17629184,
+      "peak_rss_bytes": 17580032,
       "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
       "phase": "read",
       "sha256_f64le": "05f13adb4bbdd4d650304edb1a748359ad7998f09b5972fd99fc9239938e10d1"
@@ -6357,7 +6357,7 @@
       "h5jive_data": "0.4.0",
       "hdf5_pure": "0.49.0-rc.2",
       "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 41304064,
+      "peak_rss_bytes": 40763392,
       "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
       "phase": "read",
       "sha256_f64le": "05f13adb4bbdd4d650304edb1a748359ad7998f09b5972fd99fc9239938e10d1"
@@ -6377,7 +6377,7 @@
       "h5jive_data": "0.4.0",
       "hdf5_pure": "0.49.0-rc.2",
       "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 32735232,
+      "peak_rss_bytes": 30752768,
       "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
       "phase": "read",
       "sha256_f64le": "05f13adb4bbdd4d650304edb1a748359ad7998f09b5972fd99fc9239938e10d1"
@@ -6397,7 +6397,7 @@
       "h5jive_data": "0.4.0",
       "hdf5_pure": "0.49.0-rc.2",
       "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 18956288,
+      "peak_rss_bytes": 17317888,
       "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
       "phase": "read",
       "sha256_f64le": "05f13adb4bbdd4d650304edb1a748359ad7998f09b5972fd99fc9239938e10d1"
@@ -6417,7 +6417,7 @@
       "h5jive_data": "0.4.0",
       "hdf5_pure": "0.49.0-rc.2",
       "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 43483136,
+      "peak_rss_bytes": 40353792,
       "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
       "phase": "read",
       "sha256_f64le": "05f13adb4bbdd4d650304edb1a748359ad7998f09b5972fd99fc9239938e10d1"
@@ -6437,7 +6437,7 @@
       "h5jive_data": "0.4.0",
       "hdf5_pure": "0.49.0-rc.2",
       "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 33243136,
+      "peak_rss_bytes": 30621696,
       "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
       "phase": "read",
       "sha256_f64le": "05f13adb4bbdd4d650304edb1a748359ad7998f09b5972fd99fc9239938e10d1"
@@ -6457,7 +6457,7 @@
       "h5jive_data": "0.4.0",
       "hdf5_pure": "0.49.0-rc.2",
       "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 19431424,
+      "peak_rss_bytes": 17547264,
       "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
       "phase": "end-to-end",
       "sha256_f64le": "05f13adb4bbdd4d650304edb1a748359ad7998f09b5972fd99fc9239938e10d1"
@@ -6477,7 +6477,7 @@
       "h5jive_data": "0.4.0",
       "hdf5_pure": "0.49.0-rc.2",
       "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 42123264,
+      "peak_rss_bytes": 40730624,
       "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
       "phase": "end-to-end",
       "sha256_f64le": "05f13adb4bbdd4d650304edb1a748359ad7998f09b5972fd99fc9239938e10d1"
@@ -6497,7 +6497,7 @@
       "h5jive_data": "0.4.0",
       "hdf5_pure": "0.49.0-rc.2",
       "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 31227904,
+      "peak_rss_bytes": 31211520,
       "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
       "phase": "end-to-end",
       "sha256_f64le": "05f13adb4bbdd4d650304edb1a748359ad7998f09b5972fd99fc9239938e10d1"
@@ -6517,7 +6517,7 @@
       "h5jive_data": "0.4.0",
       "hdf5_pure": "0.49.0-rc.2",
       "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 20922368,
+      "peak_rss_bytes": 20725760,
       "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
       "phase": "read",
       "sha256_f64le": "1c81878cbdf0e865f49428ac3358c984da98a7c3f65f00ce081d6854954a1060"
@@ -6537,7 +6537,7 @@
       "h5jive_data": "0.4.0",
       "hdf5_pure": "0.49.0-rc.2",
       "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 19300352,
+      "peak_rss_bytes": 19251200,
       "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
       "phase": "read",
       "sha256_f64le": "1c81878cbdf0e865f49428ac3358c984da98a7c3f65f00ce081d6854954a1060"
@@ -6557,7 +6557,7 @@
       "h5jive_data": "0.4.0",
       "hdf5_pure": "0.49.0-rc.2",
       "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 17874944,
+      "peak_rss_bytes": 16400384,
       "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
       "phase": "read",
       "sha256_f64le": "1c81878cbdf0e865f49428ac3358c984da98a7c3f65f00ce081d6854954a1060"
@@ -6577,7 +6577,7 @@
       "h5jive_data": "0.4.0",
       "hdf5_pure": "0.49.0-rc.2",
       "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 21069824,
+      "peak_rss_bytes": 20561920,
       "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
       "phase": "read",
       "sha256_f64le": "1c81878cbdf0e865f49428ac3358c984da98a7c3f65f00ce081d6854954a1060"
@@ -6597,7 +6597,7 @@
       "h5jive_data": "0.4.0",
       "hdf5_pure": "0.49.0-rc.2",
       "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 19775488,
+      "peak_rss_bytes": 19283968,
       "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
       "phase": "read",
       "sha256_f64le": "1c81878cbdf0e865f49428ac3358c984da98a7c3f65f00ce081d6854954a1060"
@@ -6617,7 +6617,7 @@
       "h5jive_data": "0.4.0",
       "hdf5_pure": "0.49.0-rc.2",
       "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 17661952,
+      "peak_rss_bytes": 17186816,
       "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
       "phase": "read",
       "sha256_f64le": "1c81878cbdf0e865f49428ac3358c984da98a7c3f65f00ce081d6854954a1060"
@@ -6637,7 +6637,7 @@
       "h5jive_data": "0.4.0",
       "hdf5_pure": "0.49.0-rc.2",
       "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 21479424,
+      "peak_rss_bytes": 20971520,
       "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
       "phase": "end-to-end",
       "sha256_f64le": "1c81878cbdf0e865f49428ac3358c984da98a7c3f65f00ce081d6854954a1060"
@@ -6657,7 +6657,7 @@
       "h5jive_data": "0.4.0",
       "hdf5_pure": "0.49.0-rc.2",
       "libhdf5": "(2, 3, 0)",
-      "peak_rss_bytes": 19267584,
+      "peak_rss_bytes": 19316736,
       "peak_rss_scope": "isolated worker lifetime: setup, warmup, reads, digest validation, final output writing; excludes Python reference process",
       "phase": "end-to-end",
       "sha256_f64le": "1c81878cbdf0e865f49428ac3358c984da98a7c3f65f00ce081d6854954a1060"

@@ -5,6 +5,8 @@ captures for H5Jive.
 
 See the [benchmark showcase](BENCHMARKS.md) for measured comparison figures,
 raw observations, and the AVUELO captures.
+The [reproduction guide](REPRODUCING.md) records the published source revision,
+environment, commands, and artifact checksums.
 
 - `avuelo/` contains the headless screenshot proof for the large UTM-based
   AVUELO product, optional real-product read benchmarks, and independent
@@ -60,8 +62,9 @@ pipeline substitutes neutral home-directory prefixes before rendering paths.
 The checked-in AVUELO scenes expect the product under the repository's sibling
 `mock_datasets/AVUELO/` directory, as specified in `avuelo/scenes.dip`. The
 script does not download the protected NASA product. Screenshot rendering
-requires the platform's graphics support. Numerical benchmarks need neither
-that product nor a display.
+requires the platform's graphics support. Synthetic numerical benchmarks need
+neither that product nor a display; AVUELO numerical benchmarks require the
+product but no display.
 
 The default synthetic suite needs Python only for plots and their tests.
 The optional AVUELO suite uses Python with h5py/pyproj for orchestration and
@@ -73,6 +76,8 @@ only Rust and the existing native HDF5/NetCDF build prerequisites. The
 ordinary application builds retain the existing backend. Both Rust packages
 and the selected Matplotlib release are pinned; Python transitive packages
 are resolved by pip at installation time.
+The published run also includes its exact installed
+[Python package versions](published/python-requirements.txt).
 
 Generated runs live in ignored `benchmarks/results/` directories and include
 raw samples, the Cargo lockfile, a CSV summary, and three grouped multipanel
@@ -90,5 +95,7 @@ hashes without collecting account names, hostnames, or home paths.
 write to `results/` and leave that snapshot intact. To refresh the showcase,
 review a complete run, copy its `raw.json`, `summary.csv`, `Cargo.lock`, and
 PNG/SVG figures into `published/io/`, and update the recorded environment and
-command in `BENCHMARKS.md` together. Keep the comparison limits with the
-figures when sharing them.
+command in `BENCHMARKS.md` together. For AVUELO, also preserve `verification.json`
+and `verification.md`. Refresh `published/environment.json`, the installed
+Python version list, and `published/SHA256SUMS` for the reviewed snapshot.
+Keep the comparison limits with the figures when sharing them.

@@ -20,7 +20,11 @@ covering the 25th–75th percentiles; the time axis is logarithmic.
 
 | Recorded run | Environment |
 | --- | --- |
+| Source | Clean revision `3899e811915bdb7d22ca07282bb4b84c4a79d949`, measured 2026-12-27 |
 | CPU | Apple M1, 8 available logical CPUs |
+| RAM | 8 GiB |
+| Storage | SSD, APFS, Apple Fabric bus; exact model not collected |
+| Power | Battery, Low Power Mode enabled at both pre-run and post-run checks |
 | Platform | macOS, aarch64 |
 | Rust | 1.99.0, release build |
 | H5Jive data layer | 0.4.0 |
@@ -29,8 +33,11 @@ covering the 25th–75th percentiles; the time axis is logarithmic.
 | Samples | 20 after 3 warmups per series; 2,160 timed observations total |
 | Cache policy | Separate byte-identical input copies; application/library defaults; OS cache uncontrolled |
 
-Storage model, RAM, CPU affinity, and power/thermal state were not captured.
-This is a local development snapshot, rather than a cross-platform ranking.
+CPU affinity was not set, background load was uncontrolled, and thermal state
+was not measured. Power was observed before and after the serial runs, rather
+than monitored continuously. This is a local development snapshot, rather than
+a cross-platform ranking. The [environment record](published/environment.json)
+and [reproduction guide](REPRODUCING.md) accompany both suites.
 
 ## Basic reads, slices and compression
 
@@ -98,8 +105,9 @@ not imply cold disk access.
 - [Launcher flags and screenshot instructions](README.md)
 - [Central methodology reference](../docs/src/methodologies.md#performance-comparison-plots)
 
-The snapshot records an uncommitted development state; the source changes
-belong to this benchmark addition. Native HDF5 generates the files, and the
+Both raw reports record the clean source revision above (`tracked_changes:
+false`). The result assets and documentation were updated after measurement.
+Native HDF5 generates the files, and the
 runner checks their actual chunk-index families before timing. Each workload
 has a separate file. The compressed input differs from upstream and uses
 deterministic integers exactly representable in `f64`. Native HDF5, wrapper,
@@ -119,9 +127,9 @@ stored reads into `f64`; RGB composition and rendering are separate.
 
 | Fresh-read median | Native HDF5 | hdf5-pure | H5Jive data access |
 | --- | ---: | ---: | ---: |
-| Three RGB planes | 114.13 ms | 149.58 ms | 114.04 ms |
-| Full spectrum at one pixel | 169.69 ms | 215.96 ms | 163.37 ms |
-| 256 × 256 spatial window | 5.17 ms | 8.63 ms | 5.23 ms |
+| Three RGB planes | 115.66 ms | 150.89 ms | 118.02 ms |
+| Full spectrum at one pixel | 163.94 ms | 216.47 ms | 163.30 ms |
+| 256 × 256 spatial window | 5.15 ms | 7.52 ms | 5.20 ms |
 
 This real-product ranking differs from the synthetic suite. Results describe
 these selections, cache policies, output type, and host; they do not establish

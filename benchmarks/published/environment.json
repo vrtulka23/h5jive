@@ -1,0 +1,64 @@
+{
+  "source_commit": "3899e811915bdb7d22ca07282bb4b84c4a79d949",
+  "source_tree_tracked_changes": false,
+  "hardware": {
+    "cpu_model": "Apple M1",
+    "logical_cpus": 8,
+    "memory_bytes": 8589934592,
+    "storage": {
+      "temporary_workspaces": {
+        "SolidState": true,
+        "BusProtocol": "Apple Fabric",
+        "FilesystemType": "apfs"
+      },
+      "avuelo_input": {
+        "SolidState": true,
+        "BusProtocol": "Apple Fabric",
+        "FilesystemType": "apfs"
+      }
+    },
+    "cpu_affinity": "not set by the benchmark harness",
+    "thermal_state": "not measured",
+    "background_load": "uncontrolled; benchmark series run serially"
+  },
+  "power": {
+    "before_runs": {
+      "recorded_at_utc": "2026-12-27T13:55:40.107458+00:00",
+      "source": "Battery Power",
+      "low_power_mode": 1
+    },
+    "after_runs": {
+      "recorded_at_utc": "2026-12-27T13:59:10.948456+00:00",
+      "source": "Battery Power",
+      "low_power_mode": 1
+    },
+    "monitoring": "Observed before and after the runs only; not continuously monitored. Power settings were not changed by the benchmark."
+  },
+  "software": {
+    "platform": "macos",
+    "architecture": "aarch64",
+    "rustc": "rustc 1.99.0 (b940084d7 2026-09-28) (Homebrew)",
+    "python": "3.15.3",
+    "python_package_versions": "python-requirements.txt",
+    "rust_dependencies": "io/Cargo.lock",
+    "native_hdf5": "(2, 3, 0)"
+  },
+  "runs": {
+    "synthetic": {
+      "observations": 2160,
+      "command": "./benchmarks/setup.sh --run all --cache fresh,warm --output benchmarks/results/reproducible-snapshot/synthetic --label 'Apple M1; 8 GiB RAM; APFS SSD (Apple Fabric); battery; Low Power Mode enabled; OS cache uncontrolled'",
+      "reported_at_utc": "2026-12-27T13:56:40+00:00",
+      "timestamp_semantics": "Synthetic runner timestamps the report after measurements; AVUELO runner timestamps the start of execution."
+    },
+    "avuelo": {
+      "started_at_utc": "2026-12-27T13:56:52+00:00",
+      "observations": 540,
+      "command": "./benchmarks/setup.sh --suite avuelo --run all --cache fresh,warm --output benchmarks/results/reproducible-snapshot/avuelo --label 'Apple M1; 8 GiB RAM; APFS SSD (Apple Fabric); battery; Low Power Mode enabled; OS cache uncontrolled'"
+    }
+  },
+  "limitations": [
+    "Single-host development run; no OS cache flush, CPU affinity, thermal control, or controlled background load.",
+    "SSD/APFS and bus type recorded; exact storage model was not collected.",
+    "Reproduction means matching protocol and validation, not identical timings or plot bytes."
+  ]
+}
