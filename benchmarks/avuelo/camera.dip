@@ -1,4 +1,5 @@
-# Keep surrounding geography visible; RGB uses the default sRGB display transfer.
+# Screenshot-only auto-fit limits keep regional coastlines visible around AVUELO.
+# RGB uses the default sRGB display transfer and the bundled Earth background.
 viewer.views.earth_background.enabled = false
-viewer.views.world_map.max_zoom = 1800
-viewer.views.globe.zoom_max = 300
+viewer.views.world_map.max_zoom = 96
+viewer.views.globe.zoom_max = 48

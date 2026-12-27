@@ -22,7 +22,18 @@ proj4rs = { version = "=0.3.1", default-features = false }
 scinumtools3 = "=0.12.1"
 sha2 = "0.10"
 twox-hash = { version = "2.1", default-features = false, features = ["std", "xxhash3_128"] }
+hdf5-pure = { version = "=0.49.0-rc.2", optional = true }
+
+[features]
+# Comparison tooling only; the application keeps its existing native backend.
+benchmark = ["dep:hdf5-pure"]
 
 [dev-dependencies]
 libc = "0.2"
+serde_json = "1"
+
+[[example]]
+name = "io_benchmark"
+path = "../../benchmarks/io/runner.rs"
+required-features = ["benchmark"]
 

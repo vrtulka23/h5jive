@@ -410,6 +410,23 @@ views.
 
 ## Performance checks
 
+The reproducible backend comparison and AVUELO captures share the
+[`benchmarks/setup.sh`](../../benchmarks/setup.sh) launcher:
+
+```sh
+./benchmarks/setup.sh --install --run all
+./benchmarks/setup.sh --list
+./benchmarks/setup.sh --run chunked_btree1_no_filter_2d_slice
+./benchmarks/setup.sh --screenshots --scene avuelo-true-color-globe
+./benchmarks/setup.sh --test
+```
+
+See the [benchmark measurement contract](../../benchmarks/io/README.md) for
+the 12 reference workloads, backend selection, timing phases, cache limits,
+and interpretation of generated CSV/PNG/SVG results. These comparisons return
+`f64` through all three stacks and are separate from GUI rendering timings.
+Plots follow the [performance comparison methodology](methodologies.md#performance-comparison-plots).
+
 The ignored release-mode tests measure product filtering with 70,000 rows and
 world-map loading from local GOME-2 and S5P products:
 

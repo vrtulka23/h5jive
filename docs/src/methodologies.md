@@ -729,6 +729,15 @@ fit; no physical centroid is inferred from cancellation of spherical vectors. Th
 `viewer.views.world_map.max_zoom` (4096 by default) and the globe up to
 `viewer.views.globe.zoom_max` (1024 by default).
 
+The AVUELO screenshot project overrides these maxima to 96 for the flat map
+and 48 for the globe in `benchmarks/avuelo/camera.dip`. Auto-fit centers the
+product within a wider regional view, keeping its RGB tile visible alongside
+surrounding coastlines and terrain. These scene-specific camera limits use
+the bundled Earth texture and the existing adaptive preview policy. Framing
+can change the displayed geographic extent and adaptive detail; stored data,
+derived statistics, and benchmark measurements are unaffected. See the
+[AVUELO capture record](../../benchmarks/avuelo/README.md).
+
 The map and globe use the bundled 4096 × 2048 Natural Earth II shaded-relief
 texture by default. An optional user-supplied equirectangular 2:1 image can
 replace it over the visible view at high magnification through
@@ -2293,6 +2302,60 @@ figures: interactive post-render navigation and detail refinement, satellite
 swath animation, and external high-resolution Earth backgrounds are not recipe
 outputs. Existing native view export continues to use `app/export.rs`; recipes
 are additive and never required for normal GUI use.
+
+## Performance comparison plots
+
+The standalone `benchmarks/setup.sh` launcher measures data-access calls
+through `hdf5-metno`, `hdf5-pure`, and the actual `h5jive-data` public API.
+It generates 12 HDF5 workloads adapted from the PureHDF benchmark suite;
+these do not measure GUI rendering or run PureHDF itself. Every stack returns
+the same complete selection as `f64`, including allocation and conversion.
+All returned values are checked outside timing. The 100-value slice reads
+exactly row 0, columns 100–199; other cases read every value, without
+sampling, aggregation, or interpolation. Compressed fixture values remain
+exactly representable in `f64`; no scientific dataset or derived statistic
+is changed by these benchmark presentation methods.
+
+By default, the suite records 20 individual measured samples after 3 warmups,
+uses fresh library handles, and measures both prepared-reader `read` latency
+and `end-to-end` open/lookup/read latency. Closing and output deallocation are
+excluded. `--run`, `--backend`, `--samples`, `--warmup`, `--phase`, and
+`--cache` select the workload and measurement policy. `--cache warm` retains
+readers between operations; end-to-end always opens fresh readers. Cache
+budgets remain the application/library defaults, rather than a common budget.
+The OS page cache is uncontrolled and warmed by generation and previous
+operations; fresh handles must not be interpreted as cold storage reads.
+Each backend receives a separate byte-identical file copy so native HDF5
+cannot share retained file/dataset caches across comparison series. Copying
+is outside timing and also warms the OS page cache.
+H5Jive includes its public API's path lookup and metadata work, and its
+end-to-end phase includes browser-tree discovery.
+
+Matplotlib plots show median latency with 25th–75th percentile whiskers on a
+logarithmic time axis. Percentiles use linear interpolation between adjacent
+sorted observations; whiskers show sample spread, not confidence intervals.
+The full suite produces three grouped figures, with four workload panels in
+each: basic reads/compression, fixed-size chunk indexes, and extensible-array/
+B-tree v2 indexes. Each panel compares the selected fresh-read, retained-read,
+and end-to-end series with a shared backend legend. The default arrangement
+has two columns; `--plot-columns` selects the column count. Each panel uses
+independent logarithmic time limits, so visual positions across panels are
+not a common scale. Grouping does not combine observations or change any
+summary statistic. Replotting replaces the earlier individual/overview image
+files with these grouped figures, preserving raw observations and CSV values.
+CSV output also includes the 95th percentile, min/max, and output MiB/s based
+on returned `f64` bytes and median latency. This rate does not represent
+compressed disk bandwidth. Workload contents, output types, allocation rules,
+and cache settings differ from the reference suite, so its published website
+numbers are not directly comparable. AVUELO screenshots are functional
+rendering evidence and have no comparative timing interpretation.
+
+See the [benchmark contract](../../benchmarks/io/README.md) for all fixture
+layouts, timing boundaries, reproducibility metadata, limitations, and
+commands. The implementation is `benchmarks/io/runner.rs` and `fixtures.rs`,
+registered as a feature-gated example of `h5jive-data`; `plot.py` computes the
+summary and renders PNG/SVG plots. These standalone tool controls use CLI
+flags; application methods and their runtime DIP settings are unchanged.
 
 ## Interpretation limits
 
