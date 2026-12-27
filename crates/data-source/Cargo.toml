@@ -37,3 +37,8 @@ name = "io_benchmark"
 path = "../../benchmarks/io/runner.rs"
 required-features = ["benchmark"]
 
+[[example]]
+name = "avuelo_benchmark"
+path = "../../benchmarks/avuelo/worker.rs"
+required-features = ["benchmark"]
+

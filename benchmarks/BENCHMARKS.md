@@ -1,11 +1,10 @@
 # H5Jive benchmark showcase
 
 These are measured comparisons of **H5Jive's data-access layer against
-hdf5-pure**, with direct native HDF5 access as a third baseline. Each stack
-reads the same generated file and selection and returns the same `f64`
-values. Every returned value is verified outside timing.
-Backends use separate byte-identical file copies to prevent native HDF5 from
-sharing retained file/dataset caches between comparison series.
+hdf5-pure**, with direct native HDF5 access as a third baseline. Each stack reads matching selections and returns allocated `f64` values,
+verified outside timing. The synthetic suite uses byte-identical file copies;
+the real-product AVUELO suite isolates readers in separate worker processes.
+Both arrangements prevent cross-backend native file/dataset cache sharing.
 
 The 12 workloads are adapted from the
 [PureHDF benchmark suite](https://apollo3zehn.github.io/hdf5-benchmark/).
@@ -106,6 +105,49 @@ has a separate file. The compressed input differs from upstream and uses
 deterministic integers exactly representable in `f64`. Native HDF5, wrapper,
 and reader versions are recorded in the raw report and lockfile.
 
+## AVUELO read workflows and independent checks
+
+The real-product run adds **540 measured calls across 27 isolated workers**,
+with 20 samples after 3 warmups per series on the same local Apple M1 host.
+The panels cover three RGB source planes, a complete spectrum at the image
+center, a centered 256 × 256 window, and peak worker memory. Timing measures
+stored reads into `f64`; RGB composition and rendering are separate.
+
+![AVUELO read latency and peak worker memory](published/avuelo/grouped-avuelo-workflows.png)
+
+[Vector figure](published/avuelo/grouped-avuelo-workflows.svg)
+
+| Fresh-read median | Native HDF5 | hdf5-pure | H5Jive data access |
+| --- | ---: | ---: | ---: |
+| Three RGB planes | 114.13 ms | 149.58 ms | 114.04 ms |
+| Full spectrum at one pixel | 169.69 ms | 215.96 ms | 163.37 ms |
+| 256 × 256 spatial window | 5.17 ms | 8.63 ms | 5.23 ms |
+
+This real-product ranking differs from the synthetic suite. Results describe
+these selections, cache policies, output type, and host; they do not establish
+one reader as universally fastest. Worker memory includes its setup, warmups,
+outputs/caches and validation work. The memory panel takes the maximum across
+selected modes, and is not an incremental allocation estimate or GUI memory.
+
+The independent report passed all 27 series: every sample/warmup matched the
+h5py reference digest and each series' final result matched elementwise.
+Nine center-coordinate positions matched pyproj/PROJ within a declared
+1e-7-degree tolerance (maximum observed component difference about
+1.42e-14 degrees). h5py shares native HDF5; PROJ provides a separate coordinate
+implementation. These checks cover stored values and sampled center positions,
+not CF certification, footprint geometry, or GUI/RGB correctness.
+
+- [Independent-check summary](published/avuelo/verification.md)
+- [Full independent-check evidence](published/avuelo/verification.json)
+- [Raw measurements](published/avuelo/raw.json)
+- [CSV statistical summary](published/avuelo/summary.csv)
+- [Dependency lockfile](published/avuelo/Cargo.lock)
+- [Workload and correctness contract](avuelo/README.md)
+
+```sh
+./benchmarks/setup.sh --suite avuelo --install --run all --cache fresh,warm
+```
+
 ## AVUELO visualization proof
 
 These captures were refreshed on 2026-12-27 with the current release build,
@@ -116,7 +158,8 @@ and uses WGS 84 / UTM zone 16N (EPSG:32616). See the
 
 They demonstrate opening and rendering adaptive previews of the product.
 They are functional evidence, separate from the generated HDF5 read
-benchmarks above; no comparative AVUELO read/render timings are claimed.
+benchmarks. The AVUELO read comparison is reported separately above;
+GUI/rendering latency is not measured.
 
 ### True color, 2D
 
@@ -129,6 +172,25 @@ benchmarks above; no comparative AVUELO read/render timings are claimed.
 ### True color, globe
 
 ![AVUELO true-color globe](avuelo/avuelo-true-color-globe.png)
+
+### Scalar reflectance, red and near infrared
+
+The 2D slices pin source band 35 at **648.8824 nm** and band 62 at
+**850.4264 nm**. The near-infrared image reveals additional vegetation and
+river structure. Both use a fixed linear 0–1 display interval; larger values
+saturate in the capture, while the source data and statistics retain their
+original values.
+
+![AVUELO scalar reflectance at 648.8824 nm](avuelo/avuelo-reflectance-red-2d.png)
+
+![AVUELO scalar reflectance at 850.4264 nm](avuelo/avuelo-reflectance-nir-2d.png)
+
+### Scalar reflectance, 3D spectral-spatial preview
+
+This sampled volume displays wavelength, northing, and easting. The spectral
+axis represents wavelength, rather than terrain elevation.
+
+![AVUELO reflectance 3D preview](avuelo/avuelo-reflectance-3d.png)
 
 Regenerate one capture with:
 

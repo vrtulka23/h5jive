@@ -3,10 +3,20 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from plot import CASE_GROUPS, MODES, cleanup_generated_plots, figure_groups, summarize
+from plot import AVUELO_GROUP, CASE_GROUPS, MODES, cleanup_generated_plots, figure_groups, summarize
 
 
 class ReportTests(unittest.TestCase):
+    def test_real_product_workflows_share_one_figure_without_losing_series(self):
+        rows=[dict(case=case,backend=backend,phase=phase,cache=cache)
+              for case,_ in AVUELO_GROUP[2] for backend in ["hdf5-pure","h5jive-data","hdf5-metno"]
+              for phase,cache in MODES]
+        groups=figure_groups(rows)
+        self.assertEqual(len(groups),1)
+        self.assertEqual(groups[0][0],"avuelo-workflows")
+        self.assertEqual(len(groups[0][2]),3)
+        self.assertEqual(sum(len(subset) for _,subset in groups[0][2]),27)
+
     def test_grouped_panels_preserve_every_workload_backend_and_timing_mode(self):
         rows = [dict(case=case, backend=backend, phase=phase, cache=cache)
                 for _, _, cases in CASE_GROUPS for case, _ in cases

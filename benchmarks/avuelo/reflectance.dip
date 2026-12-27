@@ -1,0 +1,4 @@
+# Nominal reflectance display interval; outliers saturate in the capture only.
+viewer.views.slice_2d.range_mode = "fixed"
+viewer.views.slice_2d.value_min = 0.0
+viewer.views.slice_2d.value_max = 1.0

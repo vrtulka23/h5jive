@@ -39,3 +39,48 @@ scenes[avuelo-true-color-globe] : screenshot_scene
   pane_a
     view = "globe"
     pinned = [0, 0, 0]
+
+# Native scalar reflectance: red and near-infrared planes expose different structure.
+scenes[avuelo-reflectance-red-2d] : screenshot_scene
+  file = "../../../mock_datasets/AVUELO/AV320250228t154201_000_L2A_OE_5988d8f5_RFL_ORT_enhanced_v1.nc"
+  dataset = "/reflectance"
+  output = "avuelo-reflectance-red-2d.png"
+  settings_file = ["../../settings/scenes/viewer.dip", "camera.dip", "reflectance.dip"]
+  width = 2546
+  height = 1430
+  gui_scale = 1.5
+  timeout = 600 s
+  pane_a
+    view = "slice_2d"
+    pinned = [35, 0, 0]
+
+scenes[avuelo-reflectance-nir-2d] : screenshot_scene
+  file = "../../../mock_datasets/AVUELO/AV320250228t154201_000_L2A_OE_5988d8f5_RFL_ORT_enhanced_v1.nc"
+  dataset = "/reflectance"
+  output = "avuelo-reflectance-nir-2d.png"
+  settings_file = ["../../settings/scenes/viewer.dip", "camera.dip", "reflectance.dip"]
+  width = 2546
+  height = 1430
+  gui_scale = 1.5
+  timeout = 600 s
+  pane_a
+    view = "slice_2d"
+    pinned = [62, 0, 0]
+
+scenes[avuelo-reflectance-3d] : screenshot_scene
+  file = "../../../mock_datasets/AVUELO/AV320250228t154201_000_L2A_OE_5988d8f5_RFL_ORT_enhanced_v1.nc"
+  dataset = "/reflectance"
+  output = "avuelo-reflectance-3d.png"
+  settings_file = ["../../settings/scenes/viewer.dip", "camera.dip", "reflectance.dip"]
+  width = 2546
+  height = 1430
+  gui_scale = 1.5
+  timeout = 600 s
+  pane_a
+    view = "spatial_3d"
+    pinned = [0, 0, 0]
+    volume_zoom = 1.7
+    volume_yaw = 0.65 rad
+    volume_pitch = 0.45 rad
+    volume_projection = "isometric"
+    opacity = 0.85

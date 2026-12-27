@@ -1,0 +1,620 @@
+{
+  "schema_version": 1,
+  "status": "PASS",
+  "input": {
+    "case": "avuelo",
+    "filename": "AV320250228t154201_000_L2A_OE_5988d8f5_RFL_ORT_enhanced_v1.nc",
+    "file_bytes": 1299831251,
+    "sha256": "9c33b2887a3197456ded0fefb12074debcd18a0b93b705651a8f67ddda90dcf4",
+    "dataset": "/reflectance",
+    "shape": [
+      284,
+      1563,
+      1743
+    ],
+    "stored_type": "<f4",
+    "chunks": [
+      2,
+      256,
+      256
+    ],
+    "compression": "gzip",
+    "compression_level": 4,
+    "dimension_paths": [
+      "/wavelength",
+      "/northing",
+      "/easting"
+    ],
+    "rgb_bands": [
+      37,
+      23,
+      14
+    ],
+    "rgb_wavelengths": [
+      663.8042602539062,
+      559.4022216796875,
+      492.3778991699219
+    ],
+    "wavelength_unit": "nm",
+    "window_band": 23,
+    "window_wavelength": 559.4022216796875
+  },
+  "references": {
+    "h5py": "3.16.0",
+    "h5py_libhdf5": "2.3.0",
+    "numpy": "2.5.5",
+    "pyproj": "3.8.0",
+    "proj": "9.8.1",
+    "reference_crs": "EPSG:32616",
+    "geographic_crs": "EPSG:4326",
+    "coordinate_tolerance": {
+      "value": 1e-07,
+      "unit": "deg"
+    }
+  },
+  "scope": "stored-value read equivalence and sampled UTM inverse transforms; no CF certification, RGB stretch, footprint or GUI validation",
+  "value_reference_independence": "h5py is a separate binding/application path and uses native HDF5; projection reference is PROJ, separate from H5Jive's implementation",
+  "value_contract": "little-endian f64, NaN payloads normalized; signed zero and infinities retained; no CF decoding or automatic missing-value filtering",
+  "fill_count_policy": "finite explicit _FillValue cast to stored float32; other CF/default validity rules are outside scope",
+  "workload_references": {
+    "avuelo-rgb-bands": {
+      "selections": [
+        {
+          "start": [
+            37,
+            0,
+            0
+          ],
+          "count": [
+            1,
+            1563,
+            1743
+          ]
+        },
+        {
+          "start": [
+            23,
+            0,
+            0
+          ],
+          "count": [
+            1,
+            1563,
+            1743
+          ]
+        },
+        {
+          "start": [
+            14,
+            0,
+            0
+          ],
+          "count": [
+            1,
+            1563,
+            1743
+          ]
+        }
+      ],
+      "sha256_f64le": "78e20bcc22993d994d546a6d4255ff9bde828607e317470220cffb95e89b1d7a",
+      "counts": {
+        "finite": 8172927,
+        "nan": 0,
+        "positive_infinity": 0,
+        "negative_infinity": 0,
+        "explicit_fill": 3590928
+      },
+      "elements": 8172927
+    },
+    "avuelo-spectrum": {
+      "selections": [
+        {
+          "start": [
+            0,
+            781,
+            871
+          ],
+          "count": [
+            284,
+            1,
+            1
+          ]
+        }
+      ],
+      "sha256_f64le": "05f13adb4bbdd4d650304edb1a748359ad7998f09b5972fd99fc9239938e10d1",
+      "counts": {
+        "finite": 284,
+        "nan": 0,
+        "positive_infinity": 0,
+        "negative_infinity": 0,
+        "explicit_fill": 0
+      },
+      "elements": 284
+    },
+    "avuelo-spatial-window": {
+      "selections": [
+        {
+          "start": [
+            23,
+            653,
+            743
+          ],
+          "count": [
+            1,
+            256,
+            256
+          ]
+        }
+      ],
+      "sha256_f64le": "1c81878cbdf0e865f49428ac3358c984da98a7c3f65f00ce081d6854954a1060",
+      "counts": {
+        "finite": 65536,
+        "nan": 0,
+        "positive_infinity": 0,
+        "negative_infinity": 0,
+        "explicit_fill": 0
+      },
+      "elements": 65536
+    }
+  },
+  "worker_checks": [
+    {
+      "case": "avuelo-rgb-bands",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "status": "PASS",
+      "elements": 8172927,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-rgb-bands",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "fresh",
+      "status": "PASS",
+      "elements": 8172927,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-rgb-bands",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "status": "PASS",
+      "elements": 8172927,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-rgb-bands",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "warm",
+      "status": "PASS",
+      "elements": 8172927,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-rgb-bands",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "warm",
+      "status": "PASS",
+      "elements": 8172927,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-rgb-bands",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "warm",
+      "status": "PASS",
+      "elements": 8172927,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-rgb-bands",
+      "backend": "hdf5-metno",
+      "phase": "end-to-end",
+      "cache": "fresh",
+      "status": "PASS",
+      "elements": 8172927,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-rgb-bands",
+      "backend": "hdf5-pure",
+      "phase": "end-to-end",
+      "cache": "fresh",
+      "status": "PASS",
+      "elements": 8172927,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-rgb-bands",
+      "backend": "h5jive-data",
+      "phase": "end-to-end",
+      "cache": "fresh",
+      "status": "PASS",
+      "elements": 8172927,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "fresh",
+      "status": "PASS",
+      "elements": 284,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "status": "PASS",
+      "elements": 284,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "status": "PASS",
+      "elements": 284,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "warm",
+      "status": "PASS",
+      "elements": 284,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "warm",
+      "status": "PASS",
+      "elements": 284,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "warm",
+      "status": "PASS",
+      "elements": 284,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-pure",
+      "phase": "end-to-end",
+      "cache": "fresh",
+      "status": "PASS",
+      "elements": 284,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-spectrum",
+      "backend": "h5jive-data",
+      "phase": "end-to-end",
+      "cache": "fresh",
+      "status": "PASS",
+      "elements": 284,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-spectrum",
+      "backend": "hdf5-metno",
+      "phase": "end-to-end",
+      "cache": "fresh",
+      "status": "PASS",
+      "elements": 284,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-spatial-window",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "fresh",
+      "status": "PASS",
+      "elements": 65536,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-spatial-window",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "fresh",
+      "status": "PASS",
+      "elements": 65536,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-spatial-window",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "fresh",
+      "status": "PASS",
+      "elements": 65536,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-spatial-window",
+      "backend": "h5jive-data",
+      "phase": "read",
+      "cache": "warm",
+      "status": "PASS",
+      "elements": 65536,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-spatial-window",
+      "backend": "hdf5-metno",
+      "phase": "read",
+      "cache": "warm",
+      "status": "PASS",
+      "elements": 65536,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-spatial-window",
+      "backend": "hdf5-pure",
+      "phase": "read",
+      "cache": "warm",
+      "status": "PASS",
+      "elements": 65536,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-spatial-window",
+      "backend": "h5jive-data",
+      "phase": "end-to-end",
+      "cache": "fresh",
+      "status": "PASS",
+      "elements": 65536,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-spatial-window",
+      "backend": "hdf5-metno",
+      "phase": "end-to-end",
+      "cache": "fresh",
+      "status": "PASS",
+      "elements": 65536,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    },
+    {
+      "case": "avuelo-spatial-window",
+      "backend": "hdf5-pure",
+      "phase": "end-to-end",
+      "cache": "fresh",
+      "status": "PASS",
+      "elements": 65536,
+      "all_sample_digests_match": true,
+      "final_sample_elementwise_match": true
+    }
+  ],
+  "coordinates": {
+    "status": "PASS",
+    "count": 9,
+    "max_error_deg": 1.4210854715202004e-14,
+    "max_error_m": 1.582342120354061e-09,
+    "points": [
+      {
+        "reference": {
+          "row": 0,
+          "column": 0,
+          "x": 876664.710270299,
+          "y": 997312.603863199,
+          "longitude": -83.5749909556948,
+          "latitude": 9.006299716764705
+        },
+        "observed": {
+          "column": 0,
+          "latitude": 9.006299716764703,
+          "longitude": -83.57499095569479,
+          "row": 0,
+          "x": 876664.710270299,
+          "y": 997312.603863199
+        },
+        "max_component_error_deg": 1.4210854715202004e-14,
+        "geodesic_error_m": 1.582342120354061e-09
+      },
+      {
+        "reference": {
+          "row": 0,
+          "column": 871,
+          "x": 879713.210270299,
+          "y": 997312.603863199,
+          "longitude": -83.54730542430754,
+          "latitude": 9.006040799068352
+        },
+        "observed": {
+          "column": 871,
+          "latitude": 9.006040799068352,
+          "longitude": -83.54730542430754,
+          "row": 0,
+          "x": 879713.210270299,
+          "y": 997312.603863199
+        },
+        "max_component_error_deg": 0.0,
+        "geodesic_error_m": 0.0
+      },
+      {
+        "reference": {
+          "row": 0,
+          "column": 1742,
+          "x": 882761.710270299,
+          "y": 997312.603863199,
+          "longitude": -83.51962072500172,
+          "latitude": 9.005779806859145
+        },
+        "observed": {
+          "column": 1742,
+          "latitude": 9.005779806859145,
+          "longitude": -83.5196207250017,
+          "row": 0,
+          "x": 882761.710270299,
+          "y": 997312.603863199
+        },
+        "max_component_error_deg": 1.4210854715202004e-14,
+        "geodesic_error_m": 1.5626628907011244e-09
+      },
+      {
+        "reference": {
+          "row": 781,
+          "column": 0,
+          "x": 876664.710270299,
+          "y": 994579.103863199,
+          "longitude": -83.57522321489047,
+          "latitude": 8.981619396376951
+        },
+        "observed": {
+          "column": 0,
+          "latitude": 8.981619396376951,
+          "longitude": -83.57522321489046,
+          "row": 781,
+          "x": 876664.710270299,
+          "y": 994579.103863199
+        },
+        "max_component_error_deg": 1.4210854715202004e-14,
+        "geodesic_error_m": 1.5648860124881857e-09
+      },
+      {
+        "reference": {
+          "row": 781,
+          "column": 871,
+          "x": 879713.210270299,
+          "y": 994579.103863199,
+          "longitude": -83.54753955187354,
+          "latitude": 8.981361199517107
+        },
+        "observed": {
+          "column": 871,
+          "latitude": 8.981361199517107,
+          "longitude": -83.54753955187353,
+          "row": 781,
+          "x": 879713.210270299,
+          "y": 994579.103863199
+        },
+        "max_component_error_deg": 1.4210854715202004e-14,
+        "geodesic_error_m": 1.5633914918833514e-09
+      },
+      {
+        "reference": {
+          "row": 781,
+          "column": 1742,
+          "x": 882761.710270299,
+          "y": 994579.103863199,
+          "longitude": -83.51985672066326,
+          "latitude": 8.981100933918922
+        },
+        "observed": {
+          "column": 1742,
+          "latitude": 8.981100933918922,
+          "longitude": -83.51985672066324,
+          "row": 781,
+          "x": 882761.710270299,
+          "y": 994579.103863199
+        },
+        "max_component_error_deg": 1.4210854715202004e-14,
+        "geodesic_error_m": 1.5634069851950364e-09
+      },
+      {
+        "reference": {
+          "row": 1562,
+          "column": 0,
+          "x": 876664.710270299,
+          "y": 991845.603863199,
+          "longitude": -83.57545481063372,
+          "latitude": 8.956939037120542
+        },
+        "observed": {
+          "column": 0,
+          "latitude": 8.956939037120542,
+          "longitude": -83.5754548106337,
+          "row": 1562,
+          "x": 876664.710270299,
+          "y": 991845.603863199
+        },
+        "max_component_error_deg": 1.4210854715202004e-14,
+        "geodesic_error_m": 1.5640105016637491e-09
+      },
+      {
+        "reference": {
+          "row": 1562,
+          "column": 871,
+          "x": 879713.210270299,
+          "y": 991845.603863199,
+          "longitude": -83.54777301065191,
+          "latitude": 8.956681561003911
+        },
+        "observed": {
+          "column": 871,
+          "latitude": 8.956681561003911,
+          "longitude": -83.5477730106519,
+          "row": 1562,
+          "x": 879713.210270299,
+          "y": 991845.603863199
+        },
+        "max_component_error_deg": 1.4210854715202004e-14,
+        "geodesic_error_m": 1.5639572791487467e-09
+      },
+      {
+        "reference": {
+          "row": 1562,
+          "column": 1742,
+          "x": 882761.710270299,
+          "y": 991845.603863199,
+          "longitude": -83.52009204220282,
+          "latitude": 8.956422021922734
+        },
+        "observed": {
+          "column": 1742,
+          "latitude": 8.956422021922732,
+          "longitude": -83.5200920422028,
+          "row": 1562,
+          "x": 882761.710270299,
+          "y": 991845.603863199
+        },
+        "max_component_error_deg": 1.4210854715202004e-14,
+        "geodesic_error_m": 1.5799038098324507e-09
+      }
+    ]
+  }
+}

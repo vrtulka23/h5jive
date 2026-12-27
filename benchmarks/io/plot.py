@@ -37,6 +37,11 @@ CASE_GROUPS = (
         ("chunked_btree2_no_filter_2d", "B-tree v2"),
     )),
 )
+AVUELO_GROUP = ("avuelo-workflows", "AVUELO reflectance · real-product read workflows", (
+    ("avuelo-rgb-bands", "Three RGB band planes · stored values"),
+    ("avuelo-spectrum", "Full spectrum at one pixel"),
+    ("avuelo-spatial-window", "Spatial window in one band"),
+))
 
 
 def percentile(values, fraction):
@@ -49,7 +54,7 @@ def percentile(values, fraction):
 
 
 def summarize(report):
-    if report.get("schema_version") != 1 or report.get("suite") != "h5jive-hdf5-io-v1":
+    if report.get("schema_version") != 1 or report.get("suite") not in ("h5jive-hdf5-io-v1", "h5jive-avuelo-io-v1"):
         raise ValueError("unsupported benchmark report")
     groups = defaultdict(list)
     seen = set()
@@ -106,7 +111,7 @@ def figure_groups(rows):
     """Keep every selected series in exactly one workload panel."""
     remaining = dict.fromkeys(row["case"] for row in rows)
     groups = []
-    for key, title, cases in CASE_GROUPS:
+    for key, title, cases in (*CASE_GROUPS, AVUELO_GROUP):
         panels = []
         for case, label in cases:
             if case in remaining:
@@ -128,6 +133,7 @@ def cleanup_generated_plots(destination, keep):
         for case, _ in cases:
             names.update(f"{case}-{phase}-{cache}" for phase, cache in MODES)
     names.update(f"grouped-{key}" for key, _, _ in CASE_GROUPS)
+    names.add("grouped-avuelo-workflows")
     names.add("grouped-other-workloads")
     for name in names:
         for extension in ("png", "svg"):
@@ -150,12 +156,15 @@ def render(rows, report, destination, columns=2):
 
     warnings.simplefilter("once", matplotlib.MatplotlibDeprecationWarning)
     import matplotlib.pyplot as plt
+    from matplotlib import ticker
 
     backends = [backend for backend in BACKENDS if any(row["backend"] == backend for row in rows)]
     generated = set()
     for key, title, panels in figure_groups(rows):
-        ncols = min(columns, len(panels))
-        nrows = math.ceil(len(panels) / ncols)
+        memory_panel = key == "avuelo-workflows" and bool(report.get("workers"))
+        panel_count = len(panels) + int(memory_panel)
+        ncols = min(columns, panel_count)
+        nrows = math.ceil(panel_count / ncols)
         fig, axes = plt.subplots(nrows, ncols, squeeze=False,
                                  figsize=(7 * ncols, 3.2 * nrows + 1.6))
         handles = {}
@@ -174,17 +183,49 @@ def render(rows, report, destination, columns=2):
             ax.set_yticks(range(len(modes)), [MODE_LABELS[mode] for mode in modes])
             ax.set_ylim(len(modes) - 0.5, -0.5)
             ax.set_xscale("log")
+            low, high = ax.get_xlim()
+            if high / low < 10:
+                ax.xaxis.set_major_locator(ticker.MaxNLocator(nbins=4))
+                ax.xaxis.set_minor_locator(ticker.NullLocator())
+            ax.xaxis.set_major_formatter(ticker.FuncFormatter(lambda value, _: f"{value:.3g}"))
+            ax.xaxis.set_minor_formatter(ticker.NullFormatter())
             ax.set_xlabel("Latency (ms, log scale) · lower is faster")
             ax.set_title(f"{chr(65 + index)}  {label}", loc="left", fontsize=12, pad=12)
             ax.grid(axis="x", alpha=0.25, which="both")
-        for ax in list(axes.flat)[len(panels):]:
+        if memory_panel:
+            ax = axes.flat[len(panels)]
+            case_names = list(dict.fromkeys(row["case"] for row in rows))
+            case_labels = {case: label for case, label in AVUELO_GROUP[2]}
+            available = False
+            for offset, backend in enumerate(backends):
+                for position, case in enumerate(case_names):
+                    peaks = [worker["peak_rss_bytes"] for worker in report["workers"]
+                             if worker["backend"] == backend and worker["case"] == case
+                             and worker.get("peak_rss_bytes") is not None]
+                    if peaks:
+                        available = True
+                        ax.plot(max(peaks)/(1024**2), position + (offset-(len(backends)-1)/2)*0.20,
+                                "o", color=COLORS[backend])
+            ax.set_yticks(range(len(case_names)), [case_labels[case].split(" · ")[0]
+                                                 .replace("Full spectrum at one pixel", "Spectrum")
+                                                 .replace("Spatial window in one band", "Window")
+                                                 .replace("Three RGB band planes", "RGB planes") for case in case_names])
+            ax.set_ylim(len(case_names)-0.5, -0.5)
+            ax.set_xlim(left=0)
+            ax.set_title(f"{chr(65+len(panels))}  Isolated worker peak memory", loc="left", fontsize=12, pad=12)
+            ax.set_xlabel("Peak RSS (MiB) · maximum across selected modes")
+            ax.grid(axis="x", alpha=0.25)
+            if not available:
+                ax.text(0.5, 0.5, "Peak RSS unavailable on this platform", transform=ax.transAxes, ha="center")
+        for ax in list(axes.flat)[panel_count:]:
             ax.set_visible(False)
         fig.suptitle(title, fontsize=16, y=0.97)
         fig.legend([handles[backend] for backend in backends], [LABELS[backend] for backend in backends],
                    loc="upper center", bbox_to_anchor=(0.5, 0.925), ncol=len(backends), frameon=False)
         fig.text(0.5, 0.025,
                  f"Median and interquartile range · {report['method']['samples']} samples · f64 output including allocation/conversion\n"
-                 "Independent logarithmic time scale in each panel · library/application cache defaults · OS cache uncontrolled",
+                 + ("Latency panels have independent log scales; memory uses a linear scale and worker lifetime high-water marks"
+                  if memory_panel else "Independent logarithmic time scale in each panel · library/application cache defaults · OS cache uncontrolled"),
                  ha="center", fontsize=9)
         fig.tight_layout(rect=(0.01, 0.10, 0.99, 0.92), h_pad=2.8, w_pad=3)
         for extension in ("png", "svg"):

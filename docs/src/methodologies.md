@@ -738,6 +738,16 @@ can change the displayed geographic extent and adaptive detail; stored data,
 derived statistics, and benchmark measurements are unaffected. See the
 [AVUELO capture record](../../benchmarks/avuelo/README.md).
 
+That screenshot project also includes scalar reflectance slices pinned to
+source wavelength index 35 (648.8824 nm) and 62 (850.4264 nm), plus a 3D
+preview of the wavelength/northing/easting cube. The wavelength axis is
+spectral rather than elevation. `benchmarks/avuelo/reflectance.dip` fixes
+their linear color interval to 0–1, with out-of-range values saturated only
+for display, fill cells hidden, and the active data-color profile retained.
+The 3D scene uses the existing bounded adaptive voxel preview, isometric
+camera, and opacity 0.85. These scene choices change presentation; they do
+not alter source values, derived statistics, or the timed read selections.
+
 The map and globe use the bundled 4096 × 2048 Natural Earth II shaded-relief
 texture by default. An optional user-supplied equirectangular 2:1 image can
 replace it over the visible view at high magnification through
@@ -2356,6 +2366,46 @@ commands. The implementation is `benchmarks/io/runner.rs` and `fixtures.rs`,
 registered as a feature-gated example of `h5jive-data`; `plot.py` computes the
 summary and renders PNG/SVG plots. These standalone tool controls use CLI
 flags; application methods and their runtime DIP settings are unchanged.
+
+The optional `--suite avuelo` mode measures three real-product stored-read
+workflows: three full RGB band planes (default indices 37/23/14), all
+wavelengths at the center pixel, and a centered 256 × 256 window in band 23.
+`--input`, `--dataset`, `--rgb-bands`, `--pixel`, `--window`, and `--band`
+select the input and read geometry. These reads allocate `f64` output without
+sampling, aggregation, CF decoding, RGB stretch, or rendering. Each
+backend/workload/timing series runs in its own subprocess on the same
+read-only input, avoiding cross-backend native cache sharing. Parent h5py
+reference reads and hashing warm the uncontrolled OS cache. File setup,
+allocation/conversion, path lookup, warmups, and read/end-to-end timing
+boundaries follow the documented public-API contract.
+
+Every warmup and sample must match an independent h5py canonical little-endian
+`f64` digest, normalizing NaN payloads while retaining signed zeros and
+infinities. The final output of each series also matches elementwise; finite,
+NaN, infinity, and explicit-fill counts are checked. Fill counts use the
+explicit marker cast to float32; other CF/default mask rules are outside
+this raw-read contract. Nine source center positions are compared against
+pyproj/PROJ inverse projection using the source WKT, WGS84/UTM zone 16N to
+longitude/latitude. `--coordinate-tolerance` defaults to 1e-7 degrees for the
+maximum component error; geodesic differences are recorded in metres. The
+published reference environment uses pyproj 3.8.0/PROJ 9.8.1. h5py is a
+separate binding that shares native HDF5; PROJ is an independent coordinate
+implementation. These checks cover selected center positions and stored
+reads, not footprint geometry, CF conformance, or RGB/GUI correctness.
+
+The AVUELO figure groups three latency panels with a fourth panel showing
+the maximum isolated-worker peak RSS across selected modes per backend and
+workload. Linux/macOS `getrusage` high-water marks include worker setup,
+warmups, read outputs/caches, digest checks, and final output writing; they
+exclude the parent Python reference process and GUI. They are lifetime peaks,
+not incremental read allocations or repeated per-call observations. Other
+platforms report memory unavailable. The input hash is checked before and
+after the run, and any value/coordinate/series failure fails the report.
+Numerical source values and application-derived statistics are unchanged.
+Implementation and named positive/negative controls live in
+`benchmarks/avuelo/run.py`, `worker.rs`, and `test_reference.py`; backend
+adapters are shared with the synthetic suite in `benchmarks/io/reader.rs`.
+See the [AVUELO measurement contract](../../benchmarks/avuelo/README.md).
 
 ## Interpretation limits
 

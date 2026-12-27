@@ -51,7 +51,8 @@ class LauncherTests(unittest.TestCase):
 
     def test_missing_values_and_unknown_flags_fail_before_building(self):
         for flags in [["--samples"], ["--scene", "--screenshots"], ["--unknown"],
-                      ["--plot-columns", "0"], ["--plot-columns", "-2"]]:
+                      ["--plot-columns", "0"], ["--plot-columns", "-2"],
+                      ["--suite", "typo"], ["--input", "fixture.nc"]]:
             result = subprocess.run(["bash", str(SCRIPT), *flags], capture_output=True, text=True)
             self.assertEqual(result.returncode, 2)
 

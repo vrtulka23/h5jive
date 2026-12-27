@@ -7,8 +7,9 @@ See the [benchmark showcase](BENCHMARKS.md) for measured comparison figures,
 raw observations, and the AVUELO captures.
 
 - `avuelo/` contains the headless screenshot proof for the large UTM-based
-  AVUELO L2B product. It demonstrates opening and rendering the product; it is
-  not a performance comparison.
+  AVUELO product, optional real-product read benchmarks, and independent
+  h5py/PROJ correctness checks. Screenshots and timed read measurements are
+  documented separately in its [measurement contract](avuelo/README.md).
 - `io/` contains the reproducible HDF5 read comparison with `hdf5-pure`, the
   native `hdf5-metno` wrapper, and H5Jive's actual `h5jive-data` API. See its
   [workloads and measurement contract](io/README.md) before interpreting plots.
@@ -27,6 +28,9 @@ flags are interpreted against the repository root.
 
 # Compare fresh handles with repeated reads through retained handles.
 ./benchmarks/setup.sh --run all --phase read --cache fresh,warm
+
+# Real AVUELO reads, process memory, and independent value/coordinate checks.
+./benchmarks/setup.sh --suite avuelo --install --run all --cache fresh,warm
 
 # Keep separate named runs; the output directory must not already exist.
 ./benchmarks/setup.sh --run all --output benchmarks/results/ssd-run \
@@ -59,7 +63,10 @@ script does not download the protected NASA product. Screenshot rendering
 requires the platform's graphics support. Numerical benchmarks need neither
 that product nor a display.
 
-Python is needed only for plots and their tests. Use `--install --python
+The default synthetic suite needs Python only for plots and their tests.
+The optional AVUELO suite uses Python with h5py/pyproj for orchestration and
+independent checks, including with `--no-plot`. Use `--suite avuelo --install`
+to install its pinned references. Use `--install --python
 python3.13` to choose an interpreter, or `--no-plot` to run measurements with
 only Rust and the existing native HDF5/NetCDF build prerequisites. The
 `benchmark` Cargo feature pins `hdf5-pure` solely for this comparison;
@@ -78,7 +85,8 @@ power-state details with `--label`; the runner records OS, architecture, CPU
 model where available, compiler, native HDF5 version, commit, and fixture
 hashes without collecting account names, hostnames, or home paths.
 
-`published/io/` is the checked-in snapshot shown in `BENCHMARKS.md`. New runs
+`published/io/` and `published/avuelo/` hold the reviewed snapshots shown in
+`BENCHMARKS.md`. New runs
 write to `results/` and leave that snapshot intact. To refresh the showcase,
 review a complete run, copy its `raw.json`, `summary.csv`, `Cargo.lock`, and
 PNG/SVG figures into `published/io/`, and update the recorded environment and

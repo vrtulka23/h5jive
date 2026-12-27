@@ -1,9 +1,10 @@
 //! Standalone comparison example owned by h5jive-data, outside the GUI build.
 mod fixtures;
+mod reader;
+use reader::Reader;
 
 use fixtures::{cases, Case};
-use h5jive_data::{canonical_path, display_path, File, TempWorkspace};
-use hdf5_metno::{Hyperslab, SliceOrIndex};
+use h5jive_data::{canonical_path, display_path, TempWorkspace};
 use serde_json::{json, Value};
 use std::{
     error::Error,
@@ -198,62 +199,16 @@ fn validate(case: &str, values: &[f64], expected: &[f64]) -> Result<()> {
     Ok(())
 }
 
-enum Reader {
-    Native(hdf5_metno::File, hdf5_metno::Dataset),
-    Pure(hdf5_pure::File, hdf5_pure::Dataset),
-    Jive(Box<File>),
-}
-
 impl Reader {
     fn open(backend: &str, path: &Path) -> Result<Self> {
-        Ok(match backend {
-            "hdf5-metno" => {
-                let file = hdf5_metno::File::open(path)?;
-                let dataset = file.dataset("dataset")?;
-                Self::Native(file, dataset)
-            }
-            "hdf5-pure" => {
-                let file = hdf5_pure::File::open(path)?;
-                let dataset = file.dataset("dataset")?;
-                Self::Pure(file, dataset)
-            }
-            "h5jive-data" => Self::Jive(Box::new(File::open(path)?)),
-            _ => return Err(format!("unknown backend: {backend}").into()),
-        })
+        Self::open_dataset(backend, path, "dataset")
     }
 
     fn read(&self, case: &Case) -> Result<Vec<f64>> {
-        match self {
-            Self::Native(file, dataset) => {
-                black_box(file); // Keep the file alive until the operation completes.
-                if case.slice {
-                    let selection = Hyperslab::from(vec![
-                        SliceOrIndex::from(0..1),
-                        SliceOrIndex::from(100..200),
-                    ]);
-                    Ok(dataset
-                        .read_slice::<f64, _, ndarray::IxDyn>(selection)?
-                        .into_raw_vec_and_offset()
-                        .0)
-                } else {
-                    Ok(dataset.read_raw::<f64>()?)
-                }
-            }
-            Self::Pure(file, dataset) => {
-                black_box(file);
-                if case.slice {
-                    Ok(dataset.read_region::<f64>([0..1, 100..200])?)
-                } else {
-                    Ok(dataset.read::<f64>()?)
-                }
-            }
-            Self::Jive(file) => {
-                if case.slice {
-                    Ok(file.region("/dataset", &[0, 100], &[1, 100])?.data)
-                } else {
-                    Ok(file.values("/dataset", case.shape.iter().product())?.data)
-                }
-            }
+        if case.slice {
+            self.region(&[0, 100], &[1, 100])
+        } else {
+            self.values(case.shape.iter().product())
         }
     }
 }
