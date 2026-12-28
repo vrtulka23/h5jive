@@ -16,6 +16,9 @@ mod heatmap;
 mod map_plane_cache;
 mod model;
 // Retained as the tested backend for a future overpass plugin.
+#[cfg(test)]
+#[path = "../../../../conformance/independent/workflows/spectrum_fixture.rs"]
+mod independent_spectrum_reference;
 #[allow(dead_code)]
 mod overpass;
 mod pinned_default;

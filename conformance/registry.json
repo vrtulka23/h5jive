@@ -48,6 +48,10 @@
     {
       "id": "scientific-prisma-l1",
       "path": "scientific/prisma-l1/requirements.json"
+    },
+    {
+      "id": "scientific-independent-workflows",
+      "path": "scientific/independent-workflows/requirements.json"
     }
   ]
 }

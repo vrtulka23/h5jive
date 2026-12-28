@@ -99,6 +99,12 @@ Supported adapters:
 Only run catalogs from a trusted checkout: commands are executable repository
 code, just like build scripts.
 
+Scientific adapters `cftime-json`, `numpy-spectrum-json`, `enmap-json`, and
+`prismaread-json` use the same strict assertion envelope as `gdal-json`.
+Required identities are respectively Python/cftime, Python/NumPy,
+gdalinfo/gdal_translate/gdaltransform, and Rscript/prismaread/raster/hdf5r/h5py.
+Missing tools, empty evidence, mismatches and nonzero exits fail.
+
 The verifier validates file links, source hashes, IDs, test names, and status
 rules. It cannot determine whether a scientific assertion is sufficient or a
 requirement has been interpreted correctly; reviewers must assess those links

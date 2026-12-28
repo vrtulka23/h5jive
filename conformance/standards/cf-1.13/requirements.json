@@ -125,7 +125,7 @@
     {
       "id": "H5-CF-TIME-001",
       "level": "required",
-      "statement": "Supported date filtering and combined-series conversion respect the declared standard, proleptic Gregorian, Julian, 365-day, 366-day, or 360-day calendar and preserve the source calendar.",
+      "statement": "Supported date filtering and combined-series conversion respect the declared standard, proleptic Gregorian, Julian, 365-day, 366-day, or 360-day calendar and preserve the source calendar. Millisecond offsets and explicit Z or signed hour/hour:minute reference timezone offsets are normalized without changing the source calendar; malformed offsets and nonfinite numeric times are rejected.",
       "status": "implemented",
       "source": "https://cfconventions.org/Data/cf-conventions/cf-conventions-1.13/cf-conventions.html#time-coordinate",
       "implementation": [
@@ -138,7 +138,8 @@
         "calendars",
         "calendar-policy",
         "export-markers",
-        "scientific-workflows"
+        "scientific-workflows",
+        "calendar-reference-normalization"
       ]
     },
     {
@@ -3085,6 +3086,29 @@
       ],
       "test_files": [
         "crates/h5jive/src/app/inspector/views/geo_figure.rs"
+      ]
+    },
+    {
+      "id": "calendar-reference-normalization",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "cf_conformance",
+        "cf_time_",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "cf_time_reference_offsets_preserve_named_calendar_boundaries",
+        "cf_time_milliseconds_preserve_fractional_offsets_and_units",
+        "cf_time_reference_normalization_rejects_malformed_offsets"
+      ],
+      "test_files": [
+        "crates/data-source/tests/cf_conformance.rs"
       ]
     }
   ]

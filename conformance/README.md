@@ -176,3 +176,20 @@ ZIP/HE5 equivalence, acquired-band ordering and identity, calibration and validi
 detector coordinates, RGB/spectrum integration, extraction lifetime and runtime
 browser options. It does not certify the full ASI/HDF-EOS format or L2 workflows.
 See [coverage](scientific/prisma-l1/README.md).
+
+## Additional independent workflow references
+
+The [independent workflow catalog](scientific/independent-workflows/README.md)
+adds cftime calendar, NumPy native-spectrum/CSV, GDAL EnMAP archive and pinned
+prismaread HCO L1 VNIR/SWIR comparisons. See its
+[isolated setup and scope](independent/workflows/README.md). Mandatory fixtures
+are small and generated independently; authorized real products can add sampled
+window comparisons without being downloaded or committed.
+
+The initial independent run exposed unsupported timezone-qualified epochs and
+millisecond units. They are now normalized by the time decoder and covered by
+cftime comparisons plus named negative and boundary regressions. Existing
+catalog guarantees remain in place; passing this scope is not full CF or mission
+certification.
+The CI reference-install step installs the additional tools only for conformance;
+normal application dependencies and distributed binaries are unchanged.

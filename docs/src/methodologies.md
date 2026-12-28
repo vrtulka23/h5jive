@@ -1,5 +1,15 @@
 # Methodologies
 
+The [independent workflow checks](../../conformance/independent/workflows/README.md)
+compare actual native spectra/CSV with NumPy, EnMAP ENVI windows and centers
+with GDAL, HCO PRISMA L1 VNIR/SWIR calibration and coordinates with pinned
+prismaread functions, and calendars with cftime. Small independently generated
+fixtures are mandatory; authorized real products add sampled-window evidence.
+These checks change no source data, statistics or runtime defaults. Calendar
+reference offsets and millisecond units are normalized within the source calendar.
+See the linked methods for reference independence, orientation normalization,
+Float32 tolerances and excluded workflows.
+
 This page collects the user-visible scientific and presentation methods used by
 H5Jive. Keep it as the shared reference for sampling, aggregation,
 interpolation policy, visualization, and figure export. Settings named here are
@@ -525,6 +535,15 @@ Gregorian reform. Date limits are inclusive source-calendar dates, including
 February 30 in a 360-day calendar. Combined series retain that calendar when
 converting units to seconds since 1970; these are calendar-relative seconds,
 not Unix timestamps for model calendars.
+Reference datetimes accept an explicit `Z` or signed hour/hour:minute timezone
+offset (hours 0–23, minutes 0–59). The offset is subtracted from the reference
+epoch once using source-calendar arithmetic; no timezone database or daylight-saving
+rules are inferred. Timezone offsets require an explicit reference time.
+`ms`, `millisecond`, and `milliseconds` inputs scale to seconds before decoding,
+including fractional and negative offsets. Existing seconds/minutes/hours/days
+and supported 360-day integer-month behavior are retained. Malformed timezone
+syntax, nonfinite values and unsupported calendars are errors. These source
+metadata rules have no runtime tuning setting. Implementation: `crates/data-source/src/cf/time.rs`.
 
 Unknown calendars are rejected when time interpretation is needed. UTC/TAI,
 `none`, custom explicit calendars, leap-second interpretation, and complete

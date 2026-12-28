@@ -27,12 +27,20 @@ ADAPTERS = {
     "netcdf-json",
     "real-products-json",
     "gdal-json",
+    "cftime-json",
+    "numpy-spectrum-json",
+    "enmap-json",
+    "prismaread-json",
 }
 BACKEND_ADAPTERS = {
     "hdf5-json": ("h5dump", "h5ls", "h5diff", "h5repack"),
     "netcdf-json": ("ncdump", "nccopy", "nc-config"),
     "real-products-json": ("ncdump", "nc-config"),
     "gdal-json": ("gdalinfo", "gdal_translate", "tiffinfo", "tiffdump"),
+    "cftime-json": ("python", "cftime"),
+    "numpy-spectrum-json": ("python", "numpy"),
+    "enmap-json": ("gdalinfo", "gdal_translate", "gdaltransform"),
+    "prismaread-json": ("Rscript", "prismaread", "raster", "hdf5r", "h5py"),
 }
 
 

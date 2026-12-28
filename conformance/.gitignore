@@ -1,4 +1,7 @@
 /results/
 /independent/ioos/.venv/
+/independent/workflows/.venv/
+/independent/workflows/.Rlibrary/
+/independent/workflows/.reference/
 __pycache__/
 /tests/__pycache__/

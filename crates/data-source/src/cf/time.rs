@@ -1,6 +1,6 @@
 //! Exact named-calendar time decoding. Unknown calendars are errors, never
 //! silently interpreted as Gregorian. Epoch seconds retain their calendar.
-use netcdf_reader::cf::time::{decode_time_exact, parse_time_units, CfTimeRef};
+use netcdf_reader::cf::time::{decode_time_exact, parse_time_units, CfTimeRef, CfTimeUnit};
 pub use netcdf_reader::cf::time::{CfCalendar, CfDate, CfDateTime, CfTimeOfDay};
 
 pub fn calendar_name(name: &str) -> Result<&'static str, String> {
@@ -21,16 +21,42 @@ pub fn calendar_name(name: &str) -> Result<&'static str, String> {
 pub struct CfTimeAxis {
     reference: CfTimeRef,
     calendar: &'static str,
+    value_scale: f64,
 }
 
 impl CfTimeAxis {
     pub fn parse(units: &str, calendar: &str) -> Result<Self, String> {
         let calendar = calendar_name(calendar)?;
-        let reference = parse_time_units(units, CfCalendar::parse(calendar))
+        let units = units.trim();
+        let separator = units
+            .to_ascii_lowercase()
+            .find(" since ")
+            .ok_or("CF time units require '<unit> since <reference datetime>'")?;
+        let unit = units[..separator].trim();
+        let (epoch, timezone_seconds) = epoch_timezone(&units[separator + 7..])?;
+        // SI prefixes are case-sensitive: "Ms" must never become "ms".
+        let milliseconds = matches!(unit, "ms" | "millisecond" | "milliseconds");
+        let normalized_units = format!(
+            "{} since {epoch}",
+            if milliseconds { "seconds" } else { unit }
+        );
+        let mut reference = parse_time_units(&normalized_units, CfCalendar::parse(calendar))
             .map_err(|error| error.to_string())?;
+        if timezone_seconds != 0 {
+            // Shift the epoch once, in its own calendar. Adding the timezone
+            // correction to every numeric sample could lose small fractions
+            // through cancellation and would mishandle calendar-month units.
+            let zone_reference = CfTimeRef {
+                unit: CfTimeUnit::Seconds,
+                ..reference
+            };
+            reference.epoch = decode_time_exact(-f64::from(timezone_seconds), &zone_reference)
+                .map_err(|error| error.to_string())?;
+        }
         Ok(Self {
             reference,
             calendar,
+            value_scale: if milliseconds { 0.001 } else { 1.0 },
         })
     }
 
@@ -39,7 +65,8 @@ impl CfTimeAxis {
     }
 
     pub fn decode(&self, value: f64) -> Result<CfDateTime, String> {
-        decode_time_exact(value, &self.reference).map_err(|error| error.to_string())
+        decode_time_exact(value * self.value_scale, &self.reference)
+            .map_err(|error| error.to_string())
     }
 
     /// Seconds since 1970-01-01 in this calendar, not necessarily UTC/Unix time.
@@ -66,6 +93,51 @@ impl CfTimeAxis {
         let limit = Self::parse(&format!("seconds since {formatted}"), self.calendar)?;
         limit.epoch_seconds(0.0)
     }
+}
+
+/// CF 1.13 reference offsets: Z, signed one/two-digit hours, or hours:minutes.
+/// A timezone is allowed only with an explicit reference time. No timezone
+/// database, daylight-saving rule, calendar conversion or leap second is inferred.
+fn epoch_timezone(epoch: &str) -> Result<(&str, i32), String> {
+    let epoch = epoch.trim();
+    let time_start = epoch.find([' ', 'T']);
+    let zone_start = if epoch.ends_with('Z') {
+        Some(epoch.len() - 1)
+    } else {
+        time_start.and_then(|start| epoch[start..].rfind(['+', '-']).map(|i| start + i))
+    };
+    let Some(zone_start) = zone_start else {
+        return Ok((epoch, 0));
+    };
+    let datetime = epoch[..zone_start].trim_end();
+    if !datetime.contains(':') {
+        return Err("CF reference timezone requires an explicit reference time".into());
+    }
+    let zone = &epoch[zone_start..];
+    if zone == "Z" {
+        return Ok((datetime, 0));
+    }
+    let invalid = || format!("Invalid CF reference timezone {zone:?}; expected signed H or H:MM");
+    let digits = &zone[1..];
+    let (hour, minute) = if let Some((hour, minute)) = digits.split_once(':') {
+        if minute.len() != 2 || !minute.bytes().all(|c| c.is_ascii_digit()) {
+            return Err(invalid());
+        }
+        (hour, minute.parse::<i32>().map_err(|_| invalid())?)
+    } else {
+        (digits, 0)
+    };
+    if hour.is_empty() || hour.len() > 2 || !hour.bytes().all(|c| c.is_ascii_digit()) {
+        return Err(invalid());
+    }
+    let hour = hour.parse::<i32>().map_err(|_| invalid())?;
+    if hour > 23 || minute > 59 || (zone.starts_with('-') && hour == 0 && minute == 0) {
+        return Err(invalid());
+    }
+    Ok((
+        datetime,
+        (hour * 3600 + minute * 60) * if zone.starts_with('-') { -1 } else { 1 },
+    ))
 }
 
 fn day_number(calendar: CfCalendar, year: i32, month: u8, day: u8) -> i64 {

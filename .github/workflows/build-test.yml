@@ -120,6 +120,12 @@ jobs:
           conformance/independent/ioos/.venv/bin/python -m pip install \
             -r conformance/independent/ioos/requirements.txt
 
+      - name: Install independent scientific workflow references
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y r-base-dev r-cran-raster r-cran-hdf5r r-cran-jsonlite
+          python3 conformance/independent/workflows/setup.py --install-python --install-r
+
       - name: Verify conformance catalogs and implemented evidence
         if: runner.os == 'Linux'
         env:

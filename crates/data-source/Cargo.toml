@@ -33,6 +33,10 @@ libc = "0.2"
 serde_json = "1"
 
 [[example]]
+name = "independent_workflow_read"
+path = "../../conformance/independent/workflows/reader.rs"
+
+[[example]]
 name = "io_benchmark"
 path = "../../benchmarks/io/runner.rs"
 required-features = ["benchmark"]

@@ -1,0 +1,11 @@
+{
+  "repository": "https://github.com/IREA-CNR-MI/prismaread",
+  "commit": "b4e221954027eca3b4fbaa9e45de649aea8c975b",
+  "license": "GPL-3",
+  "files": {
+    "pr_get_geoloc.R": "a9575aff707fc9ccc7ce5342886784843420e3a752995d9efc0cd16cf80b8387",
+    "pr_rastwrite_lines.R": "64cbab3df29c56edb36c613ee9c278ba2eca5dca3824234cd570af6b6d6ce136",
+    "pr_create_vnir.R": "367345a96e1da603f6c3ea45f7f6d63633b94ecca8847ba43dca84c14ba111d5",
+    "pr_create_swir.R": "25e2b143722b712e190107dbf50b28b59d15c165593fe3413b02cb6820ee2410"
+  }
+}

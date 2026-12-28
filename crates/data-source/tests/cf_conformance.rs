@@ -590,6 +590,121 @@ fn cf_calendar_date_filters_support_model_dates_and_reject_unknown_calendars() {
 }
 
 #[test]
+fn cf_time_reference_offsets_preserve_named_calendar_boundaries() {
+    for (calendar, units, expected) in [
+        (
+            "standard",
+            "seconds since 2000-01-01 00:00:00 +02:30",
+            (1999, 12, 31, 21, 30),
+        ),
+        (
+            "standard",
+            "seconds since 2000-01-01T23:00:00-3:30",
+            (2000, 1, 2, 2, 30),
+        ),
+        (
+            "standard",
+            "hours since 2000-01-01 00:00:00 -6",
+            (2000, 1, 1, 6, 0),
+        ),
+        (
+            "standard",
+            "days since 1582-10-15 00:00:00 +1",
+            (1582, 10, 4, 23, 0),
+        ),
+        (
+            "360_day",
+            "seconds since 2001-03-01 00:00:00 +1",
+            (2001, 2, 30, 23, 0),
+        ),
+        (
+            "365_day",
+            "seconds since 2000-03-01 00:00:00 +1",
+            (2000, 2, 28, 23, 0),
+        ),
+        (
+            "366_day",
+            "seconds since 2001-03-01 00:00:00 +1",
+            (2001, 2, 29, 23, 0),
+        ),
+        (
+            "julian",
+            "seconds since 1900-03-01 00:00:00 +1",
+            (1900, 2, 29, 23, 0),
+        ),
+    ] {
+        let axis = CfTimeAxis::parse(units, calendar).unwrap();
+        let date = axis.decode(0.0).unwrap();
+        assert_eq!(
+            (date.year, date.month, date.day, date.hour, date.minute),
+            expected
+        );
+        assert_eq!(axis.calendar(), calendar);
+    }
+    for zone in ["Z", " Z", "+0", " +00:00"] {
+        let axis = CfTimeAxis::parse(
+            &format!("seconds since 2000-01-01 00:00:00{zone}"),
+            "standard",
+        )
+        .unwrap();
+        assert_eq!(axis.decode(0.25).unwrap().nanosecond, 250_000_000);
+    }
+    let axis = CfTimeAxis::parse("months since 2001-03-01 00:00:00 +1", "360_day").unwrap();
+    let date = axis.decode(1.0).unwrap();
+    assert_eq!((date.month, date.day, date.hour), (3, 30, 23));
+}
+
+#[test]
+fn cf_time_milliseconds_preserve_fractional_offsets_and_units() {
+    for unit in ["ms", "millisecond", "milliseconds"] {
+        let axis =
+            CfTimeAxis::parse(&format!("{unit} since 2001-02-28 23:59:59Z"), "standard").unwrap();
+        let date = axis.decode(1001.0).unwrap();
+        assert_eq!(
+            (
+                date.month,
+                date.day,
+                date.hour,
+                date.second,
+                date.nanosecond
+            ),
+            (3, 1, 0, 0, 1_000_000)
+        );
+        let before = axis.decode(-0.125).unwrap();
+        assert_eq!((before.second, before.nanosecond), (58, 999_875_000));
+        assert!(
+            (axis.epoch_seconds(1000.0).unwrap() - axis.epoch_seconds(0.0).unwrap() - 1.0).abs()
+                < 1e-9
+        );
+        assert!(axis.decode(f64::NAN).is_err());
+        assert!(axis.decode(f64::INFINITY).is_err());
+        assert!(axis.decode(f64::NEG_INFINITY).is_err());
+    }
+}
+
+#[test]
+fn cf_time_reference_normalization_rejects_malformed_offsets() {
+    for unit in ["Ms", "MS"] {
+        assert!(CfTimeAxis::parse(&format!("{unit} since 2000-01-01"), "standard").is_err());
+    }
+    for suffix in [
+        "+24", "-24:00", "+2:60", "+2:3", "+2:", "+2:00:00", "+0230", "-0", "+x", "+2 :30",
+    ] {
+        assert!(
+            CfTimeAxis::parse(
+                &format!("seconds since 2000-01-01 00:00:00 {suffix}"),
+                "standard"
+            )
+            .is_err(),
+            "accepted {suffix}"
+        );
+    }
+    for epoch in ["2000-01-01Z", "2000-01-01 +2", "1582-10-10 00:00:00Z"] {
+        assert!(CfTimeAxis::parse(&format!("seconds since {epoch}"), "standard").is_err());
+    }
+}
+
+#[test]
 fn cf_references_obey_group_scope_and_explicit_paths() {
     let variables = ["/lat", "/g/lat", "/g/nested/v", "/other/lon"];
     let resolve = |source, name| cf::resolve_reference(source, name, |p| variables.contains(&p));

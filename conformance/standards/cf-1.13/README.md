@@ -330,3 +330,13 @@ method is enabled by the explicit PRISMA runtime inference policy, with a
 center-only alternative; it does not enable automatic inference for arbitrary
 CF swaths. See [the method](../../../docs/src/methodologies.md#prisma-l1-products)
 and the [scoped PRISMA contract](../../scientific/prisma-l1/README.md).
+
+### Reference-time normalization
+
+Supported calendar decoding also accepts `ms`, `millisecond`, and `milliseconds`
+and explicit reference offsets `Z`, signed H/HH or H:MM/HH:MM. Hours are bounded
+to 0–23 and minutes to 0–59; offsets require a reference time. Reference offsets
+are subtracted once using the source calendar. No timezone database, daylight
+saving, UTC/TAI calendar or leap-second support is inferred. Named negative and
+calendar-boundary tests and the independent cftime comparison trace this behavior;
+see the [central methodology](../../../docs/src/methodologies.md).

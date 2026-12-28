@@ -1,0 +1,4 @@
+# Reference tools only; never dependencies of application builds.
+numpy==2.2.6
+h5py==3.13.0
+cftime==1.6.4.post1

@@ -1,0 +1,160 @@
+{
+  "schema_version": 1,
+  "id": "scientific-independent-workflows",
+  "title": "Independent calendar, spectrum and mission workflow references",
+  "category": "scientific",
+  "target": "Independent workflow contract 1",
+  "scope": "External reference comparisons for named CF calendars, actual native spectrum extraction/CSV, archive-backed EnMAP ENVI windows and HCO PRISMA L1 VNIR/SWIR windows. Mandatory small fixtures are generated independently; authorized real products are supplemental. Not full mission certification, colorimetry, detector registration or CF certification. Calendar timezone offsets are normalized within their source calendar, and millisecond inputs retain fractional-second precision.",
+  "inventory_reviewed": true,
+  "sources": [
+    {
+      "path": "conformance/independent/workflows/prismaread-lock.json",
+      "url": "https://github.com/IREA-CNR-MI/prismaread/tree/b4e221954027eca3b4fbaa9e45de649aea8c975b",
+      "sha256": "512a30d1852aff5008e7f6782250b30346cd5ddb1fa8846142b5a6dd6592eafc",
+      "version": "prismaread 1.0.0 pinned L1 helper functions",
+      "retrieved": "2026-12-28"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "H5-EXT-001",
+      "level": "required",
+      "statement": "Compare supported named calendars, calendar-relative epochs and date-only limits to cftime, including timezone-qualified epochs and millisecond units. Calendar identity is retained while reference timezone offsets and millisecond values are normalized; malformed offsets are rejected.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/cf/time.rs"
+      ],
+      "checks": [
+        "independent-calendars"
+      ]
+    },
+    {
+      "id": "H5-EXT-002",
+      "level": "required",
+      "statement": "Actual native pixel and area spectrum means, counts, nm wavelengths and CSV output match NumPy per-band masked calculations in Stored and Physical modes, including chunk boundaries and valid decoded marker collisions.",
+      "status": "implemented",
+      "implementation": [
+        "crates/h5jive/src/core/spectrum.rs",
+        "crates/data-source/src/spectrum_export.rs"
+      ],
+      "checks": [
+        "independent-spectra"
+      ]
+    },
+    {
+      "id": "H5-EXT-003",
+      "level": "required",
+      "statement": "EnMAP archive ENVI stored and calibrated windows, nodata masks and geographic centers match independent GDAL driver reads and coordinate transforms on mandatory asymmetric fixtures; optional authorized real products use the same checks.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/products/enmap/mod.rs"
+      ],
+      "checks": [
+        "independent-enmap"
+      ]
+    },
+    {
+      "id": "H5-EXT-004",
+      "level": "required",
+      "statement": "HCO VNIR/SWIR selected L1 physical radiance, acquired band order and native coordinates match pinned unmodified prismaread functions with only documented orientation permutations reversed. No reprojection, band joining or automatic quality masking is enabled.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/products/prisma.rs"
+      ],
+      "checks": [
+        "independent-prisma"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "independent-calendars",
+      "adapter": "cftime-json",
+      "command": [
+        "python3",
+        "conformance/independent/workflows/run.py",
+        "--check",
+        "calendars"
+      ],
+      "expected_tests": [
+        "named_calendars",
+        "reform_and_timezones",
+        "calendar_date_limits",
+        "invalid_calendars"
+      ],
+      "test_files": [
+        "conformance/independent/workflows/calendars.py",
+        "conformance/independent/workflows/reader.rs",
+        "conformance/independent/workflows/common.py",
+        "conformance/independent/workflows/run.py",
+        "crates/data-source/tests/cf_conformance.rs"
+      ]
+    },
+    {
+      "id": "independent-spectra",
+      "adapter": "numpy-spectrum-json",
+      "command": [
+        "python3",
+        "conformance/independent/workflows/run.py",
+        "--check",
+        "spectra"
+      ],
+      "expected_tests": [
+        "native_pixel_spectra",
+        "native_area_spectra",
+        "spectrum_csv"
+      ],
+      "test_files": [
+        "conformance/independent/workflows/spectra.py",
+        "conformance/independent/workflows/reader.rs",
+        "conformance/independent/workflows/common.py",
+        "conformance/independent/workflows/run.py",
+        "conformance/independent/workflows/spectrum_fixture.rs"
+      ]
+    },
+    {
+      "id": "independent-enmap",
+      "adapter": "enmap-json",
+      "command": [
+        "python3",
+        "conformance/independent/workflows/run.py",
+        "--check",
+        "enmap"
+      ],
+      "expected_tests": [
+        "enmap_stored_windows",
+        "enmap_calibrated_windows",
+        "enmap_pixel_centers"
+      ],
+      "test_files": [
+        "conformance/independent/workflows/enmap.py",
+        "conformance/independent/workflows/reader.rs",
+        "conformance/independent/workflows/common.py",
+        "conformance/independent/workflows/run.py"
+      ]
+    },
+    {
+      "id": "independent-prisma",
+      "adapter": "prismaread-json",
+      "command": [
+        "python3",
+        "conformance/independent/workflows/run.py",
+        "--check",
+        "prisma"
+      ],
+      "expected_tests": [
+        "prisma_l1_radiance",
+        "prisma_l1_band_order",
+        "prisma_l1_native_coordinates"
+      ],
+      "test_files": [
+        "conformance/independent/workflows/prisma.py",
+        "conformance/independent/workflows/reader.rs",
+        "conformance/independent/workflows/common.py",
+        "conformance/independent/workflows/run.py",
+        "conformance/independent/workflows/prisma_reference.R",
+        "conformance/independent/workflows/prismaread-lock.json"
+      ]
+    }
+  ]
+}
