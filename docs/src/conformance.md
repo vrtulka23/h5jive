@@ -7,19 +7,11 @@ each versioned catalog links requirement IDs to implementation files and
 named regression tests. Reports distinguish passing scoped contracts from
 failed checks and incomplete coverage.
 
-| Target | Current coverage | Requirements and evidence |
-| --- | --- | --- |
-| CF 1.13 interpretation | Existing H5Jive workflows; 17 implemented requirements and 105 registered checks, with explicit capability limits | [Supported / partial / unsupported coverage and exact tests](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/cf-1.13) |
-| HDF5 backend 1 | 11 scoped requirements for groups, links, supported datatypes, layouts/filters, typed attributes, guarded mutations, dimension scales, and copy safety | [HDF5 coverage, exact tests, and independent tool check](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/hdf5-backend-1) |
-| NetCDF model 1 | 8 scoped requirements for classic/offset/CDF-5/NetCDF-4 containers, classic and enhanced model reads, user-defined type boundaries, metadata edits, fill/packing, and copy guard | [NetCDF coverage, exact tests, and independent tool check](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/netcdf-model-1) |
-| GeoTIFF and TIFF 1 | 10 scoped requirements for read-only detection, sample decoding, affine/GeoKey georeferencing, WGS 84 geographic/UTM/Transverse Mercator, virtual `Derived` coordinate arrays, nodata, no-CRS fallback, and edit rejection | [GeoTIFF coverage, exact tests, and independent GDAL/libtiff check](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/geotiff-1) |
-| ENVI raster 1 | 11 scoped requirements for standalone BSQ/BIL/BIP headers, sample types, offsets, ignore values, per-band gain/offset calibration, map-info/coordinate-string georeferencing, virtual `Derived` coordinate/spectral arrays, Arbitrary fallback, and read-only edits | [ENVI coverage, exact tests, and independent GDAL check](https://github.com/vrtulka23/h5jive/tree/main/conformance/standards/envi-raster-1) |
-| Scientific numeric contract 1 | Seven implemented requirements for stored-space validity, exact integer masks, default fills, and physical export encoding | [Numeric contract and exact tests](https://github.com/vrtulka23/h5jive/tree/main/conformance/scientific/numeric) |
-| Virtual derived-dataset contract | Seven implemented requirements for canonical single- and multi-source recipes, compatible-cube grouping and root product entries, on-demand physical reads, RGB stretch and 2D/map/globe rendering with 1D/3D view restrictions, product-agnostic spectral matching with configurable product-level RGB presets, and geolocation transformations | [Derived-dataset contract and exact tests](https://github.com/vrtulka23/h5jive/tree/main/conformance/scientific/derived) |
-| Native spectrum viewer contract | Five scoped requirements for original-cube pixel/area spectra, physical masks, exact counts, native geographic picking, cancellable pane jobs, and CSV publication | [Spectrum methods and named regressions](https://github.com/vrtulka23/h5jive/tree/main/conformance/scientific/spectrum) |
-| Reproducible export provenance | Five required provenance invariants covering version, revision, timestamp, selection, per-source SHA-256 identity, mode-specific settings, and real-product validation | [Provenance contract and independent check](https://github.com/vrtulka23/h5jive/tree/main/conformance/scientific/reproducibility) |
-| Independent reference validation | Six required invariants covering high-offset statistics, deterministic sampling, committed real-product statistics/exports, and GOME-2 discovery | [Reference-validation contract and independent ncdump check](https://github.com/vrtulka23/h5jive/tree/main/conformance/scientific/reference-validation) |
-| Figure recipe and windowless plotting | Seven scoped requirements covering versioned `h5jive.figure` recipes, validation and CIELAB data colors, range semantics, GUI snapshots, portable inputs, staged publication, and `h5jive plot` CLI behavior | [Figure-recipe contract and exact tests](https://github.com/vrtulka23/h5jive/tree/main/conformance/scientific/figure-recipes) |
+The [generated catalog inventory](https://github.com/vrtulka23/h5jive/blob/main/conformance/OVERVIEW.md)
+lists all registered catalogs and their current requirement/check counts. Its
+entries link to the supported scientific scope, pinned references and exact
+tests for each target. Counts describe the inventory; only executed reports
+establish PASS, FAIL or INCOMPLETE for the audited checkout.
 
 CF conformance applies to files. H5Jive's product contract covers interpretation
 for workflows the application provides, rather than every construct CF permits.

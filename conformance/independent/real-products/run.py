@@ -14,14 +14,20 @@ import os
 from pathlib import Path
 import platform
 import re
-import shlex
-import shutil
 import struct
-import subprocess
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT))
+from conformance.evidence import FixtureCheck, find_tool, report_directory, run_process
+Check = FixtureCheck
+
+
+def invoke(argv, log_path=None):
+    return run_process(argv, log_path=log_path, append=True)
+
+
 ERA5 = ROOT / "examples" / "plugins" / "spatiotemporal_subset" / "era5" / "ERA5_2026_04.nc"
 GRIDMET = ROOT / "examples" / "climate" / "tmmn_2025.nc"
 TOOLS = ("ncdump", "nc-config")
@@ -36,58 +42,6 @@ FIXTURES = [
     "packed_coordinate_mosaic",
     "packed_mask_arithmetic",
 ]
-
-
-class Check:
-    def __init__(self):
-        self.assertions = []
-        self.failures = []
-
-    def check(self, name, condition, detail=""):
-        passed = bool(condition)
-        entry = {"name": name, "passed": passed}
-        if detail:
-            entry["detail"] = detail
-        self.assertions.append(entry)
-        if not passed:
-            self.failures.append({"name": name, "detail": detail or "assertion failed"})
-
-    def result(self):
-        return {
-            "passed": not self.failures,
-            "possible_points": len(self.assertions),
-            "assertions": self.assertions,
-            "unexpected_failures": self.failures,
-            "allowed_limitations": [],
-            "skipped_checks": [],
-        }
-
-
-def find_tool(name):
-    found = shutil.which(name)
-    if not found:
-        raise RuntimeError(f"Required command-line tool not found on PATH: {name}")
-    return Path(found)
-
-
-def invoke(argv, log_path=None):
-    command = [str(argument) for argument in argv]
-    completed = subprocess.run(
-        command,
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if log_path is not None:
-        with log_path.open("a", encoding="utf-8") as stream:
-            stream.write(f"$ {shlex.join(command)}\n")
-            stream.write(f"[exit {completed.returncode}]\n")
-            if completed.stdout:
-                stream.write("--- stdout ---\n" + completed.stdout + "\n")
-            if completed.stderr:
-                stream.write("--- stderr ---\n" + completed.stderr + "\n")
-    return completed
 
 
 def ncdump(tools, args, log_path=None, required=True):
@@ -676,12 +630,7 @@ def main():
     parser.add_argument(
         "--report-dir",
         type=Path,
-        default=Path(
-            os.environ.get(
-                "H5JIVE_REAL_PRODUCTS_REPORT_DIR",
-                str(ROOT / "conformance" / "results" / "independent-real-products"),
-            )
-        ),
+        default=report_directory('real-products'),
     )
     args = parser.parse_args()
     args.report_dir.mkdir(parents=True, exist_ok=True)

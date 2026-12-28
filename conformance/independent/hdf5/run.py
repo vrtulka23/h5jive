@@ -11,14 +11,13 @@ import json
 import os
 from pathlib import Path
 import re
-import shlex
-import shutil
-import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT))
+from conformance.evidence import FixtureCheck, find_tool, invoke, run_required, report_directory
 FIXTURES = [
     "links_order",
     "datatype_matrix",
@@ -45,43 +44,6 @@ TYPE_TAGS = {
 
 def local_name(tag):
     return tag.rsplit("}", 1)[-1]
-
-
-def find_tool(name):
-    found = shutil.which(name)
-    if not found:
-        raise RuntimeError(f"Required HDF5 tool not found on PATH: {name}")
-    return Path(found)
-
-
-def invoke(argv, log_path=None):
-    command = [str(argument) for argument in argv]
-    completed = subprocess.run(
-        command,
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if log_path is not None:
-        log_path.write_text(
-            f"$ {shlex.join(command)}\n"
-            f"[exit {completed.returncode}]\n"
-            f"--- stdout ---\n{completed.stdout}\n"
-            f"--- stderr ---\n{completed.stderr}",
-            encoding="utf-8",
-        )
-    return completed.returncode, completed.stdout, completed.stderr
-
-
-def run_required(argv, log_path, label):
-    code, stdout, stderr = invoke(argv, log_path)
-    if code != 0:
-        detail = (stderr or stdout).strip()
-        raise RuntimeError(f"{label} exited {code}: {detail}")
-    if not stdout.strip():
-        raise RuntimeError(f"{label} produced empty output")
-    return stdout
 
 
 def identify_tool(path):
@@ -299,37 +261,6 @@ def parse_h5dump(text):
 
     walk(root_group, "/")
     return parsed
-
-
-class FixtureCheck:
-    def __init__(self, name):
-        self.name = name
-        self.assertions = []
-        self.unexpected_failures = []
-        self.allowed_limitations = []
-        self.skipped_checks = []
-
-    def check(self, name, condition, detail=""):
-        passed = bool(condition)
-        if not passed and not detail:
-            detail = "assertion failed"
-        self.assertions.append({"name": name, "passed": passed, "detail": str(detail)})
-        if not passed:
-            self.unexpected_failures.append({"check": name, "detail": str(detail)})
-        return passed
-
-    def result(self):
-        if not self.assertions:
-            self.check("fixture verification executed", False, "no assertions were recorded")
-        return {
-            "passed": not self.unexpected_failures
-            and all(item["passed"] for item in self.assertions),
-            "possible_points": len(self.assertions),
-            "assertions": self.assertions,
-            "unexpected_failures": self.unexpected_failures,
-            "allowed_limitations": self.allowed_limitations,
-            "skipped_checks": self.skipped_checks,
-        }
 
 
 def type_matches(value, kind, **attrs):
@@ -1159,12 +1090,7 @@ def main():
     parser.add_argument(
         "--report-dir",
         type=Path,
-        default=Path(
-            os.environ.get(
-                "H5JIVE_HDF5_REPORT_DIR",
-                str(ROOT / "conformance" / "results" / "independent-hdf5"),
-            )
-        ),
+        default=report_directory('hdf5'),
         help="Directory for raw h5dump/h5ls/h5repack/h5diff output and summary.json",
     )
     args = parser.parse_args()

@@ -3,25 +3,26 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+from conformance.evidence import FixtureCheck, run_process
+
+
+class Check(FixtureCheck):
+    def __init__(self):
+        super().__init__(redact=private_text)
+
+
+def execute(argv, *, stdin=None, env=None, log=None):
+    return run_process(argv, input=stdin, env=env, log_path=log,
+                       check=True, redact=private_text).stdout
 
 
 def private_text(text):
     return text.replace(str(ROOT), "<repository>").replace(str(Path.home()), "/home/user")
-
-
-def execute(argv, *, stdin=None, env=None, log=None):
-    result = subprocess.run([str(a) for a in argv], input=stdin, text=True,
-                            capture_output=True, cwd=ROOT, env=env)
-    if log is not None:
-        log.write_text(private_text(result.stdout + "\n" + result.stderr))
-    if result.returncode:
-        raise RuntimeError(private_text(f"{Path(argv[0]).name} exited {result.returncode}:\n{result.stderr[-5000:]}\n{result.stdout[-1000:]}"))
-    return result.stdout
 
 
 def build_reader(directory):
@@ -45,23 +46,6 @@ def sha256(path):
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             h.update(block)
     return h.hexdigest()
-
-
-class Check:
-    def __init__(self):
-        self.assertions = []
-
-    def check(self, name, passed, detail=None):
-        item = {"name": name, "passed": bool(passed)}
-        if detail is not None:
-            item["detail"] = private_text(str(detail))
-        self.assertions.append(item)
-
-    def result(self):
-        failures = [a for a in self.assertions if not a["passed"]]
-        return dict(passed=bool(self.assertions) and not failures,
-                    possible_points=len(self.assertions), assertions=self.assertions,
-                    unexpected_failures=failures, allowed_limitations=[], skipped_checks=[])
 
 
 def array_check(check, name, actual, expected, *, rtol=1e-12, atol=1e-12):

@@ -13,6 +13,7 @@ if venv.is_file() and Path(sys.prefix).resolve() != (HERE / ".venv").resolve():
     os.execv(str(venv), [str(venv), str(Path(__file__).resolve()), *sys.argv[1:]])
 
 from common import ROOT, Check, build_reader, save_report, summary, private_text
+from conformance.evidence import report_directory
 
 
 def main():
@@ -23,7 +24,7 @@ def main():
     args = parser.parse_args()
     if args.input and args.check not in {"enmap", "prisma"}:
         parser.error("--input is supported only by the EnMAP and PRISMA product checks")
-    directory = (args.output or ROOT / "conformance/results" / ("independent-" + args.check)).resolve()
+    directory = report_directory(args.check, args.output)
     directory.mkdir(parents=True, exist_ok=True)
     # CSV publication correctly refuses overwrites: each execution needs fresh
     # owned artifacts, while summary.json remains the latest report.

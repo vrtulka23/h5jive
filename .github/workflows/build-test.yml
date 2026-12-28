@@ -131,6 +131,7 @@ jobs:
         env:
           CARGO_BUILD_TARGET: ${{ matrix.target }}
         run: |
+          python3 conformance/overview.py --check
           python3 -m unittest discover -s conformance/tests -v
           python3 conformance/verify.py --all
 

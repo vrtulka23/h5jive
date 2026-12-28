@@ -6,18 +6,14 @@ scoped scientific contracts. Each catalog connects stable requirement IDs to
 source documents, implementation files, and executable named regression tests.
 The [guide](../docs/src/conformance.md) gives a shorter overview.
 
-| Catalog | Scope | Current coverage |
-| --- | --- | --- |
-| [CF 1.13 interpretation](standards/cf-1.13/README.md) | Workflows H5Jive actually provides, with explicit supported / partial / unsupported coverage | All 17 registered requirements have evidence, including independent checking of 14 exports with the pinned IOOS `cf:1.12` suite. Universal CF coverage is not the product goal |
-| [HDF5 backend 1](standards/hdf5-backend-1/README.md) | Groups, links, supported datatypes, layouts/filters, typed attributes, guarded mutations, dimension scales, and copy safety | 11 scoped requirements with 16 named Rust checks and a 7-fixture independent HDF Group tool check. Not universal HDF5 validation |
-| [NetCDF model 1](standards/netcdf-model-1/README.md) | Classic/64-bit offset/CDF-5/NetCDF-4 containers, classic and enhanced model reads, user-defined type boundaries, metadata edits, fill/packing, and copy guard | 8 scoped requirements with 8 named Rust checks and a 9-fixture independent Unidata tool check. Not general NetCDF validation |
-| [GeoTIFF and TIFF 1](standards/geotiff-1/README.md) | Read-only detection, sample decoding, affine/GeoKey georeferencing, WGS 84 geographic/UTM/Transverse Mercator, virtual `Derived` coordinate arrays, nodata, and no-CRS fallback | 10 scoped requirements with 21 named Rust checks and a 5-fixture independent GDAL/libtiff check. Not a general TIFF/GeoTIFF validator |
-| [ENVI raster 1](standards/envi-raster-1/README.md) | Standalone ENVI BSQ/BIL/BIP headers, sample types, offsets, ignore values, per-band gain/offset calibration, map-info/coordinate-string georeferencing, virtual `Derived` coordinate/spectral arrays, and read-only edits | 11 scoped requirements with 19 named Rust checks and a 9-fixture independent GDAL check. ENVI has no formal standard and is covered as a de facto reference scope |
-| [Scientific numeric contract 1](scientific/numeric/README.md) | Missing markers, validity, exact integer masks, default fills, and physical export encoding | Implemented within the stated scope; execute checks to verify a revision |
-| [Virtual derived-dataset contract](scientific/derived/README.md) | Registry-backed recipes, physical-value reads, RGB stretch, planar 3D rendering, and collocation, product-agnostic spectral matching with configurable named RGB presets, and geolocation transformations | 7 scoped requirements with 39 named Rust checks covering the data-source, settings, rendering, and view layers. Not a general spectral-index or dynamic-plugin contract |
-| [Reproducible export provenance](scientific/reproducibility/README.md) | H5Jive subset-export version, revision, timestamp, selection, source hashes, and mode-specific settings | 5 scoped requirements with named Rust checks and an independent real-product provenance check. Not arbitrary source-metadata validation |
-| [Independent reference validation](scientific/reference-validation/README.md) | Numerical reference behavior and independent ncdump recomputation of committed real-product statistics, exports, and GOME-2 satellite geometry | 7 scoped requirements with named Rust checks and a seven-fixture independent real-product adapter. Not NIST StRD certification or a universal dataset guarantee |
-| [Figure recipe and windowless plotting](scientific/figure-recipes/README.md) | Versioned `h5jive.figure` recipes, GUI snapshot export, range policy, 1D profiles, 3D projections, static world maps and globes, and the `h5jive plot` CLI | 7 scoped requirements with 28 named CPU Rust tests across recipe, CLI, and publication checks. Not universal figure support or GPU-free rendering |
+The [generated catalog inventory](OVERVIEW.md) lists every registered catalog,
+requirement count and check count directly from the registry and JSON catalogs.
+It describes the inventory only; PASS, FAIL and INCOMPLETE come from executing
+the verifier against a particular checkout. Each linked catalog retains its own
+scientific scope, pinned references and limitations.
+
+Regenerate with `python3 conformance/overview.py`; CI checks freshness with
+`python3 conformance/overview.py --check`.
 
 ## Verify a checkout
 
@@ -55,8 +51,8 @@ python3 conformance/verify.py envi-raster-1
 python3 conformance/verify.py scientific-figure-recipes
 ```
 
-`verify.py cf-1.13` executes 100 Rust checks (151 distinct named tests) plus the `ioos-json`
-adapter over 14 generated exports. The adapter invokes the pinned IOOS
+`verify.py cf-1.13` runs its registered Rust evidence and the `ioos-json`
+adapter on generated exports. The adapter invokes the pinned IOOS
 compliance-checker at `ioos/compliance-checker@d07d07732` with its latest
 available suite, `cf:1.12`; no `cf:1.13` checker suite exists. It parses the
 checker JSON and fails on unexpected failures, zero-check runs, or missing
@@ -66,25 +62,23 @@ skipped grouped-file check whose upstream implementation does not test
 out-of-group references. These limits are documented in the
 [CF coverage report](standards/cf-1.13/README.md#independent-ioos-checker).
 
-`verify.py hdf5-backend-1` executes 16 named Rust checks plus the `hdf5-json`
-adapter over seven generated fixtures. The adapter uses `h5dump`, `h5ls`,
+`verify.py hdf5-backend-1` runs its registered Rust evidence and the `hdf5-json`
+adapter. The adapter uses `h5dump`, `h5ls`,
 `h5repack`, and `h5diff` to verify links, datatypes, layouts and filters,
 attributes, dimension scales, mutations, copying, and the NetCDF-4 boundary,
 including a repack-and-diff round trip for every fixture. Raw tool output is
 written under `independent-hdf5/` in the report directory.
 
-`verify.py netcdf-model-1` executes eight named Rust checks plus the
-`netcdf-json` adapter over nine generated fixtures. The adapter uses
+`verify.py netcdf-model-1` runs its registered Rust evidence and the
+`netcdf-json` adapter. The adapter uses
 `ncdump`, `nccopy`, and `nc-config` to verify container kinds, headers, data,
 missing markers, NetCDF-4 special metadata, mutations, the group-copy guard,
 and `nccopy` round trips. The one skipped full data dump is the intentionally
 uninitialized `user_types` fixture and carries a written reason. Raw tool output
 is written under `independent-netcdf/` in the report directory.
 
-`verify.py geotiff-1` executes twenty-one named Rust checks plus the `gdal-json`
-adapter over five generated GeoTIFF fixtures. `verify.py envi-raster-1`
-executes nineteen named Rust checks plus the same adapter over nine generated
-ENVI fixtures. The adapter uses `gdalinfo`, `gdal_translate`, `tiffinfo`, and
+`verify.py geotiff-1` and `verify.py envi-raster-1` run their registered Rust
+evidence and share the `gdal-json` adapter over generated GeoTIFF and ENVI fixtures. The adapter uses `gdalinfo`, `gdal_translate`, `tiffinfo`, and
 `tiffdump` to verify driver recognition, dimensions, band types and values,
 per-band scale/offset, pixel-center coordinates, geotransforms, CRS text,
 nodata, pixel-is-area/point metadata, and raw GeoTIFF tags. Raw tool output is
@@ -92,20 +86,20 @@ written under `independent-gdal/` in the report directory.
 
 `verify.py scientific-reference-validation` and
 `verify.py scientific-reproducibility` execute named Rust checks plus the
-`real-products-json` adapter over seven fixtures. The adapter builds and runs
+`real-products-json` adapter. The adapter builds and runs
 the `real_product_reference` example on the committed ERA5, GridMET, and
 GOME-2 samples, then independently recomputes source hashes, provenance,
 statistics, coordinate selections, and exported arrays from `ncdump` output
 using the Python standard library. Raw ncdump logs and checker summaries are
 written under `independent-real-products/` in the report directory.
 
-`verify.py scientific-derived` executes 39 named Rust checks across the
+`verify.py scientific-derived` runs registered Rust evidence across the
 data-source integration tests and the app settings, rendering, spectral, and 3D
 volume unit tests. It has no independent external checker. The five bundled RGB
 preset combinations are documented product configuration in the runtime DIPL
 settings, and user overrides can add more, not a standard-prescribed list.
 
-`verify.py scientific-figure-recipes` executes 28 named CPU Rust tests across
+`verify.py scientific-figure-recipes` runs registered CPU Rust evidence across
 the recipe, `plot` CLI, and export-publication unit modules. The deterministic
 evidence covers DIPL round trips and validation, recomputed versus frozen range
 semantics, relocated inputs, GUI snapshot equivalence for all seven supported
@@ -193,3 +187,13 @@ catalog guarantees remain in place; passing this scope is not full CF or mission
 certification.
 The CI reference-install step installs the additional tools only for conformance;
 normal application dependencies and distributed binaries are unchanged.
+
+## Shared infrastructure
+
+`evidence.py` owns process execution, complete stdout/stderr logs, tool lookup,
+strict assertion envelopes and artifact routing. Scientific expectations,
+reference calculations and tolerance choices remain in the individual adapters.
+An empty fixture cannot pass. All existing adapter IDs and legacy report-directory
+environment variables remain supported. Explicit adapter output arguments take
+precedence; verifier `--output-dir` routes every adapter below that output root.
+Shared infrastructure is included in each report's evidence hashes.

@@ -11,11 +11,12 @@ import os
 from pathlib import Path
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT))
+from conformance.evidence import report_directory, run_process
 HERE = Path(__file__).resolve().parent
 EXPECTED_COMMIT = "d07d07732538f11d5def03931edfc956b88ecb09"
 EXPECTED_VERSION_MARKER = "gd07d07732"
@@ -89,7 +90,7 @@ def find_checker(explicit):
 
 
 def checker_identity(checker):
-    version = subprocess.run(
+    version = run_process(
         [str(checker), "--version"],
         cwd=ROOT,
         capture_output=True,
@@ -104,7 +105,7 @@ def checker_identity(checker):
             f"Expected pinned IOOS compliance-checker commit {EXPECTED_COMMIT} "
             f"({EXPECTED_VERSION_MARKER}), found: {version_text}"
         )
-    suites = subprocess.run(
+    suites = run_process(
         [str(checker), "-l"],
         cwd=ROOT,
         capture_output=True,
@@ -126,7 +127,7 @@ def checker_identity(checker):
 
 def generate_fixtures(fixture_dir):
     cargo = os.environ.get("CARGO", "cargo")
-    completed = subprocess.run(
+    completed = run_process(
         [
             cargo,
             "run",
@@ -226,7 +227,7 @@ def run_one(checker, path, report_path, grouped):
             }
         )
     command.append(str(path))
-    completed = subprocess.run(
+    completed = run_process(
         command, cwd=ROOT, capture_output=True, text=True, check=False
     )
     if not report_path.is_file():
@@ -302,12 +303,7 @@ def main():
     parser.add_argument(
         "--report-dir",
         type=Path,
-        default=Path(
-            os.environ.get(
-                "H5JIVE_IOOS_REPORT_DIR",
-                str(ROOT / "conformance" / "results" / "independent-ioos"),
-            )
-        ),
+        default=report_directory('ioos'),
         help="Directory for raw checker JSON reports and summary.json",
     )
     args = parser.parse_args()

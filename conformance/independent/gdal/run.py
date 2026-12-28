@@ -13,13 +13,12 @@ import math
 import os
 from pathlib import Path
 import re
-import shlex
-import shutil
-import subprocess
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT))
+from conformance.evidence import FixtureCheck, find_tool, invoke, run_required, report_directory
 FIXTURES = [
     "envi_bsq",
     "envi_bil",
@@ -237,59 +236,6 @@ EXPECTED = {
 }
 
 
-class FixtureCheck:
-    def __init__(self, name):
-        self.name = name
-        self.assertions = []
-        self.failures = []
-
-    def check(self, name, condition, detail=""):
-        passed = bool(condition)
-        entry = {"name": name, "passed": passed}
-        if detail:
-            entry["detail"] = detail
-        self.assertions.append(entry)
-        if not passed:
-            self.failures.append({"name": name, "detail": detail or "assertion failed"})
-
-    def result(self):
-        return {
-            "passed": not self.failures,
-            "possible_points": len(self.assertions),
-            "assertions": self.assertions,
-            "unexpected_failures": self.failures,
-            "allowed_limitations": [],
-            "skipped_checks": [],
-        }
-
-
-def find_tool(name):
-    found = shutil.which(name)
-    if not found:
-        raise RuntimeError(f"Required raster tool not found on PATH: {name}")
-    return Path(found)
-
-
-def invoke(argv, log_path=None):
-    command = [str(argument) for argument in argv]
-    completed = subprocess.run(
-        command,
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if log_path is not None:
-        log_path.write_text(
-            f"$ {shlex.join(command)}\n"
-            f"[exit {completed.returncode}]\n"
-            f"--- stdout ---\n{completed.stdout}\n"
-            f"--- stderr ---\n{completed.stderr}",
-            encoding="utf-8",
-        )
-    return completed.returncode, completed.stdout, completed.stderr
-
-
 def first_line(*parts):
     for part in parts:
         for line in part.splitlines():
@@ -384,16 +330,6 @@ def generate_fixtures(fixture_dir):
     if missing:
         raise RuntimeError("Raster fixture generator omitted: " + ", ".join(missing))
     return fixtures
-
-
-def run_required(argv, log_path, label):
-    code, stdout, stderr = invoke(argv, log_path)
-    if code != 0:
-        detail = (stderr or stdout).strip()
-        raise RuntimeError(f"{label} exited {code}: {detail}")
-    if not stdout.strip():
-        raise RuntimeError(f"{label} produced empty output")
-    return stdout
 
 
 def close(actual, expected, tolerance=1e-6):
@@ -646,12 +582,7 @@ def main():
     parser.add_argument(
         "--report-dir",
         type=Path,
-        default=Path(
-            os.environ.get(
-                "H5JIVE_GDAL_REPORT_DIR",
-                str(ROOT / "conformance" / "results" / "independent-gdal"),
-            )
-        ),
+        default=report_directory('gdal'),
         help="Directory for raw GDAL/libtiff output and summary.json",
     )
     args = parser.parse_args()

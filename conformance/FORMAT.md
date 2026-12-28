@@ -122,3 +122,21 @@ Retain the catalog and checkout alongside the report: source URLs, statements,
 and implementation links live in the catalog. Dirty-checkout reports describe
 local work and are not evidence for the unchanged commit alone. JSON reports
 are reproducible inspection records, not signed attestations.
+
+## Shared infrastructure and artifact routing
+
+All independent adapters use `conformance/evidence.py` for process execution and
+complete stream-separated logs. Its strict assertion builder rejects empty
+fixtures and requires written skip reasons. Mathematical references and
+per-check tolerances remain adapter-owned; IOOS keeps its specialized evidence
+interpretation. Shared infrastructure is hashed in every verifier report.
+
+`verify.py --output-dir DIR` routes all adapter artifacts below DIR, including
+workflow fixtures and logs. Standalone adapters accept their existing explicit
+output flags and legacy per-adapter environment variables; a shared
+`H5JIVE_CONFORMANCE_REPORT_DIR` root is also supported. Explicit output flags
+win. The verifier sets both shared and legacy routes for compatibility.
+
+`overview.py` generates `OVERVIEW.md` from validated catalog inventories. The
+`--check` mode fails on drift and runs in CI. It never derives a PASS badge from
+source declarations or replaces executed evidence.

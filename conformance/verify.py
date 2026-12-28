@@ -10,7 +10,6 @@ import argparse
 import datetime
 import hashlib
 import json
-import os
 from pathlib import Path
 import platform
 import re
@@ -19,19 +18,10 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "conformance"
+sys.path.insert(0, str(ROOT))
+from conformance.evidence import report_environment, run_process
+
 STATUSES = {"planned", "in_progress", "implemented", "not_applicable"}
-ADAPTERS = {
-    "libtest",
-    "ioos-json",
-    "hdf5-json",
-    "netcdf-json",
-    "real-products-json",
-    "gdal-json",
-    "cftime-json",
-    "numpy-spectrum-json",
-    "enmap-json",
-    "prismaread-json",
-}
 BACKEND_ADAPTERS = {
     "hdf5-json": ("h5dump", "h5ls", "h5diff", "h5repack"),
     "netcdf-json": ("ncdump", "nccopy", "nc-config"),
@@ -42,6 +32,7 @@ BACKEND_ADAPTERS = {
     "enmap-json": ("gdalinfo", "gdal_translate", "gdaltransform"),
     "prismaread-json": ("Rscript", "prismaread", "raster", "hdf5r", "h5py"),
 }
+ADAPTERS = {"libtest", "ioos-json", *BACKEND_ADAPTERS}
 
 
 def identifier(value):
@@ -316,15 +307,8 @@ def run_catalog(catalog, output_dir, cache):
     for check in catalog["checks"]:
         key = (tuple(check["command"]), str(output_dir))
         if key not in cache:
-            environment = os.environ.copy()
-            environment["H5JIVE_IOOS_REPORT_DIR"] = str(output_dir / "independent-ioos")
-            environment["H5JIVE_HDF5_REPORT_DIR"] = str(output_dir / "independent-hdf5")
-            environment["H5JIVE_NETCDF_REPORT_DIR"] = str(output_dir / "independent-netcdf")
-            environment["H5JIVE_REAL_PRODUCTS_REPORT_DIR"] = str(
-                output_dir / "independent-real-products"
-            )
-            environment["H5JIVE_GDAL_REPORT_DIR"] = str(output_dir / "independent-gdal")
-            completed = subprocess.run(check["command"], cwd=ROOT, env=environment, text=True, capture_output=True, check=False)
+            environment = report_environment(output_dir)
+            completed = run_process(check["command"], cwd=ROOT, env=environment, text=True, capture_output=True, check=False)
             cache[key] = (completed.returncode, completed.stdout, completed.stderr)
         exit_code, output, diagnostics = cache[key]
         passed, observed, missing_tests, details, error = evaluate_check(check, exit_code, output)
@@ -340,7 +324,7 @@ def run_catalog(catalog, output_dir, cache):
             result["error"] = error
         results[check["id"]] = result
     status, missing, failed = classify(catalog, results)
-    evidence = {"Cargo.toml", "Cargo.lock", "conformance/verify.py", "conformance/registry.json"}
+    evidence = {"Cargo.toml", "Cargo.lock", "conformance/verify.py", "conformance/registry.json", "conformance/evidence.py"}
     for requirement in catalog["requirements"]:
         evidence.update(requirement.get("implementation", []))
     for check in catalog["checks"]:
