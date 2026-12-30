@@ -859,6 +859,7 @@ impl App {
                                             self.settings.show_long_name,
                                             &self.settings.dataset_rules,
                                             self.settings.show_dataset_shape,
+                                            self.settings.rgb.show_derived_entries,
                                             self.settings.tutorial_tips,
                                             &self.settings.palette,
                                         );
@@ -944,14 +945,13 @@ impl App {
                 );
                 self.workspace.details_panel_fraction =
                     (self.workspace.details_panel_fraction - delta / panel_space).clamp(0.0, 1.0);
-                self.draw_details_panel(ui, details_height);
-                let gap = (panel_bottom
-                    - ui.cursor_pos_y()
-                    - ui.clone_style().item_spacing()[1])
-                    .max(0.0);
-                if gap > 0.0 {
-                    ui.dummy([1.0, gap]);
-                }
+                let details_available = (panel_bottom - ui.cursor_pos_y()
+                    - ui.clone_style().item_spacing()[1]).max(1.0);
+                self.draw_details_panel(ui, details_height.min(details_available));
+                // Anchor the footer independently of child-window content.
+                // Reserve all three control rows; a
+                // child must never push the inspection controls offscreen.
+                ui.set_cursor_pos([ui.cursor_pos()[0], panel_bottom]);
                 let selector_start = ui.cursor_pos_y();
                 ui.separator();
                 self.draw_view_selector(ui);
@@ -1942,106 +1942,130 @@ impl App {
         });
     }
     pub(in crate::app) fn draw_view_selector(&mut self, ui: &Ui) {
+        self.refresh_color_source();
+        let origin = ui.cursor_screen_pos();
         let available = ui.content_region_avail()[0];
-        let count = ViewMode::ALL.len() as f32;
-        let max_gap = ((available - count * 20.0) / (count - 1.0)).max(0.0);
-        let gap = self.settings.view_button_gap.min(max_gap);
-        let _selector_spacing = ui.push_style_var(StyleVar::ItemSpacing([gap, gap]));
+        let gap = self.settings.view_button_gap;
+        let height = self.settings.view_button_height;
+        let _spacing = ui.push_style_var(StyleVar::ItemSpacing([gap, gap]));
+        self.draw_view_layout_control(ui);
+        let layout_bottom = ui.item_rect_max();
+        screenshots::record_region(
+            "inspection_layout",
+            [origin[0], origin[1], layout_bottom[0], layout_bottom[1]],
+        );
+        let view_origin = ui.cursor_screen_pos();
         let dataset_kind = self.session.selection.as_ref().and_then(|selection| {
             let file = self.session.files.get(selection.file)?;
             match &find_entry(&file.tree, &selection.path)?.kind {
-                Kind::Dataset { shape, numeric } => Some(!shape.is_empty() && *numeric),
+                Kind::Dataset { shape, numeric } => Some((
+                    shape.len(),
+                    *numeric && (1..=4).contains(&shape.len()) && !shape.contains(&0),
+                )),
                 _ => None,
             }
         });
-        let dataset_available = dataset_kind.is_some();
-        let array_dataset_available = dataset_kind == Some(true);
-        let geo_available = self.selected_geo_source().is_some();
-        let rgb_composite = self.selected_rgb_composite();
-        let active_pane_label = self.workspace.dual_view.as_ref().map(|dual| {
-            if dual.pane_file(dual.active) == 0 {
-                "File A"
-            } else {
-                "File B"
-            }
-        });
-        let width = ((available - (count - 1.0) * gap) / count).max(1.0);
-        for (index, mode) in ViewMode::ALL.into_iter().enumerate() {
-            if index > 0 {
-                ui.same_line_with_spacing(0.0, gap);
-            }
-            let clicked = ui.invisible_button(
-                format!("##view_{}", mode.key()),
-                [width, self.settings.view_button_height],
-            );
-            let hovered = ui.is_item_hovered();
-            let min = ui.item_rect_min();
-            let max = ui.item_rect_max();
-            let enabled = mode.available_for(
-                self.session.selection.is_some(),
-                dataset_available,
-                array_dataset_available,
-                geo_available,
-                rgb_composite,
-            );
-            if clicked && enabled {
-                self.switch_view(mode);
-            }
-            draw_view_icon(
-                ui,
-                mode,
-                min,
-                max,
-                self.pane.view == mode,
-                hovered && enabled,
-                &self.settings.palette,
-            );
-            if !enabled {
-                let overlay = self.settings.palette.panel;
-                ui.get_window_draw_list()
-                    .add_rect(min, max, [overlay[0], overlay[1], overlay[2], 0.70])
-                    .filled(true)
-                    .build();
-                item_tip(
+        let geo = self.selected_geo_source().is_some();
+        let rgb_only = self.source_is_rgb_only();
+        let count = ViewMode::NAVIGATION
+            .iter()
+            .map(|(_, modes)| modes.len())
+            .sum::<usize>();
+        let inner_gap = CONTROL_INLINE_GAP;
+        let inner_gaps = (count - ViewMode::NAVIGATION.len()) as f32 * inner_gap;
+        let group_gap = gap.min(
+            ((available - count as f32 * 20.0 - inner_gaps)
+                / (ViewMode::NAVIGATION.len() - 1) as f32)
+                .max(0.0),
+        );
+        let width =
+            ((available - inner_gaps - group_gap * (ViewMode::NAVIGATION.len() - 1) as f32)
+                / count as f32)
+                .max(1.0);
+        let mut first = true;
+        for (group_index, (group, destinations)) in ViewMode::NAVIGATION.into_iter().enumerate() {
+            for (index, &(mode, label)) in destinations.iter().enumerate() {
+                if !first {
+                    ui.same_line_with_spacing(0.0, if index == 0 { group_gap } else { inner_gap });
+                }
+                first = false;
+                if group_index > 0 && index == 0 {
+                    let start = ui.cursor_screen_pos();
+                    let x = start[0] - group_gap * 0.5;
+                    ui.get_window_draw_list()
+                        .add_line(
+                            [x, start[1] + height * 0.2],
+                            [x, start[1] + height * 0.8],
+                            self.settings.palette.border,
+                        )
+                        .build();
+                }
+                let enabled = mode.available_for(
+                    self.session.selection.is_some(),
+                    dataset_kind.is_some(),
+                    dataset_kind.is_some_and(|(_, array)| array),
+                    geo,
+                    rgb_only,
+                ) && (mode != ViewMode::Slice2d
+                    || dataset_kind.is_some_and(|(rank, _)| rank >= 2));
+                let disabled = (!enabled).then(|| ui.begin_disabled());
+                let clicked =
+                    ui.invisible_button(format!("##view_{}", mode.key()), [width, height]);
+                draw_view_icon(
                     ui,
-                    self.settings.tutorial_tips,
-                    if rgb_composite && matches!(mode, ViewMode::Spatial3d | ViewMode::Profiles1d) {
-                        "RGB composites are display-only images; use the 2D slice, World map, or Globe view"
-                    } else if matches!(mode, ViewMode::WorldMap | ViewMode::Globe) {
-                        "Select a geolocated numeric dataset to enable this view"
-                    } else if dataset_available && mode.requires_array_dataset() {
-                        "This dataset is shown in the Data view"
-                    } else {
-                        "Select a dataset from the tree to enable this view"
-                    },
-                    if rgb_composite && matches!(mode, ViewMode::Spatial3d | ViewMode::Profiles1d) {
-                        "RGB composites have no scalar profile or volume representation."
-                    } else if dataset_available && mode.requires_array_dataset() {
-                        "3D, 2D, and 1D views require a numeric array dataset."
-                    } else {
-                        "Choose a numeric dataset in the tree first."
-                    },
+                    mode,
+                    ui.item_rect_min(),
+                    ui.item_rect_max(),
+                    self.pane.view == mode && enabled,
+                    ui.is_item_hovered() && enabled,
+                    &self.settings.palette,
                 );
-            } else {
-                let title = match active_pane_label {
-                    Some(label) => {
-                        format!("{} - {} for {label}", mode.title(), mode.description())
-                    }
-                    None => format!("{} - {}", mode.title(), mode.description()),
+                drop(disabled);
+                let min = ui.item_rect_min();
+                let max = ui.item_rect_max();
+                if !enabled {
+                    draw_unavailable_control(ui, min, max, &self.settings);
+                }
+                screenshots::record_region(
+                    &format!("inspection_{}", mode.key()),
+                    [min[0], min[1], max[0], max[1]],
+                );
+                if clicked && enabled {
+                    self.switch_view(mode);
+                }
+                let tip = if enabled {
+                    format!("View: {group} {label}: {}", mode.description())
+                } else if matches!(mode, ViewMode::WorldMap | ViewMode::Globe) {
+                    format!("View: {group} {label}: select a numeric dataset with supported georeferencing (coordinates and CRS where required).")
+                } else if rgb_only && matches!(mode, ViewMode::Profiles1d | ViewMode::Spatial3d) {
+                    format!("View: {group} {label}: this RGB-only source has no scalar profile or volume. Use Plane, Map, or Globe where available.")
+                } else if mode == ViewMode::Slice2d {
+                    format!("View: {group} {label}: select a nonempty numeric array with two to four dimensions.")
+                } else if dataset_kind.is_some() && mode.requires_array_dataset() {
+                    format!("View: {group} {label}: select a nonempty numeric array with one to four dimensions.")
+                } else {
+                    format!("View: {group} {label}: select a dataset from the tree.")
                 };
-                item_tip(
-                    ui,
-                    self.settings.tutorial_tips,
-                    &title,
-                    if active_pane_label.is_some() {
-                        "Switch this view for the active pane without changing its selected dataset."
-                    } else {
-                        "Click to switch views without changing the selected dataset."
-                    },
-                );
+                item_tip_allowing_disabled(ui, self.settings.tutorial_tips, &tip,
+                    "Open this inspection destination. Unavailable destinations remain visible; the tooltip explains what they require.");
             }
         }
-        self.draw_view_layout_control(ui);
+        let view_bottom = ui.item_rect_max();
+        screenshots::record_region(
+            "inspection_views",
+            [
+                view_origin[0],
+                view_origin[1],
+                view_bottom[0],
+                view_bottom[1],
+            ],
+        );
+        self.draw_mapping_icons(ui, PLOT_BUTTON_HEIGHT, inner_gap);
+        let bottom = ui.item_rect_max();
+        screenshots::record_region(
+            "inspection_controls",
+            [origin[0], origin[1], bottom[0], bottom[1]],
+        );
     }
 
     fn draw_view_layout_control(&mut self, ui: &Ui) {
@@ -2053,7 +2077,7 @@ impl App {
         };
         let wide_enough = self.view_layout_wide_enough(ui.io().display_size()[0]);
         let width = ui.content_region_avail()[0].max(1.0);
-        let height = self.settings.view_button_height;
+        let height = PLOT_BUTTON_HEIGHT;
         let clicked = ui.invisible_button("##view_layout_control", [width, height]);
         let hovered = ui.is_item_hovered();
         let min = ui.item_rect_min();
@@ -2066,7 +2090,6 @@ impl App {
         });
         let segment_min = |index: usize| [min[0] + segment_width * index as f32, min[1]];
         let segment_max = |index: usize| [min[0] + segment_width * (index + 1) as f32, max[1]];
-        let text_height = ui.text_line_height();
         let palette = &self.settings.palette;
         let rounding = ui.clone_style().frame_rounding();
         let inner_rounding = (rounding - 1.0).max(0.0);
@@ -2107,17 +2130,12 @@ impl App {
             .build();
         }
 
-        for (index, label) in LABELS.into_iter().enumerate() {
+        for index in 0..LABELS.len() {
             let selected = index == current;
             let icon_hovered = hovered_segment == Some(index);
             let icon_enabled = index == 0 || wide_enough;
-            let text_size = ui.calc_text_size(label);
             let center_x = min[0] + segment_width * (index as f32 + 0.5);
-            let icon_width = 14.0;
-            let icon_gap = 3.0;
-            let group_width = icon_width + icon_gap + text_size[0];
-            let group_left = center_x - group_width * 0.5;
-            let icon_left = group_left;
+            let icon_left = center_x - 7.0;
             let icon_top = center_y - 6.0;
             let color = if selected || icon_hovered && icon_enabled {
                 palette.text
@@ -2174,14 +2192,18 @@ impl App {
                     .build();
                 }
             }
-            draw.add_text(
-                [
-                    group_left + icon_width + icon_gap,
-                    center_y - text_height * 0.5,
-                ],
-                color,
-                label,
-            );
+        }
+
+        drop(draw);
+        if !wide_enough {
+            for index in 1..LABELS.len() {
+                draw_unavailable_control(
+                    ui,
+                    segment_min(index),
+                    segment_max(index),
+                    &self.settings,
+                );
+            }
         }
 
         if clicked && hovered_segment.is_some_and(|index| index == 0 || wide_enough) {
@@ -2199,9 +2221,9 @@ impl App {
                 "Widen the window to enable side-by-side view"
             } else {
                 match hovered_segment {
-                    Some(0) => "Switch to single-pane layout",
-                    Some(1) => "Switch to mirrored side-by-side layout",
-                    Some(2) => "Switch to independent File A and File B panes",
+                    Some(0) => "Layout: switch to a single pane",
+                    Some(1) => "Layout: mirrored side-by-side panes",
+                    Some(2) => "Layout: independent File A and File B panes",
                     _ => "",
                 }
             },

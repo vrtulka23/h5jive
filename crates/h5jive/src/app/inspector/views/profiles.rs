@@ -128,7 +128,7 @@ impl App {
             if side_by_side {
                 ui.same_line_with_spacing(0.0, PANEL_GAP);
             }
-            ui.text("Profiles");
+            ui.text("Plot");
             ui.same_line_with_spacing(0.0, PANEL_GAP);
             let profile_axes = (0..shape.len())
                 .filter(|&axis| axis != draft.x_axis)
@@ -512,7 +512,7 @@ pub(crate) fn draw_profile_plot(
                 ui.content_region_avail()[0],
                 ui.content_region_avail()[1],
             ]);
-            ui.text_wrapped("Profiles");
+            ui.text_wrapped("Plot");
             ui.text_wrapped(slice.y_axis.map_or_else(
                 || axis_name(axis_names, slice.x_axis),
                 |axis| axis_name(axis_names, axis),

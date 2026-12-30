@@ -1215,8 +1215,9 @@ each source path argument.
 Only unreserved ASCII bytes (`A-Z`, `a-z`, `0-9`, `-`, `.`, `_`, `~`) are left
 literal; every other byte is written as uppercase `%XX`.
 
-Single-cube derived entries appear under a virtual `Derived` group beside the
-source dataset. Multi-cube product entries from compatible spectral cubes appear
+Single-cube derived entries are registered under a virtual `Derived` group beside the
+source dataset. RGB entries are hidden by default and accessed through the cube
+Color controls; `viewer.rgb.show_derived_entries` restores their tree visibility. Multi-cube product entries from compatible spectral cubes appear
 in one root-level virtual `Derived` group at `/@h5jive/views`; the tree entry
 keeps the recipe's canonical source-anchored path, while the group is shared by
 all participating cubes.
@@ -1247,6 +1248,81 @@ No derived file is written; an explicit figure export creates an output image.
 
 ### RGB composites and display stretch
 
+#### Inspection modes and cube color presentation
+
+Inspector navigation has three permanent rows in Layout -> View -> Mapping
+order. Layout offers Single/Mirror/Dual. View offers Table/Metadata, Plot,
+Plane/Map, and Space/Globe, with full names and explanations in tooltips.
+Unsupported views remain visible and disabled. Plot is the navigation name of
+the existing line-profile method; its algorithms and `profiles_1d` settings,
+CLI flags, screenshot keys, and `profile_1d` figure recipes remain unchanged.
+Scatter plots, phase diagrams, and physical mesh probes are not implemented.
+
+Mapping is contextual by default: Plane/Map/Globe show Scalar plus compatible
+named RGB recipes (or generic RGB for unnamed/unconfigured recipes); Plot and
+Space show Scalar; fixed RGB-only sources show their composite. Table,
+Metadata, empty selections and unsupported sources show a disabled No mapping
+placeholder. Each row retains its height across source/view and Mirror/Dual
+pane changes, while mapping button widths and counts adapt. Set
+`viewer.layout.show_unavailable_mappings = true` (default false) to keep all
+configured mappings visible and disabled when unavailable. Enabled presets are
+configured in `viewer.rgb.presets`; preset buttons show up to three word
+initials, full names and matched bands in tooltips, and activate their composite
+directly. Unavailable controls use `viewer.layout.view_disabled_opacity`
+(default 0.22). Sizes and spacing retain `viewer.layout.view_button_height`,
+`view_button_gap` and the shared plot-button height. These changes affect GUI
+navigation only: source values, derived statistics, sampling, calibration,
+interpolation and figure rendering methods do not change. Metadata and Table
+have no local coordinate-presentation options.
+Native HDF5/NetCDF objects retain
+the typed metadata editor; product and virtual objects use their adapter
+attributes read-only, cached by source and version independently in each pane.
+Existing default-view keys, recipe
+output identifiers, and rendering methods remain unchanged.
+
+The Plane layout reserves the measured scalar footer and the plot child's
+trailing GUI spacing separately. RGB image children also reserve that spacing
+before the spectrum overlay restores the parent cursor. This prevents a
+spacing-only outer viewport scrollbar; genuine content scrolling is retained.
+The allocation uses the active GUI spacing rather than a fixed pixel offset.
+Adaptive previews continue to use their actual available plot dimensions and
+existing budgets. Source values, statistics, interpolation policy, and exported
+scientific samples do not change. Implementation: `app/inspector/views/data.rs`.
+
+For a cube with compatible discovered RGB recipes, Plane, Map, and Globe expose
+direct Scalar and named RGB preset buttons. The default is Scalar
+(`viewer.rgb.default_color = "scalar"`); `viewer.rgb.default_preset = "True Color"`
+selects that label when available, otherwise the first compatible preset.
+These choices are retained per source and pane for the session. The underlying
+selected dataset remains the original cube. Metadata, Table, 1D, Space, and
+source statistics continue to use that cube, independent of graphical color.
+RGB previews use the existing bounded physical reads, joint masks, stretch,
+transfer, and sampling described below. Selecting RGB does not change scalar
+source values, source statistics, coordinates, or calibration. RGB-specific
+reads/statistics continue to use the established joint channel mask.
+
+RGB recipes remain registered internally, including validated multi-source
+products. A preset is offered on every cube actually supplying one of its
+channels; compatible siblings that supply no channel are not listed for that
+preset. Cube color rendering, spectrum preflight/picking, and RGB figure recipe
+export resolve the selected presentation's canonical recipe path. Spectra
+retain all bands from the participating native sources, not only the RGB
+channels. Color/preset changes cancel obsolete RGB, geographic, and spectrum
+jobs and invalidate their display caches; source identity and scalar controls
+are preserved. Exported figure recipes retain the selected composite and its
+canonical source paths, and image captions identify the RGB recipe.
+
+`viewer.rgb.show_derived_entries = false` hides RGB recipe entries and empty
+synthetic recipe groups from the tree; setting it to true restores legacy tree
+access. Registration, native metadata, canonical paths, and existing saved
+figure recipes remain available. Explicit RGB-only selections have no scalar
+profile/volume representation and retain their prior restrictions. Mesh
+interpretation, physical mesh probes, and a public RGB volume renderer are not
+implemented here. Main implementation: `app/inspector/presentation.rs`,
+`app/shell/layout.rs`, `app/shell/ui/tree.rs`, the existing RGB/geographic views,
+and `data-source/src/derived/mod.rs`.
+
+
 The `rgb` operation takes three zero-based band indices and produces a
 `[3, row, column]` dataset with an `RGB channel` leading axis. The `rgb_named`
 operation adds a display label, and `rgb_product` adds a label plus three
@@ -1268,7 +1344,7 @@ fixed missing-data rules with no tuning setting; valid samples and statistics
 are unchanged, while invalid-value counts now retain the correct classes.
 
 RGB rendering is display-only and available in the 2D slice, World map, and
-Globe. The 1D profile and 3D projection entries are disabled for RGB selections;
+Globe. Legacy RGB-only selections cannot use the 1D profile or Space volume;
 selecting an RGB composite while either view is active switches to the 2D
 slice. In the 2D slice, H5Jive uses the same Adaptive/Fixed resolution policy,
 sample grid, top-right resolution bubble, and passive axes as scalar slices (no

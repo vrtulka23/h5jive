@@ -614,7 +614,7 @@ impl App {
     }
 
     pub(crate) fn selected_geo_source(&mut self) -> Option<GeoSource> {
-        let selection = self.session.selection.clone()?;
+        let selection = self.display_selection()?;
         let entry = find_entry(&self.session.files[selection.file].tree, &selection.path)?;
         let mut shape = match &entry.kind {
             Kind::Dataset {

@@ -41,21 +41,6 @@ impl App {
                 return;
             }
         };
-        if attributes.is_empty() {
-            empty_state(ui, &self.settings.palette, "No attributes");
-        } else if let Some(_table) = begin_property_table(
-            ui,
-            "attribute_rows",
-            "Attribute",
-            self.settings.details_max_width,
-        ) {
-            for attribute in attributes {
-                detail_row(
-                    ui,
-                    &attribute.name,
-                    format_attribute_value(attribute, self.settings.display_decimals),
-                );
-            }
-        }
+        draw_attribute_rows(ui, attributes, &self.settings);
     }
 }

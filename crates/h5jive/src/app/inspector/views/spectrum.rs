@@ -563,7 +563,7 @@ impl App {
     }
 
     fn spectrum_availability(&mut self) -> SpectrumAvailability {
-        let Some(selection) = self.session.selection.clone() else {
+        let Some(selection) = self.display_selection() else {
             return SpectrumAvailability::Checking;
         };
         let key = SpectrumAvailabilityKey {
@@ -767,7 +767,7 @@ impl App {
                         self.pane.spectrum.area,
                         self.settings.spectrum.pick_radius,
                     );
-                    if let (Some(pick), Some(selection)) = (pick, self.session.selection.as_ref()) {
+                    if let (Some(pick), Some(selection)) = (pick, self.display_selection()) {
                         self.request_spectrum(SpectrumRequest {
                             path: selection.path.clone(),
                             pick,

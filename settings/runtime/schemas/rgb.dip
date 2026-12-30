@@ -1,8 +1,19 @@
-?descr "Product-level automatic RGB derived views and display stretch."
+?descr "Cube RGB presentations, presets, and display stretch."
 ?rationale "Applies to any numeric spectral cube with a leading wavelength coordinate, independent of the active viewer."
 enabled bool = true
-  ?descr "Automatically add read-only derived entries for supported spectral cubes when opening a file."
+  ?descr "Discover RGB color presentations for supported spectral cubes when opening a file."
   !setup
+
+default_color str = "scalar"
+  ?descr "Initial color presentation when selecting a cube with RGB support. Metadata, Table, 1D, and the scalar Space presentation continue to inspect the source cube."
+  !options ["scalar", "rgb"]
+  !labels ["Scalar", "RGB"]
+
+default_preset str = "True Color"
+  ?descr "Preferred initial RGB preset label. If unavailable, use the first compatible discovered preset."
+
+show_derived_entries bool = false
+  ?descr "Also show legacy virtual RGB entries in the dataset tree. Canonical RGB paths remain usable by saved figure recipes regardless of this setting."
 
 wavelength_tolerance float = 30 nm
   ?descr "Maximum difference between a preset wavelength and an available band center."
@@ -48,4 +59,4 @@ show_missing bool = false
   ?descr "Initially show missing or nonfinite RGB pixels in image views. 2D uses the data fill color; map and globe use special-value colors. Map and globe visibility controls change this per pane; 2D uses this setting directly."
 
 presets map : rgb_preset
-  ?descr "Named RGB wavelength combinations added automatically when all three bands match. Add more entries in settings/user/overrides.dip."
+  ?descr "Named RGB wavelength combinations shown in the contextual Mapping row when all three bands match the active source and the view supports RGB. viewer.layout.show_unavailable_mappings also shows unmatched choices disabled. Add more entries in settings/user/overrides.dip."

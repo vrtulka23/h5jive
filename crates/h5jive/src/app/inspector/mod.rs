@@ -6,6 +6,7 @@ pub(super) mod data_toolkit;
 pub(super) mod details;
 pub(super) mod jobs;
 pub(super) mod labels;
+pub(super) mod presentation;
 pub(super) mod table_reads;
 pub(super) mod views;
 

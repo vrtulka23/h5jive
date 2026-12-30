@@ -45,14 +45,33 @@ impl App {
             }
         };
         if numeric && self.pane.view == ViewMode::Slice2d {
-            if self.session.files[selection.file].derived_semantics(&selection.path)
-                == Some(h5jive_data::DerivedSemantics::Rgb)
-            {
-                let height = ui.content_region_avail()[1].max(self.settings.panel_min_height);
+            if self.selected_rgb_composite() {
+                let display = self.display_selection().unwrap();
+                let rgb_shape = find_entry(&self.session.files[display.file].tree, &display.path)
+                    .and_then(|entry| match &entry.kind {
+                        Kind::Dataset {
+                            shape,
+                            numeric: true,
+                        } => Some(shape.clone()),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                if rgb_shape.len() != 3 || rgb_shape[0] != 3 {
+                    empty_state(
+                        ui,
+                        &self.settings.palette,
+                        "The RGB presentation is unavailable.",
+                    );
+                    return;
+                }
+                // The spectrum overlay restores the cursor after this child;
+                // reserve the child's trailing gap so that cursor still fits.
+                let height = (ui.content_region_avail()[1] - ui.clone_style().item_spacing()[1])
+                    .max(self.settings.panel_min_height);
                 ui.child_window("rgb_panel")
                     .size([0.0, height])
                     .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
-                    .build(ui, || self.draw_rgb_view(ui, plot_ui, &selection, &shape));
+                    .build(ui, || self.draw_rgb_view(ui, plot_ui, &display, &rgb_shape));
                 return;
             }
         }
@@ -64,7 +83,7 @@ impl App {
                 empty_state(
                     ui,
                     &self.settings.palette,
-                    "Select the Data view to inspect a scalar dataset.",
+                    "Select the Table view to inspect a scalar dataset.",
                 );
             }
             return;
@@ -76,7 +95,7 @@ impl App {
                 empty_state(
                     ui,
                     &self.settings.palette,
-                    "Select the Data view to inspect a textual dataset.",
+                    "Select the Table view to inspect a textual dataset.",
                 );
             }
             return;
@@ -99,8 +118,11 @@ impl App {
         } else {
             self.pane.table_footer_height
         };
+        // Ending the plot child advances the parent cursor by ItemSpacing.y.
+        // The measured footer starts after that gap, so reserve it separately.
         let height =
-            (ui.content_region_avail()[1] - footer_height).max(self.settings.panel_min_height);
+            (ui.content_region_avail()[1] - footer_height - ui.clone_style().item_spacing()[1])
+                .max(self.settings.panel_min_height);
         let origin = ui.cursor_screen_pos();
         self.pane.view_rect = [origin[0], origin[1], ui.content_region_avail()[0], height];
         if self.pane.view == ViewMode::Data {

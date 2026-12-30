@@ -1,5 +1,28 @@
 use super::super::*;
 
+pub(in crate::app) fn draw_attribute_rows(
+    ui: &Ui,
+    attributes: &[h5jive_data::AttributeValue],
+    settings: &Settings,
+) {
+    if attributes.is_empty() {
+        empty_state(ui, &settings.palette, "No attributes");
+    } else if let Some(_table) = begin_property_table(
+        ui,
+        "attribute_rows",
+        "Attribute",
+        settings.details_max_width,
+    ) {
+        for attribute in attributes {
+            detail_row(
+                ui,
+                &attribute.name,
+                format_attribute_value(attribute, settings.display_decimals),
+            );
+        }
+    }
+}
+
 pub(crate) fn detail_row(ui: &Ui, name: &str, value: impl AsRef<str>) {
     ui.table_next_row();
     ui.table_next_column();

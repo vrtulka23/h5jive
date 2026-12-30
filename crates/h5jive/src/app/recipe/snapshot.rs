@@ -734,11 +734,14 @@ pub(super) fn rgb_recipe_from_app(
     _figure_canvas: FigureCanvas,
     recipe_settings: &Settings,
 ) -> Result<FigureRecipe, String> {
-    let selection = current_recipe_selection(
+    current_recipe_selection(
         app,
         "Select an RGB composite before exporting a recipe.",
         "The selected RGB composite is still loading. Try exporting again when it is ready.",
     )?;
+    let selection = app
+        .display_selection()
+        .ok_or("Select an RGB presentation before exporting a recipe.")?;
     let snapshot = app.pane.rgb.export_snapshot()?;
     let shape = dataset_shape(&app.session.files[selection.file], &selection.path)?;
     if shape.len() != 3 || shape[0] != 3 {
@@ -776,7 +779,7 @@ pub(super) fn rgb_recipe_from_app(
 
     recipe.kind = FigureRecipeKind::Rgb;
     recipe.composition.title = "RGB composite | H5Jive".into();
-    set_recipe_main_input(app, recipe_dir, &mut recipe, selection)?;
+    set_recipe_main_input(app, recipe_dir, &mut recipe, &selection)?;
     recipe.rgb = RgbRecipeSpec {
         bounds,
         grid,
@@ -1070,9 +1073,7 @@ pub(super) fn geo_snapshot_common(
     logarithmic: bool,
 ) -> Result<GeoSnapshotCommon, String> {
     let selection = app
-        .session
-        .selection
-        .as_ref()
+        .display_selection()
         .ok_or("Select a numeric geolocated dataset before exporting a recipe.")?;
     let shape = dataset_shape(&app.session.files[selection.file], &selection.path)?;
     if !(2..=4).contains(&shape.len()) {
@@ -1107,7 +1108,7 @@ pub(super) fn geo_snapshot_common(
     )?;
     recipe.kind = kind;
     recipe.composition.title = format!("{} | H5Jive", app.pane.view.title());
-    set_recipe_main_input(app, recipe_dir, recipe, selection)?;
+    set_recipe_main_input(app, recipe_dir, recipe, &selection)?;
     Ok(GeoSnapshotCommon {
         time,
         pinned,

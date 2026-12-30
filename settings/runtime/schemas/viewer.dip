@@ -8,8 +8,8 @@ application
 
   default_view str = "data"
     ?descr "View selected at startup"
-    !options ["spatial_3d", "slice_2d", "profiles_1d", "world_map", "globe", "data", "metadata"]
-    !labels ["3D projection", "2D slice", "1D profiles", "Flat world map", "Globe", "Data table", "Metadata"]
+    !options ["data", "metadata", "profiles_1d", "slice_2d", "world_map", "spatial_3d", "globe"]
+    !labels ["Table", "Metadata", "Plot", "2D Plane", "2D Map", "3D Space", "3D Globe"]
     ?rationale "Selects the viewer panel opened when the application starts."
     !setup
 
@@ -136,6 +136,13 @@ layout
 
   view_button_gap int = 8 px
     !condition ({.} >= 0 px && {.} <= 32 px)
+
+  show_unavailable_mappings bool = false
+    ?descr "Keep unavailable Scalar and RGB mapping buttons visible but disabled. By default the Mapping row shows only choices applicable to the active dataset and view; its height is always reserved."
+
+  view_disabled_opacity float = 0.22
+    ?descr "Opacity of unavailable view, color, and layout icons relative to enabled icons. Lower values wash unavailable controls into the panel background; usable unselected controls retain their normal contrast."
+    !condition (all_finite({.}) && {.} >= 0.05 && {.} <= 0.5)
 
   refresh_button_width int = 130 px
     !condition ({.} >= 80 px && {.} <= 240 px)

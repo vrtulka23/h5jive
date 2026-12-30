@@ -50,7 +50,8 @@
         "crates/h5jive/src/app/inspector/views/slice2d/mod.rs",
         "crates/h5jive/src/app/inspector/views/plot2d.rs",
         "crates/h5jive/src/app/inspector/views/world_map/mod.rs",
-        "crates/h5jive/src/app/inspector/views/globe/mod.rs"
+        "crates/h5jive/src/app/inspector/views/globe/mod.rs",
+        "crates/h5jive/src/app/inspector/presentation.rs"
       ],
       "checks": [
         "limits-cancel-axes",
@@ -60,7 +61,8 @@
         "native-geography",
         "geographic-guards",
         "globe-visibility",
-        "marker-reservoir"
+        "marker-reservoir",
+        "cube-presentations"
       ]
     },
     {
@@ -84,7 +86,8 @@
         "crates/h5jive/src/app/inspector/views/globe/mod.rs",
         "crates/h5jive/src/rendering/layout.rs",
         "settings/runtime/spectrum.dip",
-        "settings/runtime/schemas/spectrum.dip"
+        "settings/runtime/schemas/spectrum.dip",
+        "crates/h5jive/src/app/inspector/presentation.rs"
       ],
       "checks": [
         "limits-cancel-axes",
@@ -110,7 +113,8 @@
         "runtime-settings",
         "completed-selection-refit",
         "geographic-overlay-badges",
-        "native-plot-overlay"
+        "native-plot-overlay",
+        "cube-presentations"
       ]
     },
     {
@@ -849,6 +853,35 @@
       ],
       "test_files": [
         "crates/h5jive/src/app/inspector/views/spectrum.rs"
+      ]
+    },
+    {
+      "id": "cube-presentations",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::presentation::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::presentation::tests::cube_rgb_preserves_source_metadata_table_profile_and_scalar_volume",
+        "app::inspector::presentation::tests::cube_rgb_map_globe_and_spectrum_keep_native_sources",
+        "app::inspector::presentation::tests::cube_rgb_choices_are_pane_local_and_restore_sources",
+        "app::inspector::presentation::tests::cube_rgb_figure_recipe_roundtrip_retains_preset_and_source_selection",
+        "app::inspector::presentation::tests::inspection_groups_and_legacy_rgb_paths_remain_available",
+        "app::inspector::presentation::tests::cube_rgb_entries_are_hidden_without_removing_recipe_or_native_metadata",
+        "app::inspector::presentation::tests::cube_rgb_controls_route_the_renderer_and_cancel_when_color_changes",
+        "app::inspector::presentation::tests::cube_metadata_is_read_only_and_cached_per_source_and_pane",
+        "app::inspector::presentation::tests::inspection_footer_stays_visible_without_overlapping_details",
+        "app::inspector::presentation::tests::inspection_destinations_remain_visible_and_disabled_until_supported",
+        "app::inspector::presentation::tests::plane_canvas_wrappers_do_not_add_vertical_scrollbars"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/presentation.rs"
       ]
     }
   ]

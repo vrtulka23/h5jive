@@ -16,18 +16,18 @@ place reconstructed coordinate, bounds, projected-axis, and spectral arrays in
 a separate virtual `Derived` group, making generated data distinct from stored
 data.
 
-Numeric `[band, row, column]` cubes with a leading wavelength coordinate also
-get session-only virtual `Derived` entries for named RGB composites. The
-bundled RGB presets are configurable under
-`viewer.rgb`, and matching works for any spectral product without
-product-specific rules. Cubes with compatible spatial grids are grouped, so
-channels can come from sibling cubes such as VNIR and SWIR; multi-cube product
-entries appear together in a root-level
-`Derived` group at `/@h5jive/views`, while single-cube entries stay beside their
-source cube. RGB composites are available in the 2D slice, World map, and
-Globe; the 1D profile and 3D projection entries are disabled for RGB selections.
-These entries are read-only, computed on demand from the source, never written
-to the file, and removed when the source is closed. See
+Numeric `[band, row, column]` cubes with supported spectral metadata offer
+the contextual Mapping row in 2D Plane/Map and 3D Globe. Keep the cube selected and
+click Scalar or a compatible named RGB preset directly; Metadata, Table, 1D, and 3D Space continue to inspect the
+source cube. Compatible cubes can supply channels to one composite, using the
+same product-independent registration checks. Presets and display transforms
+are configured under `viewer.rgb`.
+
+Internally these presentations retain their canonical, read-only derived
+recipes. RGB entries are hidden in the tree by default; set
+`viewer.rgb.show_derived_entries = true` to expose them. Legacy RGB-only
+selections retain their profile/volume restrictions, and saved figure recipes
+continue to work. Source arrays are never modified. See
 [Virtual derived datasets](methodologies.md#virtual-derived-datasets) for the
 selection and display rules.
 

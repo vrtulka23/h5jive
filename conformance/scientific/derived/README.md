@@ -14,10 +14,13 @@ requirement to repository implementation files and named tests:
 | H5-DER-005 | Bounded 2D RGB loads; shared scalar/RGB Adaptive/Fixed resolution relative to the visible window, with the preferred Fixed percentage retained across temporary caps, Overview for capped or sampled windows, and Native only when fully sampled; centered native pixel-aspect plot fitting, transparent missing pixels by default through runtime settings, right-side zoom/reset controls with full-extent zoom-out clamping, debounced/coalesced navigation loading, source row/column axis labels, plot frame styling, and edge-clamped ticks; joint single-pass RGB map/globe loading with channel collocation, unchanged display-cell sampling and per-channel aggregation across chunk boundaries, source-window detail refinement with aligned channels, and independent RGB visibility with NaN, infinities, and fill hidden by default; 1D/3D RGB view restrictions and switch-to-2D behavior; cancellation, view cache cleanup, and retained internal planar-kernel regression coverage | `rgb-bounded`, `rgb-map-collocation`, `rgb-map-chunk-aggregation`, `rgb-map-window`, `map-sampling-budget`, `rgb-missing-visibility`, `rgb-view`, `rgb-resolution`, `slice2d-resolution`, `rgb-centering`, `rgb-navigation`, `rgb-job-coalescing`, `rgb-frame-style`, `rgb-view-availability`, `rgb-3d-plane`, `figure-layout-geometry` |
 | H5-DER-006 | Compatible multi-cube grouping into a root `/@h5jive/views` Derived group; product-agnostic matching of configurable product-level named RGB presets across the combined bands within tolerance; micrometre conversion; three-band ENVI/GeoTIFF RGB fallback; DIPL override loading; and malformed-metadata resilience | `spectral-presets`, `spectral-discovery`, `wavelength-match`, `malformed-wavelength` |
 | H5-DER-007 | Preserved RGB coordinate axes, projected-axis geolocation, matching row/column shapes and compatible spatial coordinates for product sources, and rejection of band-varying coordinates on every source | `projected-axes`, `derived-product-coordinates` |
+| H5-DER-008 | Physical comparison/arithmetic admission and explicit index-mode limits | `scientific-workflows` |
+| H5-DER-009 | Layout/View/Mapping rows with contextual mappings, optional disabled choices, Plot naming with legacy keys and stable Mirror/Dual footer height; cube color with preserved source identity; pane-local choices and metadata; legacy paths, native spectra and figure export; capture readiness | `cube-presentations`, `rgb-presentation-api`, `rgb-capture-readiness` |
 
 ```sh
 python3 conformance/verify.py scientific-derived
 ```
+
 
 The data-source checks are named integration tests in
 [derived.rs](../../../crates/data-source/tests/derived.rs). The app and

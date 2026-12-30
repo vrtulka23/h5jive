@@ -1,5 +1,11 @@
-# Product-level automatic derived RGB settings shared by spectral products.
+# Cube RGB presentations shared by spectral products.
 enabled bool = true
+
+default_color str = "scalar"
+
+default_preset str = "True Color"
+
+show_derived_entries bool = false
 
 wavelength_tolerance float = 30
 

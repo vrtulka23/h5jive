@@ -86,6 +86,23 @@ impl File {
 }
 
 impl File {
+    /// Whether this object has the native typed metadata editor. Product and
+    /// virtual attributes remain inspectable through `attributes`, read-only.
+    /// This describes backend capability, not filesystem write permission.
+    pub fn supports_metadata_editor(&self, path: &str) -> bool {
+        matches!(
+            self.format,
+            FileFormat::Hdf5
+                | FileFormat::Netcdf4
+                | FileFormat::Netcdf4Classic
+                | FileFormat::NetcdfClassic
+                | FileFormat::Netcdf64BitOffset
+                | FileFormat::Cdf5
+        ) && self.derived_recipe(path).is_none()
+            && !self.derived_groups.contains(path)
+            && self.native_path_exists(path)
+    }
+
     /// Read one editable cell as text, regardless of whether it is numeric or textual.
     pub fn cell_text(&self, path: &str, coordinates: &[usize]) -> Result<String> {
         let file = self.hdf5_for_edit()?;

@@ -1,5 +1,8 @@
 ?descr "Assembles the runtime viewer from named view and plugin settings; defaults and validation live in the schemas."
 viewer : h5jive_settings
+  layout
+    show_unavailable_mappings bool = false
+
   data
     table_text_value_limit int = 100000
 

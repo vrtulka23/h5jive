@@ -1392,3 +1392,53 @@ fn derived_product_recipes_validate_every_source_for_band_varying_coordinates() 
     let error = file.add_derived_view(rgb).unwrap_err().to_string();
     assert!(error.contains("band-varying"), "{error}");
 }
+
+#[test]
+fn rgb_presentations_find_participating_cubes_and_preserve_channel_order() {
+    let workspace = TempWorkspace::new("rgb-presentations").unwrap();
+    let path = workspace.path().join("product.nc");
+    {
+        let mut file = netcdf::create_with(&path, netcdf::Options::NETCDF4).unwrap();
+        write_grouped_netcdf_cube(&mut file, "vnir", &[490.0, 560.0, 665.0, 842.0], 30.0);
+        write_grouped_netcdf_cube(&mut file, "swir", &[1200.0, 1600.0, 1650.0, 2200.0], 10.0);
+        file.close().unwrap();
+    }
+    let file = File::open_with_options(
+        &path,
+        OpenOptions {
+            spectral: Some(spectral_defaults()),
+            ..OpenOptions::default()
+        },
+    )
+    .unwrap();
+    let channels = [("/swir/data", 1), ("/vnir/data", 3), ("/vnir/data", 2)];
+    let recipe = DerivedRecipe::rgb_product("Moisture False Color", channels).unwrap();
+    assert_eq!(
+        recipe.rgb_channels().unwrap(),
+        channels.map(|(source, band)| (source.to_owned(), band))
+    );
+    for source in ["/vnir/data", "/swir/data"] {
+        assert!(file.rgb_presentations(source).contains(&recipe));
+        assert!(file.supports_metadata_editor(source));
+        assert_eq!(file.dataset_info(source).unwrap().shape, [4, 2, 3]);
+    }
+    let visible_only = DerivedRecipe::rgb_product(
+        "True Color",
+        [("/vnir/data", 2), ("/vnir/data", 1), ("/vnir/data", 0)],
+    )
+    .unwrap();
+    assert!(file.rgb_presentations("/vnir/data").contains(&visible_only));
+    assert!(!file.rgb_presentations("/swir/data").contains(&visible_only));
+    assert!(file.rgb_presentations("/absent").is_empty());
+    assert!(!file.supports_metadata_editor("/absent"));
+    assert!(!file.supports_metadata_editor(&recipe.path()));
+    for recipe in [
+        DerivedRecipe::rgb("/vnir/data", [2, 0, 1]),
+        DerivedRecipe::rgb_named("/vnir/data", "Custom", [2, 0, 1]).unwrap(),
+    ] {
+        assert_eq!(
+            recipe.rgb_channels().unwrap().map(|(_, band)| band),
+            [2, 0, 1]
+        );
+    }
+}

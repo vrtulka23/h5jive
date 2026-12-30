@@ -79,9 +79,13 @@ pub(crate) fn draw_entry(
     show_long_name: bool,
     dataset_rules: &[GeolocationRule],
     show_shape: bool,
+    show_rgb_entries: bool,
     tutorial_tips: bool,
     palette: &Palette,
 ) -> bool {
+    if !tree_entry_visible(entry, source, show_rgb_entries) {
+        return false;
+    }
     let geolocation = match &entry.kind {
         Kind::Dataset {
             shape,
@@ -168,6 +172,7 @@ pub(crate) fn draw_entry(
                     show_long_name,
                     dataset_rules,
                     show_shape,
+                    show_rgb_entries,
                     tutorial_tips,
                     palette,
                 );
@@ -262,6 +267,24 @@ pub(crate) fn draw_entry(
         );
         reload_requested
     }
+}
+
+/// RGB recipes stay registered for rendering and legacy references, but their
+/// ordinary UI entry point is the source cube's Color control.
+pub(in crate::app) fn tree_entry_visible(entry: &Entry, source: &File, show_rgb: bool) -> bool {
+    if show_rgb {
+        return true;
+    }
+    if source.derived_semantics(&entry.path) == Some(h5jive_data::DerivedSemantics::Rgb) {
+        return false;
+    }
+    if matches!(entry.kind, Kind::Group) && entry.path.ends_with("/@h5jive/views") {
+        return entry
+            .children
+            .iter()
+            .any(|child| tree_entry_visible(child, source, false));
+    }
+    true
 }
 
 fn tree_dataset_name(entry: &Entry, source: &File, show_long_name: bool) -> String {

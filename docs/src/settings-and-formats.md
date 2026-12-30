@@ -199,7 +199,8 @@ or data color profiles in `settings/user/`.
 ## Layout and view defaults
 
 View controls are described in [Views and figures](views.md). The following
-settings change their initial state or advanced behavior.
+settings change their initial state or advanced behavior. Controls follow
+Layout -> View -> Mapping. The Plot view retains the `profiles_1d` settings key.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
@@ -214,10 +215,15 @@ settings change their initial state or advanced behavior.
 | `viewer.views.slice_2d.range_mode` | `auto` | Preferred color-range preset: `auto` for Full, `quart` for 2%-98% or Q1-Q3, or `fixed` for saved custom bounds |
 | `viewer.views.slice_2d.quartile_range` | `q1_q3` | Preferred span when `range_mode` is `quart`: `q1_q3` or `p2_p98` |
 | `viewer.views.slice_2d.colorbar_range_drag` | `true` | Show draggable colorbar range handles; set `false` to hide them |
-| `viewer.rgb.enabled` | `true` | Automatically add virtual derived RGB entries for supported spectral cubes with a leading wavelength coordinate, grouping compatible cubes into cross-cube products |
+| `viewer.layout.show_unavailable_mappings` | `false` | Show unavailable mappings disabled as well as compatible choices; the Mapping row always retains its height |
+| `viewer.layout.view_disabled_opacity` | `0.22` | Relative opacity of unavailable Layout/View/Mapping controls; usable unselected icons retain normal contrast |
+| `viewer.rgb.enabled` | `true` | Discover RGB color presets for supported spectral cubes, grouping compatible cubes into cross-cube products |
+| `viewer.rgb.default_color` | `scalar` | Initial cube color presentation: `scalar` or `rgb`; source inspection and scalar Space volumes are unaffected |
+| `viewer.rgb.default_preset` | `True Color` | Preferred RGB preset label; falls back to the first compatible preset |
+| `viewer.rgb.show_derived_entries` | `false` | Also expose legacy RGB recipe entries in the tree; saved recipe paths work either way |
 | `viewer.rgb.wavelength_tolerance` | `30 nm` | Maximum difference between a target wavelength and an available band center |
 | `viewer.rgb.presets[key]` | five bundled presets | Named RGB target wavelengths; add entries in `settings/user/overrides.dip` without Rust changes |
-| `viewer.rgb.presets[key].enabled` / `label` | `true` / map key | Enable or disable one preset and set its Derived tree display name; an empty label uses the map key |
+| `viewer.rgb.presets[key].enabled` / `label` | `true` / map key | Enable or disable one preset and set its RGB selector label; an empty label uses the map key |
 | `viewer.rgb.stretch` | `auto` | RGB stretch mode: automatic (`fixed` 0-1 when surface reflectance is declared, per-channel percentile otherwise), `shared_percentile`, `per_channel_percentile`, or `fixed` |
 | `viewer.rgb.lower_percentile` / `upper_percentile` | `2 %` / `98 %` | RGB percentile stretch bounds over jointly valid samples in the whole-dataset overview for automatic non-reflectance, shared-percentile, and per-channel-percentile modes |
 | `viewer.rgb.stretch_sample_values` | `65536` | Whole-dataset RGB pixels sampled on a bounded grid for percentile stretch limits; cached and reused across zoom levels and views so colors stay stable |

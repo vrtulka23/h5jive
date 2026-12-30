@@ -29,6 +29,11 @@ fn take_regions() -> HashMap<String, [f32; 4]> {
     REGIONS.with(|regions| std::mem::take(&mut *regions.borrow_mut()))
 }
 
+#[cfg(test)]
+pub(in crate::app) fn region_for_test(name: &str) -> Option<[f32; 4]> {
+    REGIONS.with(|regions| regions.borrow().get(name).copied())
+}
+
 pub(super) fn install_neutral_path_replacement() {
     let Some(home) = user_home_directory() else {
         return;
@@ -1131,11 +1136,19 @@ impl App {
         if wants_quartiles && !statistics_ready {
             return false;
         }
-        let rgb = self.session.files[selection.file].derived_semantics(&selection.path)
-            == Some(h5jive_data::DerivedSemantics::Rgb);
+        let rgb = self.selected_rgb_composite();
         match self.pane.view {
             ViewMode::Data => !self.pane.region_cache.is_empty(),
             ViewMode::Metadata => {
+                if self.metadata_attributes_only() {
+                    return self.pane.readonly_metadata.as_ref().is_some_and(
+                        |(source, version, result)| {
+                            source == selection
+                                && *version == self.dataset_version(selection.file)
+                                && result.is_ok()
+                        },
+                    );
+                }
                 self.metadata.snapshot.as_ref().is_some_and(Result::is_ok)
                     && self
                         .session
@@ -2159,6 +2172,21 @@ mod tests {
 
         assert!(!app.screenshot_pane_ready());
         app.pane.rgb.set_ready_image_for_test(true);
+        assert!(app.screenshot_pane_ready());
+
+        // The same readiness rule applies when RGB is a color presentation
+        // of a selected source cube, without a scalar heatmap cache.
+        app.session.selection.as_mut().unwrap().path = "/cube/data".into();
+        app.refresh_selected_view();
+        app.set_rgb_color(true);
+        assert!(!app.screenshot_pane_ready());
+        app.pane.rgb.set_ready_image_for_test(true);
+        assert!(app.screenshot_pane_ready());
+        assert_eq!(app.session.selection.as_ref().unwrap().path, "/cube/data");
+        app.switch_view(ViewMode::Metadata);
+        let selection = app.session.selection.clone().unwrap();
+        app.load_readonly_metadata(&selection);
+        assert!(app.metadata_attributes_only());
         assert!(app.screenshot_pane_ready());
         drop(app);
         std::fs::remove_dir_all(directory).unwrap();

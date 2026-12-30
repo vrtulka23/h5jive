@@ -1,6 +1,76 @@
 use super::super::*;
 use super::surface::draw_control_surface;
 
+/// Monochrome toolbar symbols: a scalar ramp, preset initials and RGB channels.
+/// These are GUI glyphs, not samples of a scientific data colormap.
+pub(in crate::app) fn draw_color_presentation_icon(
+    ui: &Ui,
+    rgb: bool,
+    preset: Option<&str>,
+    min: [f32; 2],
+    max: [f32; 2],
+    selected: bool,
+    hovered: bool,
+    palette: &Palette,
+) {
+    let draw = ui.get_window_draw_list();
+    let background = if selected {
+        palette.view_selected
+    } else if hovered {
+        palette.view_hover
+    } else {
+        palette.view_idle
+    };
+    let border = if selected {
+        palette.view_border_selected
+    } else {
+        palette.view_border_idle
+    };
+    draw_control_surface(
+        &draw,
+        min,
+        max,
+        background,
+        border,
+        ui.clone_style().frame_rounding(),
+    );
+    let center = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5];
+    let side = (max[0] - min[0]).min(max[1] - min[1]);
+    let stroke = palette.view_stroke;
+    if let Some(label) = preset {
+        let size = ui.calc_text_size(label);
+        draw.with_clip_rect(min, max, || {
+            draw.add_text(
+                [center[0] - size[0] * 0.5, center[1] - size[1] * 0.5],
+                stroke,
+                label,
+            );
+        });
+    } else if rgb {
+        let radius = side * 0.18;
+        for offset in [[-0.10, 0.08], [0.10, 0.08], [0.0, -0.10]] {
+            draw.add_circle(
+                [center[0] + side * offset[0], center[1] + side * offset[1]],
+                radius,
+                stroke,
+            )
+            .thickness(1.3)
+            .build();
+        }
+    } else {
+        let lo = [center[0] - side * 0.28, center[1] - side * 0.22];
+        let hi = [center[0] + side * 0.28, center[1] + side * 0.22];
+        draw.add_rect(lo, hi, stroke).build();
+        for step in 1..4 {
+            let x = lo[0] + (hi[0] - lo[0]) * step as f32 / 4.0;
+            draw.add_line([x, lo[1]], [x, hi[1]], stroke).build();
+        }
+        draw.add_rect(lo, [center[0], hi[1]], stroke)
+            .filled(true)
+            .build();
+    }
+}
+
 pub(crate) fn draw_workspace_mode_icon(
     draw: &DrawListMut<'_>,
     mode: WorkspaceMode,
@@ -150,23 +220,28 @@ pub(crate) fn draw_view_icon(
             draw.add_circle(p(0.50, 0.50), side * 0.14, stroke).build();
         }
         ViewMode::Data => {
-            for y in [0.32, 0.50, 0.68] {
-                draw.add_rect(p(0.22, y - 0.04), p(0.30, y + 0.04), stroke)
-                    .filled(true)
-                    .build();
-                draw.add_line(p(0.39, y), p(0.78, y), stroke)
-                    .thickness(1.7)
-                    .build();
+            for y in [0.30, 0.50, 0.70] {
+                for x in [0.16, 0.42, 0.68] {
+                    draw.add_line(p(x, y), p(x + 0.16, y), stroke)
+                        .thickness(1.7)
+                        .build();
+                }
             }
         }
         ViewMode::Metadata => {
-            draw.add_rect(p(0.25, 0.20), p(0.75, 0.80), stroke).build();
-            for y in [0.34, 0.49, 0.64] {
-                draw.add_line(p(0.33, y), p(0.67, y), stroke).build();
+            // Three property pairs: a short key, colon, and longer value.
+            for (y, end) in [(0.30, 0.84), (0.50, 0.74), (0.70, 0.84)] {
+                draw.add_rect(p(0.16, y - 0.055), p(0.35, y + 0.055), stroke)
+                    .build();
+                for offset in [-0.035, 0.035] {
+                    draw.add_circle(p(0.45, y + offset), side * 0.018, stroke)
+                        .filled(true)
+                        .build();
+                }
+                draw.add_line(p(0.55, y), p(end, y), stroke)
+                    .thickness(1.5)
+                    .build();
             }
-            draw.add_circle(p(0.68, 0.73), side * 0.09, stroke)
-                .filled(true)
-                .build();
         }
     }
 }

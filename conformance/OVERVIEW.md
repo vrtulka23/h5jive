@@ -8,19 +8,19 @@ Requirement scope, pinned sources and limitations remain in each catalog and its
 | --- | --- | ---: | ---: | ---: |
 | [cf-1.13](standards/cf-1.13/README.md) | standard | 17 | 123 | 1 |
 | [scientific-numeric](scientific/numeric/README.md) | scientific | 12 | 17 | 0 |
-| [scientific-derived](scientific/derived/README.md) | scientific | 8 | 43 | 0 |
+| [scientific-derived](scientific/derived/README.md) | scientific | 9 | 46 | 0 |
 | [scientific-reproducibility](scientific/reproducibility/README.md) | scientific | 6 | 5 | 2 |
 | [scientific-reference-validation](scientific/reference-validation/README.md) | scientific | 9 | 12 | 4 |
 | [hdf5-backend-1](standards/hdf5-backend-1/README.md) | standard | 11 | 18 | 1 |
 | [netcdf-model-1](standards/netcdf-model-1/README.md) | standard | 8 | 9 | 1 |
 | [geotiff-1](standards/geotiff-1/README.md) | standard | 10 | 22 | 1 |
 | [envi-raster-1](standards/envi-raster-1/README.md) | engineering | 11 | 20 | 1 |
-| [scientific-spectrum](scientific/spectrum/README.md) | scientific | 5 | 36 | 0 |
-| [scientific-figure-recipes](scientific/figure-recipes/README.md) | scientific | 8 | 4 | 0 |
+| [scientific-spectrum](scientific/spectrum/README.md) | scientific | 5 | 37 | 0 |
+| [scientific-figure-recipes](scientific/figure-recipes/README.md) | scientific | 8 | 5 | 0 |
 | [scientific-prisma-l1](scientific/prisma-l1/README.md) | scientific | 7 | 13 | 0 |
 | [scientific-independent-workflows](scientific/independent-workflows/README.md) | scientific | 4 | 4 | 4 |
 
-Totals: **13 catalogs**, **116 requirements**, **326 registered checks**, **289 distinct commands**.
+Totals: **13 catalogs**, **117 requirements**, **331 registered checks**, **292 distinct commands**.
 
 The verifier already reuses identical commands within one run. Each catalog
 still validates its own expected test names, evidence and requirement status.

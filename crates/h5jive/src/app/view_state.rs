@@ -151,9 +151,10 @@ pub(super) struct WorkspaceState {
 impl WorkspaceState {
     pub(super) fn new(settings: &Settings) -> Self {
         Self {
-            view_selector_height: 2.0 * settings.view_button_height
+            view_selector_height: settings.view_button_height
+                + 2.0 * PLOT_BUTTON_HEIGHT
                 + PANEL_GAP
-                + settings.view_button_gap
+                + 2.0 * settings.view_button_gap
                 + 9.0,
             workspace_mode: WorkspaceMode::DataInspector,
             plugins: plugins::PluginLab::default(),
@@ -697,6 +698,7 @@ impl GeoState {
 /// The active pane lives in `App::pane`. The other pane stores the same type
 /// and swaps it in for its render pass, keeping the two panes independent.
 pub(super) struct PaneState {
+    pub(super) presentation: super::inspector::presentation::PresentationState,
     pub(super) spectrum: super::inspector::views::spectrum::SpectrumState,
     pub(super) rgb: super::inspector::views::rgb::RgbState,
     pub(super) view: ViewMode,
@@ -709,6 +711,11 @@ pub(super) struct PaneState {
     pub(super) axis_names: Vec<String>,
     pub(super) coordinate_controls: Vec<CoordinateControlLabel>,
     pub(super) label_metadata: DatasetLabelMetadata,
+    pub(super) readonly_metadata: Option<(
+        Selection,
+        DatasetVersion,
+        Result<Vec<h5jive_data::AttributeValue>, String>,
+    )>,
     pub(super) draft_table: Option<TableSlice>,
     pub(super) applied_table: Option<TableSlice>,
     pub(super) table_column_page: usize,
@@ -732,6 +739,7 @@ pub(super) struct PaneState {
 impl PaneState {
     pub(super) fn new(settings: &Settings, view: ViewMode) -> Self {
         Self {
+            presentation: super::inspector::presentation::PresentationState::new(settings),
             rgb: super::inspector::views::rgb::RgbState::new(settings),
             spectrum: super::inspector::views::spectrum::SpectrumState::default(),
             view,
@@ -744,6 +752,7 @@ impl PaneState {
             axis_names: Vec::new(),
             coordinate_controls: Vec::new(),
             label_metadata: DatasetLabelMetadata::default(),
+            readonly_metadata: None,
             draft_table: None,
             applied_table: None,
             table_column_page: 0,

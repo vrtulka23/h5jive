@@ -222,12 +222,23 @@ impl App {
                 }
             }
         }
+        if self.selected_rgb_composite() {
+            if let Some(display) = self.display_selection() {
+                if let Some(recipe) = h5jive_data::DerivedRecipe::from_path(&display.path) {
+                    details.push(format!("Color: RGB; {}", recipe.label()));
+                    details.push(format!("RGB recipe: {}", recipe.path()));
+                }
+            }
+        }
         if geo_options.is_some_and(|options| options.show_pics) {
             details.push("PICS site source: runtime DIPL catalog".into());
         }
         match self.pane.view {
             ViewMode::Slice2d | ViewMode::Data => {
-                let slice = if self.pane.view == ViewMode::Slice2d {
+                let slice = if self.pane.view == ViewMode::Slice2d && self.selected_rgb_composite()
+                {
+                    None
+                } else if self.pane.view == ViewMode::Slice2d {
                     self.pane.heatmap.applied_slice.as_ref()
                 } else {
                     self.pane.applied_table.as_ref()

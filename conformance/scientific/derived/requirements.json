@@ -127,7 +127,8 @@
         "crates/h5jive/src/app/view_state.rs",
         "crates/h5jive/src/rendering/layout.rs",
         "crates/h5jive/src/app/figure_consumer.rs",
-        "crates/h5jive/src/rendering/geo_layers.rs"
+        "crates/h5jive/src/rendering/geo_layers.rs",
+        "crates/h5jive/src/app/inspector/presentation.rs"
       ],
       "checks": [
         "rgb-bounded",
@@ -148,7 +149,8 @@
         "figure-layout-geometry",
         "figure-applied-state",
         "retained-exclusive-coverage",
-        "retained-native-opacity"
+        "retained-native-opacity",
+        "cube-presentations"
       ]
     },
     {
@@ -168,7 +170,8 @@
         "settings/runtime/rgb.dip",
         "settings/runtime/schemas/viewer.dip",
         "settings/runtime/viewer.dip",
-        "crates/data-source/src/products/enmap/mod.rs"
+        "crates/data-source/src/products/enmap/mod.rs",
+        "crates/h5jive/src/app/inspector/presentation.rs"
       ],
       "checks": [
         "spectral-presets",
@@ -177,7 +180,8 @@
         "malformed-wavelength",
         "complete-product-coordinates",
         "enmap-detector-registration",
-        "spectral-override-migration"
+        "spectral-override-migration",
+        "cube-presentations"
       ]
     },
     {
@@ -215,6 +219,42 @@
       ],
       "checks": [
         "scientific-workflows"
+      ]
+    },
+    {
+      "id": "H5-DER-009",
+      "level": "required",
+      "statement": "Inspector navigation always lists Inspect: Table/Metadata, Plot: line profiles, 2D: Plane/Map and 3D: Space/Globe independently of the active view and source. Unsupported destinations remain visible but disabled, with explanatory tooltips even when Tutorial tips are off. These groups are global navigation; Metadata and Table have no local coordinate-presentation options. RGB presets are offered as a cube color choice in Plane, Map and Globe while source selection, scalar metadata/statistics, Table, profiles and Space volumes retain the original cube. Choices are pane-local and retained per source for the session; defaults are configurable with viewer.rgb.default_color (scalar) and default_preset (True Color, falling back to the first compatible recipe). Already validated cross-cube recipes are offered on each source actually supplying a channel. viewer.rgb.show_derived_entries defaults false, hiding RGB entries and empty synthetic recipe groups without removing native metadata or canonical recipe registration; explicit legacy RGB-only sources retain existing profile/volume restrictions. Color changes cancel obsolete RGB, geographic and spectrum jobs and invalidate their display caches. Spectrum extraction and exported RGB/map/globe recipes use the effective composite path while preserving source identity and all original channel-order, calibration, mask and collocation guarantees. Product and virtual metadata use the existing read-only adapter attributes; native HDF5/NetCDF objects retain the typed metadata editor. Screenshot readiness follows the active scalar/RGB presentation and read-only metadata source. Read-only metadata caches retain explicit source/version identity independently in each pane. The toolbar uses three compact rows in Layout/View/Mapping order: Single/Mirror/Dual, grouped inspection destinations with Plot as the name of the existing line-profile view, then contextual mappings. Stable profiles_1d keys, CLI flags and profile_1d recipes retain compatibility. Mapping choices depend on source compatibility and the active view: Scalar for numeric Plot/Space, Scalar plus compatible composites for Plane/Map/Globe, fixed composites for RGB-only sources, and a disabled No mapping placeholder otherwise. The row height remains fixed across view/source changes and Mirror/Dual panes while button counts and widths adapt. viewer.layout.show_unavailable_mappings (default false) retains the previous option of showing all configured mappings disabled when unavailable. A preset button directly selects and activates its composite. Generic RGB preserves unnamed fallbacks and explicit recipes outside configured labels. Default toolbar height is regression checked. Unavailable toolbar icons, borders and backgrounds are washed into the GUI panel at viewer.layout.view_disabled_opacity (default 0.22), without dimming usable unselected controls or changing data colors/statistics. Scalar and RGB Plane viewports reserve the trailing child spacing separately from their content/footer, preventing spurious outer viewport scrollbars without disabling legitimate content scrolling.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/derived/mod.rs",
+        "crates/h5jive/src/app/inspector/presentation.rs",
+        "crates/h5jive/src/app/inspector/jobs.rs",
+        "crates/h5jive/src/app/inspector/views/data.rs",
+        "crates/h5jive/src/app/inspector/views/geo_figure.rs",
+        "crates/h5jive/src/app/inspector/views/spectrum.rs",
+        "crates/h5jive/src/app/recipe/snapshot.rs",
+        "crates/h5jive/src/app/export.rs",
+        "crates/h5jive/src/app/shell/layout.rs",
+        "crates/h5jive/src/app/shell/ui/tree.rs",
+        "settings/runtime/schemas/rgb.dip",
+        "settings/runtime/rgb.dip",
+        "crates/h5jive/src/app/screenshots.rs",
+        "crates/data-source/src/file.rs",
+        "crates/h5jive/src/app/inspector/views/metadata.rs",
+        "crates/h5jive/src/app/lifecycle.rs",
+        "crates/h5jive/src/app/shell/ui/detail.rs",
+        "crates/h5jive/src/app/inspector/details/attributes.rs",
+        "settings/runtime/schemas/viewer.dip",
+        "crates/h5jive/src/app/shell/ui/icons.rs",
+        "crates/h5jive/src/app/shell/ui/surface.rs",
+        "crates/h5jive/src/app/settings.rs",
+        "settings/runtime/viewer.dip"
+      ],
+      "checks": [
+        "cube-presentations",
+        "rgb-presentation-api",
+        "rgb-capture-readiness"
       ]
     }
   ],
@@ -1134,6 +1174,79 @@
       ],
       "test_files": [
         "crates/h5jive/src/app/inspector/views/geo_figure.rs"
+      ]
+    },
+    {
+      "id": "cube-presentations",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::inspector::presentation::tests::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::inspector::presentation::tests::cube_rgb_preserves_source_metadata_table_profile_and_scalar_volume",
+        "app::inspector::presentation::tests::cube_rgb_map_globe_and_spectrum_keep_native_sources",
+        "app::inspector::presentation::tests::cube_rgb_choices_are_pane_local_and_restore_sources",
+        "app::inspector::presentation::tests::cube_rgb_figure_recipe_roundtrip_retains_preset_and_source_selection",
+        "app::inspector::presentation::tests::inspection_groups_and_legacy_rgb_paths_remain_available",
+        "app::inspector::presentation::tests::cube_rgb_entries_are_hidden_without_removing_recipe_or_native_metadata",
+        "app::inspector::presentation::tests::cube_rgb_controls_route_the_renderer_and_cancel_when_color_changes",
+        "app::inspector::presentation::tests::cube_metadata_is_read_only_and_cached_per_source_and_pane",
+        "app::inspector::presentation::tests::inspection_footer_stays_visible_without_overlapping_details",
+        "app::inspector::presentation::tests::inspection_destinations_remain_visible_and_disabled_until_supported",
+        "app::inspector::presentation::tests::color_row_direct_presets_and_disabled_choices_keep_fixed_geometry",
+        "app::inspector::presentation::tests::plane_canvas_wrappers_do_not_add_vertical_scrollbars",
+        "app::inspector::presentation::tests::layout_view_mapping_order_and_contextual_choices_preserve_footer_height"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/inspector/presentation.rs"
+      ]
+    },
+    {
+      "id": "rgb-presentation-api",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "derived",
+        "rgb_presentations_find_participating_cubes_and_preserve_channel_order",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "rgb_presentations_find_participating_cubes_and_preserve_channel_order"
+      ],
+      "test_files": [
+        "crates/data-source/tests/derived.rs"
+      ]
+    },
+    {
+      "id": "rgb-capture-readiness",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::screenshots::tests::rgb_slice_screenshot_readiness_uses_the_rgb_cache",
+        "--",
+        "--exact",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::screenshots::tests::rgb_slice_screenshot_readiness_uses_the_rgb_cache"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/screenshots.rs"
       ]
     }
   ]

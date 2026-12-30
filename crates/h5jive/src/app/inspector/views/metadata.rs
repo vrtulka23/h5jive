@@ -100,6 +100,34 @@ fn draw_access_icon(ui: &Ui, editable: bool) {
 }
 
 impl App {
+    pub(in crate::app) fn metadata_attributes_only(&self) -> bool {
+        self.session.selection.as_ref().is_some_and(|selection| {
+            !self.session.files[selection.file].supports_metadata_editor(&selection.path)
+        })
+    }
+
+    pub(in crate::app) fn load_readonly_metadata(&mut self, selection: &Selection) {
+        let version = self.dataset_version(selection.file);
+        if self
+            .pane
+            .readonly_metadata
+            .as_ref()
+            .is_some_and(|(source, cached, _)| source == selection && *cached == version)
+        {
+            return;
+        }
+        let attributes = self.session.files[selection.file]
+            .attributes(&selection.path)
+            .map_err(|error| error.to_string());
+        if let Err(error) = &attributes {
+            self.show_notice(
+                NoticeKind::Error,
+                format!("Could not read metadata: {error}"),
+            );
+        }
+        self.pane.readonly_metadata = Some((selection.clone(), version, attributes));
+    }
+
     pub(crate) fn poll_metadata_jobs(&mut self) {
         if let Some((selection, result)) = self
             .metadata
@@ -207,6 +235,21 @@ impl App {
             self.metadata.creating_attribute = false;
             self.metadata.editor_height = 0.0;
             self.metadata.validation = None;
+        }
+        if self.metadata_attributes_only() {
+            section_title(ui, &self.settings.palette, "Read-only metadata");
+            self.load_readonly_metadata(&selection);
+            if let Some((_, _, attributes)) = &self.pane.readonly_metadata {
+                match attributes {
+                    Ok(attributes) => draw_attribute_rows(ui, attributes, &self.settings),
+                    Err(error) => inline_error(
+                        ui,
+                        &self.settings.palette,
+                        format!("Metadata unavailable: {error}"),
+                    ),
+                }
+            }
+            return;
         }
         if self.metadata.snapshot.is_none()
             && !self.metadata.load_job.is_busy()

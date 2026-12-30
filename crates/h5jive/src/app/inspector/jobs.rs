@@ -642,6 +642,7 @@ impl App {
     }
 
     pub(in crate::app) fn refresh_selected_view(&mut self) {
+        self.refresh_color_source();
         let key = self.session.selection.as_ref().and_then(|selection| {
             let entry = find_entry(&self.session.files[selection.file].tree, &selection.path)?;
             if matches!(entry.kind, Kind::Dataset { numeric: true, .. }) {
@@ -673,7 +674,7 @@ impl App {
                 _ => None,
             }
         });
-        let selected_rgb = self.selected_rgb_composite();
+        let selected_rgb = self.source_is_rgb_only();
         if selected_rgb && matches!(self.pane.view, ViewMode::Profiles1d | ViewMode::Spatial3d) {
             self.switch_view(ViewMode::Slice2d);
         }
@@ -742,7 +743,7 @@ impl App {
     }
 
     pub(in crate::app) fn selected_rgb_composite(&self) -> bool {
-        self.session.selection.as_ref().is_some_and(|selection| {
+        self.display_selection().as_ref().is_some_and(|selection| {
             self.session.files[selection.file].derived_semantics(&selection.path)
                 == Some(h5jive_data::DerivedSemantics::Rgb)
         })

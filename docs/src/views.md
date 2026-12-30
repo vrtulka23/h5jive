@@ -7,15 +7,54 @@ rendering rules live in [Methodologies](methodologies.md).
 
 ## Choose a view
 
-| View | Best for |
-| --- | --- |
-| [Data table](exploring-data.md#data-table) | Reading and editing exact source values, sorting axes, and opening statistics or metadata |
-| [Metadata](exploring-data.md#metadata-editing) | Inspecting and editing typed file, group, and dataset attributes |
-| [3D projection](#3d-projection) | Exploring a numeric volume with depth, rotation, opacity, and axis remapping |
-| [2D slice](#2d-slice) | Reading one plane of an array as a color image |
-| [1D profiles](#1d-profiles) | Following trends, peaks, and gaps along one dimension or comparing several lines |
-| [World map](#world-map) | Viewing geolocated observations on a flat map as points, edges, or filled footprints |
-| [Globe](#globe) | Seeing the global context and rotating a swath on a sphere |
+The sidebar follows **Layout -> View -> Mapping**, in three permanent rows.
+
+- **Layout:** Single / Mirror / Dual.
+- **View:** Table, Metadata | Plot | Plane, Map | Space, Globe. Hover an icon
+  for its name and explanation. Unsupported views stay visible and disabled.
+- **Mapping:** choices appropriate to the active dataset and view. Plane, Map,
+  and Globe offer Scalar plus compatible RGB presets; Plot and Space offer
+  Scalar. Metadata, Table, unsupported sources, and empty selections show a
+  disabled **No mapping** placeholder. RGB-only sources offer their fixed
+  composite.
+
+Preset buttons show initials; hover for their full name and matched source band
+indices. Selecting a preset activates it directly. Generic RGB handles unnamed
+three-band fallbacks and explicit composites outside the configured presets.
+The row keeps its height when choices change, including active-pane changes in
+Mirror/Dual. Set `viewer.layout.show_unavailable_mappings = true` to retain all
+configured mappings as disabled buttons when they are unavailable (default false).
+`viewer.rgb.presets` controls the named RGB choices.
+
+`viewer.layout.view_disabled_opacity` controls disabled-control contrast
+(default 0.22); usable unselected icons retain full contrast. Map and Globe
+require supported georeferencing. Plot is the broader navigation name for the
+existing line-profile workflow; scatter plots, phase diagrams, physical mesh
+probes, and new plot methods are not implemented by this rename. The existing
+`profiles_1d` settings and recipe identifiers remain compatible.
+
+| Group | Destination | Best for |
+| --- | --- | --- |
+| Inspect | [Table](exploring-data.md#data-table) | Exact source values and editing where supported |
+| Inspect | [Metadata](exploring-data.md#metadata-editing) | File, group, and dataset attributes; typed editing on native HDF5/NetCDF, read-only on product and virtual objects |
+| Plot | [Plot](#plot) | Trends, peaks, and gaps along an array axis |
+| 2D | [Plane](#2d-slice) | Array planes and RGB images |
+| 2D | [Map](#world-map) | Georeferenced observations on a map |
+| 3D | [Space](#3d-projection) | Array volumes |
+| 3D | [Globe](#globe) | Geographic context on Earth |
+
+For cubes with discovered RGB presets, the compatible color buttons are enabled
+in Plane, Map, and Globe. Scalar remains the initial choice
+(`viewer.rgb.default_color`); `viewer.rgb.default_preset` prefers True Color and falls back to the first compatible preset. Color and preset
+choices are retained per source in each pane for the session. Metadata, Table,
+Plot, and Space still inspect the source cube. RGB-only legacy sources offer
+their matching preset (or generic RGB), and cannot produce scalar profiles or
+volumes.
+
+RGB recipe entries are hidden in the tree by default; enable
+`viewer.rgb.show_derived_entries` to show the legacy entries. Saved recipe paths
+and explicit derived registration remain supported. Mesh interpretation and
+physical mesh probes are not implemented by this navigation change.
 
 ## Shared figure controls
 
@@ -268,7 +307,7 @@ horizontal label is clamped inside the plot and aligned with the table end.
 Zooming out stops at the full slice extent; zoom in further to inspect
 individual cells. Fill values start hidden; use the value buttons to show them.
 
-Virtual RGB entries from spectral cubes open here as display-only composites.
+Choose Color -> RGB on a supported source cube to display a composite here. Legacy virtual RGB entries remain usable.
 
 The view loads bounded physical channel regions and applies the configured
 RGB stretch followed by display transfer (sRGB by default). The RGB stretch and automatic preset list are shared through
@@ -286,7 +325,7 @@ column labels rather than the leading `RGB channel` dimension. A right-hand
 column provides the scalar 2D zoom controls: `Zoom reset` plus `<`/`>` zoom-out
 and zoom-in buttons around the current magnification. Wheel and button
 zoom-out clamp at the complete source extent, matching scalar 2D slices.
-RGB composites are available in the 2D slice, World map, and Globe; their 1D
+RGB-only legacy composites are available in the 2D slice, World map, and Globe; their 1D
 profile and 3D projection entries are disabled, and selecting one while either
 view is active switches to the 2D slice. See
 [Virtual derived datasets](methodologies.md#virtual-derived-datasets).
@@ -318,7 +357,9 @@ geolocation. See
 [Native spectrum bubble](methodologies.md#native-spectrum-bubble) for sampling,
 limits, and supported cube layouts.
 
-## 1D profiles
+## Plot
+
+<a id="1d-profiles"></a>
 
 Plot a single line from the selected dataset against an index axis while every
 other dimension is pinned. Choose a comparison axis and indexes to plot multiple
@@ -363,7 +404,7 @@ time or wavelength); the slider label follows the dimension metadata and `0`
 loads every slice. In 4D data the fourth-axis channel is also pinned. Icon
 buttons to the left of **Update** switch pixel styles immediately.
 
-Virtual RGB derived datasets from spectral cubes can be mapped when the source
+RGB color presentations of spectral cubes can be mapped when the source
 has usable coordinates. RGB channels must share the same point layout and
 special-value mask; the composite uses the configured RGB display stretch.
 
@@ -397,7 +438,7 @@ initial settings when bounds are available. Fill values start hidden; use the
 value buttons to show them. **Data opacity** controls the transparency of the
 observations.
 
-Virtual RGB derived datasets follow the same globe behavior; RGB channels must
+RGB color presentations follow the same globe behavior; RGB channels must
 be collocated and use the configured RGB display stretch.
 
 Latitude and longitude labels follow the visible graticule; when zoomed in

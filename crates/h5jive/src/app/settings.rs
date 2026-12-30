@@ -205,6 +205,15 @@ impl QuantileRanges {
 }
 
 impl ViewMode {
+    pub(super) const NAVIGATION: [(&'static str, &'static [(Self, &'static str)]); 4] = [
+        (
+            "Inspect",
+            &[(Self::Data, "Table"), (Self::Metadata, "Metadata")],
+        ),
+        ("1D", &[(Self::Profiles1d, "Plot")]),
+        ("2D", &[(Self::Slice2d, "Plane"), (Self::WorldMap, "Map")]),
+        ("3D", &[(Self::Spatial3d, "Space"), (Self::Globe, "Globe")]),
+    ];
     pub(super) const ALL: [Self; 7] = [
         Self::Spatial3d,
         Self::Slice2d,
@@ -229,10 +238,10 @@ impl ViewMode {
         match self {
             Self::Spatial3d => "3D projection",
             Self::Slice2d => "2D slice",
-            Self::Profiles1d => "1D profiles",
+            Self::Profiles1d => "Plot",
             Self::WorldMap => "World map",
             Self::Globe => "Globe",
-            Self::Data => "Data",
+            Self::Data => "Table",
             Self::Metadata => "Metadata",
         }
     }
@@ -259,10 +268,10 @@ impl ViewMode {
         match self {
             Self::Spatial3d => "Interactive voxel preview",
             Self::Slice2d => "Heat map view",
-            Self::Profiles1d => "Line profile view",
+            Self::Profiles1d => "Plot source values along a dataset dimension",
             Self::WorldMap => "Flat world map view",
             Self::Globe => "Rotatable geospatial globe",
-            Self::Data => "Dataset values and metadata",
+            Self::Data => "Dataset values and identifiers",
             Self::Metadata => "Inspect and edit attributes",
         }
     }
@@ -1346,6 +1355,9 @@ impl ViewerValues<'_> {
 #[derive(Clone, Debug)]
 pub(super) struct RgbSettings {
     pub(super) enabled: bool,
+    pub(super) default_rgb: bool,
+    pub(super) default_preset: String,
+    pub(super) show_derived_entries: bool,
     pub(super) presets: Vec<h5jive_data::RgbPreset>,
     pub(super) tolerance: f64,
     pub(super) display: RgbDisplayPreference,
@@ -1431,6 +1443,9 @@ fn read_rgb_settings(
         .map_err(|_| "Invalid RGB display settings")?;
     Ok(RgbSettings {
         enabled: values.boolean("rgb.enabled")?,
+        default_rgb: values.string("rgb.default_color")? == "rgb",
+        default_preset: values.string("rgb.default_preset")?,
+        show_derived_entries: values.boolean("rgb.show_derived_entries")?,
         presets: rgb_presets,
         tolerance: values.decimal("rgb.wavelength_tolerance")?,
         display,
@@ -1530,6 +1545,8 @@ pub(super) struct Settings {
     pub(super) dual_min_pane_fraction: f32,
     pub(super) view_button_height: f32,
     pub(super) view_button_gap: f32,
+    pub(super) view_disabled_opacity: f32,
+    pub(super) show_unavailable_mappings: bool,
     pub(super) update_button_width: f32,
     pub(super) update_button_height: f32,
     pub(super) tree_max_depth: usize,
@@ -2002,6 +2019,8 @@ impl Settings {
             dual_min_pane_fraction: values.fraction("layout.dual_min_pane_fraction")?,
             view_button_height: values.pixels("layout.view_button_height")?,
             view_button_gap: values.pixels("layout.view_button_gap")?,
+            view_disabled_opacity: values.fraction("layout.view_disabled_opacity")?,
+            show_unavailable_mappings: values.boolean("layout.show_unavailable_mappings")?,
             update_button_width: values.pixels("layout.refresh_button_width")?,
             update_button_height: values.pixels("layout.refresh_button_height")?,
             tree_max_depth: bounded_count(

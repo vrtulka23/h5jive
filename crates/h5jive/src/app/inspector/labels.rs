@@ -907,6 +907,7 @@ mod tests {
                         settings.show_long_name,
                         &settings.dataset_rules,
                         true,
+                        settings.rgb.show_derived_entries,
                         false,
                         &settings.palette,
                     );

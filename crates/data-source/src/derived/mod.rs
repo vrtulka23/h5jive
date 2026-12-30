@@ -116,6 +116,20 @@ impl DerivedRecipe {
         &self.arguments
     }
 
+    /// Native sources of an RGB presentation, in channel order. This inspects
+    /// recipe identity only; it performs no file reads or grid validation.
+    pub fn rgb_channels(&self) -> Option<[(String, usize); 3]> {
+        match self.operation_id() {
+            "rgb" | "rgb_named" => {
+                let offset = usize::from(self.operation_id() == "rgb_named");
+                let bands = decimal_arguments::<3>(&self.arguments[offset..]).ok()?;
+                Some(bands.map(|band| (self.source.clone(), band)))
+            }
+            "rgb_product" => rgb::decode_product_channels(&self.arguments[1..]).ok(),
+            _ => None,
+        }
+    }
+
     pub fn path(&self) -> String {
         let mut path = format!("{}{MARKER}{}", self.source, self.operation);
         for argument in &self.arguments {
@@ -735,6 +749,21 @@ fn validate_region_bounds(shape: &[usize], start: &[usize], count: &[usize]) -> 
 impl File {
     pub fn derived_views(&self) -> Vec<DerivedRecipe> {
         self.derived.clone()
+    }
+
+    /// Already discovered RGB presentations involving this native source.
+    /// Spatial compatibility was established during registration; choosing a
+    /// presentation does not repeat discovery or read source samples.
+    pub fn rgb_presentations(&self, source: &str) -> Vec<DerivedRecipe> {
+        self.derived
+            .iter()
+            .filter(|recipe| {
+                recipe
+                    .rgb_channels()
+                    .is_some_and(|channels| channels.iter().any(|(path, _)| path == source))
+            })
+            .cloned()
+            .collect()
     }
 
     pub fn derived_plan(&self, recipe: &DerivedRecipe) -> Result<DerivedPlan> {

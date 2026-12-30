@@ -839,7 +839,7 @@ fn figure_recipe_profile_gui_snapshot_roundtrips_to_equivalent_plan() {
     assert_eq!(recipe.profile_1d.fixed_resolution, 75);
     assert!(recipe.profile_1d.logarithmic);
     assert_eq!(recipe.profile_1d.viewport.y, [0.2, 0.8]);
-    assert_eq!(recipe.composition.title, "1D profiles | H5Jive");
+    assert_eq!(recipe.composition.title, "Plot | H5Jive");
     assert_plan_roundtrip(&recipe, &recipe_dir);
 }
 
