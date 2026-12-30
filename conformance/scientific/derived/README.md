@@ -139,6 +139,14 @@ strings, array values, and unrelated paths intact.
 - Automatic named RGB entries from product-level `viewer.rgb` DIPL
   settings, with five bundled RGB presets, user-extensible `rgb_presets`
   entries, and the three-band ENVI/GeoTIFF RGB fallback.
+  Source-cube toolbar choices and initial presentation selection use these
+  configured presets and the automatic fallback. Unconfigured explicitly
+  registered recipes do not become extra toolbar choices. Canonical saved
+  recipes and directly selected legacy RGB-only sources retain compatibility.
+  `cube_mapping_ignores_unconfigured_rgb_recipes_and_keeps_dip_presets` covers
+  this deliberate removal of the unused arbitrary-recipe toolbar path;
+  `color_row_direct_presets_and_disabled_choices_keep_fixed_geometry` also
+  checks automatic fallback selection and fixed legacy-source display.
 
 ## Partial or deliberately limited
 

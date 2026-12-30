@@ -751,12 +751,29 @@ impl File {
         self.derived.clone()
     }
 
-    /// Already discovered RGB presentations involving this native source.
+    /// Already discovered, configured RGB presentations involving this source,
+    /// including the automatic three-band image fallback when applicable.
     /// Spatial compatibility was established during registration; choosing a
-    /// presentation does not repeat discovery or read source samples.
-    pub fn rgb_presentations(&self, source: &str) -> Vec<DerivedRecipe> {
+    /// presentation does not repeat discovery or read source samples. Explicit
+    /// recipes outside the configured presets remain usable by canonical path.
+    pub fn rgb_presentations(&self, source: &str, presets: &[RgbPreset]) -> Vec<DerivedRecipe> {
+        let fallback = matches!(self.format, FileFormat::Envi | FileFormat::GeoTiff)
+            .then(|| self.dataset_info(source).ok())
+            .flatten()
+            .filter(|info| info.numeric && info.shape.len() == 3 && info.shape[0] == 3)
+            .map(|_| DerivedRecipe::rgb(source, [0, 1, 2]));
         self.derived
             .iter()
+            .filter(|recipe| {
+                fallback.as_ref() == Some(recipe)
+                    || matches!(recipe.operation_id(), "rgb_named" | "rgb_product")
+                        && presets.iter().any(|preset| {
+                            recipe
+                                .arguments()
+                                .first()
+                                .is_some_and(|label| label == preset.label())
+                        })
+            })
             .filter(|recipe| {
                 recipe
                     .rgb_channels()

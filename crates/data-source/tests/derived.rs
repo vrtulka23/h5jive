@@ -1413,12 +1413,13 @@ fn rgb_presentations_find_participating_cubes_and_preserve_channel_order() {
     .unwrap();
     let channels = [("/swir/data", 1), ("/vnir/data", 3), ("/vnir/data", 2)];
     let recipe = DerivedRecipe::rgb_product("Moisture False Color", channels).unwrap();
+    let presets = default_rgb_presets();
     assert_eq!(
         recipe.rgb_channels().unwrap(),
         channels.map(|(source, band)| (source.to_owned(), band))
     );
     for source in ["/vnir/data", "/swir/data"] {
-        assert!(file.rgb_presentations(source).contains(&recipe));
+        assert!(file.rgb_presentations(source, &presets).contains(&recipe));
         assert!(file.supports_metadata_editor(source));
         assert_eq!(file.dataset_info(source).unwrap().shape, [4, 2, 3]);
     }
@@ -1427,9 +1428,14 @@ fn rgb_presentations_find_participating_cubes_and_preserve_channel_order() {
         [("/vnir/data", 2), ("/vnir/data", 1), ("/vnir/data", 0)],
     )
     .unwrap();
-    assert!(file.rgb_presentations("/vnir/data").contains(&visible_only));
-    assert!(!file.rgb_presentations("/swir/data").contains(&visible_only));
-    assert!(file.rgb_presentations("/absent").is_empty());
+    assert!(file
+        .rgb_presentations("/vnir/data", &presets)
+        .contains(&visible_only));
+    assert!(!file
+        .rgb_presentations("/swir/data", &presets)
+        .contains(&visible_only));
+    assert!(file.rgb_presentations("/absent", &presets).is_empty());
+    assert!(file.rgb_presentations("/vnir/data", &[]).is_empty());
     assert!(!file.supports_metadata_editor("/absent"));
     assert!(!file.supports_metadata_editor(&recipe.path()));
     for recipe in [

@@ -19,8 +19,12 @@ The sidebar follows **Layout -> View -> Mapping**, in three permanent rows.
   composite.
 
 Preset buttons show initials; hover for their full name and matched source band
-indices. Selecting a preset activates it directly. Generic RGB handles unnamed
-three-band fallbacks and explicit composites outside the configured presets.
+indices. Selecting a preset activates it directly. Generic RGB handles the
+automatic bands 0, 1, and 2 fallback for three-band ENVI/GeoTIFF images.
+Source-cube choices come from `viewer.rgb.presets` and that automatic fallback;
+registering an extra arbitrary RGB recipe does not add a toolbar choice. Add
+named combinations through the DIP presets. Explicit legacy RGB-only sources
+retain their fixed composite indicator and saved recipe compatibility.
 The row keeps its height when choices change, including active-pane changes in
 Mirror/Dual. Set `viewer.layout.show_unavailable_mappings = true` to retain all
 configured mappings as disabled buttons when they are unavailable (default false).

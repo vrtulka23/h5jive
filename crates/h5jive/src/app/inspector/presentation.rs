@@ -48,7 +48,8 @@ impl App {
             recipe: None,
         };
         if let Some((selection, _)) = &source {
-            state.choices = self.session.files[selection.file].rgb_presentations(&selection.path);
+            state.choices = self.session.files[selection.file]
+                .rgb_presentations(&selection.path, &self.settings.rgb.presets);
             if let Some(saved) = state.saved.get(selection) {
                 state.color = saved.clone();
             }
@@ -196,12 +197,12 @@ impl App {
                 recipe,
             ));
         }
-        // Unnamed three-band fallbacks and explicitly registered RGB recipes
-        // still have a destination even when no configured preset names them.
+        // Ordinary sources offer only configured presets and the automatic
+        // three-band image fallback. Explicit legacy sources keep their fixed
+        // RGB indicator without becoming additional choices on the source cube.
         let generic = fixed_recipe
-            .iter()
-            .chain(self.pane.presentation.choices.iter())
-            .find(|recipe| {
+            .as_ref()
+            .filter(|recipe| {
                 !self.settings.rgb.presets.iter().any(|preset| {
                     matches!(recipe.operation_id(), "rgb_named" | "rgb_product")
                         && recipe
@@ -210,7 +211,15 @@ impl App {
                             .is_some_and(|label| label == preset.label())
                 })
             })
-            .cloned();
+            .cloned()
+            .or_else(|| {
+                self.pane
+                    .presentation
+                    .choices
+                    .iter()
+                    .find(|recipe| recipe.operation_id() == "rgb")
+                    .cloned()
+            });
         options.push(("color_rgb".to_owned(), "RGB".to_owned(), generic));
         let scalar_enabled = scalar_view && numeric && !rgb_only;
         if !self.settings.show_unavailable_mappings {
@@ -349,20 +358,28 @@ mod tests {
     use h5jive_data::{DerivedRecipe, TempWorkspace};
 
     fn cube_app(overrides: &str) -> (TempWorkspace, App) {
+        raster_app(
+            overrides,
+            5,
+            "wavelength = {479, 569, 658, 700, 847}\nwavelength units = nm\n",
+        )
+    }
+
+    fn raster_app(overrides: &str, bands: usize, wavelengths: &str) -> (TempWorkspace, App) {
         let workspace = TempWorkspace::new("cube-presentation-test").unwrap();
         let path = workspace.path().join("scene.bsq");
         std::fs::write(
             workspace.path().join("scene.hdr"),
-            concat!(
-            "ENVI\nsamples = 2\nlines = 2\nbands = 5\ndata type = 4\ninterleave = bsq\n",
-            "wavelength = {479, 569, 658, 700, 847}\nwavelength units = nm\n",
-            "map info = {Geographic Lat/Lon, 1, 1, 10, 50, 0.01, 0.01, WGS-84, units=Degrees}\n"
-        ),
+            format!(
+                "ENVI\nsamples = 2\nlines = 2\nbands = {bands}\ndata type = 4\ninterleave = bsq\n\
+                 {wavelengths}\
+                 map info = {{Geographic Lat/Lon, 1, 1, 10, 50, 0.01, 0.01, WGS-84, units=Degrees}}\n"
+            ),
         )
         .unwrap();
         std::fs::write(
             &path,
-            (0..20)
+            (0..bands * 4)
                 .flat_map(|value| (value as f32).to_le_bytes())
                 .collect::<Vec<_>>(),
         )
@@ -395,6 +412,46 @@ mod tests {
         };
         app.refresh_selected_view();
         (workspace, app)
+    }
+
+    #[test]
+    fn cube_mapping_ignores_unconfigured_rgb_recipes_and_keeps_dip_presets() {
+        let (_workspace, mut app) = cube_app(
+            "viewer.rgb.default_color = \"rgb\"\n\
+             viewer.rgb.default_preset = \"Custom B\"\n\
+             viewer.rgb.presets[true_color].label = \"Configured Color\"\n",
+        );
+        let source = app.session.selection.clone().unwrap();
+        let recipes = [
+            DerivedRecipe::rgb_named(&source.path, "Custom A", [0, 1, 2]).unwrap(),
+            DerivedRecipe::rgb_named(&source.path, "Custom B", [4, 3, 2]).unwrap(),
+            DerivedRecipe::rgb(&source.path, [4, 2, 1]),
+        ];
+        for recipe in &recipes {
+            app.session.files[0]
+                .add_derived_view(recipe.clone())
+                .unwrap();
+        }
+        app.session.selection = None;
+        app.refresh_selected_view();
+        app.session.selection = Some(source.clone());
+        app.refresh_selected_view();
+        assert!(app.pane.presentation.choices.iter().any(|recipe| {
+            recipe
+                .arguments()
+                .first()
+                .is_some_and(|label| label == "Configured Color")
+        }));
+        for recipe in recipes {
+            assert!(!app.pane.presentation.choices.contains(&recipe));
+            assert!(app.session.files[0]
+                .derived_recipe(&recipe.path())
+                .is_some());
+        }
+        let display = app.display_selection().unwrap();
+        let selected = DerivedRecipe::from_path(&display.path).unwrap();
+        assert!(app.pane.presentation.choices.contains(&selected));
+        assert_eq!(app.session.selection, Some(source));
     }
 
     #[test]
@@ -591,7 +648,7 @@ mod tests {
             file,
             false
         ));
-        for recipe in file.rgb_presentations(&source.path) {
+        for recipe in file.rgb_presentations(&source.path, &app.settings.rgb.presets) {
             let entry = find_entry(&file.tree, &recipe.path()).unwrap();
             assert!(!tree_entry_visible(entry, file, false));
             assert!(tree_entry_visible(entry, file, true));
@@ -868,8 +925,13 @@ mod tests {
         app.session.selection = source.clone();
         app.refresh_selected_view();
         assert_eq!(draw(&mut context, &mut app), baseline);
+        let selected = app.display_selection();
         click(&mut context, &mut app, baseline[baseline.len() - 2]);
-        assert_eq!(app.display_selection().unwrap().path, generic_path);
+        assert_eq!(
+            app.display_selection(),
+            selected,
+            "unconfigured explicit recipes must not become generic RGB choices"
+        );
         assert_eq!(app.session.selection, source);
         app.session.selection.as_mut().unwrap().path = generic_path.clone();
         app.refresh_selected_view();
@@ -881,6 +943,23 @@ mod tests {
             generic_path,
             "a fixed RGB-only source must keep Scalar and unrelated presets disabled"
         );
+
+        let (_workspace, mut fallback) =
+            raster_app("viewer.layout.show_unavailable_mappings = true\n", 3, "");
+        draw(&mut context, &mut fallback);
+        let fallback_buttons = draw(&mut context, &mut fallback);
+        let source = fallback.session.selection.clone().unwrap();
+        click(
+            &mut context,
+            &mut fallback,
+            fallback_buttons[fallback_buttons.len() - 2],
+        );
+        assert_eq!(
+            fallback.display_selection().unwrap().path,
+            DerivedRecipe::rgb(&source.path, [0, 1, 2]).path(),
+            "automatic three-band image RGB must remain selectable"
+        );
+        assert_eq!(fallback.session.selection, Some(source));
     }
 
     #[test]

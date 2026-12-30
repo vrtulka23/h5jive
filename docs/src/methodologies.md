@@ -1293,6 +1293,14 @@ For a cube with compatible discovered RGB recipes, Plane, Map, and Globe expose
 direct Scalar and named RGB preset buttons. The default is Scalar
 (`viewer.rgb.default_color = "scalar"`); `viewer.rgb.default_preset = "True Color"`
 selects that label when available, otherwise the first compatible preset.
+Source-cube choices are limited to enabled `viewer.rgb.presets` and the automatic
+bands 0, 1, and 2 fallback for exactly three-band ENVI/GeoTIFF images without a
+matching preset. Unconfigured, explicitly registered RGB combinations are not
+offered or used as default source-cube presentations. Named combinations remain
+configurable through DIP presets. Canonical saved recipes still resolve their
+explicit combinations; a directly selected legacy RGB-only source keeps its
+fixed composite indicator. This removes the unused arbitrary-recipe toolbar
+selection path without changing channel reads, masks, calibration, or statistics.
 These choices are retained per source and pane for the session. The underlying
 selected dataset remains the original cube. Metadata, Table, 1D, Space, and
 source statistics continue to use that cube, independent of graphical color.
