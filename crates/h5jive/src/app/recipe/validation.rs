@@ -116,13 +116,14 @@ pub(super) fn validate_inputs(
         FigureRecipeKind::Scalar2d
         | FigureRecipeKind::Rgb
         | FigureRecipeKind::Profile1d
+        | FigureRecipeKind::Plot1d
         | FigureRecipeKind::Spatial3d
         | FigureRecipeKind::WorldMap
         | FigureRecipeKind::Globe => &["main"],
         FigureRecipeKind::ValueComparison => &["left", "right"],
     };
     for id in inputs.keys() {
-        if !required.contains(&id.as_str()) {
+        if !required.contains(&id.as_str()) && !(kind == FigureRecipeKind::Plot1d && id == "x") {
             return Err(format!(
                 "figure.inputs contains unsupported input id {id:?} for kind {}",
                 kind.key()
@@ -130,9 +131,14 @@ pub(super) fn validate_inputs(
         }
     }
     for id in required {
-        let input = inputs
-            .get(*id)
-            .ok_or_else(|| format!("figure.inputs requires {id:?} for kind {}", kind.key()))?;
+        if !inputs.contains_key(*id) {
+            return Err(format!(
+                "figure.inputs requires {id:?} for kind {}",
+                kind.key()
+            ));
+        }
+    }
+    for (id, input) in inputs {
         if input.path.trim().is_empty() {
             return Err(format!("figure.inputs[{id}].path must not be empty"));
         }
@@ -428,6 +434,24 @@ impl FigureRecipe {
             FigureRecipeKind::Rgb => validate_rgb_spec(&self.rgb),
             FigureRecipeKind::ValueComparison => {
                 validate_heatmap_spec(&self.value_comparison.heatmap, "value_comparison")
+            }
+            FigureRecipeKind::Plot1d => {
+                self.plot_1d.validate()?;
+                if self.plot_1d.x_mode == PlotXMode::Dataset
+                    && self.plot_1d.mapping != PlotMapping::Histogram
+                {
+                    let x = self
+                        .inputs
+                        .get("x")
+                        .ok_or("plot_1d dataset X mode requires inputs[x]")?;
+                    if x.path.trim().is_empty()
+                        || !x.dataset.starts_with('/')
+                        || x.dataset.len() < 2
+                    {
+                        return Err("Invalid plot X input".into());
+                    }
+                }
+                Ok(())
             }
             FigureRecipeKind::Profile1d => validate_profile_spec(&self.profile_1d),
             FigureRecipeKind::Spatial3d => validate_spatial_spec(&self.spatial_3d),

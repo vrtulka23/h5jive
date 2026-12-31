@@ -194,6 +194,7 @@ pub(crate) enum FigureConsumerRequest {
     Rgb(RgbFigureRequest),
     ValueComparison(ValueComparisonFigureRequest),
     Profile1d(Profile1dFigureRequest),
+    Plot1d(PlotRequest),
     Spatial3d(Spatial3dFigureRequest),
     WorldMap(GeoFigureRequest),
     Globe(GeoFigureRequest),
@@ -351,6 +352,7 @@ pub(crate) enum PreparedFigure {
     Rgb(PreparedRgbFigure),
     ValueComparison(PreparedValueComparisonFigure),
     Profile1d(PreparedProfile1dFigure),
+    Plot1d(PlotRequest, PlotData),
     Spatial3d(PreparedSpatial3dFigure),
     WorldMap(PreparedGeoFigure),
     Globe(PreparedGeoFigure),
@@ -778,6 +780,24 @@ pub(crate) fn prepare_figure(
             Ok(PreparedFigure::Profile1d(prepare_profile1d(
                 file, request, cancelled,
             )?))
+        }
+        FigureConsumerRequest::Plot1d(request) => {
+            let data = prepare_plot(files, request, cancelled, &mut |_, _| {})?;
+            if data.valid == 0 {
+                return Err(
+                    "There are no finite plotted values on the selected scales and range".into(),
+                );
+            }
+            if crate::rendering::plots::plot_bounds(&data, &request.spec)
+                .or(request.spec.limits)
+                .is_none()
+            {
+                return Err(
+                    "The plot axis range is not representable; select narrower fixed axis limits"
+                        .into(),
+                );
+            }
+            Ok(PreparedFigure::Plot1d(request.clone(), data))
         }
         FigureConsumerRequest::Spatial3d(request) => {
             let file = files
@@ -2197,6 +2217,7 @@ pub(crate) fn render_figure_with_deadline(
         PreparedFigure::Scalar2d(_)
         | PreparedFigure::ValueComparison(_)
         | PreparedFigure::Profile1d(_)
+        | PreparedFigure::Plot1d(_, _)
         | PreparedFigure::Spatial3d(_)
         | PreparedFigure::WorldMap(_)
         | PreparedFigure::Globe(_) => None,
@@ -2219,6 +2240,17 @@ pub(crate) fn render_figure_with_deadline(
                     draw_value_comparison(ui, plot_ui, plot_context, settings, figure)?
                 }
                 PreparedFigure::Profile1d(figure) => draw_profile1d(ui, settings, figure)?,
+                PreparedFigure::Plot1d(request, data) => {
+                    let (plot, legend) = draw_xy_plot_recipe_figure(
+                        ui,
+                        plot_ui,
+                        plot_context,
+                        settings,
+                        data,
+                        &request.spec,
+                    );
+                    FigureGeometry { plot, legend }
+                }
                 PreparedFigure::Spatial3d(figure) => draw_spatial3d(
                     ui,
                     settings,

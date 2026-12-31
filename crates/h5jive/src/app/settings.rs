@@ -604,6 +604,13 @@ const BUNDLED_EXAMPLES: &[BundledExample] = &[
             "1D, 2D, and 3D fields over nine decades; CF lat/lon opens world map and globe.",
     },
     BundledExample {
+        group: "Arrays and views",
+        label: "Plot mappings (HDF5)",
+        path: "plots/plot_demo.hdf5",
+        description:
+            "Choose Plot to try line, histogram, and scatter with temperature, time, and pressure.",
+    },
+    BundledExample {
         group: "Metadata",
         label: "HDF5 metadata",
         path: "metadata/hdf5_metadata.hdf5",
@@ -1359,6 +1366,7 @@ pub(super) struct RgbSettings {
     pub(super) default_preset: String,
     pub(super) show_derived_entries: bool,
     pub(super) presets: Vec<h5jive_data::RgbPreset>,
+    pub(super) preset_labels: HashMap<String, String>,
     pub(super) tolerance: f64,
     pub(super) display: RgbDisplayPreference,
     pub(super) stretch_sample_values: usize,
@@ -1397,6 +1405,7 @@ fn read_rgb_settings(
     values: &ViewerValues<'_>,
 ) -> Result<RgbSettings, Box<dyn std::error::Error>> {
     let mut rgb_presets = Vec::new();
+    let mut preset_labels = HashMap::new();
     let mut labels: Vec<String> = Vec::new();
     for (id, _) in dip.node("viewer.rgb.presets")?.entries()? {
         let prefix = format!("viewer.rgb.presets[{id}]");
@@ -1405,7 +1414,7 @@ fn read_rgb_settings(
         }
         let configured_label = dip.node(&format!("{prefix}.label"))?.as_string()?;
         let label = if configured_label.trim().is_empty() {
-            id
+            id.clone()
         } else {
             configured_label
         };
@@ -1423,6 +1432,7 @@ fn read_rgb_settings(
             return Err(format!("Duplicate RGB preset label: {}", preset.label()).into());
         }
         labels.push(preset.label().to_owned());
+        preset_labels.insert(id, preset.label().to_owned());
         rgb_presets.push(preset);
     }
     let stretch = RgbStretchPreference::from_key(&values.string("rgb.stretch")?)
@@ -1447,6 +1457,7 @@ fn read_rgb_settings(
         default_preset: values.string("rgb.default_preset")?,
         show_derived_entries: values.boolean("rgb.show_derived_entries")?,
         presets: rgb_presets,
+        preset_labels,
         tolerance: values.decimal("rgb.wavelength_tolerance")?,
         display,
         stretch_sample_values: bounded_count(
@@ -1481,6 +1492,9 @@ fn read_spectrum_settings(
 }
 
 pub(super) struct Settings {
+    pub(super) plot_defaults: PlotSpec,
+    pub(super) plot_controls_height: f32,
+    pub(super) plot_controls_column_width: f32,
     pub(super) products: h5jive_data::ProductOptions,
     pub(super) rgb: RgbSettings,
     pub(super) spectrum: SpectrumSettings,
@@ -2103,6 +2117,28 @@ impl Settings {
             profile_invert_value_axis: values.boolean("views.profiles_1d.invert_value_axis")?,
             profile_max_zoom: f64::from(values.fraction("views.profiles_1d.max_zoom")?),
             profile_zoom_factor: f64::from(values.fraction("views.profiles_1d.zoom_factor")?),
+            plot_defaults: PlotSpec {
+                mapping: PlotMapping::from_key(&values.string("views.profiles_1d.plot.mapping")?)
+                    .unwrap(),
+                point_budget: values.count("views.profiles_1d.plot.point_budget")?,
+                bins: values.count("views.profiles_1d.plot.bins")?,
+                normalization: PlotNormalization::from_key(
+                    &values.string("views.profiles_1d.plot.normalization")?,
+                )
+                .unwrap(),
+                x_mode: PlotXMode::from_key(&values.string("views.profiles_1d.plot.x_mode")?)
+                    .unwrap(),
+                logarithmic_x: values.boolean("views.profiles_1d.plot.logarithmic_x")?,
+                logarithmic_y: values.boolean("views.profiles_1d.plot.logarithmic_y")?,
+                horizontal: values.boolean("views.profiles_1d.plot.horizontal")?,
+                bar_width: values.decimal("views.profiles_1d.plot.bar_width")?,
+                marker_radius: values.fraction("views.profiles_1d.plot.marker_radius")?,
+                line_width: values.fraction("views.profiles_1d.plot.line_width")?,
+                ..PlotSpec::default()
+            },
+            plot_controls_height: values.fraction("views.profiles_1d.plot.controls_height")?,
+            plot_controls_column_width: values
+                .fraction("views.profiles_1d.plot.column_min_width")?,
             profile_max_bins: values.count("views.profiles_1d.max_bins")?,
             profile_box_zoom_min: values.fraction("views.profiles_1d.box_zoom_min")?,
             profile_hover_tooltip: values.boolean("views.profiles_1d.hover_tooltip")?,

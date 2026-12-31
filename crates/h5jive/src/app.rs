@@ -16,6 +16,7 @@ mod resolution;
 mod screenshots;
 mod settings;
 mod shell;
+mod startup;
 mod state;
 mod update;
 mod value_visibility;
@@ -36,6 +37,7 @@ use plugins::PluginLoadingTask;
 use resolution::*;
 use settings::*;
 use shell::*;
+use startup::*;
 use state::*;
 use value_visibility::*;
 use view_state::*;
@@ -243,8 +245,12 @@ impl Application for App {
         self.expire_notices(Instant::now());
         self.poll_update_jobs();
         self.poll_spectrum_jobs();
+        self.poll_xy_plot();
         if self.workspace.dual_view.is_some() {
-            let _ = self.with_inactive_view_state(|app| app.poll_spectrum_jobs());
+            let _ = self.with_inactive_view_state(|app| {
+                app.poll_spectrum_jobs();
+                app.poll_xy_plot();
+            });
         }
         self.poll_rgb_raster(frame.gpu());
         if self.workspace.dual_view.is_some() {
@@ -328,6 +334,7 @@ impl Application for App {
             || self.pane.table_reads.is_busy()
             || self.pane.heatmap.view_overview_job.is_busy()
             || self.pane.profile.job.is_busy()
+            || self.pane.plot.job.is_busy()
             || self.pane.volume.raster_job.is_some()
             || self.pane.geo.map_job.is_busy()
             || self.pane.geo.satellite_animation.job.is_busy()
@@ -476,7 +483,17 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        println!("H5Jive [--inspect] [--view-VIEW] [FILE_A[:/DATASET]] [FILE_B[:/DATASET]]\nH5Jive update [--version TAG]\nH5Jive plot RECIPE [--output PATH] [--timeout DURATION]\nH5Jive --settings-help DIPL_PATH\nH5Jive --screenshots SCENES.dip [--scene NAME]\nH5Jive -v|--version\nVIEW: data, 1d-profiles, 2d-slice, 3d, world-map, globe (requires :/DATASET)\nReads HDF5, NetCDF, ENVI, and GeoTIFF files. DIPL: settings/runtime/DIPfile; local overrides and resources are registered in settings/user/");
+        println!(concat!(
+            "H5Jive [--inspect] [--view-VIEW] [--mapping MAPPING] [FILE_A[:/DATASET]] [FILE_B[:/DATASET]]\n",
+            "H5Jive update [--version TAG]\nH5Jive plot RECIPE [--output PATH] [--timeout DURATION]\n",
+            "H5Jive --settings-help DIPL_PATH\nH5Jive --screenshots SCENES.dip [--scene NAME]\nH5Jive -v|--version\n",
+            "VIEW: table, metadata, plot, plane, map, space, globe (requires :/DATASET)\n",
+            "Plot shortcuts: --view-line, --view-histogram, --view-scatter, --view-profiles\n",
+            "MAPPING: line, histogram, scatter, profiles, scalar, rgb, preset:KEY\n",
+            "KEY is an enabled viewer.rgb.presets key or label. RGB mappings need Plane, Map, or Globe.\n",
+            "Explicit --mapping overrides view shortcuts and runtime defaults for this session.\n",
+            "Reads HDF5, NetCDF, ENVI, and GeoTIFF files. DIPL: settings/runtime/DIPfile; local overrides and resources are registered in settings/user/"
+        ));
         return Ok(());
     }
     if args.first().is_some_and(|arg| arg == "--settings-help") {
@@ -493,7 +510,11 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         None => None,
     };
     let (inspect, view_override, inputs) = if let Some(scene) = &scene {
-        (false, scene.view_override(), scene.inputs())
+        (
+            false,
+            scene.view_override().map(StartupView::new),
+            scene.inputs(),
+        )
     } else {
         parse_startup_args(&args)?
     };
@@ -577,7 +598,12 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
         ),
     );
     let workspace = WorkspaceState::new(&settings);
-    let pane = PaneState::new(&settings, view_override.unwrap_or(settings.default_view));
+    let pane = PaneState::new(
+        &settings,
+        view_override
+            .as_ref()
+            .map_or(settings.default_view, |requested| requested.view),
+    );
     let mut app = App {
         session: SessionState::new(files, &inputs, selection),
         workspace,
@@ -594,6 +620,9 @@ pub(crate) fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(scene) = scene {
         app.configure_screenshot(scene.clone())?;
         return screenshots::render_scene(app, scene);
+    }
+    if let Some(requested) = &view_override {
+        app.apply_startup_view(requested)?;
     }
     match run_app(config, app) {
         Ok(()) => Ok(()),
@@ -675,54 +704,6 @@ pub(crate) fn run_update_if_requested(args: &[String]) -> Option<Result<(), Stri
         .then(|| update::run(&args[1..]))
 }
 
-fn parse_startup_args(
-    args: &[String],
-) -> Result<(bool, Option<ViewMode>, Vec<(PathBuf, Option<String>)>), String> {
-    let mut inspect = false;
-    let mut view = None;
-    let mut inputs = Vec::new();
-    let mut literal_paths = false;
-    for arg in args {
-        if !literal_paths && arg == "--" {
-            literal_paths = true;
-            continue;
-        }
-        if !literal_paths && arg == "--inspect" {
-            inspect = true;
-            continue;
-        }
-        if !literal_paths && arg.starts_with("--view-") {
-            let requested = match arg.as_str() {
-                "--view-data" => ViewMode::Data,
-                "--view-metadata" => ViewMode::Metadata,
-                "--view-1d-profiles" => ViewMode::Profiles1d,
-                "--view-2d-slice" => ViewMode::Slice2d,
-                "--view-3d" => ViewMode::Spatial3d,
-                "--view-world-map" => ViewMode::WorldMap,
-                "--view-globe" => ViewMode::Globe,
-                _ => return Err(format!("unknown view option: {arg}")),
-            };
-            if view.replace(requested).is_some() {
-                return Err("specify only one --view-* option".into());
-            }
-            continue;
-        }
-        if !literal_paths && arg.starts_with('-') {
-            return Err(format!("unknown option: {arg}"));
-        }
-        inputs.push(parse_input_spec(arg)?);
-    }
-    if inputs.len() > 2 {
-        return Err("expected at most two file paths".into());
-    }
-    if view.is_some() && !inputs.iter().any(|(_, dataset)| dataset.is_some()) {
-        return Err("a --view-* option requires FILE:/DATASET".into());
-    }
-    if inspect && view.is_some() {
-        return Err("--inspect cannot be combined with --view-*".into());
-    }
-    Ok((inspect, view, inputs))
-}
 fn parse_input_spec(arg: &str) -> Result<(PathBuf, Option<String>), String> {
     if let Some((file, dataset)) = arg.rsplit_once(":/") {
         // A bare C:/path is a Windows file path, not a dataset suffix.

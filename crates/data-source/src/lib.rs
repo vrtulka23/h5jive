@@ -36,7 +36,12 @@ mod geolocation;
 mod metadata;
 mod model;
 mod numeric;
+mod plotting;
 mod prepared;
+pub use plotting::{
+    prepare_plot, PlotData, PlotMapping, PlotNormalization, PlotRequest, PlotSource, PlotSpec,
+    PlotXMode, PLOT_BIN_CEILING, PLOT_POINT_CEILING,
+};
 mod products;
 mod raster;
 use numeric::NumericMetadata;

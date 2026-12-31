@@ -39,3 +39,30 @@ format is selected by the output extension (`.png`, `.jpg`, `.jpeg`, or
 `.pdf`); a missing extension uses `viewer.export.format`. Windowless rendering
 requires a working offscreen GPU backend, including a software adapter where
 no hardware GPU is available.
+
+## Explicit plot mappings
+
+The synthetic HDF5 fixture is included and can be regenerated with
+`cargo run -p h5jive-data --example create_plot_demo`.
+
+| Recipe | Mapping | Selection |
+| --- | --- | --- |
+| [line_xy_demo.dip](line_xy_demo.dip) | Line | Temperature against irregular numeric time |
+| [histogram_demo.dip](histogram_demo.dip) | Histogram | Exact temperature counts, 24 bins |
+| [scatter_demo.dip](scatter_demo.dip) | Scatter | Temperature against pressure |
+
+Run, for example:
+
+```sh
+cargo run -p h5jive -- plot examples/recipes/scatter_demo.dip
+```
+
+All three use the shared `plot_1d` schema with their own `mapping` value.
+Inputs are relative to the recipe, outputs are never overwritten, and the same
+controls are available in the GUI. See the
+[scientific methodology](../../docs/src/methodologies.md#plot-mappings).
+
+Render all three examples in one run with
+`./examples/plots/render-gallery.sh [output-folder]`. See the
+[plot gallery guide](../plots/README.md) for the corresponding interactive
+checks and CPU regression command.

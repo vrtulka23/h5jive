@@ -64,6 +64,10 @@ schemas[]
   file = "schemas/profile_1d_recipe.dip"
 
 schemas[]
+  name = "plot_1d_recipe"
+  file = "schemas/plot_1d_recipe.dip"
+
+schemas[]
   name = "spatial_3d_recipe"
   file = "schemas/spatial_3d_recipe.dip"
 

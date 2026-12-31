@@ -1,0 +1,227 @@
+{
+  "schema_version": 1,
+  "id": "scientific-plots",
+  "title": "Explicit XY plots and exact histogram contract",
+  "category": "scientific",
+  "target": "H5Jive plot mappings 1",
+  "scope": "Self-defined scoped contract for numeric Line, Histogram and Scatter in the Plot workspace, shared data preparation and rendering, and plot_1d DIPL replay. Preserves the existing dimension-profile workflow. No claim of regression fitting, mesh interpretation, interpolation, unit/calendar conversion, multiple explicit XY series or extrema-preserving XY sampling.",
+  "inventory_reviewed": true,
+  "sources": [
+    {
+      "path": "conformance/standards/cf-1.13/source/netcdf-attribute-conventions.html",
+      "url": "https://docs.unidata.ucar.edu/netcdf-c/current/attribute_conventions.html",
+      "sha256": "1b8af2d85f542654435007e117b069dd8914dd33bc5f7fd09b38257c77d55bd5",
+      "retrieved": "2026-12-14",
+      "version": "NetCDF-C documentation 4.10.1 (snapshot)"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "H5-PLT-001",
+      "level": "required",
+      "statement": "Selected Y and explicit or discovered-coordinate X use bounded cancellable reads and backend masks before physical decoding; invalid or nonfinite values exclude entire pairs. Numeric coordinate spacing and quantity units are preserved. Coordinate pairing validates alignment independently of different X/Y physical quantities; default pairing explicitly asserts selected indexes only.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/plotting.rs",
+        "crates/data-source/src/numeric.rs",
+        "crates/data-source/src/comparison.rs"
+      ],
+      "checks": [
+        "plot-data"
+      ]
+    },
+    {
+      "id": "H5-PLT-002",
+      "level": "required",
+      "statement": "Histograms count every selected value in exact equal-width bins independently of the XY point budget; final upper edge is included, fixed ranges exclude outliers, probability sums to one and density integrates to one for nonempty selections. Constant, all-missing and logarithmic cases are explicit.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/plotting.rs",
+        "crates/data-source/src/statistics.rs"
+      ],
+      "checks": [
+        "plot-data"
+      ]
+    },
+    {
+      "id": "H5-PLT-003",
+      "level": "required",
+      "statement": "Line and Scatter deterministically retain evenly spaced jointly valid observations in source order within a configurable budget, preserve original multidimensional source identity and break line segments across excluded observations. Selection supports one dimension with pins or all values; incompatible X shapes are rejected, including cross-file pairings.",
+      "status": "implemented",
+      "implementation": [
+        "crates/data-source/src/plotting.rs",
+        "crates/h5jive/src/app/inspector/views/plots.rs"
+      ],
+      "checks": [
+        "plot-data",
+        "plot-ui-recipes"
+      ]
+    },
+    {
+      "id": "H5-PLT-004",
+      "level": "required",
+      "statement": "The contextual Plot mapping row exposes three themed icon-only mapping actions with name tooltips; controls, applied data, jobs and viewport belong to each pane. Live and recipe figures share prepared-data geometry and drawing, independent axis scales and numeric limits, histogram intervals and zero baselines, style settings and active data-profile colors. Legacy profiles remain available. Figures use the shared top-left canvas, bottom selection controls and right value/scale/zoom/key layout. Axes and native plot menus are passive; shared normalized canvas navigation clamps pan and zoom to the full initial domain with exact reset. Rendering exports retain labels and the series key while omitting interactive controls. Bottom controls are grouped into compact responsive three/two-column layouts with content-measured footer height, configurable group width and maximum height, and scrolling only when needed. Dimension and pin controls use the chosen Y source's short coordinate/dimension names with Dimension N fallbacks and metadata tooltips. Live and recipe quantity titles use long_name or the final dataset name, retaining full source paths in provenance and hover details. Histogram Height uses a three-way Count/Probability/Density icon switch; Histogram orientation uses a Vertical/Horizontal icon switch. Both reuse shared themed segmented choices, highlight the current selection, expose named explanatory tooltips, and retain the footer Update workflow. The grouped-footer regression clicks every choice in two- and three-column layouts.",
+      "status": "implemented",
+      "implementation": [
+        "crates/h5jive/src/app/inspector/views/plots.rs",
+        "crates/h5jive/src/rendering/plots.rs",
+        "crates/h5jive/src/app/view_state.rs",
+        "settings/runtime/schemas/views/profiles_1d.dip",
+        "crates/h5jive/src/app/shell/ui/icons.rs",
+        "AGENTS.md",
+        "crates/h5jive/src/app/inspector/views/profiles.rs",
+        "crates/h5jive/src/core/profile_view.rs",
+        "examples/plots/render-gallery.sh",
+        "crates/h5jive/src/app/inspector/labels.rs",
+        "crates/h5jive/src/app/shell/ui_style.rs"
+      ],
+      "checks": [
+        "plot-ui-recipes",
+        "plot-geometry"
+      ]
+    },
+    {
+      "id": "H5-PLT-005",
+      "level": "required",
+      "statement": "Version-1 plot_1d DIPL recipes round-trip selection, X source mode, pairing, encoding, budgets, binning, normalization, styles, scales and viewport for every mapping; GUI snapshots require current settled applied state and preserve source identity. Checked-in portable examples prepare and render all three mappings through the shared consumer.",
+      "status": "implemented",
+      "implementation": [
+        "crates/h5jive/src/app/recipe/snapshot.rs",
+        "crates/h5jive/src/app/recipe/parsing.rs",
+        "crates/h5jive/src/app/recipe/serialization.rs",
+        "crates/h5jive/src/app/recipe/planning.rs",
+        "crates/h5jive/src/app/figure_consumer.rs",
+        "settings/recipes/schemas/plot_1d_recipe.dip"
+      ],
+      "checks": [
+        "plot-ui-recipes"
+      ]
+    },
+    {
+      "id": "H5-PLT-006",
+      "level": "required",
+      "status": "implemented",
+      "statement": "GUI launch view flags and --mapping select all three Plot mappings or dimension profiles. Explicit mappings override shortcut mappings independently of argument order and override runtime defaults without persisting changes. Both the executable and Bash launcher accept current view names, reject legacy view flags, require an explicit dataset, reject incompatible or repeated choices, and preserve GUI terminal-detachment behavior. Startup plots use the same pane state, background preparation, controls and rendering as interactive mapping selection. Histogram bin rectangles, orientations and normalizations remain supported.",
+      "implementation": [
+        "crates/h5jive/src/app/startup.rs",
+        "crates/h5jive/src/app.rs",
+        "crates/h5jive/src/app/inspector/views/plots.rs",
+        "h5jive.sh",
+        "README.md",
+        "examples/plots/README.md"
+      ],
+      "checks": [
+        "startup-mappings",
+        "plot-ui-recipes"
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "plot-data",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive-data",
+        "--test",
+        "plotting",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "plot_histogram_exact_counts_and_normalizations",
+        "plot_scatter_joint_masks_precede_deterministic_sampling",
+        "plot_line_preserves_missing_gaps_and_source_identity",
+        "plot_numeric_coordinate_spacing_and_different_quantity_pairing",
+        "plot_multidimensional_axis_pins_and_flat_pairs",
+        "plot_packing_preserves_valid_values_equal_to_fill_marker",
+        "plot_rejects_bad_selections_limits_and_cancels_bounded_reads",
+        "plot_empty_constant_and_fixed_histogram_ranges",
+        "plot_horizontal_log_scales_filter_displayed_quantities",
+        "plot_flat_x_cross_file_pairing_and_shape_rejection",
+        "plot_histogram_published_edges_define_half_open_bins",
+        "plot_axis_labels_use_dataset_names_and_preserve_full_source_paths"
+      ],
+      "test_files": [
+        "crates/data-source/tests/plotting.rs"
+      ]
+    },
+    {
+      "id": "plot-ui-recipes",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::recipe::tests::plot_1d_",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::recipe::tests::plot_1d_recipes_roundtrip_and_prepare_all_mappings",
+        "app::recipe::tests::plot_1d_gui_snapshot_preserves_applied_sources_and_rejects_pending_controls",
+        "app::recipe::tests::plot_1d_mapping_controls_and_pane_state_are_independent",
+        "app::recipe::tests::plot_1d_shared_canvas_renders_each_mapping_with_physical_axes",
+        "app::recipe::tests::plot_1d_invalid_inputs_and_axis_limits_are_rejected",
+        "app::recipe::tests::plot_1d_checked_in_examples_parse_and_prepare",
+        "app::recipe::tests::plot_1d_interactive_controls_load_each_mapping_through_shared_jobs",
+        "app::recipe::tests::plot_1d_standard_layout_passive_axes_and_bounded_navigation",
+        "app::recipe::tests::plot_1d_grouped_footer_fits_two_and_three_columns",
+        "app::recipe::tests::plot_1d_axis_controls_follow_y_source_metadata",
+        "app::recipe::tests::plot_1d_startup_flags_override_defaults_and_reach_each_mapping"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/recipe/tests.rs"
+      ]
+    },
+    {
+      "id": "plot-geometry",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "rendering::plots::",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "rendering::plots::tests::plot_bounds_keep_log_decades_and_histogram_edges",
+        "rendering::plots::navigation_tests::plot_navigation_clamps_linear_and_logarithmic_viewports",
+        "rendering::plots::tests::plot_axis_titles_respect_label_preferences_without_full_paths"
+      ],
+      "test_files": [
+        "crates/h5jive/src/rendering/plots.rs"
+      ]
+    },
+    {
+      "id": "startup-mappings",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "startup_",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::startup::tests::startup_mapping_flags_use_current_names_and_explicit_precedence",
+        "app::recipe::tests::plot_1d_startup_flags_override_defaults_and_reach_each_mapping",
+        "app::inspector::presentation::tests::startup_color_mappings_override_defaults_and_reject_unavailable_presets",
+        "app::tests::startup_view_requires_and_uses_an_explicit_dataset"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/startup.rs",
+        "crates/h5jive/src/app/recipe/tests.rs",
+        "crates/h5jive/src/app/inspector/presentation.rs",
+        "crates/h5jive/src/app/tests.rs"
+      ]
+    }
+  ]
+}

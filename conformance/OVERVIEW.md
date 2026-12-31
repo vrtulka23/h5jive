@@ -6,9 +6,9 @@ Requirement scope, pinned sources and limitations remain in each catalog and its
 
 | Catalog | Category | Requirements | Registered checks | External adapter checks |
 | --- | --- | ---: | ---: | ---: |
-| [cf-1.13](standards/cf-1.13/README.md) | standard | 17 | 123 | 1 |
+| [cf-1.13](standards/cf-1.13/README.md) | standard | 18 | 126 | 1 |
 | [scientific-numeric](scientific/numeric/README.md) | scientific | 12 | 17 | 0 |
-| [scientific-derived](scientific/derived/README.md) | scientific | 9 | 46 | 0 |
+| [scientific-derived](scientific/derived/README.md) | scientific | 9 | 48 | 0 |
 | [scientific-reproducibility](scientific/reproducibility/README.md) | scientific | 6 | 5 | 2 |
 | [scientific-reference-validation](scientific/reference-validation/README.md) | scientific | 9 | 12 | 4 |
 | [hdf5-backend-1](standards/hdf5-backend-1/README.md) | standard | 11 | 18 | 1 |
@@ -19,8 +19,9 @@ Requirement scope, pinned sources and limitations remain in each catalog and its
 | [scientific-figure-recipes](scientific/figure-recipes/README.md) | scientific | 8 | 5 | 0 |
 | [scientific-prisma-l1](scientific/prisma-l1/README.md) | scientific | 7 | 13 | 0 |
 | [scientific-independent-workflows](scientific/independent-workflows/README.md) | scientific | 4 | 4 | 4 |
+| [scientific-plots](scientific/plots/README.md) | scientific | 6 | 4 | 0 |
 
-Totals: **13 catalogs**, **117 requirements**, **331 registered checks**, **292 distinct commands**.
+Totals: **14 catalogs**, **124 requirements**, **340 registered checks**, **298 distinct commands**.
 
 The verifier already reuses identical commands within one run. Each catalog
 still validates its own expected test names, evidence and requirement status.

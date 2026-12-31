@@ -11,7 +11,11 @@ mod globe;
 mod heatmap;
 mod metadata;
 mod plot2d;
+mod plots;
 mod profiles;
+#[cfg(test)]
+pub(in crate::app) use plots::draw_xy_plot_canvas;
+pub(in crate::app) use plots::{draw_xy_plot_recipe_figure, PlotState};
 pub(in crate::app) mod rgb;
 mod slice2d;
 pub(in crate::app) mod spatial3d;

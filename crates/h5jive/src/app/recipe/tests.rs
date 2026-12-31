@@ -31,6 +31,7 @@ fn base_recipe(kind: FigureRecipeKind) -> FigureRecipe {
         FigureRecipeKind::Scalar2d
         | FigureRecipeKind::Rgb
         | FigureRecipeKind::Profile1d
+        | FigureRecipeKind::Plot1d
         | FigureRecipeKind::Spatial3d
         | FigureRecipeKind::WorldMap
         | FigureRecipeKind::Globe => {
@@ -66,6 +67,7 @@ fn base_recipe(kind: FigureRecipeKind) -> FigureRecipe {
         rgb: default_rgb_spec(),
         value_comparison: default_value_comparison_spec(),
         profile_1d: default_profile_1d_spec(),
+        plot_1d: PlotSpec::default(),
         spatial_3d: default_spatial_3d_spec(),
         world_map: default_world_map_spec(),
         globe: default_globe_spec(),
@@ -1784,5 +1786,781 @@ fn figure_recipe_comparison_mode_roundtrips_and_legacy_defaults_to_index() {
         assert!(text.contains(&format!("mode = {:?}", mode.key())));
         let parsed = FigureRecipe::parse_str(&text).unwrap();
         assert_eq!(parsed.value_comparison.mode, mode);
+    }
+}
+
+fn plot_recipe_fixture() -> (TempWorkspace, PathBuf) {
+    let workspace = TempWorkspace::new("plot-recipe-regression").unwrap();
+    let path = workspace.path().join("observations.h5");
+    write_hdf5(&path, "y", &[4], &[0.0, 1.0, 1.0, 2.0]);
+    {
+        let file = H5File::open_rw(&path).unwrap();
+        file.new_dataset::<f64>()
+            .shape(4)
+            .create("x")
+            .unwrap()
+            .write_raw(&[1.0, 10.0, 100.0, 1000.0])
+            .unwrap();
+    }
+    (workspace, path)
+}
+
+#[test]
+fn plot_1d_recipes_roundtrip_and_prepare_all_mappings() {
+    let (workspace, _path) = plot_recipe_fixture();
+    for mapping in [
+        PlotMapping::Line,
+        PlotMapping::Histogram,
+        PlotMapping::Scatter,
+    ] {
+        let mut recipe = base_recipe(FigureRecipeKind::Plot1d);
+        recipe.inputs.get_mut("main").unwrap().path = "observations.h5".into();
+        recipe.inputs.get_mut("main").unwrap().dataset = "/y".into();
+        recipe.plot_1d = PlotSpec {
+            mapping,
+            bins: 2,
+            bar_width: 0.73,
+            marker_radius: 4.25,
+            line_width: 2.25,
+            ..PlotSpec::default()
+        };
+        if mapping != PlotMapping::Histogram {
+            recipe.plot_1d.x_mode = PlotXMode::Dataset;
+            recipe.inputs.insert(
+                "x".into(),
+                FigureInput {
+                    path: "observations.h5".into(),
+                    dataset: "/x".into(),
+                },
+            );
+        }
+        assert_plan_roundtrip(&recipe, workspace.path());
+        let parsed = FigureRecipe::parse_str(&recipe.to_dipl().unwrap()).unwrap();
+        let plan = parsed.build_plan(workspace.path(), &|| false).unwrap();
+        let prepared =
+            crate::app::figure_consumer::prepare_figure(&plan.request, &plan.files, &|| false)
+                .unwrap();
+        let crate::app::figure_consumer::PreparedFigure::Plot1d(request, data) = prepared else {
+            panic!("wrong figure consumer")
+        };
+        assert_eq!(request.spec.mapping, mapping);
+        if mapping == PlotMapping::Histogram {
+            assert_eq!(data.counts, [1, 3]);
+        } else {
+            assert_eq!(data.x, [1.0, 10.0, 100.0, 1000.0]);
+            assert_eq!(data.source_indices, [0, 1, 2, 3]);
+        }
+    }
+}
+
+#[test]
+fn plot_1d_gui_snapshot_preserves_applied_sources_and_rejects_pending_controls() {
+    let (workspace, path) = plot_recipe_fixture();
+    let settings = Settings::for_screenshot("").unwrap();
+    let mut app = test_app(
+        vec![File::open(&path).unwrap()],
+        &[path],
+        Some(Selection {
+            file: 0,
+            path: "/y".into(),
+        }),
+        settings,
+        ViewMode::Profiles1d,
+    );
+    app.refresh_selected_view();
+    app.pane.plot.xy_lines = true;
+    app.pane.plot.spec.mapping = PlotMapping::Scatter;
+    app.pane.plot.spec.x_mode = PlotXMode::Dataset;
+    app.pane.plot.x = Some(DatasetChoice {
+        file: 0,
+        path: "/x".into(),
+        shape: vec![4],
+    });
+    let request = app.plot_request().unwrap();
+    let data = prepare_plot(&app.session.files, &request, &|| false, &mut |_, _| {}).unwrap();
+    app.pane.plot.applied = Some(request.clone());
+    app.pane.plot.cache = Some(((request, vec![app.dataset_version(0)]), Ok(Arc::new(data))));
+    app.pane.plot.limits = Some([0.0, 1100.0, -0.5, 2.5]);
+    let recipe = FigureRecipe::from_app(&app, workspace.path(), "scatter").unwrap();
+    assert_eq!(recipe.kind, FigureRecipeKind::Plot1d);
+    assert_eq!(recipe.inputs["main"].dataset, "/y");
+    assert_eq!(recipe.inputs["x"].dataset, "/x");
+    assert_eq!(recipe.plot_1d.limits, app.pane.plot.limits);
+    assert_plan_roundtrip(&recipe, workspace.path());
+    app.pane.plot.spec.marker_radius += 1.0;
+    assert!(FigureRecipe::export_readiness(&app).is_err());
+}
+
+#[test]
+fn plot_1d_mapping_controls_and_pane_state_are_independent() {
+    let (_workspace, path) = plot_recipe_fixture();
+    let settings = Settings::for_screenshot("").unwrap();
+    let mut app = test_app(
+        vec![File::open(&path).unwrap()],
+        &[path],
+        Some(Selection {
+            file: 0,
+            path: "/y".into(),
+        }),
+        settings,
+        ViewMode::Profiles1d,
+    );
+    app.refresh_selected_view();
+    let mut context = dear_app::imgui::Context::create();
+    context.set_ini_filename(None::<String>).unwrap();
+    context.io_mut().set_display_size([1200.0, 900.0]);
+    context.io_mut().set_delta_time(1.0 / 60.0);
+    context
+        .font_atlas()
+        .try_claim_legacy_renderer()
+        .unwrap()
+        .build();
+    let draw = |context: &mut dear_app::imgui::Context, app: &mut App| {
+        let ui = context.frame();
+        ui.window("Plot mappings")
+            .position([0.0, 0.0], dear_app::imgui::Condition::Always)
+            .size([550.0, 300.0], dear_app::imgui::Condition::Always)
+            .build(|| app.draw_view_selector(ui));
+        context.end_frame();
+    };
+    draw(&mut context, &mut app);
+    draw(&mut context, &mut app);
+    for mapping in [
+        PlotMapping::Histogram,
+        PlotMapping::Scatter,
+        PlotMapping::Line,
+    ] {
+        let r = screenshots::region_for_test(&format!("plot_mapping_{}", mapping.key())).unwrap();
+        context
+            .io_mut()
+            .add_mouse_pos_event([(r[0] + r[2]) * 0.5, (r[1] + r[3]) * 0.5]);
+        draw(&mut context, &mut app);
+        for down in [true, false] {
+            context
+                .io_mut()
+                .add_mouse_button_event(dear_app::imgui::MouseButton::Left, down);
+            draw(&mut context, &mut app);
+        }
+        assert_eq!(app.pane.plot.spec.mapping, mapping);
+    }
+    let mut other = PaneState::new(&app.settings, ViewMode::Profiles1d);
+    std::mem::swap(&mut other, &mut app.pane);
+    app.pane.plot.spec.mapping = PlotMapping::Histogram;
+    app.pane.plot.spec.bins = 17;
+    std::mem::swap(&mut other, &mut app.pane);
+    assert_eq!(app.pane.plot.spec.mapping, PlotMapping::Line);
+    assert_eq!(other.plot.spec.bins, 17);
+}
+
+#[test]
+fn plot_1d_shared_canvas_renders_each_mapping_with_physical_axes() {
+    let (_workspace, path) = plot_recipe_fixture();
+    let files = [File::open(&path).unwrap()];
+    let settings = Settings::for_screenshot("").unwrap();
+    let mut context = dear_app::imgui::Context::create();
+    context.set_ini_filename(None::<String>).unwrap();
+    context.io_mut().set_display_size([1000.0, 800.0]);
+    context.io_mut().set_delta_time(1.0 / 60.0);
+    context
+        .font_atlas()
+        .try_claim_legacy_renderer()
+        .unwrap()
+        .build();
+    let plots = PlotContext::create(&context);
+    for mapping in [
+        PlotMapping::Line,
+        PlotMapping::Histogram,
+        PlotMapping::Scatter,
+    ] {
+        let request = PlotRequest {
+            y: PlotSource {
+                file: 0,
+                path: "/y".into(),
+            },
+            x: Some(PlotSource {
+                file: 0,
+                path: "/x".into(),
+            }),
+            spec: PlotSpec {
+                mapping,
+                x_mode: PlotXMode::Dataset,
+                bins: 2,
+                ..PlotSpec::default()
+            },
+        };
+        let data = prepare_plot(&files, &request, &|| false, &mut |_, _| {}).unwrap();
+        for _ in 0..2 {
+            let ui = context.frame();
+            let plot_ui = plots.get_plot_ui(ui);
+            let mut geometry = None;
+            let mut limits = None;
+            let mut expected = [0.0; 4];
+            ui.window("Shared plot canvas")
+                .position([0.0, 0.0], dear_app::imgui::Condition::Always)
+                .size([800.0, 600.0], dear_app::imgui::Condition::Always)
+                .build(|| {
+                    let origin = ui.cursor_screen_pos();
+                    let size = ui.content_region_avail();
+                    expected = [
+                        origin[0],
+                        origin[1],
+                        origin[0] + size[0],
+                        origin[1] + size[1],
+                    ];
+                    (geometry, limits, _) = draw_xy_plot_canvas(
+                        ui,
+                        &plot_ui,
+                        &plots,
+                        &settings,
+                        &data,
+                        &request.spec,
+                        None,
+                        true,
+                    );
+                });
+            context.end_frame();
+            let r = geometry.unwrap();
+            assert!(r[2] > r[0] && r[3] > r[1]);
+            assert_eq!(
+                r, expected,
+                "export must retain axes and labels outside the inner data rectangle"
+            );
+            let bounds = limits.unwrap();
+            assert!(bounds.iter().all(|v| v.is_finite()));
+            if mapping != PlotMapping::Histogram {
+                assert!(bounds[0] <= 1.0 && bounds[1] >= 1000.0);
+            }
+        }
+    }
+}
+
+#[test]
+fn plot_1d_invalid_inputs_and_axis_limits_are_rejected() {
+    let mut recipe = base_recipe(FigureRecipeKind::Plot1d);
+    recipe.plot_1d.x_mode = PlotXMode::Dataset;
+    assert!(recipe.validate().is_err());
+    recipe
+        .inputs
+        .insert("x".into(), recipe.inputs["main"].clone());
+    assert!(recipe.validate().is_ok());
+    recipe.plot_1d.histogram_range = Some([1.0, 0.0]);
+    assert!(recipe.validate().is_err());
+    recipe.plot_1d.histogram_range = None;
+    recipe.plot_1d.logarithmic_x = true;
+    recipe.plot_1d.limits = Some([0.0, 1.0, 0.0, 1.0]);
+    assert!(recipe.validate().is_err());
+}
+
+#[test]
+fn plot_1d_checked_in_examples_parse_and_prepare() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/recipes");
+    for (name, mapping) in [
+        ("line_xy_demo.dip", PlotMapping::Line),
+        ("histogram_demo.dip", PlotMapping::Histogram),
+        ("scatter_demo.dip", PlotMapping::Scatter),
+    ] {
+        let path = root.join(name);
+        let recipe = FigureRecipe::parse_file(&path).unwrap();
+        assert_eq!(recipe.kind, FigureRecipeKind::Plot1d);
+        assert_eq!(recipe.plot_1d.mapping, mapping);
+        let plan = recipe.build_plan(&root, &|| false).unwrap();
+        let prepared =
+            crate::app::figure_consumer::prepare_figure(&plan.request, &plan.files, &|| false)
+                .unwrap();
+        let crate::app::figure_consumer::PreparedFigure::Plot1d(_, data) = prepared else {
+            panic!("expected a shared plot");
+        };
+        assert!(data.valid > 0);
+        assert_eq!(data.excluded, 0);
+        if mapping == PlotMapping::Histogram {
+            assert_eq!(data.counts.iter().sum::<u64>(), data.total as u64);
+        }
+    }
+}
+
+#[test]
+fn plot_1d_startup_flags_override_defaults_and_reach_each_mapping() {
+    let (_workspace, path) = plot_recipe_fixture();
+    for (flag, mapping) in [
+        ("--view-line", PlotMapping::Line),
+        ("--view-histogram", PlotMapping::Histogram),
+        ("--view-scatter", PlotMapping::Scatter),
+    ] {
+        let mut settings = Settings::for_screenshot("").unwrap();
+        settings.default_view = ViewMode::Globe;
+        settings.plot_defaults.mapping = PlotMapping::Histogram;
+        let defaults = settings.plot_defaults.clone();
+        let mut app = test_app(
+            vec![File::open(&path).unwrap()],
+            &[path.clone()],
+            Some(Selection {
+                file: 0,
+                path: "/y".into(),
+            }),
+            settings,
+            ViewMode::Globe,
+        );
+        let (_, requested, _) =
+            parse_startup_args(&[flag.into(), "observations.h5:/y".into()]).unwrap();
+        app.apply_startup_view(&requested.unwrap()).unwrap();
+        app.refresh_selected_view();
+        assert_eq!(app.pane.view, ViewMode::Profiles1d);
+        assert_eq!(app.pane.plot.spec.mapping, mapping);
+        assert_eq!(
+            app.pane.plot.spec.whole_dataset,
+            mapping == PlotMapping::Histogram
+        );
+        assert!(app.pane.plot.active());
+        assert_eq!(app.settings.default_view, ViewMode::Globe);
+        assert_eq!(app.settings.plot_defaults, defaults);
+        let mut context = dear_app::imgui::Context::create();
+        context.set_ini_filename(None::<String>).unwrap();
+        context.io_mut().set_display_size([1200., 900.]);
+        context.io_mut().set_delta_time(1. / 60.);
+        context
+            .font_atlas()
+            .try_claim_legacy_renderer()
+            .unwrap()
+            .build();
+        let plots = PlotContext::create(&context);
+        for _ in 0..200 {
+            let ui = context.frame();
+            let plot_ui = plots.get_plot_ui(ui);
+            ui.window("Startup plot mapping")
+                .size([1000., 800.], dear_app::imgui::Condition::Always)
+                .build(|| app.draw_xy_plot_view(ui, &plot_ui, &plots));
+            context.end_frame();
+            if app.pane.plot.cache.is_some() && app.pane.plot.limits.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let (_, data) = app
+            .pane
+            .plot
+            .cache
+            .as_ref()
+            .expect("startup plot must settle");
+        assert_eq!(data.as_ref().unwrap().valid, 4);
+        assert_eq!(
+            app.pane.plot.applied.as_ref().unwrap().spec.mapping,
+            mapping
+        );
+    }
+    for (flag, expected, explicit) in [
+        ("--view-profiles", PlotMapping::Line, false),
+        ("--view-plot", PlotMapping::Histogram, true),
+    ] {
+        let mut settings = Settings::for_screenshot("").unwrap();
+        settings.plot_defaults.mapping = PlotMapping::Histogram;
+        let mut app = test_app(
+            vec![File::open(&path).unwrap()],
+            &[path.clone()],
+            Some(Selection {
+                file: 0,
+                path: "/y".into(),
+            }),
+            settings,
+            ViewMode::Globe,
+        );
+        let (_, requested, _) =
+            parse_startup_args(&[flag.into(), "observations.h5:/y".into()]).unwrap();
+        app.apply_startup_view(&requested.unwrap()).unwrap();
+        assert_eq!(app.pane.plot.spec.mapping, expected);
+        assert_eq!(app.pane.plot.active(), explicit);
+    }
+}
+
+#[test]
+fn plot_1d_axis_controls_follow_y_source_metadata() {
+    let (workspace, path) = plot_recipe_fixture();
+    let climate = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/climate/tmmn_2025.nc");
+    let files = vec![File::open(&path).unwrap(), File::open(&climate).unwrap()];
+    let shape = files[1].dataset_info("/air_temperature").unwrap().shape;
+    let mut app = test_app(
+        files,
+        &[path, climate],
+        Some(Selection {
+            file: 0,
+            path: "/y".into(),
+        }),
+        Settings::for_screenshot("").unwrap(),
+        ViewMode::Profiles1d,
+    );
+    app.refresh_selected_view();
+    app.settings.show_axis_units = false;
+    app.settings.show_long_name = false;
+    app.settings.tutorial_tips = false;
+    for mapping in [
+        PlotMapping::Line,
+        PlotMapping::Histogram,
+        PlotMapping::Scatter,
+    ] {
+        app.pane.plot.spec.mapping = mapping;
+        app.pane.plot.y = None;
+        let labels = app.xy_plot_axis_controls();
+        assert_eq!(control_axis_options(&labels, &[4]), ["Dimension 0 (4)"]);
+        app.pane.plot.y = Some(DatasetChoice {
+            file: 1,
+            path: "/air_temperature".into(),
+            shape: shape.clone(),
+        });
+        let labels = app.xy_plot_axis_controls();
+        assert_eq!(
+            (0..3)
+                .map(|axis| control_axis_name(&labels, axis))
+                .collect::<Vec<_>>(),
+            ["day", "lat", "lon"]
+        );
+        assert_eq!(
+            control_axis_options(&labels, &shape)[1],
+            format!("lat ({})", shape[1])
+        );
+        assert!(control_axis_tip(&labels, 0).contains("days since"));
+        assert!(control_axis_tip(&labels, 1).contains("Units: degrees_north"));
+        assert!(control_axis_tip(&labels, 1).contains("Long name:"));
+    }
+    // Replacing a file in the same slot must invalidate cached axis metadata.
+    let replacement = workspace.path().join("replacement.h5");
+    write_hdf5(&replacement, "air_temperature", &[2, 3, 4], &[0.; 24]);
+    app.session.files[1] = File::open(&replacement).unwrap();
+    app.session.file_paths[1] = canonical_path(&replacement);
+    app.session.file_revisions[1] += 1;
+    let labels = app.xy_plot_axis_controls();
+    assert_eq!(control_axis_name(&labels, 1), "Dimension 1");
+    app.pane.plot.y = None;
+    let labels = app.xy_plot_axis_controls();
+    assert_eq!(control_axis_options(&labels, &[4]), ["Dimension 0 (4)"]);
+}
+
+#[test]
+fn plot_1d_interactive_controls_load_each_mapping_through_shared_jobs() {
+    let (_workspace, path) = plot_recipe_fixture();
+    let settings = Settings::for_screenshot("").unwrap();
+    let mut app = test_app(
+        vec![File::open(&path).unwrap()],
+        &[path],
+        Some(Selection {
+            file: 0,
+            path: "/y".into(),
+        }),
+        settings,
+        ViewMode::Profiles1d,
+    );
+    let mut context = dear_app::imgui::Context::create();
+    context.set_ini_filename(None::<String>).unwrap();
+    context.io_mut().set_display_size([1200., 900.]);
+    context.io_mut().set_delta_time(1.0 / 60.0);
+    context
+        .font_atlas()
+        .try_claim_legacy_renderer()
+        .unwrap()
+        .build();
+    let plots = PlotContext::create(&context);
+    for mapping in [
+        PlotMapping::Line,
+        PlotMapping::Histogram,
+        PlotMapping::Scatter,
+    ] {
+        app.pane.plot.invalidate();
+        app.pane.plot.applied = None;
+        app.pane.plot.xy_lines = true;
+        app.pane.plot.spec.mapping = mapping;
+        app.pane.plot.spec.x_mode = PlotXMode::Dataset;
+        for _ in 0..200 {
+            let ui = context.frame();
+            let plot_ui = plots.get_plot_ui(ui);
+            ui.window("Interactive plots")
+                .size([1000., 800.], dear_app::imgui::Condition::Always)
+                .build(|| app.draw_xy_plot_view(ui, &plot_ui, &plots));
+            context.end_frame();
+            if app.pane.plot.cache.is_some() && app.pane.plot.limits.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let (_, data) = app.pane.plot.cache.as_ref().expect("plot job must settle");
+        let data = data.as_ref().map_err(|e| e.as_str()).unwrap();
+        assert_eq!(data.valid, 4);
+        assert_eq!(
+            app.pane.plot.applied.as_ref().unwrap().spec.mapping,
+            mapping
+        );
+        assert!(app.pane.plot.limits.unwrap().iter().all(|v| v.is_finite()));
+    }
+}
+
+#[test]
+fn plot_1d_standard_layout_passive_axes_and_bounded_navigation() {
+    let (_workspace, path) = plot_recipe_fixture();
+    let settings = Settings::for_screenshot("").unwrap();
+    let mut app = test_app(
+        vec![File::open(&path).unwrap()],
+        &[path],
+        Some(Selection {
+            file: 0,
+            path: "/y".into(),
+        }),
+        settings,
+        ViewMode::Profiles1d,
+    );
+    app.pane.plot.xy_lines = true;
+    app.pane.plot.spec.mapping = PlotMapping::Scatter;
+    app.pane.plot.spec.x_mode = PlotXMode::Dataset;
+    app.pane.plot.x = Some(DatasetChoice {
+        file: 0,
+        path: "/x".into(),
+        shape: vec![4],
+    });
+    let mut context = dear_app::imgui::Context::create();
+    context.set_ini_filename(None::<String>).unwrap();
+    context.io_mut().set_display_size([1200., 900.]);
+    context.io_mut().set_delta_time(1.0 / 60.0);
+    context
+        .font_atlas()
+        .try_claim_legacy_renderer()
+        .unwrap()
+        .build();
+    let plots = PlotContext::create(&context);
+    let draw = |context: &mut dear_app::imgui::Context, app: &mut App| {
+        let ui = context.frame();
+        let plot_ui = plots.get_plot_ui(ui);
+        ui.window("Standard plot layout")
+            .position([0., 0.], dear_app::imgui::Condition::Always)
+            .size([1100., 850.], dear_app::imgui::Condition::Always)
+            .build(|| {
+                app.draw_xy_plot_view(ui, &plot_ui, &plots);
+                unsafe {
+                    assert_eq!(
+                        (*dear_app::imgui::sys::igGetCurrentContext())
+                            .OpenPopupStack
+                            .Size,
+                        0
+                    );
+                }
+            });
+        context.end_frame();
+    };
+    for _ in 0..200 {
+        draw(&mut context, &mut app);
+        if app.pane.plot.cache.is_some() && app.pane.plot.limits.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let canvas = screenshots::region_for_test("xy_plot_canvas").unwrap();
+    let panel = screenshots::region_for_test("xy_plot_value_panel").unwrap();
+    let controls = screenshots::region_for_test("xy_plot_controls").unwrap();
+    assert!(canvas[2] <= panel[0] && canvas[3] < controls[1] && panel[3] <= controls[1]);
+    let full = app.pane.plot.limits.unwrap();
+    let center = [(canvas[0] + canvas[2]) * 0.5, (canvas[1] + canvas[3]) * 0.5];
+    context.io_mut().add_mouse_pos_event(center);
+    draw(&mut context, &mut app);
+    draw(&mut context, &mut app);
+    context.io_mut().add_mouse_wheel_event([0., 10.]);
+    draw(&mut context, &mut app);
+    assert!(app.pane.plot.navigation.viewport.magnification() > 1.0);
+    context.io_mut().add_mouse_wheel_event([0., -100.]);
+    draw(&mut context, &mut app);
+    assert_eq!(
+        app.pane.plot.navigation.viewport,
+        ProfileViewport::default()
+    );
+    assert_eq!(app.pane.plot.limits.unwrap(), full);
+    // Axis hover, wheel, and right-click must neither navigate nor open menus.
+    context
+        .io_mut()
+        .add_mouse_pos_event([canvas[0] - 12., center[1]]);
+    draw(&mut context, &mut app);
+    context.io_mut().add_mouse_wheel_event([0., 5.]);
+    draw(&mut context, &mut app);
+    for down in [true, false] {
+        context
+            .io_mut()
+            .add_mouse_button_event(dear_app::imgui::MouseButton::Right, down);
+        draw(&mut context, &mut app);
+    }
+    assert_eq!(
+        app.pane.plot.navigation.viewport,
+        ProfileViewport::default()
+    );
+    assert_eq!(app.pane.plot.limits.unwrap(), full);
+    // Shared reset restores the exact initial domain after an inward zoom.
+    context.io_mut().add_mouse_pos_event(center);
+    draw(&mut context, &mut app);
+    draw(&mut context, &mut app);
+    context.io_mut().add_mouse_wheel_event([0., 4.]);
+    draw(&mut context, &mut app);
+    assert!(app.pane.plot.navigation.viewport.magnification() > 1.0);
+    let reset = screenshots::region_for_test("xy_plot_zoom_reset").unwrap();
+    context
+        .io_mut()
+        .add_mouse_pos_event([(reset[0] + reset[2]) * 0.5, (reset[1] + reset[3]) * 0.5]);
+    draw(&mut context, &mut app);
+    for down in [true, false] {
+        context
+            .io_mut()
+            .add_mouse_button_event(dear_app::imgui::MouseButton::Left, down);
+        draw(&mut context, &mut app);
+    }
+    assert_eq!(
+        app.pane.plot.navigation.viewport,
+        ProfileViewport::default()
+    );
+    assert_eq!(app.pane.plot.limits.unwrap(), full);
+    // A side-panel encoding switch applies immediately and keeps draft styles pending.
+    let applied_radius = app.pane.plot.applied.as_ref().unwrap().spec.marker_radius;
+    app.pane.plot.spec.marker_radius += 1.0;
+    let stored = screenshots::region_for_test("xy_plot_encoding_stored").unwrap();
+    context
+        .io_mut()
+        .add_mouse_pos_event([(stored[0] + stored[2]) * 0.5, (stored[1] + stored[3]) * 0.5]);
+    draw(&mut context, &mut app);
+    for down in [true, false] {
+        context
+            .io_mut()
+            .add_mouse_button_event(dear_app::imgui::MouseButton::Left, down);
+        draw(&mut context, &mut app);
+    }
+    assert_eq!(
+        app.pane.plot.applied.as_ref().unwrap().spec.encoding,
+        h5jive_data::ValueEncoding::Stored
+    );
+    assert_eq!(
+        app.pane.plot.applied.as_ref().unwrap().spec.marker_radius,
+        applied_radius
+    );
+    assert_ne!(app.pane.plot.spec.marker_radius, applied_radius);
+}
+
+#[test]
+fn plot_1d_grouped_footer_fits_two_and_three_columns() {
+    let (_workspace, path) = plot_recipe_fixture();
+    for mapping in [PlotMapping::Histogram, PlotMapping::Scatter] {
+        for (width, three_columns) in [(1200., true), (820., false)] {
+            let settings = Settings::for_screenshot("").unwrap();
+            let mut app = test_app(
+                vec![File::open(&path).unwrap()],
+                &[path.clone()],
+                Some(Selection {
+                    file: 0,
+                    path: "/y".into(),
+                }),
+                settings,
+                ViewMode::Profiles1d,
+            );
+            app.pane.plot.xy_lines = true;
+            app.pane.plot.spec.mapping = mapping;
+            app.pane.plot.spec.whole_dataset = mapping == PlotMapping::Histogram;
+            app.pane.plot.spec.x_mode = PlotXMode::Dataset;
+            app.pane.plot.x = Some(DatasetChoice {
+                file: 0,
+                path: "/x".into(),
+                shape: vec![4],
+            });
+            let mut context = dear_app::imgui::Context::create();
+            context.set_ini_filename(None::<String>).unwrap();
+            context.io_mut().set_display_size([1400., 1000.]);
+            context.io_mut().set_delta_time(1.0 / 60.0);
+            context
+                .font_atlas()
+                .try_claim_legacy_renderer()
+                .unwrap()
+                .build();
+            let plots = PlotContext::create(&context);
+            let mut settled = 0;
+            let mut scroll = None;
+            let draw = |context: &mut dear_app::imgui::Context,
+                        app: &mut App,
+                        scroll: &mut Option<(bool, f32)>| {
+                let ui = context.frame();
+                let plot_ui = plots.get_plot_ui(ui);
+                ui.window("Grouped plot controls")
+                    .position([0., 0.], dear_app::imgui::Condition::Always)
+                    .size([width, 850.], dear_app::imgui::Condition::Always)
+                    .build(|| {
+                        app.draw_xy_plot_view(ui, &plot_ui, &plots);
+                        unsafe {
+                            let ctx = dear_app::imgui::sys::igGetCurrentContext();
+                            let windows = &(*ctx).Windows;
+                            for &ptr in
+                                std::slice::from_raw_parts(windows.Data, windows.Size as usize)
+                            {
+                                let window = &*ptr;
+                                let name = std::ffi::CStr::from_ptr(window.Name).to_string_lossy();
+                                if name.contains("/plot_data_controls_") {
+                                    *scroll = Some((window.ScrollbarY, window.ScrollMax.y));
+                                }
+                            }
+                        }
+                    });
+                context.end_frame();
+            };
+            for _ in 0..200 {
+                draw(&mut context, &mut app, &mut scroll);
+                if app.pane.plot.cache.is_some() && app.pane.plot.limits.is_some() {
+                    settled += 1;
+                }
+                if settled >= 5 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert!(settled >= 5, "{mapping:?} must settle at width {width}");
+            let data = screenshots::region_for_test("xy_plot_group_data").unwrap();
+            let mapping_rect = screenshots::region_for_test("xy_plot_group_mapping").unwrap();
+            let appearance = screenshots::region_for_test("xy_plot_group_appearance").unwrap();
+            assert!(mapping_rect[0] > data[0]);
+            if three_columns {
+                assert!(appearance[0] > mapping_rect[0]);
+            } else {
+                assert_eq!(appearance[0], mapping_rect[0]);
+            }
+            let (scrollbar, max_scroll) = scroll.expect("controls child");
+            assert!(!scrollbar && max_scroll <= 1.0,"{mapping:?} at width {width} needs no scrolling: scrollbar={scrollbar}, max={max_scroll}");
+            let footer = screenshots::region_for_test("xy_plot_controls").unwrap();
+            assert!(
+                footer[3] - footer[1] < app.settings.plot_controls_height,
+                "footer should shrink to its compact content"
+            );
+            // Exercise the real icon hit targets in both responsive layouts.
+            let click = |id: &str, context: &mut dear_app::imgui::Context, app: &mut App| {
+                let rect = screenshots::region_for_test(id).expect("icon button region");
+                context
+                    .io_mut()
+                    .add_mouse_pos_event([(rect[0] + rect[2]) * 0.5, (rect[1] + rect[3]) * 0.5]);
+                draw(context, app, &mut None);
+                for down in [true, false] {
+                    context
+                        .io_mut()
+                        .add_mouse_button_event(dear_app::imgui::MouseButton::Left, down);
+                    draw(context, app, &mut None);
+                }
+            };
+            if mapping == PlotMapping::Histogram {
+                for (index, normalization) in [
+                    (1, PlotNormalization::Probability),
+                    (2, PlotNormalization::Density),
+                    (0, PlotNormalization::Count),
+                ] {
+                    click(
+                        &format!("xy_plot_normalization_{index}"),
+                        &mut context,
+                        &mut app,
+                    );
+                    assert_eq!(app.pane.plot.spec.normalization, normalization);
+                }
+            }
+            if mapping == PlotMapping::Histogram {
+                for (index, horizontal) in [(1, true), (0, false)] {
+                    click(
+                        &format!("xy_plot_orientation_{index}"),
+                        &mut context,
+                        &mut app,
+                    );
+                    assert_eq!(app.pane.plot.spec.horizontal, horizontal);
+                }
+            }
+        }
     }
 }

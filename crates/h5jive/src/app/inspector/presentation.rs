@@ -30,6 +30,79 @@ impl PresentationState {
 }
 
 impl App {
+    /// Apply a launch-only color choice after discovery, without changing defaults.
+    pub(in crate::app) fn apply_startup_color(
+        &mut self,
+        mapping: &StartupMapping,
+    ) -> Result<(), String> {
+        if matches!(mapping, StartupMapping::Scalar) {
+            if self.source_is_rgb_only() {
+                return Err(
+                    "the selected source exposes only RGB, without a scalar mapping".into(),
+                );
+            }
+            self.set_rgb_color(false);
+            return Ok(());
+        }
+        let label = if let StartupMapping::Preset(name) = mapping {
+            Some(
+                self.settings
+                    .rgb
+                    .preset_labels
+                    .get(name)
+                    .map(String::as_str)
+                    .or_else(|| {
+                        self.settings
+                            .rgb
+                            .presets
+                            .iter()
+                            .find(|preset| preset.label().eq_ignore_ascii_case(name))
+                            .map(|preset| preset.label())
+                    })
+                    .ok_or_else(|| format!("unknown or disabled RGB preset {name:?}"))?,
+            )
+        } else {
+            None
+        };
+        if self.source_is_rgb_only() {
+            let fixed = self
+                .session
+                .selection
+                .as_ref()
+                .and_then(|source| h5jive_data::DerivedRecipe::from_path(&source.path));
+            if label.is_some_and(|label| {
+                fixed
+                    .as_ref()
+                    .and_then(|recipe| recipe.arguments().first())
+                    .map(String::as_str)
+                    != Some(label)
+            }) {
+                return Err("the selected source exposes a different fixed RGB composite".into());
+            }
+        } else {
+            let choices = &self.pane.presentation.choices;
+            let index = if let Some(label) = label {
+                choices.iter().position(|recipe| {
+                    matches!(recipe.operation_id(), "rgb_named" | "rgb_product")
+                        && recipe.arguments().first().map(String::as_str) == Some(label)
+                })
+            } else {
+                self.pane
+                    .presentation
+                    .color
+                    .recipe
+                    .as_ref()
+                    .and_then(|recipe| choices.iter().position(|choice| choice == recipe))
+            }
+            .ok_or_else(|| {
+                "the requested RGB mapping is unavailable for the selected dataset".to_owned()
+            })?;
+            self.set_rgb_preset(index);
+        }
+        self.set_rgb_color(true);
+        Ok(())
+    }
+
     pub(in crate::app) fn refresh_color_source(&mut self) {
         let source = self.session.selection.clone().map(|selection| {
             let version = self.dataset_version(selection.file);
@@ -153,6 +226,10 @@ impl App {
                 },
             )
         });
+        if self.pane.view == ViewMode::Profiles1d && numeric && !rgb_only {
+            self.draw_plot_mapping_icons(ui, height, gap);
+            return;
+        }
         let image_view = image_view && match self.pane.view {
             ViewMode::Slice2d => self.session.selection.as_ref().is_some_and(|selection| {
                 find_entry(&self.session.files[selection.file].tree, &selection.path).is_some_and(|entry| {
@@ -412,6 +489,95 @@ mod tests {
         };
         app.refresh_selected_view();
         (workspace, app)
+    }
+
+    #[test]
+    fn startup_color_mappings_override_defaults_and_reject_unavailable_presets() {
+        let (_workspace, mut app) = cube_app(
+            "viewer.rgb.default_color = \"rgb\"\nviewer.rgb.default_preset = \"True Color\"\nviewer.rgb.presets[false_color_vegetation].label = \"Vegetation choice\"\n",
+        );
+        let source = app.session.selection.clone();
+        for flag in ["--view-plane", "--view-map", "--view-globe"] {
+            for mapping in [
+                "scalar",
+                "rgb",
+                "preset:false_color_vegetation",
+                "preset:Vegetation choice",
+            ] {
+                let (_, requested, _) = parse_startup_args(&[
+                    flag.into(),
+                    "--mapping".into(),
+                    mapping.into(),
+                    "scene.bsq:/scene/data".into(),
+                ])
+                .unwrap();
+                app.apply_startup_view(&requested.unwrap()).unwrap();
+                app.refresh_selected_view();
+                assert_eq!(app.pane.presentation.color.rgb, mapping != "scalar");
+                if mapping.starts_with("preset:") {
+                    assert_eq!(
+                        app.pane
+                            .presentation
+                            .color
+                            .recipe
+                            .as_ref()
+                            .unwrap()
+                            .arguments()[0],
+                        "Vegetation choice"
+                    );
+                }
+                assert_eq!(app.session.selection, source);
+                assert!(app.settings.rgb.default_rgb);
+                assert_eq!(app.settings.rgb.default_preset, "True Color");
+            }
+        }
+        for mapping in ["preset:missing", "preset:swir_geology"] {
+            let (_, requested, _) = parse_startup_args(&[
+                "--view-plane".into(),
+                "--mapping".into(),
+                mapping.into(),
+                "scene.bsq:/scene/data".into(),
+            ])
+            .unwrap();
+            assert!(app.apply_startup_view(&requested.unwrap()).is_err());
+        }
+        let (_, requested, _) = parse_startup_args(&[
+            "--view-space".into(),
+            "--mapping=scalar".into(),
+            "scene.bsq:/scene/data".into(),
+        ])
+        .unwrap();
+        app.apply_startup_view(&requested.unwrap()).unwrap();
+        assert_eq!(app.pane.view, ViewMode::Spatial3d);
+        assert!(!app.pane.presentation.color.rgb);
+        let (_disabled_workspace, mut disabled) =
+            cube_app("viewer.rgb.presets[false_color_vegetation].enabled = false\n");
+        let (_, requested, _) = parse_startup_args(&[
+            "--view-plane".into(),
+            "--mapping=preset:false_color_vegetation".into(),
+            "scene.bsq:/scene/data".into(),
+        ])
+        .unwrap();
+        assert!(disabled.apply_startup_view(&requested.unwrap()).is_err());
+        let (_workspace, mut generic) = raster_app("", 3, "");
+        let (_, requested, _) = parse_startup_args(&[
+            "--view-plane".into(),
+            "--mapping=rgb".into(),
+            "scene.bsq:/scene/data".into(),
+        ])
+        .unwrap();
+        generic.apply_startup_view(&requested.unwrap()).unwrap();
+        assert_eq!(
+            generic
+                .pane
+                .presentation
+                .color
+                .recipe
+                .as_ref()
+                .unwrap()
+                .operation_id(),
+            "rgb"
+        );
     }
 
     #[test]
@@ -998,12 +1164,24 @@ mod tests {
         let baseline = draw(&mut context, &mut app);
         let scalar_image = screenshots::region_for_test("color_scalar").unwrap();
         assert!(scalar_image[2] - scalar_image[0] < baseline.2[2] - baseline.2[0]);
-        for mode in [ViewMode::Profiles1d, ViewMode::Spatial3d] {
-            app.switch_view(mode);
-            assert_eq!(draw(&mut context, &mut app), baseline);
-            let scalar = screenshots::region_for_test("color_scalar").unwrap();
-            assert_eq!(scalar, baseline.2, "{mode:?} has just the Scalar mapping");
+        app.switch_view(ViewMode::Profiles1d);
+        assert_eq!(draw(&mut context, &mut app), baseline);
+        let line = screenshots::region_for_test("plot_mapping_line").unwrap();
+        let scatter = screenshots::region_for_test("plot_mapping_scatter").unwrap();
+        assert_eq!(line[0], baseline.2[0]);
+        assert_eq!(scatter[2], baseline.2[2]);
+        assert!(line[2] < scatter[0]);
+        for mapping in ["line", "histogram", "scatter"] {
+            let rect = screenshots::region_for_test(&format!("plot_mapping_{mapping}")).unwrap();
+            assert_eq!(rect[1], baseline.2[1]);
+            assert_eq!(rect[3], baseline.2[3]);
         }
+        app.switch_view(ViewMode::Spatial3d);
+        assert_eq!(draw(&mut context, &mut app), baseline);
+        assert_eq!(
+            screenshots::region_for_test("color_scalar").unwrap(),
+            baseline.2
+        );
         for mode in [ViewMode::Metadata, ViewMode::Data] {
             app.switch_view(mode);
             assert_eq!(draw(&mut context, &mut app), baseline);
@@ -1013,8 +1191,12 @@ mod tests {
         app.switch_view(ViewMode::Profiles1d);
         assert_eq!(draw(&mut context, &mut app), baseline);
         assert_eq!(
-            screenshots::region_for_test("color_scalar").unwrap(),
-            baseline.2
+            screenshots::region_for_test("plot_mapping_line").unwrap()[0],
+            baseline.2[0]
+        );
+        assert_eq!(
+            screenshots::region_for_test("plot_mapping_scatter").unwrap()[2],
+            baseline.2[2]
         );
         app.session.selection = None;
         app.refresh_selected_view();

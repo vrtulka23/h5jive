@@ -1265,6 +1265,7 @@ dependencies = [
  "dear-app",
  "dear-imgui-wgpu",
  "dear-implot",
+ "dear-implot-sys",
  "dunce",
  "flate2",
  "h5jive-data",

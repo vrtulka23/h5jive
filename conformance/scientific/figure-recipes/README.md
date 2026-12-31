@@ -6,14 +6,13 @@ command. It is not an external standard and does not claim universal figure
 support, vector-native output, or pixel-identical rendering across graphics
 backends.
 
-The catalog covers the seven supported stable output identifiers: `scalar_2d`,
-`rgb`, `value_comparison`, `profile_1d`, `spatial_3d`, `world_map`, and
+The catalog covers the eight supported stable output identifiers: `scalar_2d`,
+`rgb`, `value_comparison`, `profile_1d`, `plot_1d`, `spatial_3d`, `world_map`, and
 `globe`. It verifies embedded-schema parsing and validation, full
 floating-point round trips, recomputed versus frozen color limit semantics,
 CIELAB special-value color validation, portable relative input resolution, GUI
 readiness and pending-state explanations, staged no-overwrite publication, and
-CLI argument, PUQ timeout, output, and exit-code behavior. The seven
-requirements and their named Rust regression tests are recorded in
+CLI argument, PUQ timeout, output, and exit-code behavior. The requirements and their named Rust regression tests are recorded in
 [requirements.json](requirements.json).
 
 World map and globe recipes produce static figures with the bundled Earth

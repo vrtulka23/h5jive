@@ -9,6 +9,120 @@ pub(crate) struct ProfileNavigation {
     pub(crate) changed_at: Option<Instant>,
 }
 
+/// Shared canvas-only wheel/pan/box interaction, bounded by ProfileViewport.
+/// Axis labels and the surrounding figure frame never capture these gestures.
+pub(crate) fn navigate_profile_viewport(
+    ui: &Ui,
+    id: &str,
+    rect: [f32; 4],
+    navigation: &mut ProfileNavigation,
+    captured: bool,
+    x_inverted: bool,
+    invert_value_axis: bool,
+    max_zoom: [f64; 2],
+    settings: &Settings,
+) -> bool {
+    let [x0, y0, x1, y1] = rect;
+    if x1 <= x0 || y1 <= y0 {
+        return false;
+    }
+    let cursor = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x0, y0]);
+    ui.set_next_item_allow_overlap();
+    ui.invisible_button_options(
+        id,
+        [x1 - x0, y1 - y0],
+        InvisibleButtonOptions::new()
+            .mouse_buttons(InvisibleButtonMouseButtons::LEFT | InvisibleButtonMouseButtons::RIGHT),
+    );
+    let mouse = ui.io().mouse_pos();
+    let screen_fraction = [
+        ((mouse[0] - x0) / (x1 - x0)).clamp(0., 1.) as f64,
+        ((mouse[1] - y0) / (y1 - y0)).clamp(0., 1.) as f64,
+    ];
+    let fraction = [
+        if x_inverted {
+            1. - screen_fraction[0]
+        } else {
+            screen_fraction[0]
+        },
+        if invert_value_axis {
+            screen_fraction[1]
+        } else {
+            1. - screen_fraction[1]
+        },
+    ];
+    let before = navigation.viewport;
+    if captured {
+        navigation.box_start = None;
+    }
+    if !captured && ui.is_item_hovered() && ui.io().mouse_wheel() != 0. {
+        navigation.box_start = None;
+        navigation.viewport.zoom_at(
+            fraction,
+            settings
+                .profile_zoom_factor
+                .powf(ui.io().mouse_wheel() as f64),
+            max_zoom,
+        );
+    }
+    if !captured && ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
+        navigation.box_start = None;
+        let delta = ui.io().mouse_delta();
+        navigation.viewport.pan([
+            delta[0] as f64 / (x1 - x0) as f64 * if x_inverted { 1. } else { -1. },
+            delta[1] as f64 / (y1 - y0) as f64 * if invert_value_axis { -1. } else { 1. },
+        ]);
+    }
+    if !captured && ui.is_item_hovered() && ui.is_mouse_clicked(MouseButton::Right) {
+        navigation.box_start = Some((navigation.viewport.at(fraction), mouse));
+    }
+    if !captured {
+        if let Some((start, pixel)) = navigation.box_start {
+            if ui.is_mouse_released(MouseButton::Right) {
+                navigation.box_start = None;
+                if (mouse[0] - pixel[0]).abs() >= settings.profile_box_zoom_min
+                    && (mouse[1] - pixel[1]).abs() >= settings.profile_box_zoom_min
+                {
+                    navigation
+                        .viewport
+                        .select(start, navigation.viewport.at(fraction), max_zoom);
+                }
+            } else if ui.is_mouse_down(MouseButton::Right) {
+                let draw = ui.get_window_draw_list();
+                draw.add_rect(
+                    [
+                        pixel[0].min(mouse[0]).max(x0),
+                        pixel[1].min(mouse[1]).max(y0),
+                    ],
+                    [
+                        pixel[0].max(mouse[0]).min(x1),
+                        pixel[1].max(mouse[1]).min(y1),
+                    ],
+                    settings.palette.accent,
+                )
+                .build();
+            }
+        }
+    }
+    if navigation.viewport != before {
+        navigation.changed_at = Some(Instant::now());
+    }
+    let hover = settings.profile_hover_tooltip
+        && !captured
+        && ui.is_item_hovered()
+        && ui.io().mouse_wheel() == 0.0
+        && !ui.is_mouse_down(MouseButton::Left)
+        && !ui.is_mouse_down(MouseButton::Right)
+        && navigation.box_start.is_none();
+    ui.set_cursor_screen_pos(cursor);
+    // The overlay moves the cursor inside a reserved figure. Submit the
+    // restored position as an item so ImGui's window-boundary accounting stays
+    // balanced even when this is the last operation in the canvas child.
+    ui.dummy([0.0, 0.0]);
+    hover
+}
+
 fn profile_navigation_height(encoding_supported: bool) -> f32 {
     (2 + usize::from(encoding_supported)) as f32 * (PLOT_BUTTON_HEIGHT + PLOT_CONTROL_GAP)
 }
@@ -680,101 +794,20 @@ pub(crate) fn draw_profile_canvas(
     let y1 = origin[1] + bottom;
     let captured = resolution_captures_pointer(ui, resolution);
     if show_render_badge {
-        ui.set_cursor_screen_pos([x0, y0]);
-        ui.set_next_item_allow_overlap();
-        ui.invisible_button_options(
+        hover.inside = navigate_profile_viewport(
+            ui,
             "##profile_navigation_canvas",
-            [x1 - x0, y1 - y0],
-            InvisibleButtonOptions::new().mouse_buttons(
-                InvisibleButtonMouseButtons::LEFT | InvisibleButtonMouseButtons::RIGHT,
-            ),
+            [x0, y0, x1, y1],
+            navigation,
+            captured,
+            x_inverted,
+            invert_value_axis,
+            [
+                settings.profile_max_zoom.min(data.x_len.max(1) as f64),
+                settings.profile_max_zoom,
+            ],
+            settings,
         );
-        let mouse = ui.io().mouse_pos();
-        let screen_fraction = [
-            ((mouse[0] - x0) / (x1 - x0)).clamp(0., 1.) as f64,
-            ((mouse[1] - y0) / (y1 - y0)).clamp(0., 1.) as f64,
-        ];
-        let fraction = [
-            if x_inverted {
-                1. - screen_fraction[0]
-            } else {
-                screen_fraction[0]
-            },
-            if invert_value_axis {
-                screen_fraction[1]
-            } else {
-                1. - screen_fraction[1]
-            },
-        ];
-        let before = navigation.viewport;
-        let max_zoom = [
-            settings.profile_max_zoom.min(data.x_len.max(1) as f64),
-            settings.profile_max_zoom,
-        ];
-        if captured {
-            navigation.box_start = None;
-        }
-        if !captured && ui.is_item_hovered() && ui.io().mouse_wheel() != 0. {
-            navigation.box_start = None;
-            navigation.viewport.zoom_at(
-                fraction,
-                settings
-                    .profile_zoom_factor
-                    .powf(ui.io().mouse_wheel() as f64),
-                max_zoom,
-            );
-        }
-        if !captured && ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
-            navigation.box_start = None;
-            let delta = ui.io().mouse_delta();
-            navigation.viewport.pan([
-                delta[0] as f64 / (x1 - x0) as f64 * if x_inverted { 1. } else { -1. },
-                delta[1] as f64 / (y1 - y0) as f64 * if invert_value_axis { -1. } else { 1. },
-            ]);
-        }
-        if !captured && ui.is_item_hovered() && ui.is_mouse_clicked(MouseButton::Right) {
-            navigation.box_start = Some((navigation.viewport.at(fraction), mouse));
-        }
-        if !captured {
-            if let Some((start, pixel)) = navigation.box_start {
-                if ui.is_mouse_released(MouseButton::Right) {
-                    navigation.box_start = None;
-                    if (mouse[0] - pixel[0]).abs() >= settings.profile_box_zoom_min
-                        && (mouse[1] - pixel[1]).abs() >= settings.profile_box_zoom_min
-                    {
-                        navigation.viewport.select(
-                            start,
-                            navigation.viewport.at(fraction),
-                            max_zoom,
-                        );
-                    }
-                } else if ui.is_mouse_down(MouseButton::Right) {
-                    let draw = ui.get_window_draw_list();
-                    draw.add_rect(
-                        [
-                            pixel[0].min(mouse[0]).max(x0),
-                            pixel[1].min(mouse[1]).max(y0),
-                        ],
-                        [
-                            pixel[0].max(mouse[0]).min(x1),
-                            pixel[1].max(mouse[1]).min(y1),
-                        ],
-                        palette.accent,
-                    )
-                    .build();
-                }
-            }
-        }
-        if navigation.viewport != before {
-            navigation.changed_at = Some(Instant::now());
-        }
-        hover.inside = settings.profile_hover_tooltip
-            && !captured
-            && ui.is_item_hovered()
-            && ui.io().mouse_wheel() == 0.0
-            && !ui.is_mouse_down(MouseButton::Left)
-            && !ui.is_mouse_down(MouseButton::Right)
-            && navigation.box_start.is_none();
         ui.set_cursor_screen_pos([origin[0], origin[1] + size[1]]);
     }
     minimum = interpolate(navigation.viewport.y[0]);

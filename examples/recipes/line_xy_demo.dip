@@ -1,0 +1,25 @@
+# Synthetic plotting demonstration; regenerate with the data-source example.
+format = "h5jive.figure"
+version = 1
+kind = "plot_1d"
+output = "line_xy_demo.png"
+inputs[main]
+  path = "../plots/plot_demo.hdf5"
+  dataset = "/temperature"
+inputs[x]
+  path = "../plots/plot_demo.hdf5"
+  dataset = "/time"
+
+canvas
+  width = 1000 px
+  height = 700 px
+composition
+  include_title = true
+  title = "Temperature over irregular time samples"
+plot_1d
+  mapping = "line"
+  x_mode = "dataset"
+  whole_dataset = false
+  point_budget = 50000
+  bins = 24
+  normalization = "count"

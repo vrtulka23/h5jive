@@ -1053,7 +1053,15 @@ impl App {
             return;
         }
         if self.pane.view == ViewMode::Profiles1d {
-            self.draw_profile_view(ui);
+            if self.pane.plot.active() {
+                self.draw_xy_plot_view(ui, plot_ui, plot_ctx);
+            } else {
+                if ui.button("Data and axes...") {
+                    self.pane.plot.xy_lines = true;
+                    self.pane.plot.applied = None;
+                }
+                self.draw_profile_view(ui);
+            }
             return;
         }
         if self.pane.view == ViewMode::WorldMap {
@@ -1480,6 +1488,13 @@ impl App {
                 });
             }
         }
+        if self.pane.plot.job.is_busy() {
+            bubbles.push(LoadingBubble {
+                id: "xy-plot".to_owned(),
+                label: "Preparing plot observations".to_owned(),
+                cancel: Some(LoadingCancel::Profile),
+            });
+        }
         if self.pane.profile.job.is_busy() {
             let has_overview = self.pane.profile.cache.as_ref().is_some_and(|(_, result)| {
                 result
@@ -1683,6 +1698,7 @@ impl App {
             }
             LoadingCancel::Profile => {
                 self.pane.profile.job.cancel();
+                self.pane.plot.job.cancel();
             }
             LoadingCancel::Statistics => {
                 self.dataset.statistics_job.cancel();

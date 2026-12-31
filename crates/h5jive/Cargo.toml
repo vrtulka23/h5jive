@@ -9,6 +9,8 @@ license.workspace = true
 ab_glyph = "0.2"
 dear-app = { version = "0.23", git = "https://github.com/Latias94/dear-imgui-rs", branch = "main", features = ["implot"] }
 dear-implot = { version = "0.23", git = "https://github.com/Latias94/dear-imgui-rs", branch = "main" }
+# The pinned wrapper does not expose passive plot flags. Keep the same Git commit.
+dear-implot-sys = { version = "0.23", git = "https://github.com/Latias94/dear-imgui-rs", branch = "main" }
 dear-imgui-wgpu = { version = "0.23", git = "https://github.com/Latias94/dear-imgui-rs", branch = "main" }
 flate2 = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tiff"] }

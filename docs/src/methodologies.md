@@ -1127,6 +1127,162 @@ implementation:
 `data-source/src/satellite.rs`, `data-source/src/geolocation.rs`,
 `core/satellite.rs`, and `app/inspector/views/globe/satellite.rs`.
 
+### Plot mappings
+
+The Plot workspace offers **Line**, **Histogram**, and **Scatter**
+as monochrome icon buttons with their names in hover tooltips. The icons use
+the GUI palette and shared button theme.
+The GUI launch flags `--view-line`, `--view-histogram`, and
+`--view-scatter` select these mappings directly; `--view-plot --mapping NAME`
+selects the same mapping. `--view-profiles` opens
+dimension profiles; `--view-line` opens explicit XY Line. Explicit launch
+choices take precedence over runtime defaults for this session, and
+`--mapping` takes precedence over a view shortcut regardless of argument order.
+They use the existing preparation and rendering methods below, with no change
+to sampling, masks, bins, units, or statistics. `--view-plot` without a mapping
+uses the configured `viewer.views.profiles_1d.plot` defaults. Implementation:
+`app/startup.rs` and `h5jive.sh`.
+Line starts with the existing dimension-profile renderer, including comparison
+lines, envelope refinement and navigation. **Data and axes...** selects the
+shared explicit XY workflow; **Dimension profiles** returns to the original
+workflow. Existing `profile_1d` recipes keep their semantics.
+
+The shared workflow selects a Y dataset (the current selection by default),
+one array dimension with all remaining dimensions pinned at zero by default,
+or **All values** in row-major order. Histogram initially selects all values;
+other mappings initially select one dimension. Dimension selectors and pinned
+dimension controls use the chosen Y dataset's short coordinate/dimension names,
+with `Dimension N` as the fallback when names are unavailable. Dimension lengths
+remain in selector options; coordinate long names and units appear in control
+tooltips independently of figure label preferences and Tutorial tips. Plotted
+quantity titles use the available `long_name`, falling back to the dataset's
+final name rather than its full object path, for live plots and recipe exports.
+`viewer.labels.show_long_name` selects long names (the default) or short dataset
+names, and `viewer.labels.show_axis_units` controls plotted axis units.
+Full dataset paths remain in source selections and sample hover details. These
+labels do not change samples, pairing, binning, or derived statistics.
+X can be the selected index
+(default), a discovered one-dimensional numeric coordinate for that dimension,
+or an explicit numeric dataset, including another loaded file. Explicit X must
+have Y's full shape (the same pins are applied), or be a vector with the exact
+selected observation count. No implicit truncation, sorting, joining,
+interpolation, calendar conversion or unit conversion is performed. Coordinate
+mode uses physical coordinate values even when Y uses stored encoding.
+Irregular numeric coordinates retain their spacing. Explicit index pairing
+(default) asserts only positional correspondence. **Verify shared coordinates**
+uses the existing strict physical-alignment validator, requiring supported
+matching coordinate metadata and values; X and Y quantities and units may
+differ. It does not compare the quantities as if they were interchangeable.
+
+Physical encoding is the default. Backend masks are evaluated in stored space
+before decoding; fill, invalid and nonfinite values from either X or Y exclude
+the entire pair. Positive values are required on logarithmic displayed axes.
+The counter reports all selected observations, jointly valid pairs and
+exclusions. XY data is scanned in two passes using reads of at most 1024 values.
+The first counts valid pairs; the second retains evenly spaced **valid** source
+positions in source order, including endpoints when the budget is at least two.
+The display budget defaults to 50,000 (runtime `point_budget`, allowed
+1–1,000,000). Sampling is explicitly marked and may omit extrema or small
+features; it is not an envelope and does not change whole-dataset Statistics.
+Lines connect retained endpoints in source order, break across any excluded
+source position, and do not claim interpolated measurements. Hover reports
+retained endpoint values and original multidimensional source coordinates.
+Scatter uses those same retained pairs without aggregation.
+
+Histograms scan every selected observation twice, independently of the XY point
+budget. The default is 64 equal-width bins and **Count** heights. The **Height**
+row offers three themed icon buttons for **Count**, **Probability**, and
+**Density**, with the selected mode highlighted and named explanatory hover
+tips. These footer choices apply through **Update**, as other binning controls
+do. The initial mode is configurable through
+`viewer.views.profiles_1d.plot.normalization`. Automatic bounds use the selected
+valid minimum and maximum. Constant data expands by
+max(1% of magnitude, 0.5), or 1% on a logarithmic value axis. Bounds that cannot
+be represented safely produce an error; a fixed range is selectable. Bins are
+lower-inclusive and upper-exclusive except that the final upper edge is
+included. Out-of-range values are excluded. **Probability** divides each exact
+count by the accepted in-range count. **Density** also divides by bin width, so
+its integral is one when any values are accepted; units are reciprocal source
+units. Bin counts are exact, not estimates from the Statistics sample. Zero
+frequency bins are not drawn on a logarithmic frequency axis. Log axes change
+presentation and admissible values; bins remain equal width in value space,
+not logarithmically spaced. Histogram hover reports the interval and exact
+count. These histograms do not alter cached Statistics/Distribution results.
+
+Histogram rectangles have width 0.8 of each bin interval and a zero frequency
+baseline. Histograms use an **Orientation** row with themed **Vertical** and
+**Horizontal** icon buttons, selection highlighting and named hover tips.
+Vertical is the default, configurable through
+`viewer.views.profiles_1d.plot.horizontal`; footer orientation changes apply
+through **Update**. Orientation changes presentation only, retaining the same
+bin counts, normalization and derived statistics. A zero baseline on a
+logarithmic frequency axis is clipped to the visible positive floor.
+Scatter uses filled markers of radius 3 px; XY lines use
+1.5 px width. Both axes independently support linear/log scales, automatic fit
+or exact fixed bounds. All mappings use the shared figure layout: the figure at top left,
+scrollable dataset/axis/mapping controls below, and the same fixed-width value,
+scale, zoom and series-key panel on the right. Axes are passive: native menus,
+highlights, side switching and dragging are disabled. Navigation uses the same
+normalized `ProfileViewport` and canvas gestures as dimension profiles: wheel
+zoom at the pointer, left-drag pan and right-drag box selection. Both pan and
+zoom stay inside the full initial domain; zooming out stops at 1x and **Zoom
+reset** restores it. Explicit fixed axis limits define that initial domain when
+present. The compact **X [Lin] [Log]** and **Y [Lin] [Log]** rows, and the shared
+Physical/Stored toggle, act immediately while retaining any pending footer
+selection/style edits. A scale/encoding change resets the viewport and clears
+fixed axis bounds before reloading. The existing
+`viewer.views.profiles_1d.max_zoom`, `zoom_factor` and `box_zoom_min` settings
+control navigation for all these mappings. A single-color plot uses a series
+key rather than a numeric colorbar; a numeric colorbar requires a quantity
+mapped to a colormap. Fit pads finite bounds by 5% per side in
+linear or log10 space. Log limits must be positive. Nonrepresentable spans
+require narrower fixed bounds. Data uses the active data-color profile's first
+series color; interface colors never encode data. Available long names and
+physical units label the axes; stored values omit physical units.
+
+Useful startup defaults live at `viewer.views.profiles_1d.plot`: `mapping`,
+`x_mode`, `point_budget`, `bins`, `normalization`, `logarithmic_x`,
+`logarithmic_y`, `horizontal`, `bar_width`, `marker_radius`,
+`line_width`, `column_min_width` (240 px) and `controls_height` (220 px maximum).
+Bottom controls use compact labeled fields grouped into Data, Mapping/Binning,
+and Appearance columns. At sufficient width there are three columns; medium
+panes combine mapping and appearance into a second column and keep data/X
+selection together. Very narrow panes stack the groups. Minimum group width is
+selectable through `column_min_width`. The footer measures its content and
+shrinks to fit, bounded by `controls_height` and half the available plot panel;
+scrolling remains available for unusually small panes or expanded advanced
+limits. Histogram bounds and fixed X/Y limits use paired min/max fields. Source paths, selection/pins, fixed histogram
+range, coordinate pairing and exact axis limits are per-view controls and recipe fields rather
+than machine-specific startup defaults. Footer edits apply with **Update**;
+the previous figure remains visible while editing and is cleared while the
+applied replacement loads. Toolbar mapping and right-panel encoding/scale
+switches apply immediately. Work is cancellable through the shared loading
+notice; failures appear in the shared notice stack.
+Each pane owns its controls, cache, source revisions, job and viewport. GUI
+image export and DIPL replay include the same series key and scientific axis
+labels; value/scale switches, zoom controls and dataset controls are omitted
+from exported figures.
+
+Every mapping uses version-1 `kind = "plot_1d"` recipes with
+`plot_1d.mapping = "line" | "histogram" | "scatter"`.
+`inputs[main]` supplies Y and `inputs[x]` supplies explicit X. The recipe records
+selection, encoding, pairing, sampling/binning, normalization, styles, scales
+and `[xmin, xmax, ymin, ymax]` bounds (empty means fit). GUI recipe export
+requires settled applied controls and source revisions and records the current
+viewport. CLI and GUI share preparation, geometry and drawing; titles/captions
+are composed by the existing figure exporter. Examples for all three mappings
+and a reproducible synthetic HDF5 fixture are under `examples/recipes/` and
+`examples/plots/`. Physical mesh connectivity, mesh probes, regression fitting,
+multiple explicit XY series, categorical axes and date-formatted ticks are not
+implemented by this change.
+
+Implementation: `crates/data-source/src/plotting.rs` owns bounded reads, masks,
+selection and exact binning; `app/inspector/views/plots.rs` owns controls, jobs
+and tooltip descriptions; `rendering/plots.rs` owns shared prepared-data
+geometry, drawing and picking. `app/recipe/` and `app/figure_consumer.rs` provide
+recipe replay and export. The scoped contract is
+[`scientific-plots`](../../conformance/scientific/plots/README.md).
+
 ### Large 3D volumes
 
 The 3D view renders native voxels when the selected volume fits the exact
@@ -1254,13 +1410,14 @@ Inspector navigation has three permanent rows in Layout -> View -> Mapping
 order. Layout offers Single/Mirror/Dual. View offers Table/Metadata, Plot,
 Plane/Map, and Space/Globe, with full names and explanations in tooltips.
 Unsupported views remain visible and disabled. Plot is the navigation name of
-the existing line-profile method; its algorithms and `profiles_1d` settings,
-CLI flags, screenshot keys, and `profile_1d` figure recipes remain unchanged.
-Scatter plots, phase diagrams, and physical mesh probes are not implemented.
+the plot workspace. The dimension-profile algorithms and `profiles_1d` settings,
+screenshot keys, and `profile_1d` figure recipes remain unchanged. GUI launch
+flags use current view names, with `--view-profiles` for dimension profiles.
+Line, Histogram, and Scatter mappings are available as described below. Physical mesh probes are not implemented.
 
 Mapping is contextual by default: Plane/Map/Globe show Scalar plus compatible
-named RGB recipes (or generic RGB for unnamed/unconfigured recipes); Plot and
-Space show Scalar; fixed RGB-only sources show their composite. Table,
+named RGB recipes; Plot shows Line/Histogram/Scatter and
+Space shows Scalar; fixed RGB-only sources show their composite. Table,
 Metadata, empty selections and unsupported sources show a disabled No mapping
 placeholder. Each row retains its height across source/view and Mirror/Dual
 pane changes, while mapping button widths and counts adapt. Set
@@ -1274,6 +1431,19 @@ directly. Unavailable controls use `viewer.layout.view_disabled_opacity`
 navigation only: source values, derived statistics, sampling, calibration,
 interpolation and figure rendering methods do not change. Metadata and Table
 have no local coordinate-presentation options.
+
+GUI launches select these same color mappings with `--view-plane`,
+`--view-map`, or `--view-globe` and `--mapping scalar|rgb|preset:KEY`.
+`--view-space --mapping scalar` selects the scalar volume view. `rgb` uses the
+preferred available composite; `preset:KEY` requires the enabled preset's DIP
+map key or display label and fails explicitly when unknown, disabled, or
+incompatible with the selected source. Explicit choices are applied after
+source discovery and override `viewer.rgb.default_color` and `default_preset`
+for the launch session without changing saved settings. An omitted mapping
+keeps those runtime defaults. Source restrictions, spectral matching tolerance,
+available presets, RGB stretch/transfer, sampling and statistics retain the
+methods documented below. Implementation: `app/startup.rs`,
+`app/inspector/presentation.rs`, and `h5jive.sh`.
 Native HDF5/NetCDF objects retain
 the typed metadata editor; product and virtual objects use their adapter
 attributes read-only, cached by source and version independently in each pane.
@@ -2161,7 +2331,7 @@ A figure recipe is a versioned DIPL document (`format = "h5jive.figure"`,
 interactive application state. The embedded schema lives under
 `settings/recipes/schemas/` with `settings/recipes/DIPfile`; recipe loading
 never reads persistent user overrides, recent files, or machine-local
-catalogs. Seven stable output identifiers are supported:
+catalogs. Eight stable output identifiers are supported:
 
 - `scalar_2d`: one numeric dataset slice with the shared scalar colormap.
 - `rgb`: one three-channel `[3, rows, columns]` dataset, including derived RGB
@@ -2170,6 +2340,8 @@ catalogs. Seven stable output identifiers are supported:
   same-shaped numeric datasets.
 - `profile_1d`: one or more 1D profile lines from a numeric dataset, including
   a single line when `y_axis = -1`.
+- `plot_1d`: explicit XY Line, Histogram, or Scatter using the shared
+  masked selection and renderer described in [Plot mappings](#plot-mappings).
 - `spatial_3d`: a scalar volume projection with explicit axis selection, crop,
   hidden-dimension pin, camera, opacity, and color scale.
 - `world_map`: a static flat geographic map with recorded slice selection,
@@ -2408,7 +2580,7 @@ overview extrema, recipe validation and round trips, relocated inputs, CLI
 argument handling and output policy, and applied range restoration.
 
 The supported output set is `scalar_2d`, `rgb`, `value_comparison`,
-`profile_1d`, `spatial_3d`, `world_map`, and `globe`. Table, dual-pane
+`profile_1d`, `plot_1d`, `spatial_3d`, `world_map`, and `globe`. Table, dual-pane
 composition, animation, batch expansion, custom plugin outputs, and
 vector-native output are not recipe outputs. Map and globe recipes are static
 figures: interactive post-render navigation and detail refinement, satellite

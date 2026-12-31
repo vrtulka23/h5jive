@@ -7,7 +7,7 @@ repo_dir=$PWD
 
 usage() {
   cat <<'EOF'
-Usage: ./h5jive.sh [-b|--build] [-r|--run] [--view-VIEW] [--backtrace|--no-backtrace] [-c|--clean] [FILE_A[:/DATASET] [FILE_B[:/DATASET]]]
+Usage: ./h5jive.sh [-b|--build] [-r|--run] [--view-VIEW] [--mapping MAPPING] [--backtrace|--no-backtrace] [-c|--clean] [FILE_A[:/DATASET] [FILE_B[:/DATASET]]]
        ./h5jive.sh -p|--plot RECIPE [--output PATH] [--timeout DURATION]
        ./h5jive.sh update [--version TAG]
        ./h5jive.sh -t|--test
@@ -23,7 +23,12 @@ Usage: ./h5jive.sh [-b|--build] [-r|--run] [--view-VIEW] [--backtrace|--no-backt
   --backtrace   Show a stack trace if the viewer panics
   --no-backtrace  Disable stack traces for this run
   --view-VIEW   Open the selected dataset in a specific view (requires :/DATASET)
-                VIEW: data, 1d-profiles, 2d-slice, 3d, world-map, globe
+                VIEW: table, metadata, plot, plane, map, space, globe
+                Plot shortcuts: line, histogram, scatter, profiles
+  --mapping MAPPING
+                Select line, histogram, scatter, profiles, scalar, rgb,
+                or preset:KEY (an enabled viewer.rgb.presets key or label)
+                Explicit mapping overrides view shortcuts and runtime defaults
   -c, --clean   Remove Cargo build output and exit
   -t, --test    Run all workspace tests serially
   -v, --version Show the workspace version
@@ -47,6 +52,7 @@ show_version=false
 website=false
 backtrace_override=
 view_override=
+mapping_override=
 files=()
 plot_options=()
 
@@ -86,7 +92,26 @@ while (($#)); do
       plot_options+=("$1" "$2")
       shift ;;
     --timeout=*) plot_options+=("$1") ;;
-    --view-data|--view-1d-profiles|--view-2d-slice|--view-3d|--view-world-map|--view-globe)
+    --mapping|--mapping=*)
+      if [[ -n $mapping_override ]]; then
+        echo "Specify only one --mapping option." >&2
+        exit 2
+      fi
+      if [[ $1 == --mapping ]]; then
+        if (($# < 2)); then
+          echo "--mapping requires a mapping name." >&2
+          exit 2
+        fi
+        mapping_override=$2
+        shift
+      else
+        mapping_override=${1#--mapping=}
+      fi
+      if [[ -z $mapping_override || $mapping_override == --* ]]; then
+        echo "--mapping requires a mapping name." >&2
+        exit 2
+      fi ;;
+    --view-table|--view-metadata|--view-plot|--view-profiles|--view-line|--view-histogram|--view-scatter|--view-plane|--view-space|--view-map|--view-globe)
       if [[ -n $view_override ]]; then
         echo "Specify only one --view-* option." >&2
         exit 2
@@ -106,7 +131,7 @@ if ! "$plot" && ((${#plot_options[@]} > 0)); then
 fi
 
 if "$show_version"; then
-  if "$build" || "$run" || "$plot" || "$clean" || "$run_tests" || "$website" || [[ -n $backtrace_override || -n $view_override ]] || ((${#files[@]} > 0)); then
+  if "$build" || "$run" || "$plot" || "$clean" || "$run_tests" || "$website" || [[ -n $backtrace_override || -n $view_override || -n $mapping_override ]] || ((${#files[@]} > 0)); then
     echo "--version cannot be combined with other options or input files." >&2
     exit 2
   fi
@@ -120,7 +145,7 @@ if "$show_version"; then
 fi
 
 if "$run_tests"; then
-  if "$build" || "$run" || "$plot" || "$clean" || "$website" || [[ -n $backtrace_override || -n $view_override ]] || ((${#files[@]} > 0)); then
+  if "$build" || "$run" || "$plot" || "$clean" || "$website" || [[ -n $backtrace_override || -n $view_override || -n $mapping_override ]] || ((${#files[@]} > 0)); then
     echo "--test cannot be combined with other options or input files." >&2
     exit 2
   fi
@@ -129,7 +154,7 @@ if "$run_tests"; then
 fi
 
 if "$website"; then
-  if "$build" || "$run" || "$plot" || "$clean" || [[ -n $backtrace_override || -n $view_override ]] || ((${#files[@]} > 0)); then
+  if "$build" || "$run" || "$plot" || "$clean" || [[ -n $backtrace_override || -n $view_override || -n $mapping_override ]] || ((${#files[@]} > 0)); then
     echo "--website cannot be combined with viewer options or input files." >&2
     exit 2
   fi
@@ -146,8 +171,8 @@ if "$website"; then
 fi
 
 if "$plot"; then
-  if "$run" || "$clean" || [[ -n $view_override ]]; then
-    echo "--plot cannot be combined with --run, --view-*, or --clean." >&2
+  if "$run" || "$clean" || [[ -n $view_override || -n $mapping_override ]]; then
+    echo "--plot cannot be combined with --run, --view-*, --mapping, or --clean." >&2
     exit 2
   fi
   if "$build"; then
@@ -181,7 +206,7 @@ if "$clean"; then
   exit 0
 fi
 
-if ! "$build" && ! "$run" && ((${#files[@]} == 0)) && [[ -z $view_override ]]; then
+if ! "$build" && ! "$run" && ((${#files[@]} == 0)) && [[ -z $view_override && -z $mapping_override ]]; then
   usage
   exit 0
 fi
@@ -208,8 +233,8 @@ for i in "${!files[@]}"; do
   if [[ -n $suffix ]]; then dataset_selected=true; fi
 done
 
-if [[ -n $view_override ]] && ! "$dataset_selected"; then
-  echo "A --view-* option requires FILE:/DATASET." >&2
+if [[ -n $view_override || -n $mapping_override ]] && ! "$dataset_selected"; then
+  echo "A --view-* or --mapping option requires FILE:/DATASET." >&2
   exit 2
 fi
 
@@ -233,6 +258,9 @@ fi
 launch_args=()
 if [[ -n $view_override ]]; then
   launch_args+=("$view_override")
+fi
+if [[ -n $mapping_override ]]; then
+  launch_args+=("--mapping" "$mapping_override")
 fi
 if ((${#files[@]} > 0)); then
   launch_args+=("${files[@]}")

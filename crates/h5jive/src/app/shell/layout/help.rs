@@ -19,7 +19,7 @@ impl App {
                 ),
                 ViewMode::Profiles1d => (
                     "Plot",
-                    "Plot numeric values along one selected dataset dimension.",
+                    "Plot lines, exact histograms, or X/Y scatter.",
                 ),
                 ViewMode::WorldMap => (
                     "World map",
@@ -570,7 +570,7 @@ fn draw_inspector_help_details(view: ViewMode, ui: &Ui, palette: &Palette) {
             help_paragraph(
                 ui,
                 palette,
-                "The File tab summarizes the opened container, including its name, directory, format, and on-disk size. Three compact rows organize the controls: Layout (Single/Mirror/Dual), View (Table/Metadata, Plot, Plane/Map, Space/Globe), then Mapping (Scalar and applicable RGB presets). Preset buttons show initials; hover for names, source bands and explanations. Click True Color or another preset directly. Unsupported views stay disabled. Mapping choices depend on the dataset and view; viewer.layout.show_unavailable_mappings keeps unavailable mappings visible too. All three rows retain their height when switching panes. Metadata and Table have no local presentation options. Statistics exclude fill and nonfinite values; large-dataset quartiles and outlier counts may use a bounded sample and are marked approximate. The Statistics tab also reports HDF5 storage layouts and filter pipelines. The Distribution tab reuses the same one-pass analysis, so its histogram and box plot are ready as soon as statistics finish; large-dataset histograms are estimated from the same sample. HDF5 compression and checksums are configured per dataset, usually per chunk, rather than for the whole file.",
+                "The File tab summarizes the opened container, including its name, directory, format, and on-disk size. Three compact rows organize the controls: Layout (Single/Mirror/Dual), View (Table/Metadata, Plot, Plane/Map, Space/Globe), then Mapping (Line/Histogram/Scatter for Plot; Scalar and applicable RGB presets for image views). Preset buttons show initials; hover for names, source bands and explanations. Click True Color or another preset directly. Unsupported views stay disabled. Mapping choices depend on the dataset and view; viewer.layout.show_unavailable_mappings keeps unavailable mappings visible too. All three rows retain their height when switching panes. Metadata and Table have no local presentation options. Statistics exclude fill and nonfinite values; large-dataset quartiles and outlier counts may use a bounded sample and are marked approximate. The Statistics tab also reports HDF5 storage layouts and filter pipelines. The Distribution tab reuses the same one-pass analysis, so its histogram and box plot are ready as soon as statistics finish; large-dataset histograms are estimated from the same sample. HDF5 compression and checksums are configured per dataset, usually per chunk, rather than for the whole file.",
             );
         }
         ViewMode::Slice2d => {
@@ -591,13 +591,17 @@ fn draw_inspector_help_details(view: ViewMode, ui: &Ui, palette: &Palette) {
             );
         }
         ViewMode::Profiles1d => {
-            help_heading(ui, palette, "Dimensions and loading");
+            help_heading(ui, palette, "Mappings, data and axes");
+            help_paragraph(ui, palette, "Choose Line, Histogram or Scatter in the Mapping row. Line starts with dimension profiles; Data and axes... opens explicit XY selection, and Dimension profiles returns. Select Y, one dimension with pins or All values, then X as an index, a numeric dimension coordinate, or another dataset. Dataset pairing uses matching selected indexes; Verify shared coordinates requires supported matching coordinate metadata and values. Apply changes with Update; Fit axes restores fitted bounds.");
+            help_heading(ui, palette, "Sampling and distributions");
+            help_paragraph(ui, palette, "Explicit lines and scatter retain a bounded, deterministic sample of jointly valid X/Y pairs. Missing values break lines; hover reports source coordinates. Histograms scan all selected values and count exact equal-width bins; choose Count, Probability or Density, a fixed range and bin count. Both axes have independent log scales. Histograms can be horizontal; styles and exact limits are editable. Export an image or a plot_1d DIPL recipe for the applied mapping. See the central methodology reference for normalization, sampling and limitations.");
+            help_heading(ui, palette, "Dimension profiles: loading");
             help_paragraph(
                 ui,
                 palette,
                 "Choose the profile dimension and pin the remaining dimensions to select one line through the dataset. Profiles show valid finite values independently of other views' value filters; Log uses positive values. Long profiles first show a sampled Overview, followed by an extrema-preserving Envelope or native Settled samples.",
             );
-            help_heading(ui, palette, "Navigation");
+            help_heading(ui, palette, "Dimension profiles: navigation");
             help_paragraph(ui, palette, "Scroll over the graph to zoom at the pointer. Drag with the left mouse button to pan; drag with the right button to select a zoom rectangle. Both axes stay inside the full domain. Zoom reset restores the whole graph. After navigation stops, the visible source window reloads with finer detail; zoom does not change statistics or stored data.");
         }
         ViewMode::Spatial3d => {

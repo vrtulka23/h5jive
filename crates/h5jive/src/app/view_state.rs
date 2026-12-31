@@ -698,6 +698,7 @@ impl GeoState {
 /// The active pane lives in `App::pane`. The other pane stores the same type
 /// and swaps it in for its render pass, keeping the two panes independent.
 pub(super) struct PaneState {
+    pub(super) plot: PlotState,
     pub(super) presentation: super::inspector::presentation::PresentationState,
     pub(super) spectrum: super::inspector::views::spectrum::SpectrumState,
     pub(super) rgb: super::inspector::views::rgb::RgbState,
@@ -740,6 +741,7 @@ impl PaneState {
     pub(super) fn new(settings: &Settings, view: ViewMode) -> Self {
         Self {
             presentation: super::inspector::presentation::PresentationState::new(settings),
+            plot: PlotState::new(settings),
             rgb: super::inspector::views::rgb::RgbState::new(settings),
             spectrum: super::inspector::views::spectrum::SpectrumState::default(),
             view,
@@ -815,6 +817,7 @@ impl PaneViewState {
             || self.pane.heatmap.overview_job.is_busy()
             || self.pane.heatmap.view_overview_job.is_busy()
             || self.pane.profile.job.is_busy()
+            || self.pane.plot.job.is_busy()
             || self.pane.volume.raster_job.is_some()
             || self.pane.geo.map_job.is_busy()
             || self.pane.geo.satellite_animation.job.is_busy()

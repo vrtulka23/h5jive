@@ -242,6 +242,13 @@ fn recipe_encoding_text(recipe: &FigureRecipe) -> Option<&'static str> {
         FigureRecipeKind::Rgb => None,
         FigureRecipeKind::ValueComparison => Some(recipe.value_comparison.encoding.key()),
         FigureRecipeKind::Profile1d => Some(recipe.profile_1d.encoding.key()),
+        FigureRecipeKind::Plot1d => Some(
+            if recipe.plot_1d.encoding == h5jive_data::ValueEncoding::Physical {
+                "physical"
+            } else {
+                "stored"
+            },
+        ),
         FigureRecipeKind::Spatial3d => Some(recipe.spatial_3d.encoding.key()),
         FigureRecipeKind::WorldMap => Some(recipe.world_map.encoding.key()),
         FigureRecipeKind::Globe => Some(recipe.globe.encoding.key()),
@@ -280,7 +287,9 @@ fn recipe_range_text(recipe: &FigureRecipe) -> Option<String> {
         FigureRecipeKind::Spatial3d => &recipe.spatial_3d.range,
         FigureRecipeKind::WorldMap => &recipe.world_map.range,
         FigureRecipeKind::Globe => &recipe.globe.range,
-        FigureRecipeKind::Rgb | FigureRecipeKind::Profile1d => return None,
+        FigureRecipeKind::Rgb | FigureRecipeKind::Profile1d | FigureRecipeKind::Plot1d => {
+            return None
+        }
     };
     let mode = range.range_mode.key();
     let mut detail = vec![range.range_source.key().to_owned()];
@@ -299,6 +308,13 @@ fn recipe_range_text(recipe: &FigureRecipe) -> Option<String> {
 
 fn recipe_view_text(recipe: &FigureRecipe) -> Option<String> {
     Some(match recipe.kind {
+        FigureRecipeKind::Plot1d => format!(
+            "{}; X {}; dimension {}; exact histogram or {} retained source positions",
+            recipe.plot_1d.mapping.key(),
+            recipe.plot_1d.x_mode.key(),
+            recipe.plot_1d.axis,
+            recipe.plot_1d.point_budget
+        ),
         FigureRecipeKind::Scalar2d => {
             let spec = &recipe.scalar_2d;
             format!(

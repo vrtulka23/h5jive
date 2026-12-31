@@ -293,20 +293,20 @@ fn startup_dataset_suffix_selects_a_real_dataset() {
 fn startup_view_requires_and_uses_an_explicit_dataset() {
     let input = "data.nc:/group/values".to_owned();
     for (flag, expected) in [
-        ("--view-data", ViewMode::Data),
-        ("--view-1d-profiles", ViewMode::Profiles1d),
-        ("--view-2d-slice", ViewMode::Slice2d),
-        ("--view-3d", ViewMode::Spatial3d),
-        ("--view-world-map", ViewMode::WorldMap),
+        ("--view-table", ViewMode::Data),
+        ("--view-profiles", ViewMode::Profiles1d),
+        ("--view-plane", ViewMode::Slice2d),
+        ("--view-space", ViewMode::Spatial3d),
+        ("--view-map", ViewMode::WorldMap),
         ("--view-globe", ViewMode::Globe),
         ("--view-metadata", ViewMode::Metadata),
     ] {
         let (_, view, inputs) = parse_startup_args(&[flag.to_owned(), input.clone()]).unwrap();
-        assert_eq!(view, Some(expected));
+        assert_eq!(view.map(|requested| requested.view), Some(expected));
         assert_eq!(inputs[0].1.as_deref(), Some("/group/values"));
     }
     assert!(parse_startup_args(&["--view-globe".into(), "data.nc".into()]).is_err());
-    assert!(parse_startup_args(&["--view-globe".into(), "--view-data".into(), input]).is_err());
+    assert!(parse_startup_args(&["--view-globe".into(), "--view-table".into(), input]).is_err());
 }
 
 #[test]
@@ -361,7 +361,7 @@ fn parent_console_is_used_only_for_cli_invocations() {
     assert!(!console(&[]));
     assert!(!console(&["file.h5"]));
     assert!(!console(&["--", "--inspect"]));
-    assert!(!console(&["--view-data", "file.h5:/data"]));
+    assert!(!console(&["--view-table", "file.h5:/data"]));
 }
 
 #[test]

@@ -490,6 +490,8 @@ impl FigureRecipe {
             pitch: node_f64(project, &format!("{globe_prefix}.pitch"))?,
         };
 
+        let plot_1d = read_plot_spec(project, &format!("{prefix}.plot_1d"))?;
+
         let recipe = Self {
             format,
             version,
@@ -504,6 +506,7 @@ impl FigureRecipe {
             rgb,
             value_comparison,
             profile_1d,
+            plot_1d,
             spatial_3d,
             world_map,
             globe,
@@ -511,4 +514,51 @@ impl FigureRecipe {
         recipe.validate()?;
         Ok(recipe)
     }
+}
+
+pub(super) fn read_plot_spec(project: &Project, prefix: &str) -> Result<PlotSpec, String> {
+    let field = |name: &str| format!("{prefix}.{name}");
+    let range = node_f64_array(project, &field("histogram_range"))?;
+    let limits = node_f64_array(project, &field("limits"))?;
+    let spec = PlotSpec {
+        mapping: PlotMapping::from_key(&node_string(project, &field("mapping"))?)
+            .ok_or("Invalid plot mapping")?,
+        x_mode: PlotXMode::from_key(&node_string(project, &field("x_mode"))?)
+            .ok_or("Invalid X mode")?,
+        whole_dataset: node_bool(project, &field("whole_dataset"))?,
+        axis: node_usize(project, &field("axis"))?,
+        pinned: node_usize_array(project, &field("pinned"))?,
+        coordinate_pairing: node_bool(project, &field("coordinate_pairing"))?,
+        encoding: read_encoding(project, &field("encoding"))?.value_encoding(),
+        point_budget: node_usize(project, &field("point_budget"))?,
+        bins: node_usize(project, &field("bins"))?,
+        histogram_range: if range.is_empty() {
+            None
+        } else {
+            Some(
+                range
+                    .try_into()
+                    .map_err(|_| "plot_1d.histogram_range needs two bounds")?,
+            )
+        },
+        normalization: PlotNormalization::from_key(&node_string(project, &field("normalization"))?)
+            .ok_or("Invalid normalization")?,
+        logarithmic_x: node_bool(project, &field("logarithmic_x"))?,
+        logarithmic_y: node_bool(project, &field("logarithmic_y"))?,
+        horizontal: node_bool(project, &field("horizontal"))?,
+        bar_width: node_f64(project, &field("bar_width"))?,
+        marker_radius: node_f64(project, &field("marker_radius"))? as f32,
+        line_width: node_f64(project, &field("line_width"))? as f32,
+        limits: if limits.is_empty() {
+            None
+        } else {
+            Some(
+                limits
+                    .try_into()
+                    .map_err(|_| "plot_1d.limits needs four bounds")?,
+            )
+        },
+    };
+    spec.validate()?;
+    Ok(spec)
 }

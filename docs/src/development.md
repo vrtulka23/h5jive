@@ -76,7 +76,8 @@
   `examples/plugins/` keep the general, metadata-editor, scaling, synthetic
   raster, spaceborne, climate, and Plugin Lab fixtures separate.
   `examples/recipes/` contains the checked-in `h5jive.figure` examples for
-  scalar 2D, RGB, Value Comparison, 1D profile, 3D projection, world map, and
+  scalar 2D, RGB, Value Comparison, 1D profile, explicit XY plots/histograms,
+  3D projection, world map, and
   globe windowless plotting.
   Release packaging copies this directory beside the executable and settings
   tree; **Files → Example files** resolves that copy so installed builds can
@@ -438,3 +439,35 @@ The map benchmarks skip themselves when their files in `../mock_datasets/`
 are unavailable. The S5P preview benchmark compares the sampled first view,
 radiance-plane decoding, and map rebuilding from a decoded plane. Timings
 depend on the filesystem cache and storage device.
+
+### Shared explicit plots
+
+`app/startup.rs` parses session-only view and mapping launch choices. Both the
+executable and `h5jive.sh` expose the current Table/Metadata, Plot, Plane/Map,
+Space/Globe names, plot shortcuts, and `--mapping` for plot, scalar, RGB, or
+enabled named RGB presets. Explicit mappings override shortcut mappings and
+runtime defaults independently of argument order. Startup applies them after
+source discovery using the same plot and color selection methods as the UI;
+it never writes them to user overrides. Only current view names are accepted.
+
+`h5jive-data::prepare_plot` owns masked, bounded X/Y selection and exact
+histogram binning. `app/inspector/views/plots.rs` coordinates pane-local
+`BackgroundJob` state and controls. `rendering/plots.rs` consumes prepared data
+and explicit style inputs for geometry, drawing and picking, with no app
+settings dependency. `plot_1d` recipe replay calls those same preparation and
+rendering paths. The original `profile_1d` comparison/envelope path remains
+available. See [Plot methodologies](methodologies.md#plot-mappings) and the
+[scoped plot contract](../../conformance/scientific/plots/README.md).
+
+All graphical views and mappings follow the shared figure contract in root
+`AGENTS.md`: figure at top left, source/mapping controls below, shared value,
+scale/navigation and legend/colorbar panel on the right, passive axes, and
+canvas navigation bounded by the initial domain. Explicit XY mappings reuse
+`ProfileViewport` and `profiles::navigate_profile_viewport` with dimension
+profiles, and `ImageFigureLayout`, `plot_value_panel_width`, navigation and
+segmented switches with existing views. `dear-implot-sys` uses the same pinned
+Git source as `dear-implot` only to set passive native plot flags, which the
+current safe wrapper does not expose. That adapter explicitly binds and
+restores the owning ImPlot context. Keep it with the other graphics crates
+when returning to a published release. The gallery runner is
+`examples/plots/render-gallery.sh`; its generated outputs are ignored by Git.

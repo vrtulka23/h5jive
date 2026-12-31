@@ -86,6 +86,7 @@ impl App {
         self.pane.heatmap.tick_view = None;
         self.pane.heatmap.range_job.reset();
         self.pane.profile.cache = None;
+        self.pane.plot.invalidate();
         self.pane.profile.full_cache = None;
         self.pane.profile.job.reset();
         self.pane.profile.navigation = ProfileNavigation::default();

@@ -224,7 +224,7 @@
     {
       "id": "H5-DER-009",
       "level": "required",
-      "statement": "Inspector navigation always lists Inspect: Table/Metadata, Plot: line profiles, 2D: Plane/Map and 3D: Space/Globe independently of the active view and source. Unsupported destinations remain visible but disabled, with explanatory tooltips even when Tutorial tips are off. These groups are global navigation; Metadata and Table have no local coordinate-presentation options. RGB presets are offered as a cube color choice in Plane, Map and Globe while source selection, scalar metadata/statistics, Table, profiles and Space volumes retain the original cube. Choices are pane-local and retained per source for the session; defaults are configurable with viewer.rgb.default_color (scalar) and default_preset (True Color, falling back to the first compatible recipe). Already validated cross-cube recipes are offered on each source actually supplying a channel. viewer.rgb.show_derived_entries defaults false, hiding RGB entries and empty synthetic recipe groups without removing native metadata or canonical recipe registration; explicit legacy RGB-only sources retain existing profile/volume restrictions. Color changes cancel obsolete RGB, geographic and spectrum jobs and invalidate their display caches. Spectrum extraction and exported RGB/map/globe recipes use the effective composite path while preserving source identity and all original channel-order, calibration, mask and collocation guarantees. Product and virtual metadata use the existing read-only adapter attributes; native HDF5/NetCDF objects retain the typed metadata editor. Screenshot readiness follows the active scalar/RGB presentation and read-only metadata source. Read-only metadata caches retain explicit source/version identity independently in each pane. The toolbar uses three compact rows in Layout/View/Mapping order: Single/Mirror/Dual, grouped inspection destinations with Plot as the name of the existing line-profile view, then contextual mappings. Stable profiles_1d keys, CLI flags and profile_1d recipes retain compatibility. Mapping choices depend on source compatibility and the active view: Scalar for numeric Plot/Space, Scalar plus compatible composites for Plane/Map/Globe, fixed composites for RGB-only sources, and a disabled No mapping placeholder otherwise. The row height remains fixed across view/source changes and Mirror/Dual panes while button counts and widths adapt. viewer.layout.show_unavailable_mappings (default false) retains the previous option of showing all configured mappings disabled when unavailable. A preset button directly selects and activates its composite. Source-cube mappings and default presentation choices use only enabled DIP presets and the automatic bands 0, 1, and 2 fallback for exactly three-band ENVI/GeoTIFF sources. Unconfigured explicitly registered recipes are not additional source-cube choices; canonical saved recipes and directly selected legacy RGB-only sources retain compatibility and a fixed composite indicator. This deliberately removes the unused arbitrary-recipe toolbar selection path while retaining configured user presets. Default toolbar height is regression checked. Unavailable toolbar icons, borders and backgrounds are washed into the GUI panel at viewer.layout.view_disabled_opacity (default 0.22), without dimming usable unselected controls or changing data colors/statistics. Scalar and RGB Plane viewports reserve the trailing child spacing separately from their content/footer, preventing spurious outer viewport scrollbars without disabling legitimate content scrolling.",
+      "statement": "Inspector navigation always lists Inspect: Table/Metadata, Plot: lines/histograms/scatter, 2D: Plane/Map and 3D: Space/Globe independently of the active view and source. Unsupported destinations remain visible but disabled, with explanatory tooltips even when Tutorial tips are off. These groups are global navigation; Metadata and Table have no local coordinate-presentation options. RGB presets are offered as a cube color choice in Plane, Map and Globe while source selection, scalar metadata/statistics, Table, profiles and Space volumes retain the original cube. Choices are pane-local and retained per source for the session; defaults are configurable with viewer.rgb.default_color (scalar) and default_preset (True Color, falling back to the first compatible recipe). Already validated cross-cube recipes are offered on each source actually supplying a channel. viewer.rgb.show_derived_entries defaults false, hiding RGB entries and empty synthetic recipe groups without removing native metadata or canonical recipe registration; explicit legacy RGB-only sources retain existing profile/volume restrictions. Color changes cancel obsolete RGB, geographic and spectrum jobs and invalidate their display caches. Spectrum extraction and exported RGB/map/globe recipes use the effective composite path while preserving source identity and all original channel-order, calibration, mask and collocation guarantees. Product and virtual metadata use the existing read-only adapter attributes; native HDF5/NetCDF objects retain the typed metadata editor. Screenshot readiness follows the active scalar/RGB presentation and read-only metadata source. Read-only metadata caches retain explicit source/version identity independently in each pane. The toolbar uses three compact rows in Layout/View/Mapping order: Single/Mirror/Dual, grouped inspection destinations with Plot as the workspace containing legacy dimension profiles and explicit numeric mappings, then contextual mappings. Stable profiles_1d settings/screenshot keys and profile_1d recipes retain compatibility; GUI launch flags use current view names and reject legacy view aliases. Mapping choices depend on source compatibility and the active view: Line/Histogram/Scatter for numeric Plot and Scalar for Space, Scalar plus compatible composites for Plane/Map/Globe, fixed composites for RGB-only sources, and a disabled No mapping placeholder otherwise. The row height remains fixed across view/source changes and Mirror/Dual panes while button counts and widths adapt. viewer.layout.show_unavailable_mappings (default false) retains the previous option of showing all configured mappings disabled when unavailable. A preset button directly selects and activates its composite. Source-cube mappings and default presentation choices use only enabled DIP presets and the automatic bands 0, 1, and 2 fallback for exactly three-band ENVI/GeoTIFF sources. Unconfigured explicitly registered recipes are not additional source-cube choices; canonical saved recipes and directly selected legacy RGB-only sources retain compatibility and a fixed composite indicator. This deliberately removes the unused arbitrary-recipe toolbar selection path while retaining configured user presets. Default toolbar height is regression checked. Unavailable toolbar icons, borders and backgrounds are washed into the GUI panel at viewer.layout.view_disabled_opacity (default 0.22), without dimming usable unselected controls or changing data colors/statistics. Scalar and RGB Plane viewports reserve the trailing child spacing separately from their content/footer, preventing spurious outer viewport scrollbars without disabling legitimate content scrolling. GUI launch flags cover every current view and plot/color mapping, including enabled RGB presets by DIP key or display label. Explicit --mapping overrides shortcut mappings and runtime display defaults for the session without saving settings or replacing source identity; unavailable or disabled presets produce explicit errors rather than silently falling back.",
       "status": "implemented",
       "implementation": [
         "crates/data-source/src/derived/mod.rs",
@@ -249,12 +249,18 @@
         "crates/h5jive/src/app/shell/ui/icons.rs",
         "crates/h5jive/src/app/shell/ui/surface.rs",
         "crates/h5jive/src/app/settings.rs",
-        "settings/runtime/viewer.dip"
+        "settings/runtime/viewer.dip",
+        "crates/h5jive/src/app/inspector/views/plots.rs",
+        "crates/h5jive/src/app/startup.rs",
+        "crates/h5jive/src/app.rs",
+        "h5jive.sh"
       ],
       "checks": [
         "cube-presentations",
         "rgb-presentation-api",
-        "rgb-capture-readiness"
+        "rgb-capture-readiness",
+        "plot-mappings",
+        "startup-mappings"
       ]
     }
   ],
@@ -1202,7 +1208,8 @@
         "app::inspector::presentation::tests::inspection_destinations_remain_visible_and_disabled_until_supported",
         "app::inspector::presentation::tests::color_row_direct_presets_and_disabled_choices_keep_fixed_geometry",
         "app::inspector::presentation::tests::plane_canvas_wrappers_do_not_add_vertical_scrollbars",
-        "app::inspector::presentation::tests::layout_view_mapping_order_and_contextual_choices_preserve_footer_height"
+        "app::inspector::presentation::tests::layout_view_mapping_order_and_contextual_choices_preserve_footer_height",
+        "app::inspector::presentation::tests::startup_color_mappings_override_defaults_and_reject_unavailable_presets"
       ],
       "test_files": [
         "crates/h5jive/src/app/inspector/presentation.rs"
@@ -1248,6 +1255,58 @@
       ],
       "test_files": [
         "crates/h5jive/src/app/screenshots.rs"
+      ]
+    },
+    {
+      "id": "plot-mappings",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "app::recipe::tests::plot_1d_",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::recipe::tests::plot_1d_recipes_roundtrip_and_prepare_all_mappings",
+        "app::recipe::tests::plot_1d_gui_snapshot_preserves_applied_sources_and_rejects_pending_controls",
+        "app::recipe::tests::plot_1d_mapping_controls_and_pane_state_are_independent",
+        "app::recipe::tests::plot_1d_shared_canvas_renders_each_mapping_with_physical_axes",
+        "app::recipe::tests::plot_1d_invalid_inputs_and_axis_limits_are_rejected",
+        "app::recipe::tests::plot_1d_checked_in_examples_parse_and_prepare",
+        "app::recipe::tests::plot_1d_interactive_controls_load_each_mapping_through_shared_jobs",
+        "app::recipe::tests::plot_1d_standard_layout_passive_axes_and_bounded_navigation",
+        "app::recipe::tests::plot_1d_grouped_footer_fits_two_and_three_columns"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/recipe/tests.rs"
+      ]
+    },
+    {
+      "id": "startup-mappings",
+      "command": [
+        "cargo",
+        "test",
+        "--locked",
+        "-p",
+        "h5jive",
+        "startup_",
+        "--",
+        "--test-threads=1"
+      ],
+      "expected_tests": [
+        "app::startup::tests::startup_mapping_flags_use_current_names_and_explicit_precedence",
+        "app::recipe::tests::plot_1d_startup_flags_override_defaults_and_reach_each_mapping",
+        "app::inspector::presentation::tests::startup_color_mappings_override_defaults_and_reject_unavailable_presets",
+        "app::tests::startup_view_requires_and_uses_an_explicit_dataset"
+      ],
+      "test_files": [
+        "crates/h5jive/src/app/startup.rs",
+        "crates/h5jive/src/app/recipe/tests.rs",
+        "crates/h5jive/src/app/inspector/presentation.rs",
+        "crates/h5jive/src/app/tests.rs"
       ]
     }
   ]

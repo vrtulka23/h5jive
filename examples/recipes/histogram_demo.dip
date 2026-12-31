@@ -1,0 +1,22 @@
+# Synthetic plotting demonstration; regenerate with the data-source example.
+format = "h5jive.figure"
+version = 1
+kind = "plot_1d"
+output = "histogram_demo.png"
+inputs[main]
+  path = "../plots/plot_demo.hdf5"
+  dataset = "/temperature"
+
+canvas
+  width = 1000 px
+  height = 700 px
+composition
+  include_title = true
+  title = "Temperature distribution: exact counts"
+plot_1d
+  mapping = "histogram"
+  x_mode = "index"
+  whole_dataset = true
+  point_budget = 50000
+  bins = 24
+  normalization = "count"

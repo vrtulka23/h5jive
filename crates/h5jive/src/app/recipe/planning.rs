@@ -999,6 +999,45 @@ impl FigureRecipe {
                     });
                 (vec![left_file, right_file], request)
             }
+            FigureRecipeKind::Plot1d => {
+                let input = self
+                    .inputs
+                    .get("main")
+                    .ok_or("plot_1d requires inputs[main]")?;
+                let mut files = vec![open_recipe_file(
+                    &resolve_recipe_input_path(recipe_dir, &input.path)?,
+                    &input.dataset,
+                    &settings,
+                )?];
+                let x = if self.plot_1d.x_mode == PlotXMode::Dataset
+                    && self.plot_1d.mapping != PlotMapping::Histogram
+                {
+                    let x = self
+                        .inputs
+                        .get("x")
+                        .ok_or("Dataset X mode requires inputs[x]")?;
+                    files.push(open_recipe_file(
+                        &resolve_recipe_input_path(recipe_dir, &x.path)?,
+                        &x.dataset,
+                        &settings,
+                    )?);
+                    Some(PlotSource {
+                        file: 1,
+                        path: x.dataset.clone(),
+                    })
+                } else {
+                    None
+                };
+                let request = FigureConsumerRequest::Plot1d(PlotRequest {
+                    y: PlotSource {
+                        file: 0,
+                        path: input.dataset.clone(),
+                    },
+                    x,
+                    spec: self.plot_1d.clone(),
+                });
+                (files, request)
+            }
             FigureRecipeKind::Profile1d => {
                 let input = self
                     .inputs

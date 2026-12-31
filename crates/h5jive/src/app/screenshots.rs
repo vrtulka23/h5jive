@@ -1106,6 +1106,7 @@ impl App {
             || self.pane.heatmap.view_overview_job.is_busy()
             || self.pane.heatmap.range_job.is_busy()
             || self.pane.profile.job.is_busy()
+            || self.pane.plot.job.is_busy()
             || self.pane.volume.job.is_busy()
             || self.pane.volume.raster_job.is_some()
             || self.pane.geo.map_job.is_busy()
@@ -1156,6 +1157,12 @@ impl App {
                         .as_ref()
                         .is_none_or(|run| self.metadata_editor_ready(&run.scene.panes[0]))
             }
+            ViewMode::Profiles1d if self.pane.plot.active() => self
+                .pane
+                .plot
+                .cache
+                .as_ref()
+                .is_some_and(|(_, data)| data.is_ok()),
             ViewMode::Profiles1d => self
                 .pane
                 .profile

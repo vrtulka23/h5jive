@@ -398,6 +398,7 @@ impl FigureRecipe {
                 write_heatmap_fields(&mut out, &spec.heatmap);
                 write_heatmap_presentation_fields(&mut out, &spec.heatmap)?;
             }
+            FigureRecipeKind::Plot1d => write_plot_spec(&mut out, &self.plot_1d),
             FigureRecipeKind::Profile1d => {
                 let spec = &self.profile_1d;
                 out.push_str("profile_1d\n");
@@ -499,4 +500,54 @@ impl FigureRecipe {
         }
         Ok(out)
     }
+}
+
+fn write_plot_spec(out: &mut String, s: &PlotSpec) {
+    out.push_str("plot_1d\n");
+    out.push_str(&format!(
+        "  mapping = {:?}\n  x_mode = {:?}\n",
+        s.mapping.key(),
+        s.x_mode.key()
+    ));
+    out.push_str(&format!(
+        "  whole_dataset = {}\n  axis = {}\n  pinned = {}\n",
+        s.whole_dataset,
+        s.axis,
+        format_usize_array(&s.pinned)
+    ));
+    out.push_str(&format!(
+        "  coordinate_pairing = {}\n  encoding = {:?}\n",
+        s.coordinate_pairing,
+        if s.encoding == ValueEncoding::Physical {
+            "physical"
+        } else {
+            "stored"
+        }
+    ));
+    out.push_str(&format!(
+        "  point_budget = {}\n  bins = {}\n",
+        s.point_budget, s.bins
+    ));
+    out.push_str(&format!(
+        "  histogram_range = {:?}\n",
+        s.histogram_range.map(Vec::from).unwrap_or_default()
+    ));
+    out.push_str(&format!(
+        "  normalization = {:?}\n  logarithmic_x = {}\n  logarithmic_y = {}\n",
+        s.normalization.key(),
+        s.logarithmic_x,
+        s.logarithmic_y
+    ));
+    out.push_str(&format!(
+        "  horizontal = {}\n  bar_width = {:?}\n",
+        s.horizontal, s.bar_width
+    ));
+    out.push_str(&format!(
+        "  marker_radius = {:?} px\n  line_width = {:?} px\n",
+        s.marker_radius, s.line_width
+    ));
+    out.push_str(&format!(
+        "  limits = {:?}\n",
+        s.limits.map(Vec::from).unwrap_or_default()
+    ));
 }

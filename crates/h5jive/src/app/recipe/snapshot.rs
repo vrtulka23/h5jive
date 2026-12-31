@@ -41,6 +41,7 @@ impl FigureRecipe {
             rgb: default_rgb_spec(),
             value_comparison: default_value_comparison_spec(),
             profile_1d: default_profile_1d_spec(),
+            plot_1d: PlotSpec::default(),
             spatial_3d: default_spatial_3d_spec(),
             world_map: default_world_map_spec(),
             globe: default_globe_spec(),
@@ -59,6 +60,9 @@ impl FigureRecipe {
         }
         if app.workspace.dual_view.is_some() {
             return Err("Exit dual view before exporting a figure recipe.".into());
+        }
+        if app.pane.view == ViewMode::Profiles1d && app.pane.plot.active() {
+            return plot_recipe_from_app(app, recipe_dir, recipe);
         }
         if app.pane.view == ViewMode::Profiles1d {
             return profile_recipe_from_app(app, recipe_dir, recipe);
@@ -106,6 +110,9 @@ impl FigureRecipe {
         }
         if app.workspace.dual_view.is_some() {
             return Err("Exit dual view before exporting a figure recipe.".into());
+        }
+        if app.pane.view == ViewMode::Profiles1d && app.pane.plot.active() {
+            return plot_export_readiness(app);
         }
         if app.pane.view == ViewMode::Profiles1d {
             return profile_export_readiness(app);
@@ -1170,5 +1177,56 @@ pub(super) fn globe_recipe_from_app(
         pitch: f64::from(app.pane.geo.globe_pitch).to_degrees(),
     };
     recipe.validate()?;
+    Ok(recipe)
+}
+
+fn plot_export_readiness(app: &App) -> Result<(), String> {
+    if app.pane.plot.job.is_busy() {
+        return Err("Wait for the plot to finish loading".into());
+    }
+    let Some((key, result)) = &app.pane.plot.cache else {
+        return Err("Apply a valid plot selection before exporting its recipe".into());
+    };
+    let data = result.as_ref().map_err(Clone::clone)?;
+    if data.valid == 0 {
+        return Err("There are no finite plotted values to export".into());
+    }
+    let versions: Vec<_> = (0..app.session.files.len())
+        .map(|slot| app.dataset_version(slot))
+        .collect();
+    if key.1 != versions || Some(&key.0) != app.pane.plot.applied.as_ref() {
+        return Err("Reload the plot after its source data changed".into());
+    }
+    if app.plot_request().as_ref().ok() != app.pane.plot.applied.as_ref() {
+        return Err("Apply the pending plot controls before exporting".into());
+    }
+    Ok(())
+}
+fn plot_recipe_from_app(
+    app: &App,
+    dir: &Path,
+    mut recipe: FigureRecipe,
+) -> Result<FigureRecipe, String> {
+    plot_export_readiness(app)?;
+    let request = app
+        .pane
+        .plot
+        .applied
+        .as_ref()
+        .ok_or("No applied plot selection")?;
+    recipe.kind = FigureRecipeKind::Plot1d;
+    recipe.plot_1d = request.spec.clone();
+    recipe.plot_1d.limits = app.pane.plot.limits;
+    recipe.composition.title = format!("{} | H5Jive", request.spec.mapping.key());
+    recipe.inputs.insert(
+        "main".into(),
+        app_recipe_input(app, dir, request.y.file, &request.y.path)?,
+    );
+    if request.spec.x_mode == PlotXMode::Dataset && request.spec.mapping != PlotMapping::Histogram {
+        let x = request.x.as_ref().ok_or("Select X before exporting")?;
+        recipe
+            .inputs
+            .insert("x".into(), app_recipe_input(app, dir, x.file, &x.path)?);
+    }
     Ok(recipe)
 }

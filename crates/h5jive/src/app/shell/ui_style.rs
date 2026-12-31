@@ -257,22 +257,79 @@ pub(in crate::app) fn draw_segmented_toggle<const N: usize>(
     tips: [&str; N],
     tutorial_tips: bool,
 ) -> Option<usize> {
+    draw_segmented_choices(
+        ui,
+        id,
+        origin,
+        width,
+        selected,
+        labels,
+        tips,
+        tutorial_tips,
+        None,
+    )
+}
+
+/// Icon-only segments retain named hover tips, selection styling and keyboard focus.
+pub(in crate::app) fn draw_segmented_icon_toggle<const N: usize>(
+    ui: &Ui,
+    id: &str,
+    origin: [f32; 2],
+    width: f32,
+    selected: usize,
+    labels: [&str; N],
+    tips: [&str; N],
+    tutorial_tips: bool,
+    mut draw_icon: impl FnMut(&Ui, usize, [f32; 2], [f32; 2]),
+) -> Option<usize> {
+    draw_segmented_choices(
+        ui,
+        id,
+        origin,
+        width,
+        selected,
+        labels,
+        tips,
+        tutorial_tips,
+        Some(&mut draw_icon),
+    )
+}
+
+fn draw_segmented_choices<const N: usize>(
+    ui: &Ui,
+    id: &str,
+    origin: [f32; 2],
+    width: f32,
+    selected: usize,
+    labels: [&str; N],
+    tips: [&str; N],
+    tutorial_tips: bool,
+    mut draw_icon: Option<&mut dyn FnMut(&Ui, usize, [f32; 2], [f32; 2])>,
+) -> Option<usize> {
     let _id = ui.push_id(id);
     let _padding = ui.push_style_var(StyleVar::FramePadding(CONTROL_FRAME_PADDING));
     ui.set_cursor_screen_pos(origin);
     let current = selected.min(N.saturating_sub(1));
-    let segment_widths = segmented_toggle_segment_widths(ui, width, labels);
+    let segment_widths = segmented_toggle_segment_widths(
+        ui,
+        width,
+        if draw_icon.is_some() { [""; N] } else { labels },
+    );
     let mut clicked_index = None;
     for (index, label) in labels.into_iter().enumerate() {
         if index > 0 {
             ui.same_line_with_spacing(0.0, SEGMENTED_TOGGLE_GAP);
         }
+        let icon_label = draw_icon.is_some().then(|| format!("##{label}"));
         let clicked = draw_choice_button(
             ui,
-            label,
+            icon_label.as_deref().unwrap_or(label),
             [segment_widths[index], PLOT_BUTTON_HEIGHT],
             index == current,
         );
+        if let Some(draw_icon) = &mut draw_icon {
+            draw_icon(ui, index, ui.item_rect_min(), ui.item_rect_max());
+        }
         let tutorial = if index == current {
             format!("Current selection: {label}.")
         } else {

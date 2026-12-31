@@ -38,6 +38,10 @@ pub(crate) use dataset_index::*;
 pub(crate) use dipl_data_pattern::*;
 pub(crate) use geographic_projection::*;
 pub(crate) use geospatial::*;
+pub(crate) use h5jive_data::{
+    prepare_plot, PlotData, PlotMapping, PlotNormalization, PlotRequest, PlotSource, PlotSpec,
+    PlotXMode, PLOT_BIN_CEILING, PLOT_POINT_CEILING,
+};
 pub(crate) use heatmap::*;
 pub(crate) use map_plane_cache::*;
 pub(crate) use model::*;

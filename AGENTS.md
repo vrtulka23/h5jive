@@ -137,6 +137,26 @@ directions. Preserve them when adding code.
     top-level H5Jive temporary path must keep the
     `h5jive-<purpose>-<pid>-<id>` tail so the same sweep can reclaim it.
 
+18. All new graphical views and figure mappings must follow the shared figure
+    layout and interaction contract used across existing views and mappings.
+    Place the figure at the top left, dataset/axis and
+    mapping controls below it, and shared value/encoding switches, zoom
+    controls, scale switches, and the applicable colorbar or series legend in
+    a consistent right-hand panel. Group bottom controls into compact responsive
+    columns by data/selection, mapping, and appearance, following the 2D/3D
+    controls; size the footer to its content and reserve scrolling for narrow
+    panes or expanded options. Mapping toolbar buttons use icons with name
+    tooltips. Axes are labels and ticks, not clickable controls: disable native
+    axis menus, highlights, dragging, and alternative plot context menus.
+    Navigate through the plot canvas and shared zoom controls; clamp pan and
+    zoom to the full initial domain, so zooming out never exposes an unbounded
+    empty view and Zoom reset restores that domain. Reuse shared layout,
+    navigation, styling, and control helpers rather than creating a separate
+    interaction scheme for each mapping. Keep controls out of figure exports,
+    retain scientific labels and applicable legends/colorbars, and preserve
+    equivalent GUI and DIPL recipe rendering. This is the default contract for
+    future mappings unless the user explicitly requests a different behavior.
+
 Windows/MSYS2 builds have several recurring traps:
 
 - The Windows GNU jobs use MSYS2 UCRT64 packages whose dependencies can change

@@ -7,6 +7,45 @@ pub(in crate::app) struct CoordinateControlLabel {
     tooltip: String,
 }
 
+pub(in crate::app) fn coordinate_control_labels(
+    file: &File,
+    names: &[String],
+    axes: &[CoordinateAxis],
+    mut report_error: impl FnMut(String),
+) -> Vec<CoordinateControlLabel> {
+    names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let mut tooltip = format!("Coordinate: {name}");
+            if let Some(axis) = axes.get(index) {
+                let metadata = axis
+                    .variable
+                    .as_deref()
+                    .map(|path| DatasetLabelMetadata::read(file, path))
+                    .transpose()
+                    .unwrap_or_else(|error| {
+                        report_error(format!("Could not read coordinate labels: {error}"));
+                        None
+                    })
+                    .unwrap_or_else(|| DatasetLabelMetadata {
+                        long_name: None,
+                        units: axis.units.clone(),
+                    });
+                let details = metadata.tooltip();
+                if !details.is_empty() {
+                    tooltip.push('\n');
+                    tooltip.push_str(&details);
+                }
+            }
+            CoordinateControlLabel {
+                name: name.clone(),
+                tooltip,
+            }
+        })
+        .collect()
+}
+
 pub(in crate::app) fn control_axis_name(labels: &[CoordinateControlLabel], axis: usize) -> String {
     labels
         .get(axis)
@@ -348,50 +387,18 @@ impl App {
                 .notices
                 .error(format!("Could not read dataset axis metadata: {error}")),
         }
-        self.pane.coordinate_controls = self
-            .pane
-            .axis_names
-            .iter()
-            .map(|name| CoordinateControlLabel {
-                name: name.clone(),
-                tooltip: format!("Coordinate: {name}"),
-            })
-            .collect();
+        self.pane.coordinate_controls =
+            coordinate_control_labels(file, &self.pane.axis_names, &[], |_| {});
         {
             match file.coordinate_axes(&selection.path) {
                 Ok(axes) => {
-                    for ((name, control), axis) in self
-                        .pane
-                        .axis_names
-                        .iter_mut()
-                        .zip(&mut self.pane.coordinate_controls)
-                        .zip(&axes)
-                    {
+                    self.pane.coordinate_controls =
+                        coordinate_control_labels(file, &self.pane.axis_names, &axes, |error| {
+                            self.session.notices.error(error);
+                        });
+                    for (name, axis) in self.pane.axis_names.iter_mut().zip(&axes) {
                         if self.settings.show_axis_units {
                             *name = label_with_units(name, axis.units.as_deref());
-                        }
-                        let metadata = match axis.variable.as_deref() {
-                            Some(path) => match DatasetLabelMetadata::read(file, path) {
-                                Ok(metadata) => metadata,
-                                Err(error) => {
-                                    self.session.notices.error(format!(
-                                        "Could not read coordinate labels: {error}"
-                                    ));
-                                    DatasetLabelMetadata {
-                                        long_name: None,
-                                        units: axis.units.clone(),
-                                    }
-                                }
-                            },
-                            None => DatasetLabelMetadata {
-                                long_name: None,
-                                units: axis.units.clone(),
-                            },
-                        };
-                        let tooltip = metadata.tooltip();
-                        if !tooltip.is_empty() {
-                            control.tooltip.push('\n');
-                            control.tooltip.push_str(&tooltip);
                         }
                     }
                     self.pane.coordinates_cache = Some(Ok(axes));

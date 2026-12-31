@@ -1,4 +1,45 @@
 ?descr "One-dimensional profile and distribution plot layout."
+plot
+  controls_height float = 220 px
+    ?descr "Maximum height of the scrollable dataset, axis, and mapping controls below the figure."
+    !condition ({.} >= 100 px && {.} <= 600 px)
+
+  column_min_width float = 240 px
+    ?descr "Minimum group width before bottom plot controls wrap from three columns to two or stack in narrow panes."
+    !condition ({.} >= 160 px && {.} <= 480 px)
+
+  mapping str = "line"
+    !options ["line", "histogram", "scatter"]
+
+  point_budget int = 50000
+    ?descr "Maximum jointly valid observations retained for XY lines or scatter; all observations are scanned for missingness."
+    !condition ({.} >= 1 && {.} <= 1000000)
+
+  bins int = 64
+    !condition ({.} >= 1 && {.} <= 65536)
+
+  normalization str = "count"
+    !options ["count", "probability", "density"]
+
+  x_mode str = "index"
+    !options ["index", "coordinate", "dataset"]
+
+  logarithmic_x bool = false
+
+  logarithmic_y bool = false
+
+  horizontal bool = false
+
+  bar_width float = 0.8
+    ?descr "Fraction of each histogram bin interval occupied by its rectangle."
+    !condition (all_finite({.}) && {.} > 0 && {.} <= 1)
+
+  marker_radius float = 3.0 px
+    !condition (all_finite({.}) && {.} > 0 px && {.} <= 32 px)
+
+  line_width float = 1.5 px
+    !condition (all_finite({.}) && {.} > 0 px && {.} <= 16 px)
+
 default_log_scale bool = false
   ?descr "Start the profile value axis in logarithmic mode using positive finite values."
   !setup

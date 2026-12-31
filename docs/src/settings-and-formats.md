@@ -456,3 +456,20 @@ normalized quality arrays and the native HDF-EOS hierarchy. These apply when
 reopening a file and leave scientific interpretation unchanged. RGB presets,
 stretch, spectrum behavior and sampling use the shared settings. See
 [product methodology](methodologies.md#prisma-l1-products).
+
+### Plot mappings and recipes
+
+`viewer.views.profiles_1d.plot` holds the shared plot startup defaults:
+`mapping = "line"`, `x_mode = "index"`, `point_budget = 50000`, `bins = 64`,
+`normalization = "count"`, linear X/Y, vertical histograms, `bar_width = 0.8`,
+`marker_radius = 3.0 px`, `line_width = 1.5 px`, and
+`controls_height = 220 px` (maximum), and `column_min_width = 240 px`.
+The footer measures its compact grouped controls and shrinks to fit; group
+width selects three columns, two columns, or a stack in very narrow panes.
+Marker and line widths are logical pixels.
+Sources, pins, coordinate pairing, fixed bin ranges and axis limits are selected
+in the view and serialized into `kind = "plot_1d"` recipes. Every Line,
+Histogram and Scatter mapping has a runnable example in
+[`examples/recipes`](../../examples/recipes/README.md). Existing `profile_1d`
+recipes retain their dimension-profile behavior. Scientific details and limits
+are recorded in [Plot mappings](methodologies.md#plot-mappings).

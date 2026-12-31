@@ -52,6 +52,10 @@
     {
       "id": "scientific-independent-workflows",
       "path": "scientific/independent-workflows/requirements.json"
+    },
+    {
+      "id": "scientific-plots",
+      "path": "scientific/plots/requirements.json"
     }
   ]
 }

@@ -175,7 +175,16 @@ impl App {
         white_background: bool,
         include_title: bool,
     ) -> Result<PendingExport, String> {
-        let selection = self.session.selection.as_ref();
+        let plot_selection = if self.pane.view == ViewMode::Profiles1d && self.pane.plot.active() {
+            recipe::FigureRecipe::export_readiness(self)?;
+            self.pane.plot.applied.as_ref().map(|r| Selection {
+                file: r.y.file,
+                path: r.y.path.clone(),
+            })
+        } else {
+            None
+        };
+        let selection = plot_selection.as_ref().or(self.session.selection.as_ref());
         let geo_options = match self.pane.view {
             ViewMode::WorldMap => Some(self.pane.geo.map_controls.applied),
             ViewMode::Globe => Some(self.pane.geo.globe_controls.applied),
@@ -267,6 +276,51 @@ impl App {
                         summary.push_str(&format!("; pinned: {}", pins.join(", ")));
                     }
                     details.push(summary);
+                }
+            }
+            ViewMode::Profiles1d if self.pane.plot.active() => {
+                if let Some(request) = &self.pane.plot.applied {
+                    details.push(format!(
+                        "Mapping: {}; encoding: {:?}; X: {}; selection: {}",
+                        request.spec.mapping.key(),
+                        request.spec.encoding,
+                        request.spec.x_mode.key(),
+                        if request.spec.whole_dataset {
+                            "all values"
+                        } else {
+                            "one dimension with pins"
+                        }
+                    ));
+                    if let Some(x) = &request.x {
+                        if request.spec.x_mode == PlotXMode::Dataset
+                            && request.spec.mapping != PlotMapping::Histogram
+                        {
+                            details.push(format!(
+                                "X: {}: {}",
+                                self.session
+                                    .file_paths
+                                    .get(x.file)
+                                    .map_or_else(String::new, |p| display_path(p)),
+                                x.path
+                            ));
+                        }
+                    }
+                    if request.spec.mapping == PlotMapping::Histogram {
+                        details.push(format!(
+                            "Bins: {}; normalization: {}",
+                            request.spec.bins,
+                            request.spec.normalization.key()
+                        ));
+                    }
+                }
+                if let Some((_, Ok(data))) = &self.pane.plot.cache {
+                    details.push(format!(
+                        "Valid: {}; excluded: {}; displayed: {}{}",
+                        data.valid,
+                        data.excluded,
+                        data.x.len(),
+                        if data.sampled { " (sampled)" } else { "" }
+                    ));
                 }
             }
             ViewMode::Profiles1d => {

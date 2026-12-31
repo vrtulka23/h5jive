@@ -58,6 +58,7 @@ impl App {
         self.pane.heatmap.view_overview_job.reset();
         self.pane.heatmap.range_job.reset();
         self.pane.profile.job.reset();
+        self.pane.plot.job.reset();
         self.pane.volume.job.reset();
         self.pane.volume.raster_job = None;
         self.pane.volume.raster_cancelled = None;

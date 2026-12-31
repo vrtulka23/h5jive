@@ -16,6 +16,7 @@ or a requirement to add unsupported scientific workflows.
 | Feature / workflow | Status | Boundary of the claim |
 | --- | --- | --- |
 | Numeric packing and explicit missing markers / validity limits | Tested in backend reads, statistics, and subset exports | Missingness is evaluated before unpacking; all vector markers are considered |
+| Explicit numeric XY plots and exact histograms | Tested for shared backend masks, numeric coordinates and strict coordinate pairing | Stored-space masks precede decoding; irregular numeric spacing and quantity units are retained; no calendar/date tick or unit conversion, categorical coordinates, implicit joins or mesh interpretation |
 | NetCDF default fills and implicit validity | Tested for backend interpretation | Type-specific NUG rules, floating-point spacing, signed-byte exception; plain HDF5 remains unaffected |
 | Exact 64-bit missing markers / validity | Tested in CF region API and statistics | Masking occurs before f64 conversion; returned numeric values remain f64 and may be rounded |
 | Wide integer subset exports | Restricted and tested | Masks are compared as integers. Valid 64-bit values not exactly representable as doubles are rejected before publication |
@@ -229,6 +230,16 @@ that compact selectors and 3D scene axes use coordinate names, including
 GridMET's day/lat/lon,
 while hover metadata and figure units remain available. Pane/reload regressions
 also check these compact labels. This changes presentation only.
+
+Explicit Line, Histogram and Scatter use the same compact dimension and
+pin labels for the chosen Y source, including another loaded file. Quantity
+axis titles preserve available long names under the existing label preference
+and otherwise use short dataset names; complete source paths remain in hover
+details and provenance. `plot_1d_axis_controls_follow_y_source_metadata`,
+`plot_axis_labels_use_dataset_names_and_preserve_full_source_paths`, and
+`plot_axis_titles_respect_label_preferences_without_full_paths` cover source
+changes, metadata tooltips, fallbacks and label preferences. These labels do
+not alter scientific interpretation or statistics.
 
 `hover_value_tooltip_renders_a_consistent_structured_layout`,
 `geo_nearest_tooltip_uses_the_shared_hover_layout`, and

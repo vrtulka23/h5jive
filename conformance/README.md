@@ -102,7 +102,7 @@ settings, and user overrides can add more, not a standard-prescribed list.
 `verify.py scientific-figure-recipes` runs registered CPU Rust evidence across
 the recipe, `plot` CLI, and export-publication unit modules. The deterministic
 evidence covers DIPL round trips and validation, recomputed versus frozen range
-semantics, relocated inputs, GUI snapshot equivalence for all seven supported
+semantics, relocated inputs, GUI snapshot equivalence for all eight supported
 outputs, pending-state refusal, CLI parsing and exit-code classification,
 output resolution and no-overwrite policy, and staged recipe publication. The
 GPU-tolerant windowless render test is deliberately excluded because it may

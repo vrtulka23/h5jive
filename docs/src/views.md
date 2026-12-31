@@ -13,8 +13,9 @@ The sidebar follows **Layout -> View -> Mapping**, in three permanent rows.
 - **View:** Table, Metadata | Plot | Plane, Map | Space, Globe. Hover an icon
   for its name and explanation. Unsupported views stay visible and disabled.
 - **Mapping:** choices appropriate to the active dataset and view. Plane, Map,
-  and Globe offer Scalar plus compatible RGB presets; Plot and Space offer
-  Scalar. Metadata, Table, unsupported sources, and empty selections show a
+  and Globe offer Scalar plus compatible RGB presets; Plot offers
+  Line/Histogram/Scatter; Space offers Scalar. Metadata, Table, unsupported
+  sources, and empty selections show a
   disabled **No mapping** placeholder. RGB-only sources offer their fixed
   composite.
 
@@ -33,15 +34,15 @@ configured mappings as disabled buttons when they are unavailable (default false
 `viewer.layout.view_disabled_opacity` controls disabled-control contrast
 (default 0.22); usable unselected icons retain full contrast. Map and Globe
 require supported georeferencing. Plot is the broader navigation name for the
-existing line-profile workflow; scatter plots, phase diagrams, physical mesh
-probes, and new plot methods are not implemented by this rename. The existing
+line-profile and explicit XY workflow, with Line, Histogram and Scatter
+mappings. Physical mesh probes remain unsupported. The existing
 `profiles_1d` settings and recipe identifiers remain compatible.
 
 | Group | Destination | Best for |
 | --- | --- | --- |
 | Inspect | [Table](exploring-data.md#data-table) | Exact source values and editing where supported |
 | Inspect | [Metadata](exploring-data.md#metadata-editing) | File, group, and dataset attributes; typed editing on native HDF5/NetCDF, read-only on product and virtual objects |
-| Plot | [Plot](#plot) | Trends, peaks, and gaps along an array axis |
+| Plot | [Plot](#plot) | Lines, distributions, X/Y scatter |
 | 2D | [Plane](#2d-slice) | Array planes and RGB images |
 | 2D | [Map](#world-map) | Georeferenced observations on a map |
 | 3D | [Space](#3d-projection) | Array volumes |
@@ -365,6 +366,37 @@ limits, and supported cube layouts.
 
 <a id="1d-profiles"></a>
 
+The Mapping row offers icon buttons for **Line**, **Histogram**, and
+**Scatter**. Hover an icon to see its name.
+Line starts with dimension profiles; **Data and axes...** opens its explicit
+X/Y controls. **Dimension profiles** returns to comparison lines.
+
+For explicit mappings, choose a Y dataset, a dimension and pins or **All values**,
+then X as **Index**, **Dimension coordinate**, or **Dataset**. X/Y datasets may
+come from different loaded files. Dataset pairing uses selected indexes by
+default; **Verify shared coordinates** requires strict coordinate alignment.
+Choose stored/physical encoding, independent log axes, a point budget, or
+histogram bins, range and Count/Probability/Density heights. Histograms
+can be horizontal; width, marker size, line width and exact axis
+limits are available where applicable. Press **Update** to apply changes;
+**Zoom reset** restores the full initial domain. The figure is at the top
+left; compact dataset/axis, mapping and appearance controls sit below it in
+three columns, or two in narrower panes. The footer shrinks to fit; only small
+panes or expanded advanced options need scrolling. Shared zoom,
+Physical/Stored and X/Y scale switches and the series key are on the right.
+These switches apply immediately. Axes are passive; use the canvas to wheel
+zoom, left-drag pan or right-drag box zoom. Navigation stops at the full view.
+
+Histograms count every selected value. Lines/scatter use a bounded,
+deterministic sample of jointly valid pairs and preserve source identity.
+Hover shows source coordinates or exact histogram bin counts. Export the
+applied mapping as an image or a replayable DIPL `plot_1d` recipe; runnable
+examples are in [`examples/recipes`](../../examples/recipes/README.md).
+See [Plot methodologies](methodologies.md#plot-mappings) for exact defaults,
+normalization, sampling and limitations.
+
+The original dimension-profile workflow follows:
+
 Plot a single line from the selected dataset against an index axis while every
 other dimension is pinned. Choose a comparison axis and indexes to plot multiple
 lines from that same dataset. When the first dimension is time, the initial plot
@@ -559,7 +591,8 @@ common options with yaw, pitch, and zoom in place of the map center.
 
 The action stays disabled while the selected view is not ready, while a figure
 export or screenshot is pending, in dual view, or outside the supported 2D
-slice, 1D profile, 3D projection, world map, globe, and Value Comparison views.
+slice, Plot (dimension profiles or explicit mappings), 3D projection, world map,
+globe, and Value Comparison views.
 Its tooltip explains what to finish first; no partial recipe is written while a
 profile, volume, map, or globe is still loading or settling.
 The recipe defaults use `viewer.export.recipe_width`

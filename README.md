@@ -242,10 +242,32 @@ listed in the [getting started guide](docs/src/getting-started.md).
 target/release/h5jive --view-globe examples/satellite/gome2_band3_20130106_gome.nc:/MODE_NADIR/BAND_3/OBSERVATIONS/radiance
 ```
 
-Both the script and executable accept `--view-data`, `--view-1d-profiles`,
-`--view-2d-slice`, `--view-3d`, `--view-world-map`, and `--view-globe` when a
-`FILE:/DATASET` selection is supplied. The executable also accepts
-`--view-metadata` for a selected object's attributes.
+Both the script and executable accept these launch choices with a
+`FILE:/DATASET` selection:
+
+| View | Flags |
+| --- | --- |
+| Table / Metadata | `--view-table`, `--view-metadata` |
+| Plot | `--view-plot` (configured default), `--view-line`, `--view-histogram`, `--view-scatter` |
+| Dimension profiles | `--view-profiles` |
+| Plane / Map | `--view-plane`, `--view-map` |
+| Space / Globe | `--view-space`, `--view-globe` |
+
+`--mapping line|histogram|scatter|profiles` selects a Plot mapping;
+`--mapping scalar|rgb|preset:KEY` selects an image mapping with a compatible
+view. RGB applies to Plane, Map, and Globe; Scalar also applies to Space.
+`KEY` is an enabled `viewer.rgb.presets` key (such as `true_color`) or its full
+display label. `rgb` uses the preferred available composite; an explicit
+preset must be compatible with the source or startup reports an error.
+Explicit `--mapping` takes precedence over a view shortcut regardless of
+argument order, and launch choices override runtime defaults for that session
+without changing saved settings. Without overrides, runtime defaults apply.
+
+```sh
+./h5jive.sh -b -r examples/plots/plot_demo.hdf5:/temperature --view-histogram
+./h5jive.sh -r examples/plots/plot_demo.hdf5:/temperature --view-scatter
+./h5jive.sh -r examples/rasters/envi_geographic.bsq:/envi_geographic/data --view-plane --mapping rgb
+```
 
 The repository includes a deterministic [HDF5 demo](examples/arrays/space_demo.hdf5),
 a [GOME-2 Band 3 sample](examples/satellite/gome2_band3_20130106_gome.nc)
